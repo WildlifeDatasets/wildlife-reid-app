@@ -14,7 +14,7 @@ import numpy as np
 print(f"numpy version: {np.__version__}")
 import pandas as pd
 import torch
-from celery import Celery, shared_task
+from celery import Celery
 from celery.exceptions import Ignore
 from gpu_monitor import register_gpu_monitor
 from progress import ProgressReporter
@@ -33,7 +33,6 @@ from utils.inference_identification import (
     cache_sam_weights,
     calibrate_models,
     compute_partial,
-    del_models,
     get_identification_model,
     get_keypoints,
     identify,
@@ -677,11 +676,13 @@ def compare_observations(references_path, mode, top_k=3):
                 indices = np.flatnonzero(mask)
                 ranked = indices[np.argsort(-similarities[indices], kind="stable")[:limit]]
                 for index in ranked:
-                    candidates.append({
-                        **observation_data(references.iloc[index]),
-                        "role": role,
-                        "score": float(np.clip(similarities[index], -1, 1)),
-                    })
+                    candidates.append(
+                        {
+                            **observation_data(references.iloc[index]),
+                            "role": role,
+                            "score": float(np.clip(similarities[index], -1, 1)),
+                        }
+                    )
             if candidates:
                 rows.append({"query": observation_data(query), "candidates": candidates})
     return {"status": "DONE", "rows": rows}
@@ -711,9 +712,6 @@ def detect_identification_outliers(
         assert "class_id" in metadata, "Identity id should be in `class_id` column"
         assert "label" in metadata, "Label should be in `label` column"
 
-        mediafile_paths = list(metadata["image_path"])
-        class_ids = list(metadata["class_id"])
-
         # Drop rows with missing embeddings
         logger.info(f"Dropping rows with missing embeddings: {metadata.embedding.isna().sum()}")
         metadata = metadata.dropna(subset=["embedding"])
@@ -724,8 +722,11 @@ def detect_identification_outliers(
         logger.info(f"Dropping class_ids that are underrepresented < {min_cluster_size}: {list(class_ids.index)}")
         metadata = metadata[~metadata["class_id"].isin(class_ids.index)].reset_index(drop=True).copy()
         if metadata["class_id"].nunique() < 2:
-            return {"status": "DONE", "message": "At least two identities with enough observations are required.",
-                    "suggestions": []}
+            return {
+                "status": "DONE",
+                "message": "At least two identities with enough observations are required.",
+                "suggestions": [],
+            }
 
         # Embeddings are saved as a string and contain megadescriptor and local descriptor features [[mega, local], ...]
         embeddings = [json.loads(e) for e in metadata["embedding"]]
@@ -823,10 +824,16 @@ def detect_identification_outliers(
                     "suggestions": [
                         {
                             "identity_id": int(best_other_label),
-                            "observation_id": int(metadata.iloc[best_other_idx]["observation_id"])
-                            if best_other_idx is not None else None,
-                            "mediafile_id": int(metadata.iloc[best_other_idx]["mediafile_id"])
-                            if best_other_idx is not None else None,
+                            "observation_id": (
+                                int(metadata.iloc[best_other_idx]["observation_id"])
+                                if best_other_idx is not None
+                                else None
+                            ),
+                            "mediafile_id": (
+                                int(metadata.iloc[best_other_idx]["mediafile_id"])
+                                if best_other_idx is not None
+                                else None
+                            ),
                             "mediafile_path": None if pd.isna(best_other_image_path) else best_other_image_path,
                             "score": None if pd.isna(delta) else float(delta),
                             "reason": (
@@ -1014,7 +1021,8 @@ def detect_most_similar(
         pair_rows.extend({**item, "source": "local"} for item in local_pairs)
 
         output_csv = (
-            Path(output_csv_file) if output_csv_file
+            Path(output_csv_file)
+            if output_csv_file
             else Path(input_metadata_file).with_name(f"{Path(input_metadata_file).stem}_most_similar.csv")
         )
         pd.DataFrame(pair_rows).to_csv(output_csv, index=False)

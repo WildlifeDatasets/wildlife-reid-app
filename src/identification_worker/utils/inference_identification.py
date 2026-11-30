@@ -17,12 +17,6 @@ from PIL import Image
 from segment_anything import SamPredictor, sam_model_registry
 from segment_anything.modeling import Sam
 from tqdm import tqdm
-from wildlife_model_cache import (
-    WEIGHTS_DIR,
-    download_checkpoint_if_missing,
-    download_sam3_checkpoint_if_missing,
-    log_model_operation,
-)
 from wildlife_tools import realize
 from wildlife_tools.data import FeatureDataset, WildlifeDataset
 from wildlife_tools.features import AlikedExtractor, DeepFeatures
@@ -30,6 +24,13 @@ from wildlife_tools.similarity import CosineSimilarity
 from wildlife_tools.similarity.calibration import IsotonicCalibration
 from wildlife_tools.similarity.pairwise.collectors import CollectAll
 from wildlife_tools.similarity.pairwise.lightglue import MatchLightGlue
+
+from wildlife_model_cache import (
+    WEIGHTS_DIR,
+    download_checkpoint_if_missing,
+    download_sam3_checkpoint_if_missing,
+    log_model_operation,
+)
 
 from .postprocessing import _sequence_max_conf, _sequence_voting, _sequence_weighted_voting
 from .wildfusion_utils import SimilarityPipelineExtended, WildFusionExtended
@@ -191,7 +192,6 @@ def _load_sam3_model() -> Any | None:
         return SAM3_PREDICTOR
 
     try:
-        from sam3.model_builder import build_sam3_image_model
         from sam3.model.sam3_image_processor import Sam3Processor
         from sam3.model_builder import build_sam3_image_model
     except ImportError as exc:
@@ -548,10 +548,12 @@ def encode_images(
     logger.info("Running inference.")
     # extract global and local features
     features_mega = IDENTIFICATION_MODELS["mega"].get_feature_dataset(
-        dataset, checkpoint=partial(checkpoint, "Computing global embeddings") if checkpoint else None,
+        dataset,
+        checkpoint=partial(checkpoint, "Computing global embeddings") if checkpoint else None,
     )
     features_aliked = IDENTIFICATION_MODELS["aliked"].get_feature_dataset(
-        dataset, checkpoint=partial(checkpoint, "Computing ALIKED features") if checkpoint else None,
+        dataset,
+        checkpoint=partial(checkpoint, "Computing ALIKED features") if checkpoint else None,
     )
     if checkpoint:
         checkpoint("Preparing feature output")
@@ -874,7 +876,10 @@ def identify(
     IDENTIFICATION_MODEL_CACHE_KEY = None
 
     output, result_idx = identify_from_similarity(
-        similarity, database_metadata, query_metadata, top_k,
+        similarity,
+        database_metadata,
+        query_metadata,
+        top_k,
         post_process=os.environ.get("POST_PROCESS") if use_sequence_post_processing else None,
     )
 

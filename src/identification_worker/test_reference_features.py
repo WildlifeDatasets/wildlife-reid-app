@@ -7,8 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 from utils.feature_snapshot import FeatureSnapshot, load_analysis_inputs, load_match_inputs
 
@@ -17,14 +17,21 @@ class ReferenceFeaturesTest(unittest.TestCase):
     def test_comparison_uses_observation_ids_and_separate_identity_groups(self):
         """Same-file observations remain distinct, and a query cannot match itself."""
         tree = ast.parse(Path(__file__).with_name("worker.py").read_text(encoding="utf-8"))
-        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                        and node.name == "compare_observations")
+        function = next(
+            node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "compare_observations"
+        )
         function.decorator_list = []
         namespace = {"pd": pd, "np": np, "Path": Path}
         exec(compile(ast.Module(body=[function], type_ignores=[]), "worker.py", "exec"), namespace)
         rows = [
-            {"observation_id": pk, "mediafile_id": 8, "review_version": f"version-{pk}", "class_id": label,
-             "label": str(label), "embedding": [vector, {}]}
+            {
+                "observation_id": pk,
+                "mediafile_id": 8,
+                "review_version": f"version-{pk}",
+                "class_id": label,
+                "label": str(label),
+                "embedding": [vector, {}],
+            }
             for pk, label, vector in ((1, 1, [1, 0]), (2, 1, [0, 1]), (3, 2, [1, 0]))
         ]
         with TemporaryDirectory() as directory:
@@ -53,8 +60,12 @@ class ReferenceFeaturesTest(unittest.TestCase):
     def test_analysis_uses_original_media_path_without_collapsing_observations(self):
         """Both boxes retain their own features and share the original review link."""
         rows = [
-            {"observation_id": pk, "image_path": f"crop-{pk}.png", "original_path": "same.jpg",
-             "embedding": [[pk, 0], {"descriptors": [[pk]]}]}
+            {
+                "observation_id": pk,
+                "image_path": f"crop-{pk}.png",
+                "original_path": "same.jpg",
+                "embedding": [[pk, 0], {"descriptors": [[pk]]}],
+            }
             for pk in (8, 9)
         ]
         with TemporaryDirectory() as directory:
@@ -71,10 +82,16 @@ class ReferenceFeaturesTest(unittest.TestCase):
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "predict")
         function.decorator_list = []
         namespace = {
-            "pd": pd, "json": json, "Path": Path, "load_match_inputs": load_match_inputs,
+            "pd": pd,
+            "json": json,
+            "Path": Path,
+            "load_match_inputs": load_match_inputs,
             "os": Mock(environ={"DATABASE_BATCH_SIZE": "10", "ENCODING_BATCH_SIZE": "10"}),
-            "logger": Mock(), "ProgressReporter": Mock(), "traceback": Mock(),
-            "predict_full": Mock(return_value=({"pred_class_ids": [[3]]}, {3: "Lynx"})), "predict_batch": Mock(),
+            "logger": Mock(),
+            "ProgressReporter": Mock(),
+            "traceback": Mock(),
+            "predict_full": Mock(return_value=({"pred_class_ids": [[3]]}, {3: "Lynx"})),
+            "predict_batch": Mock(),
         }
         exec(compile(ast.Module(body=[function], type_ignores=[]), "worker.py", "exec"), namespace)
         with TemporaryDirectory() as directory:
@@ -85,7 +102,9 @@ class ReferenceFeaturesTest(unittest.TestCase):
             (root / "references.jsonl").write_text("{}\n", encoding="utf-8")
             json_path = root / "query_metadata.json"
             json_path.write_text(json.dumps([metadata]), encoding="utf-8")
-            result = namespace["predict"](Mock(), str(json_path), 42, str(output), feature_config={"weights_sha256": ""})
+            result = namespace["predict"](
+                Mock(), str(json_path), 42, str(output), feature_config={"weights_sha256": ""}
+            )
             self.assertEqual(result["status"], "DONE")
             payload = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(payload["observation_ids"], [7])
