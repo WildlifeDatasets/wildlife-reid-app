@@ -130,6 +130,17 @@ class IndividualIdentityFilter(django_filters.FilterSet):
 
 
 class MediaFileFilter(django_filters.FilterSet):
+    mentioned_identity = django_filters.ModelChoiceFilter(
+        method="filter_mentioned_identity",
+        queryset=models.IndividualIdentity.objects.none(),
+        label="Mentioned identity",
+    )
+
+    def filter_mentioned_identity(self, queryset, name, value):
+        """Select media files whose notes mention this identity."""
+        mentions = models.MediaFileNoteMention.objects.filter(identity=value).values("mediafile_id")
+        return queryset.filter(pk__in=mentions)
+
     sequence_files_min = django_filters.NumberFilter(
         method="filter_sequence_size",
         label="Media files in sequence: minimum",
@@ -221,6 +232,7 @@ class MediaFileFilter(django_filters.FilterSet):
             | Q(observations__identity__name__icontains=value)
             | Q(original_filename__icontains=value)
             | Q(mediafile__icontains=value)
+            | Q(note__icontains=value)
         )
         queryset = queryset.annotate(
             search=Concat(
@@ -250,6 +262,7 @@ class MediaFileFilter(django_filters.FilterSet):
             | Q(observations__identity__name__iregex=db_regex)
             | Q(original_filename__iregex=db_regex)
             | Q(mediafile__iregex=db_regex)
+            | Q(note__iregex=db_regex)
         )
 
     def __init__(self, *args, **kwargs):
@@ -258,6 +271,10 @@ class MediaFileFilter(django_filters.FilterSet):
             raise ValueError("request must be provided to MediaFileFilter")
         caiduser = self.request.user.caiduser
         super().__init__(*args, **kwargs)
+        if caiduser.workgroup_id:
+            self.filters["mentioned_identity"].queryset = models.IndividualIdentity.objects.filter(
+                owner_workgroup_id=caiduser.workgroup_id
+            ).order_by("name", "id")
 
         from .model_extra import user_has_access_to_uploadedarchives_filter_params
 
@@ -278,6 +295,11 @@ class AnimalObservationFilter(django_filters.FilterSet):
     request = None
     taxon = django_filters.ModelChoiceFilter(queryset=Taxon.objects.all().order_by("name"))
     identity = django_filters.ModelChoiceFilter(queryset=models.IndividualIdentity.objects.none())
+    mentioned_identity = django_filters.ModelChoiceFilter(
+        method="filter_mentioned_identity",
+        queryset=models.IndividualIdentity.objects.none(),
+        label="Mentioned identity in media file note",
+    )
     uploadedarchive = django_filters.ModelChoiceFilter(
         field_name="mediafile__parent",
         queryset=UploadedArchive.objects.none(),
@@ -364,6 +386,8 @@ class AnimalObservationFilter(django_filters.FilterSet):
         self.filters["identity"].queryset = models.IndividualIdentity.objects.filter(
             owner_workgroup=caiduser.workgroup
         ).order_by("name", "id")
+        if caiduser.workgroup_id:
+            self.filters["mentioned_identity"].queryset = self.filters["identity"].queryset
         from .model_extra import user_has_access_to_uploadedarchives_filter_params
 
         self.filters["uploadedarchive"].queryset = UploadedArchive.objects.filter(
@@ -454,7 +478,13 @@ class AnimalObservationFilter(django_filters.FilterSet):
             | Q(identity__name__icontains=value)
             | Q(mediafile__original_filename__icontains=value)
             | Q(mediafile__locality__name__icontains=value)
+            | Q(mediafile__note__icontains=value)
         )
+
+    def filter_mentioned_identity(self, queryset, name, value):
+        """Select observations in files whose notes mention this identity."""
+        mentions = models.MediaFileNoteMention.objects.filter(identity=value).values("mediafile_id")
+        return queryset.filter(mediafile_id__in=mentions)
 
 
 class NotificationFilter(django_filters.FilterSet):

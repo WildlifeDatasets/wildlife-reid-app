@@ -1,0 +1,13 @@
+<div class="mt-3">
+  <div data-note-editor data-suggestions-url="{% url 'caidapp:note_identity_suggestions' %}">
+    <label class="form-label" for="append-mediafile-note">Text to append to media file notes</label>
+    <div class="note-mention-field note-mention-field--full">
+      <textarea class="form-control" id="append-mediafile-note" name="append_note" rows="2"></textarea>
+      {% include "caidapp/includes/note_suggestions.html" %}
+    </div>
+  </div>
+  <button class="btn btn-sm btn-outline-primary mt-2{% if observation_selection %} js-observation-requires-selection{% endif %}"
+          type="submit" name="btnAppendNote" data-action-scope="mediafiles" data-confirm-always="true">
+    Append to selected media files
+  </button>
+</div>

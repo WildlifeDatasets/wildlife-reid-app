@@ -115,6 +115,7 @@ from .services.identification_coverage import workgroup_coverage
 from .services.identity_review import input_version, model_version
 from .services.individual_summary import summarize_individuals
 from .services.media_bboxes import mediafile_bbox_unions
+from .services.note_mentions import append_to_selection
 from .services.workgroup_migration import migrate_user_to_workgroup
 from .tasks import (
     _iterate_over_locality_checks,
@@ -4145,6 +4146,7 @@ def _get_mediafiles_for_observation_export(request: HttpRequest) -> QuerySet:
     observation_only_filter_names = (
         "taxon",
         "identity",
+        "mentioned_identity",
         "orientation",
         "taxon_verified",
         "identity_is_representative",
@@ -4192,6 +4194,7 @@ def _get_mediafiles_for_observation_export(request: HttpRequest) -> QuerySet:
                 | Q(locality__name__icontains=search_value)
                 | Q(observations__taxon__name__icontains=search_value)
                 | Q(observations__identity__name__icontains=search_value)
+                | Q(note__icontains=search_value)
             )
 
     return (
@@ -4369,6 +4372,9 @@ def observations(request: HttpRequest) -> HttpResponse:
         if requested_selection_action and not selected_observation_ids:
             messages.warning(request, "Select at least one editable observation.")
             return redirect(request.get_full_path())
+
+        if "btnAppendNote" in request.POST:
+            return _append_mediafile_notes(request, selected_mediafile_ids)
 
         if requested_selection_action == "btnRedetectBboxes":
             from .views_bbox import prepare_redetection
@@ -4915,6 +4921,17 @@ def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Opti
         .values_list("id", flat=True)
     )
     return sorted(accessible_ids)
+
+
+def _append_mediafile_notes(request, selected_mediafile_ids):
+    if not selected_mediafile_ids:
+        messages.warning(request, "Select at least one editable media file.")
+    elif not request.POST.get("append_note", "").strip():
+        messages.warning(request, "Enter text to append.")
+    else:
+        count = append_to_selection(request.user.caiduser, selected_mediafile_ids, request.POST["append_note"])
+        messages.success(request, f"Updated notes on {count} media files.")
+    return redirect(request.get_full_path())
 
 
 def _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles: QuerySet) -> List[int]:
@@ -5590,6 +5607,9 @@ def sequences(
         sequence.has_multiple_localities = len(sequence.localities) > 1
     if show_overview_button:
         _annotate_verification_sequence_taxon_groups(ordered_sequences)
+    if request.method == "POST" and "btnAppendNote" in request.POST:
+        return _append_mediafile_notes(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
+
     if request.method == "POST" and "btnRedetectBboxes" in request.POST:
         from .views_bbox import prepare_redetection
 
@@ -5870,6 +5890,11 @@ def media_files_update(
 
     MediaFileFormSet = modelformset_factory(MediaFile, form=MediaFileSelectionForm, extra=0)
     logger.debug("Processing POST or GET request")
+    if request.method == "POST" and "btnAppendNote" in request.POST:
+        page_query = full_mediafiles.filter(pk__in=page_ids)
+        form = MediaFileFormSet(request.POST, queryset=page_query)
+        return _append_mediafile_notes(request, _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles))
+
     if request.method == "POST" and "btnCreateSequence" in request.POST:
         form_bulk_processing = MediaFileBulkForm(workgroup=request.user.caiduser.workgroup)
         page_query = full_mediafiles.filter(id__in=[object.id for object in page_with_mediafiles])
@@ -7589,6 +7614,7 @@ class MergeIdentitiesNoPreview(LoginRequiredMixin, View):
         return redirect(request.META.get("HTTP_REFERER", "/"))
 
 
+@transaction.atomic
 def merge_identities_helper(request, individual_from, individual_to):
     """Merge two individual identities."""
     if individual_to is None or individual_from is None:
@@ -7612,6 +7638,7 @@ def merge_identities_helper(request, individual_from, individual_to):
         setattr(individual_to, field, value)
     # Reassign observations and identification suggestions from individual_from to individual_to.
     AnimalObservation.objects.filter(identity=individual_from).update(identity=individual_to)
+    models.MediaFileNoteMention.objects.filter(identity=individual_from).update(identity=individual_to)
     models.MediafileIdentificationSuggestion.objects.filter(identity=individual_from).update(identity=individual_to)
     # Remove the redundant identity.
     individual_from.delete()

@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from . import models
 from .duplicate_metadata import comparable_metadata
+from .services.note_mentions import preserve_combined_mentions
 
 logger = logging.getLogger(__name__)
 MAX_FILES = 100
@@ -951,6 +952,8 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
         observation.save(update_fields=fields)
         models.MediafileIdentificationSuggestion.objects.filter(mediafile=kept).delete()
     if changed_fields:
+        if "note" in changed_fields:
+            preserve_combined_mentions(kept, removed)
         kept.save(update_fields=changed_fields)
     from .bbox_services import _invalidate_reid
 

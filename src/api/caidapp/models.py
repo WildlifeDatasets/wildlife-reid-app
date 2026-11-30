@@ -1701,6 +1701,12 @@ class MediaFile(models.Model):
             models.UniqueConstraint(fields=["parent", "addition_key"], name="unique_media_addition_key"),
         ]
 
+    def save(self, *args, **kwargs):
+        """Keep note mentions synchronized when the note changes."""
+        from .services.note_mentions import save_mediafile
+
+        return save_mediafile(self, super().save, args, kwargs)
+
     def __str__(self):
         return str(self.original_filename)
 
@@ -1980,6 +1986,19 @@ class MediaFile(models.Model):
         return self.preview.url if self.preview and self.preview.name else ""
 
 
+class MediaFileNoteMention(models.Model):
+    """A resolved code in a media file note, including former codes."""
+
+    mediafile = models.ForeignKey(MediaFile, on_delete=models.CASCADE, related_name="note_mentions")
+    code = models.CharField(max_length=255)
+    identity = models.ForeignKey(IndividualIdentity, on_delete=models.SET_NULL, null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["mediafile", "code"], name="unique_mediafile_note_code"),
+        ]
+
+
 class TaskRun(models.Model):
     """Durable application outcome, independent of transient Celery results."""
 
@@ -2001,6 +2020,19 @@ class TaskRun(models.Model):
     manifest_path = models.TextField(blank=True)
     model_snapshot = models.JSONField(default=dict)
     result = models.JSONField(default=dict)
+
+
+class NoteMentionReviewItem(models.Model):
+    """Snapshot used for one media file in a note mention review."""
+
+    run = models.ForeignKey(TaskRun, on_delete=models.CASCADE, related_name="note_review_items")
+    mediafile = models.ForeignKey(MediaFile, on_delete=models.CASCADE)
+    original = models.TextField()
+    proposed = models.TextField()
+    candidates = models.JSONField(default=list)
+    code_matches = models.JSONField(default=dict)
+    pending_codes = models.BooleanField(default=False)
+    reviewed = models.BooleanField(default=False)
 
 
 class ExportArtifact(models.Model):

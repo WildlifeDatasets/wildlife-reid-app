@@ -57,6 +57,18 @@ from .services.identity_review import input_version, model_version
 logger = logging.getLogger("app")
 
 
+@shared_task(name="caidapp.tasks.scan_note_mentions", queue="celery")
+def scan_note_mentions(run_id):
+    """Build a review preview for existing media file notes."""
+    from .services import note_mention_review
+
+    try:
+        note_mention_review.prepare(run_id)
+    except Exception:
+        note_mention_review.fail(run_id, "Could not scan media file notes.")
+        raise
+
+
 @shared_task(name="caidapp.tasks.prepare_duplicate_hashes", queue="celery")
 def prepare_duplicate_hashes(workgroup_id, task_id):
     """Claim one workgroup timer; hashing does not require an initialized identification model."""

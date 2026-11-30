@@ -29,6 +29,10 @@ def download_model_weights(request):
 def do_admin_stuff(request, process_name: str):
     """Do admin stuff."""
     logger.debug(f"{process_name=}")
+    if process_name == "review_note_mentions":
+        from .views_note_mentions import start_review
+
+        return start_review(request)
     if process_name == "clean_mediafiles_with_no_file_attached":
         return clean_mediafiles_with_no_file_attached_view(request)
     elif process_name == "refresh_area":

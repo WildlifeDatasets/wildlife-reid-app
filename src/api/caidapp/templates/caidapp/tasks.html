@@ -8,6 +8,12 @@
     <a class="btn btn-sm btn-outline-primary" href="{% url 'caidapp:pre_identify' %}">Compare observations</a>
   </div>
   {% endif %}
+  {% if request.user.is_staff and request.user.caiduser.workgroup_id %}
+  <form method="post" action="{% url 'caidapp:do_admin_stuff' 'review_note_mentions' %}" class="mb-3">
+    {% csrf_token %}
+    <button class="btn btn-sm btn-outline-primary" type="submit">Review identity mentions in notes</button>
+  </form>
+  {% endif %}
   <nav class="mb-3" aria-label="Task filters">
     <a class="btn btn-sm btn-outline-primary" href="?state=active">Active</a>
     <a class="btn btn-sm btn-outline-primary" href="?state=history">History</a>

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import embedding_runs, export_runs, identification_refresh, model_weight_runs, models, observation_comparisons
 from .observation_embeddings import reset_workgroup_embeddings
+from .services import note_mention_review
 from .services.identity_review import input_version
 
 STATUS_LABELS = {
@@ -49,6 +50,8 @@ def _runs_for(request):
     ) | Q(kind="export", requested_by=request.user.caiduser)
     if model_weight_runs.can_manage(request.user):
         scope |= Q(kind=model_weight_runs.KIND)
+    if request.user.is_staff and workgroup_id:
+        scope |= Q(kind=note_mention_review.KIND, requested_by=request.user.caiduser, workgroup_id=workgroup_id)
     return models.TaskRun.objects.filter(scope)
 
 
@@ -58,7 +61,7 @@ def _refresh(run):
         return model_weight_runs.refresh(run)
     if run.kind in observation_comparisons.COMPARISON_LABELS:
         return observation_comparisons.refresh(run)
-    if run.kind == identification_refresh.KIND:
+    if run.kind in (identification_refresh.KIND, note_mention_review.KIND):
         return run
     return export_runs.refresh_export(run) if run.kind == "export" else embedding_runs.refresh_run(run)
 
@@ -75,6 +78,11 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
         result_url=reverse("caidapp:task_result", kwargs={"run_uuid": run.uuid}),
     )
     result = payload.get("result") or {}
+    if run.kind == note_mention_review.KIND:
+        payload.update(
+            operation_label="Review identity mentions in notes", scope_label="Workgroup", result_summary=run.message
+        )
+        return payload
     if run.kind == model_weight_runs.KIND:
         payload.update(
             operation_label="Download model weights",
@@ -429,6 +437,23 @@ def task_detail(request, run_uuid):
         run, include_items=True, staff_links=request.user.is_staff, item_page=item_page,
         manifest_access=admin.site.has_permission(request),
     )
+    if run.kind == note_mention_review.KIND:
+        context = {"run": payload}
+        if run.status == "succeeded":
+            items = (
+                run.note_review_items.filter(
+                    reviewed=False,
+                    mediafile__in=models.MediaFile.objects.for_user(request.user.caiduser),
+                    mediafile__parent__owner__workgroup_id=run.workgroup_id,
+                )
+                .select_related("mediafile")
+                .order_by("pk")
+            )
+            context.update(
+                page_obj=Paginator(items, 25).get_page(request.GET.get("page")),
+                pending_code_count=items.filter(pending_codes=True).count(),
+            )
+        return render(request, "caidapp/note_mention_review.html", context)
     if run.kind in observation_comparisons.COMPARISON_LABELS:
         from .views import _identification_bbox, user_can_manage_identification
 

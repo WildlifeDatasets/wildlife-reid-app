@@ -5,6 +5,9 @@
 
 ## 2026-11
 
+* [added] Searchable identity mentions in media file notes, with suggestions above the cursor and clickable codes that show identity details on hover.
+* [added] Filter by mentioned identity and append a note to selected media files from Observations or Media files.
+* [added] Review suggested identity mentions in older notes from Tasks before applying them.
 * [fixed] No memory on embeddings caused by SAM3 and its mask candidates
 * [changed] Identification worker uses observation embeddings and ALIKED features stored in the central API database.
 * [changed] Identity suggestions are stored and reviewed per observation.

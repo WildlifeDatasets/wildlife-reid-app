@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block body %}
+<div class="pagetitle"><h1>Review identity mentions in notes</h1></div>
+<section class="section">
+  <p><a href="{% url 'caidapp:task_list' %}">Tasks</a></p>
+  {% if run.status != "succeeded" %}
+    <p id="note-review-status" role="status" data-status-url="{{ run.status_url }}">{{ run.message|default:run.status_label }}</p>
+  {% else %}
+  {% if pending_code_count %}
+    <form method="post" action="{% url 'caidapp:apply_note_review' run.uuid %}" class="mb-3">
+      {% csrf_token %}
+      <button class="btn btn-primary" type="submit" name="apply_exact" value="1">
+        Apply exact-code matches to {{ pending_code_count }} media file{{ pending_code_count|pluralize }}
+      </button>
+    </form>
+  {% endif %}
+  {% for item in page_obj %}
+    <article class="card mb-3"><div class="card-body pt-3">
+      <h2 class="h6"><a href="{% url 'caidapp:media_file_update' item.mediafile_id %}">{{ item.mediafile.original_filename }}</a></h2>
+      <div class="row">
+        <div class="col-md">
+          <h3 class="h6">Original note</h3>
+          <p style="white-space: pre-wrap">{{ item.original }}</p>
+        </div>
+        {% if item.proposed != item.original %}
+          <div class="col-md">
+            <h3 class="h6">Exact-code proposal</h3>
+            <p style="white-space: pre-wrap">{{ item.proposed }}</p>
+          </div>
+        {% endif %}
+      </div>
+      <form method="post" action="{% url 'caidapp:apply_note_review' run.uuid %}">
+        {% csrf_token %}
+        <input type="hidden" name="item" value="{{ item.pk }}">
+        {% for candidate in item.candidates %}
+          <label class="form-label" for="review-{{ item.pk }}-{{ forloop.counter0 }}">
+            Add a mention before “{{ candidate.text }}” (character {{ candidate.start|add:1 }})
+          </label>
+          <select class="form-select mb-2" name="candidate_{{ forloop.counter0 }}" id="review-{{ item.pk }}-{{ forloop.counter0 }}">
+            <option value="">Leave as written</option>
+            {% for option in candidate.options %}<option value="{{ option.id }}">{{ option.token }} · {{ option.name }}</option>{% endfor %}
+          </select>
+        {% endfor %}
+        <button class="btn btn-sm btn-outline-primary" type="submit">Save review</button>
+      </form>
+    </div></article>
+  {% empty %}
+    <p>No notes remain to review.</p>
+  {% endfor %}
+  {% if page_obj.has_other_pages %}
+    <nav aria-label="Review pages">
+      {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+      <span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+    </nav>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block script %}
+{% if not run.is_terminal %}
+<script>
+  (() => {
+    const status = document.getElementById("note-review-status");
+    async function refresh() {
+      try {
+        const response = await fetch(status.dataset.statusUrl, {headers: {Accept: "application/json"}});
+        if (response.ok && !response.redirected) {
+          const run = await response.json();
+          if (run.is_terminal) {
+            window.location.reload();
+            return;
+          }
+          status.textContent = run.message || run.status_label;
+        }
+      } catch (error) {
+        status.textContent = "Could not refresh the task. Retrying…";
+      }
+      window.setTimeout(refresh, 3000);
+    }
+    window.setTimeout(refresh, 3000);
+  })();
+</script>
+{% endif %}
+{% endblock %}

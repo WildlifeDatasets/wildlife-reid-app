@@ -24,6 +24,15 @@
                     Impersonate User</a>
             </li>
         {% endif %}
+        <li>
+            <form method="post" action="{% url 'caidapp:do_admin_stuff' 'review_note_mentions' %}">
+                {% csrf_token %}
+                <button class="dropdown-item d-flex align-items-center" type="submit">
+                    <i class="bi bi-at"></i>
+                    Review identity mentions in notes
+                </button>
+            </form>
+        </li>
         {% if request.session.impersonate_user_id %}
             <li>
                 <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:stop_impersonation' %}" title="Return to {{ request.impersonation_return_label }}">

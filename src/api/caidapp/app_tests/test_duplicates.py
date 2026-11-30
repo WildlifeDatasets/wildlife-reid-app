@@ -152,6 +152,16 @@ class DuplicateReviewTest(TestCase):
                     self.apply_edits(proposal, a, {"take": {"identities": b.pk}})
                 self.assertTrue(models.MediaFile.objects.filter(pk=b.pk).exists())
 
+    def test_combined_note_retains_link_to_renamed_identity(self):
+        """Preserve an indexed note mention when its source duplicate is removed."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.user.workgroup, code="B567")
+        kept, source = self.media(note="Original"), self.media(note="Collected with B567")
+        identity.code = "B568"
+        identity.save(update_fields=["code"])
+        self.apply_edits(self.proposal([kept, source]), kept, {"note": "Original\nCollected with @B567"})
+        self.assertEqual(kept.note_mentions.get().identity_id, identity.pk)
+        self.assertFalse(models.MediaFile.objects.filter(pk=source.pk).exists())
+
     def test_placeholder_is_not_a_transfer_target(self):
         """Do not assign labels to a no-detection placeholder through quick replacement."""
         a, b = self.media(), self.media()

@@ -1,0 +1,61 @@
+.note-mention-field {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.note-mention-field > textarea {
+    display: block;
+    max-width: 100%;
+}
+
+.note-mention-field--full {
+    width: 100%;
+}
+
+.note-mention-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.note-mention-field > textarea.note-mention-source {
+    color: transparent;
+    caret-color: var(--bs-body-color, #212529);
+}
+
+.note-mention-overlay a,
+.note-mention-overlay .note-mention-unresolved {
+    pointer-events: auto;
+    text-shadow: .3px 0 currentColor, -.3px 0 currentColor;
+}
+
+.note-mention-overlay a {
+    color: var(--bs-link-color, #0d6efd);
+    cursor: pointer;
+}
+
+.note-mention-unresolved {
+    color: var(--bs-danger-text-emphasis, #b02a37);
+    text-decoration: underline dotted;
+}
+
+.note-mention-suggestions {
+    position: absolute;
+    z-index: 10;
+    width: max-content;
+    max-width: 100%;
+    max-height: 12rem;
+    overflow-y: auto;
+    background: var(--bs-body-bg, #fff);
+    box-shadow: var(--bs-box-shadow-sm, 0 .125rem .25rem rgba(0, 0, 0, .15));
+    transform: translateY(-100%);
+}
+
+.note-mention-overlay[hidden],
+.note-mention-suggestions[hidden] {
+    display: none;
+}

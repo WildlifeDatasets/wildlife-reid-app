@@ -11,6 +11,7 @@ from . import (
     views_general,
     views_locality,
     views_mediafile,
+    views_note_mentions,
     views_uploads,
 )
 
@@ -51,6 +52,8 @@ urlpatterns = [
         "embedding-runs/workgroup/", views_embedding_runs.manage_workgroup_embeddings, name="manage_workgroup_embeddings"
     ),
     path("tasks/", views_embedding_runs.task_list, name="task_list"),
+    path("tasks/<uuid:run_uuid>/apply-note-review/", views_note_mentions.apply_review, name="apply_note_review"),
+    path("media_files/note-identity-suggestions/", views_note_mentions.suggestions, name="note_identity_suggestions"),
     path("tasks/model-weights/", views_admin.download_model_weights, name="download_model_weights"),
     path("tasks/compare-observations/", views_embedding_runs.start_observation_comparison, name="start_observation_comparison"),
     path("tasks/<uuid:run_uuid>/group-pair/", views_embedding_runs.group_observation_pair, name="group_observation_pair"),

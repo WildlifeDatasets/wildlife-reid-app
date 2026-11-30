@@ -2,10 +2,13 @@
 {% load custom_filters %}
 {% load crispy_forms_tags %}
 {% load static %}
+{% load note_mentions %}
 {# add style #}
 {% block head %}
     <script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
     <script src="{% static 'caidapp/js/saved-identity-review.js' %}" defer></script>
+    <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
+    <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
     {{ form.media }}
     <link href="{% static 'admin/css/vendor/select2/select2.min.css' %}" rel="stylesheet">
     <link href="{% static 'admin/css/autocomplete.css' %}" rel="stylesheet">
@@ -466,6 +469,14 @@ Observation ID: {{ obs_form.instance.id }}
                                                                 <i class="bi bi-geo-alt"></i>
                                                                 Remove explicit location
                                                             </button>
+                                                        </div>
+                                                    </div>
+                                                {% elif field.name == "note" %}
+                                                    <div data-note-editor data-suggestions-url="{% url 'caidapp:note_identity_suggestions' %}" data-mediafile="{{ mediafile.pk }}" data-note-links="{% note_mention_data mediafile %}">
+                                                        <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
+                                                        <div class="note-mention-field">
+                                                            {{ field }}
+                                                            {% include "caidapp/includes/note_suggestions.html" %}
                                                         </div>
                                                     </div>
                                                 {% else %}
