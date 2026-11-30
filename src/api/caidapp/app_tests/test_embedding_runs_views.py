@@ -1,10 +1,12 @@
 """Exercise embedding task scope, permissions and model-change integration."""
 
 import uuid
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from caidapp import models
+from django.conf import settings
 from django.contrib.messages import get_messages
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -81,7 +83,7 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertIn("status_url", response.json())
 
     def test_failed_run_can_be_retried_from_its_detail_with_csrf(self):
-        """The result page supplies a CSRF token and explicit remaining observation IDs."""
+        """The result page retries unfinished observations without posting row IDs."""
         response = self.start()
         run = models.TaskRun.objects.get(uuid=response.json()["uuid"])
         run.status = "failed"
@@ -94,16 +96,61 @@ class EmbeddingRunViewsTests(TestCase):
         payload = client.get(reverse("caidapp:task_status", kwargs={"run_uuid": run.uuid})).json()
         self.assertEqual(payload["retry_ids"], [self.first.pk])
         retry = client.post(
-            self.start_url,
+            reverse("caidapp:retry_embedding_run", args=[run.uuid]),
             {
-                "scope": "observations",
-                "observation_ids": payload["retry_ids"],
                 "request_key": str(uuid.uuid4()),
                 "csrfmiddlewaretoken": client.cookies["csrftoken"].value,
             },
         )
-        self.assertEqual(retry.status_code, 202)
-        self.assertNotEqual(retry.json()["uuid"], str(run.uuid))
+        restarted = models.TaskRun.objects.exclude(pk=run.pk).get()
+        self.assertRedirects(retry, reverse("caidapp:task_detail", args=[restarted.uuid]), fetch_redirect_response=False)
+        self.assertEqual(list(restarted.items.values_list("observation_id_snapshot", flat=True)), [self.first.pk])
+
+    def test_large_result_pages_and_summary(self):
+        run = models.TaskRun.objects.create(workgroup=self.workgroup, status="succeeded")
+        models.EmbeddingRunItem.objects.bulk_create([
+            models.EmbeddingRunItem(run=run, observation_id_snapshot=i, mediafile_id_snapshot=self.mediafile.pk)
+            for i in range(1, 1003)
+        ])
+        url = reverse("caidapp:task_status", args=[run.uuid])
+        self.assertEqual(len(self.client.get(url).json()["items"]), 1000)
+        second = self.client.get(url, {"page": 2}).json()
+        self.assertEqual([item["observation_id"] for item in second["items"]], [1001, 1002])
+        self.assertEqual(second["counts"], {"pending": 1002})
+        self.assertEqual(second["pagination"]["pages"], 2)
+        self.assertEqual(self.client.get(url, {"summary": 1}).json()["items"], [])
+        detail = self.client.get(reverse("caidapp:task_detail", args=[run.uuid]), {"page": 2})
+        self.assertContains(detail, "Page 2 of 2")
+        self.assertContains(detail, "?page=2")
+
+    def test_manifest_download_requires_django_admin_access_and_a_visible_run(self):
+        path = Path(settings.MEDIA_ROOT) / "observation_embeddings" / str(uuid.uuid4()) / "input.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'{"observations":[]}')
+        run = models.TaskRun.objects.create(workgroup=self.workgroup, manifest_path=str(path), status="succeeded")
+        url = reverse("caidapp:task_manifest", args=[run.uuid])
+        detail_url = reverse("caidapp:task_detail", args=[run.uuid])
+        status_url = reverse("caidapp:task_status", args=[run.uuid])
+        self.member.workgroup_admin = True
+        self.member.save(update_fields=["workgroup_admin"])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertNotContains(self.client.get(detail_url), url)
+        self.assertNotIn("manifest_url", self.client.get(status_url).json()["diagnostics"])
+        self.member.workgroup_admin = False
+        self.member.save(update_fields=["workgroup_admin"])
+        self.member.user.is_staff = True
+        self.member.user.save(update_fields=["is_staff"])
+        self.assertContains(self.client.get(detail_url), url)
+        self.assertEqual(self.client.get(status_url).json()["diagnostics"]["manifest_url"], url)
+        download = self.client.get(url)
+        self.assertEqual(b"".join(download.streaming_content), path.read_bytes())
+        self.assertIn("attachment", download["Content-Disposition"])
+        self.client.force_login(CaidUserFactory(user__is_staff=True).user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.member.user)
+        run.manifest_path = str(path.parent.parent / "input.json")
+        run.save(update_fields=["manifest_path"])
+        self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_old_failure_displays_celery_evidence_without_exposing_private_paths(self):
         run = models.TaskRun.objects.create(workgroup=self.workgroup, status="failed", compute_task_id="compute-job")

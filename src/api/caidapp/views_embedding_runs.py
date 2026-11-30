@@ -2,7 +2,7 @@
 
 import uuid
 
-from django.contrib import messages
+from django.contrib import admin, messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
@@ -63,9 +63,9 @@ def _refresh(run):
     return export_runs.refresh_export(run) if run.kind == "export" else embedding_runs.refresh_run(run)
 
 
-def _payload(run, include_items=False, *, staff_links=False):
+def _payload(run, include_items=False, *, staff_links=False, item_page=None, manifest_access=False):
     """Add presentation labels and local URLs to the service's public payload."""
-    payload = embedding_runs.serialize_run(run, include_items=include_items)
+    payload = embedding_runs.serialize_run(run, item_page if item_page is not None else ())
     payload.update(
         status_label=STATUS_LABELS.get(run.status, run.status),
         is_terminal=run.status in TERMINAL_STATUSES,
@@ -103,13 +103,17 @@ def _payload(run, include_items=False, *, staff_links=False):
                 detail_url = _refresh_step_url(key, entry["record_id"], run.workgroup_id)
             status = entry["status"]
             message = entry.get("message", "")
-            if include_items and key == "features" and status == "failed" and entry.get("record_id"):
+            if include_items and key == "features" and status in {"running", "failed"} and entry.get("record_id"):
                 child = models.TaskRun.objects.filter(
                     pk=entry["record_id"], workgroup_id=run.workgroup_id, kind="embedding",
                 ).first()
-                if child:
+                if child and status == "failed":
                     failure = embedding_runs.run_diagnostics(child)["failure"]
                     message = f"{failure['stage_label']} failed. {failure['reason']}" if failure else child.message
+                elif child and child.status == "attention":
+                    status = "attention"
+                    message = child.message
+                    payload.update(status=status, status_label=STATUS_LABELS[status], message=message)
             steps.append({
                 "key": key, "label": label, "status_label": STATUS_LABELS.get(status, status.capitalize()),
                 "message": message, "detail_url": detail_url,
@@ -167,7 +171,20 @@ def _payload(run, include_items=False, *, staff_links=False):
         payload["result_summary"] = run.message
     if include_items and run.kind == "embedding":
         payload["diagnostics"] = embedding_runs.run_diagnostics(run)
-    payload["scope_label"] = f"{run.items.count()} observations"
+        if run.manifest_path and (manifest_access or run.status == "attention"):
+            try:
+                path = embedding_runs.embedding_manifest_path(run)
+                payload["diagnostics"]["output_available"] = path.with_name("output.json").is_file()
+                if manifest_access and path.is_file():
+                    payload["diagnostics"]["manifest_url"] = reverse("caidapp:task_manifest", args=[run.uuid])
+            except (ValueError, OSError):
+                pass
+    payload["scope_label"] = f"{sum(payload['counts'].values())} observations"
+    if item_page is not None:
+        payload["pagination"] = {
+            "page": item_page.number, "pages": item_page.paginator.num_pages,
+            "first": item_page.start_index(), "last": item_page.end_index(),
+        }
     for item in payload.get("items", []):
         item["status_label"] = ITEM_LABELS.get(item.get("status"), item.get("status", ""))
         item.setdefault("mediafile_label", f"Media file #{item.get('mediafile_id', '')}")
@@ -186,10 +203,25 @@ def _payload(run, include_items=False, *, staff_links=False):
                 is_no_detection_placeholder=False,
             ).values_list("pk", flat=True)
         )
-        if run.status in TERMINAL_STATUSES | {"attention"}
+        if retry_ids and run.status in TERMINAL_STATUSES
         else []
     )
+    if run.kind == "embedding" and run.status in TERMINAL_STATUSES:
+        payload["retry_available"] = _retry_observations(run).exists()
     return payload
+
+
+def _retry_observations(run):
+    return models.AnimalObservation.objects.filter(
+        pk__in=run.items.exclude(status__in={"computed", "cached"}).values("observation_id_snapshot"),
+        mediafile__parent__owner__workgroup_id=run.workgroup_id,
+        mediafile__media_type="image",
+        is_no_detection_placeholder=False,
+    )
+
+
+def _embedding_page(run, request):
+    return Paginator(run.items.order_by("pk"), 1000).get_page(request.GET.get("page"))
 
 
 def _refresh_step_url(step, record_id, workgroup_id):
@@ -392,7 +424,11 @@ def _identification_task_payload(kind, run):
 def task_detail(request, run_uuid):
     """Render the durable result, independently of the browser that started it."""
     run = _refresh(get_object_or_404(_runs_for(request), uuid=run_uuid))
-    payload = _payload(run, include_items=True, staff_links=request.user.is_staff)
+    item_page = _embedding_page(run, request) if run.kind == "embedding" else None
+    payload = _payload(
+        run, include_items=True, staff_links=request.user.is_staff, item_page=item_page,
+        manifest_access=admin.site.has_permission(request),
+    )
     if run.kind in observation_comparisons.COMPARISON_LABELS:
         from .views import _identification_bbox, user_can_manage_identification
 
@@ -426,7 +462,8 @@ def task_detail(request, run_uuid):
     return render(
         request,
         "caidapp/task_detail.html",
-        {"run": payload, "status_url": payload["status_url"], "result_url": payload["result_url"]},
+        {"run": payload, "status_url": payload["status_url"], "result_url": payload["result_url"],
+         "item_page": item_page, "retry_key": uuid.uuid4()},
     )
 
 
@@ -435,7 +472,47 @@ def task_detail(request, run_uuid):
 def task_status(request, run_uuid):
     """Expose state and item outcomes only through authorized public run UUIDs."""
     run = _refresh(get_object_or_404(_runs_for(request), uuid=run_uuid))
-    return JsonResponse(_payload(run, include_items=True, staff_links=request.user.is_staff))
+    item_page = _embedding_page(run, request) if run.kind == "embedding" and request.GET.get("summary") != "1" else None
+    return JsonResponse(_payload(
+        run, include_items=True, staff_links=request.user.is_staff, item_page=item_page,
+        manifest_access=admin.site.has_permission(request),
+    ))
+
+
+@login_required
+@require_GET
+def task_manifest(request, run_uuid):
+    """Allow Django admins to download worker inputs for visible runs."""
+    run = get_object_or_404(_runs_for(request), uuid=run_uuid, kind="embedding")
+    if not admin.site.has_permission(request):
+        return HttpResponseForbidden()
+    try:
+        response = FileResponse(
+            embedding_runs.embedding_manifest_path(run).open("rb"),
+            as_attachment=True, filename="input.json", content_type="application/json",
+        )
+    except (ValueError, OSError) as exc:
+        raise Http404("The input manifest is unavailable.") from exc
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@login_required
+@require_POST
+def retry_embedding_run(request, run_uuid):
+    """Retry unfinished observations across the original run using a compact POST."""
+    run = get_object_or_404(_runs_for(request), uuid=run_uuid, kind="embedding", status__in=TERMINAL_STATUSES)
+    user = request.user.caiduser
+    try:
+        key = str(uuid.UUID(request.POST.get("request_key", "")))
+        observations = _retry_observations(run).filter(mediafile__in=models.MediaFile.objects.for_user(user))
+        retry = embedding_runs.create_embedding_run(
+            run.workgroup_id, observation_ids=observations.values_list("pk", flat=True), requested_by=user, request_key=key,
+        )
+    except (ValueError, ValidationError):
+        messages.warning(request, "Could not retry this task. Check that its unfinished observations are still available.")
+        return redirect("caidapp:task_detail", run_uuid=run.uuid)
+    return redirect("caidapp:task_detail", run_uuid=retry.uuid)
 
 
 def _comparison_margin(row):

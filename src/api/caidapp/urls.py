@@ -44,6 +44,8 @@ urlpatterns = [
     path("duplicate-scans/<uuid:scan_uuid>/matches/", views_duplicates.scan_matches, name="duplicate_scan_matches"),
     path("duplicate-matches/<uuid:proposal_uuid>/review/", views_duplicates.review, name="duplicate_review"),
     path("tasks/<uuid:run_uuid>/download/", views_embedding_runs.task_download, name="task_download"),
+    path("tasks/<uuid:run_uuid>/manifest/", views_embedding_runs.task_manifest, name="task_manifest"),
+    path("tasks/<uuid:run_uuid>/retry-embeddings/", views_embedding_runs.retry_embedding_run, name="retry_embedding_run"),
     path("embedding-runs/", views_embedding_runs.embedding_run_start, name="embedding_run_start"),
     path(
         "embedding-runs/workgroup/", views_embedding_runs.manage_workgroup_embeddings, name="manage_workgroup_embeddings"

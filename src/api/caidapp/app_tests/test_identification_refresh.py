@@ -100,6 +100,17 @@ class IdentificationRefreshTest(TestCase):
         self.assertEqual(prepare_scheduled_embeddings(self.group.pk, timer)["status"], "superseded")
         self.assertEqual(models.TaskRun.objects.filter(workgroup=self.group, kind=refresh.KIND).count(), 2)
 
+    def test_refresh_detail_shows_when_feature_execution_cannot_be_confirmed(self):
+        run = refresh.request_refresh(self.group.pk, self.member)
+        refresh.advance(run.pk)
+        models.TaskRun.objects.filter(kind="embedding", workgroup=self.group).update(
+            status="attention", message="Celery has no confirmed execution result.",
+        )
+        response = self.client.get(reverse("caidapp:task_status", args=[run.uuid])).json()
+        self.assertEqual(response["status"], "attention")
+        self.assertFalse(response["is_terminal"])
+        self.assertEqual(response["steps"][0]["status_label"], "Status could not be confirmed")
+
     def test_refresh_runs_each_analysis_and_records_partial_completion(self):
         run = refresh.request_refresh(self.group.pk, self.member)
         records = [Mock(pk=pk) for pk in range(1, 7)]

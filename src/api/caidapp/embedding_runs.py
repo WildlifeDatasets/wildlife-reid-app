@@ -12,6 +12,7 @@ from celery.result import AsyncResult
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Count
 from django.utils import timezone
 
 from .models import AnimalObservation, EmbeddingRunItem, TaskRun, WorkGroup
@@ -78,6 +79,8 @@ def fail_run(run_id, message, *, diagnostic=None, status="failed"):
             return
         run.items.filter(status="pending").update(status=status, message=message)
         result = dict(Counter(run.items.values_list("status", flat=True)))
+        if run.result.get("last_execution"):
+            result["last_execution"] = run.result["last_execution"]
         if diagnostic:
             result["failure"] = diagnostic
         TaskRun.objects.filter(pk=run_id).update(
@@ -226,10 +229,26 @@ def refresh_run(run):
                 status=run.status, message=run.message
             )
         elif run.compute_task_id and state in {"STARTED", "PROGRESS"}:
-            TaskRun.objects.filter(pk=run.pk, status__in=["queued", "attention"]).update(status="running")
+            now = timezone.now()
+            seen = run.result.get("last_execution")
+            if (
+                run.status != "running" or not seen
+                or now - timezone.datetime.fromisoformat(seen["at"]) >= timedelta(minutes=1)
+            ):
+                progress = task.info if state == "PROGRESS" else None
+                evidence = {"at": now.isoformat(), "state": state}
+                if isinstance(progress, dict):
+                    evidence.update({key: progress.get(key) for key in ("label", "completed", "total")})
+                TaskRun.objects.filter(pk=run.pk).exclude(status__in=TERMINAL).update(
+                    status="running", message="Computing image features.",
+                    result={**run.result, "last_execution": evidence}, updated_at=now,
+                )
         elif timezone.now() - run.updated_at > timedelta(hours=2):
             TaskRun.objects.filter(pk=run.pk).exclude(status__in=TERMINAL).update(
-                status="attention", message="Execution status cannot be confirmed. Administrator review is needed."
+                status="attention", message=(
+                    f"{TASK_STAGES['compute' if run.compute_task_id else 'prepare']}: Celery has no confirmed execution "
+                    "result. Check the task IDs and manifest before restarting."
+                )
             )
     except Exception:
         # A temporary result-backend outage must not overwrite durable state.
@@ -254,10 +273,18 @@ def run_diagnostics(run):
                     break
             except Exception:
                 break
-    return {"task_ids": ids, "failure": failure}
+    states = {}
+    if run.status == "attention":
+        for stage, task_id in ids.items():
+            if task_id:
+                try:
+                    states[stage] = AsyncResult(task_id).state
+                except Exception:
+                    states[stage] = "Unavailable"
+    return {"task_ids": ids, "task_states": states, "failure": failure, "last_execution": run.result.get("last_execution")}
 
 
-def serialize_run(run, include_items=False):
+def serialize_run(run, items=()):
     """Expose safe status data, excluding filesystem paths and model checkpoints."""
     data = {
         "uuid": str(run.uuid),
@@ -270,34 +297,41 @@ def serialize_run(run, include_items=False):
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "result": run.result,
         "model_id": run.model_snapshot.get("model_id", run.model_snapshot.get("id")),
-        "counts": dict(Counter(run.items.values_list("status", flat=True))),
+        "counts": dict(
+            run.items.order_by("status").values("status").annotate(total=Count("pk")).values_list("status", "total")
+        ),
     }
-    if include_items:
-        data["items"] = [
-            {
-                "observation_id": item.observation_id_snapshot,
-                "mediafile_id": item.mediafile_id_snapshot,
-                "status": item.status,
-                "message": item.message,
-            }
-            for item in run.items.order_by("pk")
-        ]
+    data["items"] = [
+        {
+            "observation_id": item.observation_id_snapshot,
+            "mediafile_id": item.mediafile_id_snapshot,
+            "status": item.status,
+            "message": item.message,
+        }
+        for item in items
+    ]
     return data
+
+
+def embedding_manifest_path(run):
+    """Resolve only a manifest created in the dedicated embeddings directory."""
+    path = Path(run.manifest_path)
+    directory = path.parent
+    root = (Path(settings.MEDIA_ROOT) / "observation_embeddings").resolve()
+    uuid.UUID(directory.name)
+    if path.name != "input.json" or directory.is_symlink() or path.is_symlink() or directory.resolve().parent != root:
+        raise ValueError("Invalid embedding manifest path.")
+    return path
 
 
 def cleanup_embedding_runs():
     """Remove only old terminal manifests inside their dedicated UUID directory."""
-    root = (Path(settings.MEDIA_ROOT) / "observation_embeddings").resolve()
     removed = 0
     for run in TaskRun.objects.filter(
         kind="embedding", status__in=TERMINAL, finished_at__lt=timezone.now() - timedelta(days=7)
     ).exclude(manifest_path=""):
-        path = Path(run.manifest_path)
-        directory = path.parent
         try:
-            uuid.UUID(directory.name)
-            if path.name != "input.json" or directory.is_symlink() or directory.resolve().parent != root:
-                continue
+            directory = embedding_manifest_path(run).parent
             if directory.exists():
                 shutil.rmtree(directory)
             TaskRun.objects.filter(pk=run.pk).update(manifest_path="")

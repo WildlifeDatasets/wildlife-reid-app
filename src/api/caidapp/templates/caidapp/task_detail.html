@@ -3,7 +3,8 @@
 {% block head %}<script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>{% endblock %}
 {% block body %}
 <div class="pagetitle"><h1>{{ run.operation_label }}</h1><a href="{% url 'caidapp:task_list' %}">All tasks</a></div>
-<section class="section" id="task-detail" data-status-url="{{ status_url }}" data-terminal="{{ run.is_terminal|yesno:'true,false' }}">
+<section class="section" id="task-detail" data-status-url="{{ status_url }}" data-terminal="{{ run.is_terminal|yesno:'true,false' }}" data-page="{{ item_page.number }}">
+  {{ run.counts|json_script:"task-item-counts" }}
   {% csrf_token %}
   <p class="small text-body-secondary">Task {{ run.uuid }} · {{ run.created_at }}</p>
   {% if run.model_id %}<p class="small text-body-secondary">{{ run.trigger|capfirst }} · Model #{{ run.model_id }}{% if run.result.profile_uuid %} · Embedding profile {{ run.result.profile_uuid }}{% endif %}</p>{% endif %}
@@ -15,7 +16,7 @@
     <p id="task-result-summary">{{ run.result_summary }}</p>
   </div></div>
   {% if run.diagnostics %}
-  <details class="mb-3"{% if run.diagnostics.failure %} open{% endif %}>
+  <details class="mb-3"{% if run.diagnostics.failure or run.status == 'attention' %} open{% endif %}>
     <summary>Task diagnostics</summary>
     <p id="diagnostic-failure" class="mb-2">
       {% with failure=run.diagnostics.failure %}
@@ -26,10 +27,14 @@
       {% endwith %}
     </p>
     <dl class="mb-0">
-      <dt>Preparation task ID</dt><dd><code data-task-id="prepare">{{ run.diagnostics.task_ids.prepare|default:"—" }}</code></dd>
-      <dt>Computation task ID</dt><dd><code data-task-id="compute">{{ run.diagnostics.task_ids.compute|default:"—" }}</code></dd>
-      <dt>Storage task ID</dt><dd><code data-task-id="store">{{ run.diagnostics.task_ids.store|default:"—" }}</code></dd>
+      <dt>Preparation task ID</dt><dd><code data-task-id="prepare">{{ run.diagnostics.task_ids.prepare|default:"—" }}</code> <span data-task-state="prepare">{{ run.diagnostics.task_states.prepare }}</span></dd>
+      <dt>Computation task ID</dt><dd><code data-task-id="compute">{{ run.diagnostics.task_ids.compute|default:"—" }}</code> <span data-task-state="compute">{{ run.diagnostics.task_states.compute }}</span></dd>
+      <dt>Storage task ID</dt><dd><code data-task-id="store">{{ run.diagnostics.task_ids.store|default:"—" }}</code> <span data-task-state="store">{{ run.diagnostics.task_states.store }}</span></dd>
     </dl>
+    <p id="diagnostic-last-execution" class="mb-2">{% with seen=run.diagnostics.last_execution %}{% if seen %}Last observed at {{ seen.at }} · {{ seen.label|default:seen.state }}{% if seen.total %} ({{ seen.completed }}/{{ seen.total }}){% endif %}{% endif %}{% endwith %}</p>
+    <p id="diagnostic-output" class="mb-2">{% if run.diagnostics.output_available %}Worker output file found.{% elif run.diagnostics.output_available is False %}Worker output file not found.{% endif %}</p>
+    <a id="diagnostic-manifest" class="btn btn-sm btn-outline-secondary"
+       {% if run.diagnostics.manifest_url %}href="{{ run.diagnostics.manifest_url }}"{% else %}hidden{% endif %}>Download input.json</a>
   </details>
   {% endif %}
   {% if run.steps %}
@@ -59,10 +64,29 @@
   <div class="table-responsive"><table class="table"><thead><tr><th>Observation</th><th>Media file</th><th>Result</th><th>Details</th></tr></thead>
     <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% empty %}<tr><td colspan="4">Preparing task inputs.</td></tr>{% endfor %}</tbody>
   </table></div>
-  <div id="embedding-start-message" class="alert alert-info" role="status" hidden></div>
-  <button id="embedding-retry" type="button" class="btn btn-sm btn-outline-primary" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-target-ids="{{ run.retry_ids|join:',' }}"{% if not run.retry_ids %} hidden{% endif %}>Generate missing embeddings again</button>
+  {% if item_page.paginator.num_pages > 1 %}
+  <nav class="d-flex align-items-center flex-wrap gap-2 mb-3" aria-label="Observation result pages">
+    {% if item_page.has_previous %}
+      <a class="btn btn-sm btn-outline-secondary" href="?page=1">First</a>
+      <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.previous_page_number }}">Previous</a>
+    {% endif %}
+    <span>Page {{ item_page.number }} of {{ item_page.paginator.num_pages }} · {{ item_page.start_index }}–{{ item_page.end_index }} of {{ item_page.paginator.count }} observations</span>
+    {% if item_page.has_next %}
+      <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.next_page_number }}">Next</a>
+      <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.paginator.num_pages }}">Last</a>
+    {% endif %}
+  </nav>
   {% endif %}
-  <a href="{{ result_url }}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
+  {% if item_page %}
+  <form id="embedding-retry" method="post" action="{% url 'caidapp:retry_embedding_run' run.uuid %}"
+        class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="request_key" value="{{ retry_key }}">
+    <button type="submit" class="btn btn-sm btn-outline-primary">Retry unfinished observations in this run</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  <a href="{{ result_url }}{% if item_page %}?page={{ item_page.number }}{% endif %}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
 </section>
 {% endblock %}
 {% block script %}
@@ -71,9 +95,16 @@
   const detail = document.getElementById("task-detail");
   const warning = document.getElementById("task-refresh-message");
   if (detail.dataset.terminal === "true") return;
+  const pageUrl = new URL(detail.dataset.statusUrl, window.location.href);
+  if (detail.dataset.page) pageUrl.searchParams.set("page", detail.dataset.page);
+  const summaryUrl = new URL(pageUrl);
+  if (detail.dataset.page) summaryUrl.searchParams.set("summary", "1");
+  const options = {headers: {Accept: "application/json"}, credentials: "same-origin"};
+  let itemCounts = document.getElementById("task-item-counts").textContent;
+  itemCounts = JSON.stringify(JSON.parse(itemCounts));
   async function refresh() {
     try {
-      const response = await fetch(detail.dataset.statusUrl, {headers: {Accept: "application/json"}, credentials: "same-origin"});
+      const response = await fetch(summaryUrl, options);
       if (!response.ok || response.redirected) throw new Error("Refresh failed");
       const data = await response.json();
       document.getElementById("task-status").textContent = data.status_label;
@@ -83,7 +114,19 @@
       if (diagnostic && data.diagnostics) {
         for (const [stage, taskId] of Object.entries(data.diagnostics.task_ids)) {
           detail.querySelector('[data-task-id="' + stage + '"]').textContent = taskId || "—";
+          detail.querySelector('[data-task-state="' + stage + '"]').textContent = data.diagnostics.task_states[stage] || "";
         }
+        const seen = data.diagnostics.last_execution;
+        document.getElementById("diagnostic-last-execution").textContent = seen
+          ? "Last observed at " + seen.at + " · " + (seen.label || seen.state) + (seen.total ? " (" + seen.completed + "/" + seen.total + ")" : "")
+          : "";
+        const available = data.diagnostics.output_available;
+        document.getElementById("diagnostic-output").textContent =
+          available === undefined ? "" : (available ? "Worker output file found." : "Worker output file not found.");
+        const manifest = document.getElementById("diagnostic-manifest");
+        manifest.hidden = !data.diagnostics.manifest_url;
+        if (data.diagnostics.manifest_url) manifest.href = data.diagnostics.manifest_url;
+        if (data.status === "attention") diagnostic.closest("details").open = true;
         const failure = data.diagnostics.failure;
         if (failure) {
           diagnostic.closest("details").open = true;
@@ -101,20 +144,21 @@
         if (step.detail_url) link.href = step.detail_url;
       }
       const retry = document.getElementById("embedding-retry");
-      if (retry) {
-        retry.dataset.targetIds = (data.retry_ids || []).join(",");
-        retry.hidden = !data.retry_ids || data.retry_ids.length === 0;
-      }
+      if (retry) retry.hidden = !data.retry_available;
       const download = document.getElementById("export-download");
       if (download) {
         download.hidden = !data.download_url;
         if (data.download_url) download.href = data.download_url;
         document.getElementById("export-expiry").textContent = data.expires_at ? "Available until " + data.expires_at + " · " + data.size + " bytes" : "";
       }
-      if (Array.isArray(data.items) && document.getElementById("task-items")) {
-        const body = document.getElementById("task-items");
+      const body = document.getElementById("task-items");
+      const newCounts = JSON.stringify(data.counts);
+      if (body && detail.dataset.page && (newCounts !== itemCounts || data.is_terminal)) {
+        const pageResponse = await fetch(pageUrl, options);
+        if (!pageResponse.ok || pageResponse.redirected) throw new Error("Page refresh failed");
+        const page = await pageResponse.json();
         body.replaceChildren();
-        data.items.forEach(function (item) {
+        page.items.forEach(function (item) {
           const row = document.createElement("tr");
           [item.observation_id || "—", item.mediafile_label || item.mediafile_id || "—", item.status_label || item.status, item.message || ""].forEach(function (value, index) {
             const cell = document.createElement("td");
@@ -125,6 +169,7 @@
           });
           body.appendChild(row);
         });
+        itemCounts = JSON.stringify(page.counts);
       }
       warning.hidden = true;
       if (data.is_terminal) return;

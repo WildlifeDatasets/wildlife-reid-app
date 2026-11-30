@@ -105,6 +105,19 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         self.assertEqual(run.result["failure"]["task_id"], "store-job")
         self.assertNotIn("/private/", run.message)
 
+    def test_missing_worker_state_retains_last_observed_compute_progress(self):
+        run = TaskRun.objects.create(workgroup=self.workgroup, compute_task_id="gpu-job", status="queued")
+        progress = {"label": "Computing ALIKED features", "completed": 125, "total": 1000}
+        with patch("caidapp.embedding_runs.AsyncResult", return_value=Mock(state="PROGRESS", info=progress)):
+            refresh_run(run)
+        self.assertEqual(run.status, "running")
+        TaskRun.objects.filter(pk=run.pk).update(updated_at=timezone.now() - timedelta(hours=3))
+        run.refresh_from_db()
+        with patch("caidapp.embedding_runs.AsyncResult", return_value=Mock(state="PENDING")):
+            refresh_run(run)
+        self.assertEqual(run.status, "attention")
+        self.assertEqual(run.result["last_execution"]["completed"], 125)
+
     def test_cleanup_retains_active_and_outside_directories(self):
         """Delete only old terminal manifests under the dedicated directory."""
         root = Path(self.directory.name)

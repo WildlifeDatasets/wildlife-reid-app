@@ -60,7 +60,6 @@ class ExportRunTests(TestCase):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
             self.assertTrue(b"".join(response.streaming_content).startswith(b"PK"))
-            response.close()
         detail = self.client.get(reverse("caidapp:task_detail", kwargs={"run_uuid": run.uuid}))
         self.assertContains(detail, 'id="export-download"')
         self.assertNotContains(detail, 'id="embedding-retry"')
