@@ -9,11 +9,13 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import cv2
 import numpy as np
 import pandas as pd
 from PIL import Image
+from progress import ProgressReporter
 
 from utils import image_copies
 from utils.feature_snapshot import load_analysis_inputs
@@ -37,6 +39,7 @@ def load_task():
         "ThreadPoolExecutor": ThreadPoolExecutor,
         "load_analysis_inputs": load_analysis_inputs,
         "image_copies": image_copies,
+        "ProgressReporter": ProgressReporter,
     }
     exec(compile(ast.Module(body=[function], type_ignores=[]), "worker.py", "exec"), namespace)
     return namespace["detect_image_copies"]
@@ -134,7 +137,8 @@ class ImageCopiesTest(unittest.TestCase):
         ]
         cls.snapshot = d / "references.jsonl"
         cls.snapshot.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-        cls.result = load_task()(None, organization_id=7, input_metadata_file=str(cls.snapshot))
+        cls.task = Mock()  # the bound Celery task: receives the progress updates
+        cls.result = load_task()(cls.task, organization_id=7, input_metadata_file=str(cls.snapshot))
 
     @classmethod
     def tearDownClass(cls):
@@ -156,8 +160,8 @@ class ImageCopiesTest(unittest.TestCase):
         json.dumps(self.result)
 
     def test_all_copies_of_the_photo_form_one_group(self):
-        """All copies of the photo, and nothing else, form one group."""
-        self.assertEqual([g["mediafile_ids"] for g in self.result["copy_groups"]], [list(range(1, 10))])
+        """The copies of the photo form one group, the still frames another, and nothing else is grouped."""
+        self.assertEqual([g["mediafile_ids"] for g in self.result["copy_groups"]], [list(range(1, 10)), [13, 14]])
 
     def test_each_kind_of_copy_is_recognised(self):
         """Each generated copy is found with its kind of change."""
@@ -185,34 +189,49 @@ class ImageCopiesTest(unittest.TestCase):
         group = self.result["copy_groups"][0]
         self.assertEqual(group["finding_id"], "copy_group[full]:" + "|".join(f"mf:{i}" for i in range(1, 10)))
         self.assertEqual(group["keep_mediafile_id"], 1)
-        self.assertEqual(group["conflicts"], ["identity"])
+        self.assertTrue(group["identity_conflict"])
+        self.assertFalse(self.result["copy_groups"][1]["identity_conflict"])
         self.assertEqual({m["mediafile_id"]: m["class_ids"] for m in group["members"]}[5], [2])
 
     def test_burst_frames_with_a_moving_animal_are_not_copies(self):
-        """Burst frames where the animal moved are neither copies nor near-identical."""
-        involved = {
-            i
-            for p in self.result["copy_pairs"] + self.result["near_identical_pairs"]
-            for i in (p["mediafile_id_a"], p["mediafile_id_b"])
-        }
+        """Burst frames where the animal moved are not in any pair."""
+        involved = {i for p in self.result["copy_pairs"] for i in (p["mediafile_id_a"], p["mediafile_id_b"])}
         self.assertFalse({10, 11, 12} & involved)
 
-    def test_still_frames_with_their_own_capture_times_are_near_identical(self):
-        """Still frames with their own capture times are near-identical, not copies."""
-        near = [(p["mediafile_id_a"], p["mediafile_id_b"], p["kind"]) for p in self.result["near_identical_pairs"]]
-        self.assertEqual(near, [(13, 14, "near_identical")])
+    def test_still_frames_with_their_own_capture_times_are_proposed_as_near_identical(self):
+        """Still frames with their own capture times are proposed like copies, marked near-identical."""
+        pair = next(p for p in self.result["copy_pairs"] if (p["mediafile_id_a"], p["mediafile_id_b"]) == (13, 14))
+        self.assertEqual(pair["kind"], "near_identical")
+        self.assertEqual(
+            (pair["evidence"]["taken_a"], pair["evidence"]["taken_b"]), ("2024:05:01 22:00:01", "2024:05:01 22:00:03")
+        )
+        group = next(g for g in self.result["copy_groups"] if g["mediafile_ids"] == [13, 14])
+        self.assertEqual(group["kinds"], ["near_identical"])
+        self.assertNotIn("near_identical_pairs", self.result)
 
-    def test_unreadable_file_is_skipped(self):
-        """An unreadable file is skipped and reported."""
-        self.assertEqual([s["mediafile_id"] for s in self.result["skipped"]], [15])
+    def test_unreadable_file_is_counted_in_the_message(self):
+        """An unreadable file is left out of the pairs and counted in the message."""
+        involved = {i for p in self.result["copy_pairs"] for i in (p["mediafile_id_a"], p["mediafile_id_b"])}
+        self.assertNotIn(15, involved)
+        self.assertIn("1 media file could not be read", self.result["message"])
+        self.assertNotIn("skipped", self.result)
+
+    def test_progress_goes_through_the_stages(self):
+        """Progress is published for each stage and rises to the end of the comparison."""
+        updates = [c.kwargs["meta"] for c in self.task.update_state.call_args_list]
+        self.assertEqual(
+            list(dict.fromkeys(u["stage"] for u in updates)), ["load_metadata", "fingerprint", "compare", "save_output"]
+        )
+        percents = [u["percent"] for u in updates]
+        self.assertEqual(percents, sorted(percents))
+        self.assertIn("Comparing", next(u["message"] for u in reversed(updates) if u["stage"] == "compare"))
 
     def test_pairs_are_exported(self):
-        """Copy and near-identical pairs are written to the CSV."""
+        """Every pair is written to the CSV with its group."""
         table = pd.read_csv(self.snapshot.with_name("references_copies.csv"))
-        self.assertEqual(
-            table["status"].value_counts().to_dict(), {"copy": len(self.result["copy_pairs"]), "near_identical": 1}
-        )
-        self.assertTrue(table.loc[table["status"] == "copy", "group"].str.startswith("copy_group[full]").all())
+        self.assertEqual(len(table), len(self.result["copy_pairs"]))
+        self.assertTrue(table["group"].str.startswith("copy_group[full]").all())
+        self.assertEqual((table["kind"] == "near_identical").sum(), 1)
 
     def test_phash_variants_match_rotated_and_mirrored_images(self):
         """Perceptual-hash variants match rotated and mirrored images."""

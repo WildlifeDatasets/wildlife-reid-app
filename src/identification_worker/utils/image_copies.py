@@ -20,8 +20,9 @@ pixels agree in every tile (a moved animal fails its tiles). `changes` lists all
     recompressed   none of the above
 `source_mediafile_id`: the image the other was cut from, else the larger one of a rescaled pair, else None.
 
-near_identical (not a copy, in `near_identical_pairs`): passes the checks above, but the files have different EXIF
-capture times: two shots of a still scene; `changes` say how the frames differ.
+near_identical replaces `kind` when a pair passes the checks above but the files have different EXIF capture times:
+two shots of a still scene, proposed like the copies for the user to keep or delete; `changes` say how the frames
+differ and `evidence` holds both capture times.
 """
 
 import hashlib
@@ -33,7 +34,17 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-KINDS = ("byte_exact", "pixel_exact", "edited", "flipped", "rotated", "cropped", "rescaled", "recompressed")
+KINDS = (
+    "byte_exact",
+    "pixel_exact",
+    "edited",
+    "flipped",
+    "rotated",
+    "cropped",
+    "rescaled",
+    "recompressed",
+    "near_identical",
+)
 MIRRORED = {4, 5, 6, 7}  # perceptual-hash variants of the mirrored image
 
 RASTER_SIZE = 1200  # long side of the images matched and compared
@@ -334,6 +345,24 @@ def copy_pair(file_a: dict, file_b: dict, kind: str, changes: list, evidence: di
             f"labels_{side}": f["labels"],
         }
     return pair | {"evidence": evidence}
+
+
+class LoopProgress:
+    """Publish a loop's progress to the task's ProgressReporter and log a text bar at every 10 %."""
+
+    def __init__(self, reporter, logger, label: str, total: int):
+        self.reporter, self.logger, self.label, self.total = reporter, logger, label, total
+        self.done, self.logged_tenth = 0, 0
+
+    def advance(self):
+        """Count one finished item."""
+        self.done += 1
+        self.reporter.update(self.done, self.total, message=f"{self.label} {self.done}/{self.total}")
+        tenth = 10 * self.done // max(self.total, 1)
+        if tenth > self.logged_tenth:
+            self.logged_tenth = tenth
+            bar = "#" * (2 * tenth) + "-" * (20 - 2 * tenth)
+            self.logger.info(f"{self.label} [{bar}] {100 * self.done // self.total:3d}% {self.done}/{self.total}")
 
 
 def components(edges) -> list[list[int]]:

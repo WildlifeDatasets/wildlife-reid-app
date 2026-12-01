@@ -1058,15 +1058,17 @@ def detect_image_copies(
     `input_metadata_file` is the JSONL snapshot of labelled observations used by
     `detect_most_similar`. Full images are compared; what each kind of copy means
     and how it is selected is described in `utils.image_copies`. Only candidate
-    pairs are compared: perceptual hashes
-    within `phash_max_dist` in any rotation or flip, or observations among the
-    `embedding_top_k` nearest global vectors of each other.
-    Return copy pairs, groups of copies with their differing identities or
-    sequences, near-identical burst frames and unreadable files, and export the
-    pairs to `output_csv_file` or a CSV alongside the input.
+    pairs are compared: perceptual hashes within `phash_max_dist` in any rotation
+    or flip, or observations among the `embedding_top_k` nearest global vectors
+    of each other. Return copy pairs and groups of copies (proposals for the
+    user, including near-identical frames of a still scene) with a flag when
+    their identities differ; unreadable files are logged and counted in the
+    message. Export the pairs to `output_csv_file` or a CSV alongside the input.
     """
     try:
         # Load the labelled observation snapshot (JSONL).
+        progress = ProgressReporter(self, operation="image_copies")
+        progress.stage("load_metadata", "Loading observations")
         metadata = load_analysis_inputs(input_metadata_file)
         assert "image_path" in metadata
         assert "mediafile_id" in metadata, "Media file id should be in `mediafile_id` column"
@@ -1080,21 +1082,24 @@ def detect_image_copies(
                 "observation_ids": [int(i) for i in rows["observation_id"]],
                 "class_ids": sorted({int(c) for c in rows["class_id"].dropna()}),
                 "labels": sorted({str(label) for label in rows["label"].dropna()}),
-                "sequence_numbers": sorted({int(s) for s in rows["sequence_number"].dropna()} - {-1}),
             }
             for mediafile_id, rows in metadata.groupby("mediafile_id", sort=True)
         ]
 
         # Fingerprint every media file (hashes, perceptual hashes, EXIF capture time); skip unreadable files
         logger.info("Fingerprinting %s media files.", len(files))
+        progress.stage("fingerprint", "Fingerprinting media files")
+        step = image_copies.LoopProgress(progress, logger, "Fingerprinting", len(files))
+        prints = []
         with ThreadPoolExecutor(max_workers=4) as pool:
-            prints = list(pool.map(image_copies.fingerprint, [f["path"] for f in files]))
-        skipped = [
-            {"mediafile_id": f["mediafile_id"], "path": f["path"], "error": p["error"]}
-            for f, p in zip(files, prints)
-            if "error" in p
-        ]
+            for fingerprint in pool.map(image_copies.fingerprint, [f["path"] for f in files]):
+                prints.append(fingerprint)
+                step.advance()
+        for f, p in zip(files, prints):
+            if "error" in p:
+                logger.warning(f"Skipping unreadable media file {f['mediafile_id']} ({f['path']}): {p['error']}")
         readable = [i for i, p in enumerate(prints) if "error" not in p]
+        unreadable = len(files) - len(readable)
         files, prints = [files[i] for i in readable], [prints[i] for i in readable]
 
         # Exact copies: identical pixels (and identical bytes when the file hashes agree too)
@@ -1117,10 +1122,12 @@ def detect_image_copies(
         for pair in image_copies.embedding_pairs(vectors, owners, embedding_top_k):
             candidates.setdefault(pair, None)
 
-        # Compare the aligned images of each candidate pair; frames with their own capture times are not copies
+        # Compare the aligned images of each candidate pair
         logger.info("Comparing %s candidate pairs.", len(candidates))
-        near_identical_pairs = []
+        progress.stage("compare", "Comparing candidate pairs")
+        step = image_copies.LoopProgress(progress, logger, "Comparing", len(candidates))
         for (a, b), phash in sorted(candidates.items()):
+            step.advance()
             if prints[a]["pixel_sha256"] == prints[b]["pixel_sha256"]:
                 continue  # exact copy
             mirrored = phash is not None and phash[1] in image_copies.MIRRORED  # hash matched a mirrored image
@@ -1133,18 +1140,19 @@ def detect_image_copies(
                 continue
             if phash is not None:
                 found["evidence"]["phash_distance"] = phash[0]
-            pair = image_copies.copy_pair(
-                files[a], files[b], found["kind"], found["changes"], found["evidence"], found["source"]
-            )
             taken_a, taken_b = prints[a]["taken"], prints[b]["taken"]
             if taken_a and taken_b and taken_a != taken_b:
-                # two shots of a still scene: `changes` says how the frames differ
-                near_identical_pairs.append({**pair, "kind": "near_identical", "taken_a": taken_a, "taken_b": taken_b})
-            else:
-                copy_pairs.append(pair)
-                edges.append((a, b))
+                # two shots of a still scene, proposed like a copy: `changes` says how the frames differ
+                found["kind"] = "near_identical"
+                found["evidence"] |= {"taken_a": taken_a, "taken_b": taken_b}
+            copy_pairs.append(
+                image_copies.copy_pair(
+                    files[a], files[b], found["kind"], found["changes"], found["evidence"], found["source"]
+                )
+            )
+            edges.append((a, b))
 
-        # Groups of copies: keep the uncropped file with the most pixels, report identities or sequences that differ
+        # Groups of copies: keep the uncropped file with the most pixels, report identities that differ
         copy_groups = []
         for members in image_copies.components(edges):
             ids = [files[i]["mediafile_id"] for i in members]
@@ -1162,17 +1170,14 @@ def detect_image_copies(
                     -files[i]["mediafile_id"],
                 ),
             )
+            identities = {tuple(files[i]["class_ids"]) for i in members if files[i]["class_ids"]}  # unlabelled ignored
             copy_groups.append(
                 {
                     "finding_id": "copy_group[full]:" + "|".join(f"mf:{i}" for i in ids),
                     "mediafile_ids": ids,
                     "keep_mediafile_id": files[keep]["mediafile_id"],
                     "kinds": sorted({p["kind"] for p in pairs}, key=image_copies.KINDS.index),
-                    "conflicts": [
-                        name
-                        for name, key in (("identity", "class_ids"), ("sequence", "sequence_numbers"))
-                        if len({tuple(files[i][key]) for i in members if files[i][key]}) > 1
-                    ],
+                    "identity_conflict": len(identities) > 1,
                     "members": [
                         {
                             **files[i],
@@ -1184,12 +1189,12 @@ def detect_image_copies(
                     ],
                 }
             )
-        copy_groups.sort(key=lambda g: (not g["conflicts"], g["mediafile_ids"]))
+        copy_groups.sort(key=lambda g: (not g["identity_conflict"], g["mediafile_ids"]))
 
-        # Save copy and near-identical pairs for inspection
+        # Save the pairs, with their group, for inspection
+        progress.stage("save_output", "Saving copies")
         group_of = {i: g["finding_id"] for g in copy_groups for i in g["mediafile_ids"]}
-        pair_rows = [{"status": "copy", "group": group_of[p["mediafile_id_a"]], **p} for p in copy_pairs]
-        pair_rows.extend({"status": "near_identical", **p} for p in near_identical_pairs)
+        pair_rows = [{"group": group_of[p["mediafile_id_a"]], **p} for p in copy_pairs]
         output_csv = (
             Path(output_csv_file)
             if output_csv_file
@@ -1205,15 +1210,15 @@ def detect_image_copies(
     finally:
         image_copies.load_raster.cache_clear()  # free the cached images
 
-    conflicts = sum(bool(g["conflicts"]) for g in copy_groups)
+    conflicts = sum(g["identity_conflict"] for g in copy_groups)
+    message = f"Found {len(copy_groups)} groups of copied media files ({conflicts} with conflicting labels)."
+    if unreadable:
+        message = message[:-1] + f"; {unreadable} media file{'s' if unreadable > 1 else ''} could not be read."
     return {
         "status": "DONE",
-        "message": f"Found {len(copy_groups)} groups of copied media files ({conflicts} with conflicting labels) "
-        f"and {len(near_identical_pairs)} near-identical pairs.",
+        "message": message,
         "organization_id": organization_id,
         "input_metadata_file": input_metadata_file,
         "copy_pairs": copy_pairs,
         "copy_groups": copy_groups,
-        "near_identical_pairs": near_identical_pairs,
-        "skipped": skipped,
     }

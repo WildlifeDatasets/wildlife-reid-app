@@ -24,8 +24,17 @@ class ProgressReporter:
         ("finalize", 5),
     )
 
+    IMAGE_COPIES_STAGE_WEIGHTS = (
+        ("load_metadata", 2),
+        ("fingerprint", 30),
+        ("compare", 63),
+        ("save_output", 5),
+    )
+
     def __init__(self, task, operation: str):
-        weights = self.INIT_STAGE_WEIGHTS if operation == "init" else self.IDENTIFY_STAGE_WEIGHTS
+        weights = {"init": self.INIT_STAGE_WEIGHTS, "image_copies": self.IMAGE_COPIES_STAGE_WEIGHTS}.get(
+            operation, self.IDENTIFY_STAGE_WEIGHTS
+        )
         total_weight = sum(weight for _, weight in weights)
         offset = 0.0
         self.ranges = {}
