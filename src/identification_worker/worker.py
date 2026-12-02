@@ -4,15 +4,17 @@ import math
 import os
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 print(f"numpy version: {np.__version__}")
 import pandas as pd
 import torch
-from celery import Celery, shared_task
+from celery import Celery
 from celery.exceptions import Ignore
 from gpu_monitor import register_gpu_monitor
 from progress import ProgressReporter
@@ -24,14 +26,13 @@ from wildlife_tools.similarity.pairwise.lightglue import MatchLightGlue
 
 from wildlife_model_cache import log_model_operation, prepare_model_weights
 
-from utils import config
+from utils import config, image_copies
 from utils.embedding_processing import EmbeddingProcessing
 from utils.feature_snapshot import FeatureSnapshot, load_analysis_inputs, load_match_inputs
 from utils.inference_identification import (
     cache_sam_weights,
     calibrate_models,
     compute_partial,
-    del_models,
     get_identification_model,
     get_keypoints,
     identify,
@@ -675,11 +676,13 @@ def compare_observations(references_path, mode, top_k=3):
                 indices = np.flatnonzero(mask)
                 ranked = indices[np.argsort(-similarities[indices], kind="stable")[:limit]]
                 for index in ranked:
-                    candidates.append({
-                        **observation_data(references.iloc[index]),
-                        "role": role,
-                        "score": float(np.clip(similarities[index], -1, 1)),
-                    })
+                    candidates.append(
+                        {
+                            **observation_data(references.iloc[index]),
+                            "role": role,
+                            "score": float(np.clip(similarities[index], -1, 1)),
+                        }
+                    )
             if candidates:
                 rows.append({"query": observation_data(query), "candidates": candidates})
     return {"status": "DONE", "rows": rows}
@@ -709,9 +712,6 @@ def detect_identification_outliers(
         assert "class_id" in metadata, "Identity id should be in `class_id` column"
         assert "label" in metadata, "Label should be in `label` column"
 
-        mediafile_paths = list(metadata["image_path"])
-        class_ids = list(metadata["class_id"])
-
         # Drop rows with missing embeddings
         logger.info(f"Dropping rows with missing embeddings: {metadata.embedding.isna().sum()}")
         metadata = metadata.dropna(subset=["embedding"])
@@ -722,8 +722,11 @@ def detect_identification_outliers(
         logger.info(f"Dropping class_ids that are underrepresented < {min_cluster_size}: {list(class_ids.index)}")
         metadata = metadata[~metadata["class_id"].isin(class_ids.index)].reset_index(drop=True).copy()
         if metadata["class_id"].nunique() < 2:
-            return {"status": "DONE", "message": "At least two identities with enough observations are required.",
-                    "suggestions": []}
+            return {
+                "status": "DONE",
+                "message": "At least two identities with enough observations are required.",
+                "suggestions": [],
+            }
 
         # Embeddings are saved as a string and contain megadescriptor and local descriptor features [[mega, local], ...]
         embeddings = [json.loads(e) for e in metadata["embedding"]]
@@ -821,10 +824,16 @@ def detect_identification_outliers(
                     "suggestions": [
                         {
                             "identity_id": int(best_other_label),
-                            "observation_id": int(metadata.iloc[best_other_idx]["observation_id"])
-                            if best_other_idx is not None else None,
-                            "mediafile_id": int(metadata.iloc[best_other_idx]["mediafile_id"])
-                            if best_other_idx is not None else None,
+                            "observation_id": (
+                                int(metadata.iloc[best_other_idx]["observation_id"])
+                                if best_other_idx is not None
+                                else None
+                            ),
+                            "mediafile_id": (
+                                int(metadata.iloc[best_other_idx]["mediafile_id"])
+                                if best_other_idx is not None
+                                else None
+                            ),
                             "mediafile_path": None if pd.isna(best_other_image_path) else best_other_image_path,
                             "score": None if pd.isna(delta) else float(delta),
                             "reason": (
@@ -1012,7 +1021,8 @@ def detect_most_similar(
         pair_rows.extend({**item, "source": "local"} for item in local_pairs)
 
         output_csv = (
-            Path(output_csv_file) if output_csv_file
+            Path(output_csv_file)
+            if output_csv_file
             else Path(input_metadata_file).with_name(f"{Path(input_metadata_file).stem}_most_similar.csv")
         )
         pd.DataFrame(pair_rows).to_csv(output_csv, index=False)
@@ -1030,4 +1040,193 @@ def detect_most_similar(
         "input_metadata_file": input_metadata_file,
         "mega_pairs": mega_pairs,
         "local_pairs": local_pairs,
+    }
+
+
+@identification_worker.task(bind=True, name="detect_image_copies")
+def detect_image_copies(
+    self,
+    organization_id: int,
+    input_metadata_file: str = "",
+    phash_max_dist: int = 10,
+    embedding_top_k: int = 5,
+    output_csv_file: str | None = None,
+    **kwargs,
+):
+    """Find media files that are copies of one captured photo.
+
+    `input_metadata_file` is the JSONL snapshot of labelled observations used by
+    `detect_most_similar`. Full images are compared; what each kind of copy means
+    and how it is selected is described in `utils.image_copies`. Only candidate
+    pairs are compared: perceptual hashes within `phash_max_dist` in any rotation
+    or flip, or observations among the `embedding_top_k` nearest global vectors
+    of each other. Return copy pairs and groups of copies (proposals for the
+    user, including near-identical frames of a still scene) with a flag when
+    their identities differ; unreadable files are logged and counted in the
+    message. Export the pairs to `output_csv_file` or a CSV alongside the input.
+    """
+    try:
+        # Load the labelled observation snapshot (JSONL).
+        progress = ProgressReporter(self, operation="image_copies")
+        progress.stage("load_metadata", "Loading observations")
+        metadata = load_analysis_inputs(input_metadata_file)
+        assert "image_path" in metadata
+        assert "mediafile_id" in metadata, "Media file id should be in `mediafile_id` column"
+        assert "class_id" in metadata, "Identity id should be in `class_id` column"
+
+        # One entry per media file with the identities of its observations
+        files = [
+            {
+                "mediafile_id": int(mediafile_id),
+                "path": rows["image_path"].iloc[0],
+                "observation_ids": [int(i) for i in rows["observation_id"]],
+                "class_ids": sorted({int(c) for c in rows["class_id"].dropna()}),
+                "labels": sorted({str(label) for label in rows["label"].dropna()}),
+            }
+            for mediafile_id, rows in metadata.groupby("mediafile_id", sort=True)
+        ]
+
+        # Fingerprint every media file (hashes, perceptual hashes, EXIF capture time); skip unreadable files
+        logger.info("Fingerprinting %s media files.", len(files))
+        progress.stage("fingerprint", "Fingerprinting media files")
+        step = image_copies.LoopProgress(progress, logger, "Fingerprinting", len(files))
+        prints = []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for fingerprint in pool.map(image_copies.fingerprint, [f["path"] for f in files]):
+                prints.append(fingerprint)
+                step.advance()
+        for f, p in zip(files, prints):
+            if "error" in p:
+                logger.warning(f"Skipping unreadable media file {f['mediafile_id']} ({f['path']}): {p['error']}")
+        readable = [i for i, p in enumerate(prints) if "error" not in p]
+        unreadable = len(files) - len(readable)
+        files, prints = [files[i] for i in readable], [prints[i] for i in readable]
+
+        # Exact copies: identical pixels (and identical bytes when the file hashes agree too)
+        copy_pairs, edges = [], []
+        buckets = {}
+        for i, p in enumerate(prints):
+            buckets.setdefault(p["pixel_sha256"], []).append(i)
+        for first, *others in buckets.values():
+            for i in others:
+                kind = "byte_exact" if prints[i]["file_sha256"] == prints[first]["file_sha256"] else "pixel_exact"
+                copy_pairs.append(image_copies.copy_pair(files[first], files[i], kind, [kind], {}))
+                edges.append((first, i))
+
+        # Candidate pairs: perceptual hash in any rotation / flip, or near global vectors of their observations
+        candidates = image_copies.phash_pairs([p["phash"] for p in prints], phash_max_dist)
+        index = {f["mediafile_id"]: i for i, f in enumerate(files)}
+        rows = metadata[metadata["mediafile_id"].isin(index)]
+        vectors = np.array([json.loads(e)[0] for e in rows["embedding"]], dtype=np.float32)
+        owners = rows["mediafile_id"].map(index).to_numpy()
+        for pair in image_copies.embedding_pairs(vectors, owners, embedding_top_k):
+            candidates.setdefault(pair, None)
+
+        # Compare the aligned images of each candidate pair, in threads (OpenCV and NumPy release the GIL)
+        jobs = [
+            (a, b, phash)
+            for (a, b), phash in sorted(candidates.items())
+            if prints[a]["pixel_sha256"] != prints[b]["pixel_sha256"]  # exact copies are already paired
+        ]
+
+        def compare(job):
+            a, b, phash = job
+            mirrored = phash is not None and phash[1] in image_copies.MIRRORED  # hash matched a mirrored image
+            try:
+                return image_copies.compare_images(files[a]["path"], files[b]["path"], mirror_first=mirrored)
+            except (OSError, ValueError, cv2.error) as e:
+                logger.warning(f"Could not compare {files[a]['path']} and {files[b]['path']}: {e}")
+                return None
+
+        logger.info("Comparing %s candidate pairs.", len(jobs))
+        progress.stage("compare", "Comparing candidate pairs")
+        step = image_copies.LoopProgress(progress, logger, "Comparing", len(jobs))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for (a, b, phash), found in zip(jobs, pool.map(compare, jobs)):
+                step.advance()
+                if found is None:
+                    continue
+                if phash is not None:
+                    found["evidence"]["phash_distance"] = phash[0]
+                taken_a, taken_b = prints[a]["taken"], prints[b]["taken"]
+                if taken_a and taken_b and taken_a != taken_b:
+                    # two shots of a still scene, proposed like a copy: `changes` says how the frames differ
+                    found["kind"] = "near_identical"
+                    found["evidence"] |= {"taken_a": taken_a, "taken_b": taken_b}
+                copy_pairs.append(
+                    image_copies.copy_pair(
+                        files[a], files[b], found["kind"], found["changes"], found["evidence"], found["source"]
+                    )
+                )
+                edges.append((a, b))
+
+        # Groups of copies: keep the uncropped file with the most pixels, report identities that differ
+        copy_groups = []
+        for members in image_copies.components(edges):
+            ids = [files[i]["mediafile_id"] for i in members]
+            pairs = [p for p in copy_pairs if p["mediafile_id_a"] in ids]
+            cropped = {
+                p["mediafile_id_b"] if p["source_mediafile_id"] == p["mediafile_id_a"] else p["mediafile_id_a"]
+                for p in pairs
+                if "cropped" in p["changes"] and p["source_mediafile_id"] is not None
+            }
+            keep = max(
+                members,
+                key=lambda i: (
+                    files[i]["mediafile_id"] not in cropped,
+                    prints[i]["width"] * prints[i]["height"],
+                    -files[i]["mediafile_id"],
+                ),
+            )
+            identities = {tuple(files[i]["class_ids"]) for i in members if files[i]["class_ids"]}  # unlabelled ignored
+            copy_groups.append(
+                {
+                    "finding_id": "copy_group[full]:" + "|".join(f"mf:{i}" for i in ids),
+                    "mediafile_ids": ids,
+                    "keep_mediafile_id": files[keep]["mediafile_id"],
+                    "kinds": sorted({p["kind"] for p in pairs}, key=image_copies.KINDS.index),
+                    "identity_conflict": len(identities) > 1,
+                    "members": [
+                        {
+                            **files[i],
+                            "width": prints[i]["width"],
+                            "height": prints[i]["height"],
+                            "taken": prints[i]["taken"],
+                        }
+                        for i in members
+                    ],
+                }
+            )
+        copy_groups.sort(key=lambda g: (not g["identity_conflict"], g["mediafile_ids"]))
+
+        # Save the pairs, with their group, for inspection
+        progress.stage("save_output", "Saving copies")
+        group_of = {i: g["finding_id"] for g in copy_groups for i in g["mediafile_ids"]}
+        pair_rows = [{"group": group_of[p["mediafile_id_a"]], **p} for p in copy_pairs]
+        output_csv = (
+            Path(output_csv_file)
+            if output_csv_file
+            else Path(input_metadata_file).with_name(f"{Path(input_metadata_file).stem}_copies.csv")
+        )
+        pd.json_normalize(pair_rows).to_csv(output_csv, index=False)
+        logger.info("Saved image copies file to %s", output_csv)
+
+    except Exception:
+        error = traceback.format_exc()
+        logger.critical(f"Returning unexpected error output: '{error}'.")
+        return {"status": "ERROR", "error": error}
+    finally:
+        image_copies.load_raster.cache_clear()  # free the cached images
+
+    conflicts = sum(g["identity_conflict"] for g in copy_groups)
+    message = f"Found {len(copy_groups)} groups of copied media files ({conflicts} with conflicting labels)."
+    if unreadable:
+        message = message[:-1] + f"; {unreadable} media file{'s' if unreadable > 1 else ''} could not be read."
+    return {
+        "status": "DONE",
+        "message": message,
+        "organization_id": organization_id,
+        "input_metadata_file": input_metadata_file,
+        "copy_pairs": copy_pairs,
+        "copy_groups": copy_groups,
     }

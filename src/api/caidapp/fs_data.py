@@ -237,6 +237,7 @@ def count_files_in_archive(zip_path: Union[str, Path]) -> dict:
                 or f.lower().endswith(".tiff")
                 or f.lower().endswith(".bmp")
                 or f.lower().endswith(".png")
+                or f.lower().endswith(".webp")
             ):
                 image_count += 1
             elif (

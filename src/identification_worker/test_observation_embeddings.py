@@ -70,7 +70,6 @@ class ObservationEncoderTests(unittest.TestCase):
         self.assertEqual(response["embeddings"][0]["local_features"], local)
         self.assertEqual(response["embeddings"][0]["feature_image"], missing["feature_image"])
 
-
     def test_changed_source_is_rejected_before_encoding(self):
         """Keep features tied to the bytes submitted for the observation."""
         self.manifest["feature_config"] = {"weights_sha256": "", "segmentation": "sam3", "revision": "test"}
@@ -82,6 +81,7 @@ class ObservationEncoderTests(unittest.TestCase):
         inference.encode_images.assert_not_called()
 
     def test_stopping_during_segmentation_removes_generated_crop_and_skips_output(self):
+        """A run stopped during segmentation removes its crop, writes no output and releases the models."""
         self.manifest["feature_config"] = {"weights_sha256": "", "segmentation": "sam3"}
         for row in self.manifest["observations"]:
             row["input_specification"]["bbox_cxcywh"] = [0.5, 0.5, 0.3, 0.3]

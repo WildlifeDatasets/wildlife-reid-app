@@ -11,11 +11,12 @@ from train.callbacks import AccuracyCallback, EpochCheckpoint, FileEpochLog
 from train.data_split import split_data
 from train.tools import load_data, save_data
 from train.trainer import CarnivoreIDTrainer
-from wildlife_model_cache import log_model_operation
 from wildlife_tools import realize
 from wildlife_tools.data import WildlifeDataset
 from wildlife_tools.train import ArcFaceLoss
 from wildlife_tools.train.callbacks import EpochCallbacks
+
+from wildlife_model_cache import log_model_operation
 
 from utils import config
 from utils.log import setup_logging

@@ -26,8 +26,7 @@ def compute_manifest(manifest_path, report_progress=None):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     cached = set(manifest["cached"].get(manifest.get("cached_profile"), []))
     rows = [
-        row for row in manifest["observations"]
-        if f"{row['observation_id']}:{row['input_fingerprint']}" not in cached
+        row for row in manifest["observations"] if f"{row['observation_id']}:{row['input_fingerprint']}" not in cached
     ]
     marker = manifest_path.with_name("cancelled")
     last_label = None
@@ -90,7 +89,10 @@ def _encode_manifest(manifest_path, manifest, rows, checkpoint):
                 for row in rows
             )
             features = encode_images(
-                metadata, manifest["model_source"], manifest["weights_path"], checkpoint=checkpoint,
+                metadata,
+                manifest["model_source"],
+                manifest["weights_path"],
+                checkpoint=checkpoint,
             )
             data = [
                 {

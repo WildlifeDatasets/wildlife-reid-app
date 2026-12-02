@@ -29,7 +29,7 @@ from .sequence_identification import add_datetime
 logger = logging.getLogger("app")
 
 
-image_extensions = [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"]
+image_extensions = [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"]
 video_extensions = [".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v"]
 
 # this is first level preprocessing fixing the most obvious typos.

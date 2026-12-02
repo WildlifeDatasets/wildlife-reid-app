@@ -16,7 +16,9 @@ def get_hits(dataset0, dataset1):
 
 
 class SimilarityPipelineExtended(SimilarityPipeline):
-    def get_feature_dataset(self, dataset: Union[WildlifeDataset, dict], checkpoint=None) -> Union[FeatureDataset, dict]:
+    def get_feature_dataset(
+        self, dataset: Union[WildlifeDataset, dict], checkpoint=None
+    ) -> Union[FeatureDataset, dict]:
         """Return dataset with features extracted by extractor."""
         if not isinstance(dataset, WildlifeDataset):
             return dataset
