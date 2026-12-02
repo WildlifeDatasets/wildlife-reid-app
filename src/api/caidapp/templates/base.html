@@ -171,11 +171,6 @@
                             <li class="nav-item">
                                 <a class="nav-link" href="{% url 'caidapp:show_taxons' %}">Taxons</a>
                             </li>
-                            {% if user.caiduser.import_dir|length > 0 %}
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:cloud_import_preview' %}">Cloud Upload</a>
-                            </li>
-                            {% endif %}
                         </ul>
                     </div>
                 </li>

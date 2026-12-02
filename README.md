@@ -48,13 +48,6 @@ bulk redetection confirmation page; it still applies the selected confidence thr
 export CAID_HOST="147.228..."
 ```
 
-Optionally, you can add `DATA_IMPORT_DIR` to your environment variables.
-
-```bash
-echo "CAID_IMPORT=/mnt/caid_import" >> .env
-```
-
-
 ```bash
 docker compose up --build -d
 ```
@@ -75,12 +68,10 @@ Development still collects bind-mounted assets at startup for `nginx_dev`.
 
 ## Advanced setup
 
-### Import directory
+### Compose project name
 
-Optionally, you can add `DATA_IMPORT_DIR` to your environment variables.
 Set project name (default is dir name) to shorten container name and distinguish between development and production.
 ```bash
-echo "CAID_IMPORT=/mnt/caid_import" >> .env
 echo "COMPOSE_PROJECT_NAME=caid_local" >> .env
 ```
 

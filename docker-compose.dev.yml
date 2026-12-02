@@ -81,7 +81,6 @@ services:
       - ./src/api:/api
       - api-data-dev:/data  # data used only by API
       - private-data-dev:/private_data  # private keys that should not be automatically backed up
-      - ${CAID_IMPORT:-./caid_import}:/caid_import
       - ${WRAP_TEST_DATA_HOST_DIR:-./caid_import}:/wrap_test_data:ro
       - shared-data:/shared_data
 #    expose:

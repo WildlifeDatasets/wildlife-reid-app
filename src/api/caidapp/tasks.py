@@ -14,7 +14,6 @@ import uuid
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Generator
 from zoneinfo import ZoneInfo
 
@@ -30,7 +29,7 @@ from django.db.models import Q
 from django.utils.timezone import now
 from PIL import Image
 
-from . import fs_data, model_tools, models
+from . import model_tools, models
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
 from .fs_data import make_thumbnail_from_file
 from .log_tools import StatusCounts
@@ -38,7 +37,6 @@ from .model_extra import compute_identity_suggestions
 from .models import (
     CaIDUser,
     IndividualIdentity,
-    Locality,
     MediaFile,
     MediafilesForIdentification,
     UploadedArchive,
@@ -47,7 +45,6 @@ from .models import (
     get_taxon,
     get_unique_code,
     get_unique_name,
-    user_has_access_filter_params,
 )
 from .services.identity_review import input_version, model_version
 
@@ -981,97 +978,6 @@ def finish_identification_run_statistic(statistic_id: int | None, status: str, t
 #             "contains_identities": uploaded_archive.contains_identities,
 #         },
 #     )
-
-
-@shared_task(bind=True)
-def do_cloud_import_for_user(
-    self,
-    caiduser_id: int,
-    contains_single_taxon: bool = False,
-    contains_identities: bool = False,
-):
-    """Import files from cloud storage."""
-    from .models import CaIDUser
-
-    # Retrieve the CaIDUser instance
-    caiduser = CaIDUser.objects.get(id=caiduser_id)
-
-    path = Path(caiduser.import_dir)
-    imported_dir = path / "_trash_bin" / datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    imported_dir.mkdir(exist_ok=True, parents=True)
-    dirs_to_be_deleted = []
-    for yield_dict in _iterate_over_locality_checks(path, caiduser):
-
-        if yield_dict.parent_dir_to_be_deleted:
-            dirs_to_be_deleted.append(yield_dict)
-            continue
-
-        if yield_dict.is_already_processed:
-            continue
-
-        # make zip from dir
-        uploaded_archive = UploadedArchive.objects.create(
-            owner=caiduser,
-            # archivefile=zip_name,
-            contains_single_taxon=False,
-            contains_identities=False,
-            taxon_status="C",
-            uploaded_at=django.utils.timezone.now(),
-        )
-        logger.debug(f"{yield_dict.path_of_locality_check=}, {yield_dict.path_of_locality_check.exists()=}")
-        uploaded_archive.save()
-        zip_path = model_tools.get_zip_path_in_unique_folder(uploaded_archive, yield_dict.zip_name)
-        zip_path_absolute = Path(settings.MEDIA_ROOT) / zip_path
-        logger.debug(f"{zip_path=}, {zip_path_absolute=}")
-        if yield_dict.path_of_locality_check.is_dir():
-            make_zipfile(zip_path_absolute, yield_dict.path_of_locality_check)
-        else:
-            # if it is a file, copy it
-            zip_path_absolute.parent.mkdir(exist_ok=True, parents=True)
-            shutil.copy(yield_dict.path_of_locality_check, zip_path_absolute)
-        if yield_dict.locality and len(yield_dict.locality) > 0:
-            locality = get_locality(caiduser, yield_dict.locality)
-            uploaded_archive.locality_at_upload_object = locality
-            uploaded_archive.locality_at_upload = yield_dict.locality
-        uploaded_archive.contains_identities = contains_identities
-        uploaded_archive.archivefile = zip_path
-        uploaded_archive.save()
-        logger.debug("Zip file created. Ready to start processing.")
-        run_species_prediction_async(uploaded_archive, extract_identites=False)
-
-        # move imported files to _imported directory with subdirectory with "now"
-        relative_path = yield_dict.path_of_locality_check.relative_to(path)
-        imported_path = imported_dir / relative_path
-        # move directory
-        shutil.move(yield_dict.path_of_locality_check, imported_path)
-    for dir_to_be_deleted in dirs_to_be_deleted:
-        # rmdir ignore errors
-        shutil.rmtree(dir_to_be_deleted.path_of_locality_check, ignore_errors=True)
-        # dir_to_be_deleted.path_of_locality_check.rmdir(ignore_errors=True)
-    # move imported files to processed directory
-    caiduser.dir_import_status = "Finished"
-    caiduser.save()
-
-
-# @shared_task(bind=True)
-def do_cloud_import_for_user_async(
-    caiduser: CaIDUser, contains_identities: bool = False, contains_single_taxon: bool = False
-):
-    """Run cloud import asynchronously."""
-    # sig = do_cloud_import_for_user.s(caiduser=caiduser)
-    # run async
-    # sig.apply_async()
-    caiduser.dir_import_status = "Processing"
-    caiduser.save()
-    sig = signature(
-        "caidapp.tasks.do_cloud_import_for_user",
-        kwargs={
-            "caiduser_id": caiduser.id,
-            "contains_single_taxon": contains_single_taxon,
-            "contains_identities": contains_identities,
-        },
-    )
-    sig.apply_async()
 
 
 def _create_mediafiles_zip_file(mediafiles, abs_zip_path, metadata_records=None):
@@ -3225,125 +3131,6 @@ def _find_mediafiles_for_identification(
     :return: MediafilesForIdentification object.
     """
     pass
-
-
-def _ensure_date_format(date_str: str) -> str:
-    if len(date_str) == 8:  # Format YYYYMMDD
-        date = f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}"
-    else:
-        date = date_str
-    return date
-
-
-def _iterate_over_locality_checks(path: Path, caiduser: CaIDUser) -> Generator[SimpleNamespace, None, None]:
-    import re
-    from itertools import chain
-
-    params = user_has_access_filter_params(caiduser, "owner")
-    archives = [str(archive) for archive in UploadedArchive.objects.filter(**params)]
-
-    paths_of_locality_check = chain(
-        path.glob("./????????/*"),
-        path.glob("./????-??-??/*"),
-        path.glob("./*/????????"),
-        path.glob("./*/????-??-??"),
-        path.glob("./*/????????.zip"),
-        path.glob("./*/????-??-??.zip"),
-        path.glob("./*"),
-    )
-    # paths_of_locality_check = chain(path.glob("./*_????-??-??"), path.glob("./*_????-??-??.zip"))
-    # paths_of_locality_check = path.glob("./*")
-    base_path = path
-
-    checked_subdirs = []
-    for path_of_locality_check in paths_of_locality_check:
-        parent_dir_to_be_deleted = False
-        # is this a directory inside base_path?
-        is_first_level_dir = path_of_locality_check.parent == base_path
-        # is_second_level_dir = path_of_locality_check.parent.parent == base_path
-
-        # remove extension if any
-        pth_no_suffix = path_of_locality_check.with_suffix("")
-        # check if name is in format {locality_name}_YYYY-MM-DD
-        # match0 = re.match(r"([0-9]{4}-?[0-9]{2}-?[0-9]{2})_(.*)", pth_no_suffix.name)
-        match1 = re.match(r"[0-9]{4}-?[0-9]{2}-?[0-9]{2}", pth_no_suffix.parts[-2])
-        match2 = re.match(r"([0-9]{4}-?[0-9]{2}-?[0-9]{2})", pth_no_suffix.parts[-1])
-
-        dt, loc = fs_data.get_date_and_locality_from_filename(path_of_locality_check)
-        if (loc is not None) and is_first_level_dir:
-
-            # date_str, locality = match0.groups()
-            date = _ensure_date_format(dt)
-            locality = loc
-            # split name and date, date is in the end of the name in format YYYY-MM-DD,
-            # locality is in the beginning of dir or file name separated from date by underscore
-            # date, locality = pth_no_suffix.parts[-1].split("_", 1)
-            # locality is everything after the last underscore
-
-            error_message = None
-        elif match1:
-            # Mediafiles are organized in directory structure DATE / LOCALITY
-            # date is the parent directory and locality is the leaf directory
-            date_str = pth_no_suffix.parts[-2]
-            date = _ensure_date_format(date_str)
-
-            locality = pth_no_suffix.parts[-1]
-            error_message = None
-            checked_subdirs.append(pth_no_suffix.parts[-2])
-        elif match2 and not is_first_level_dir:
-            # Mediafiles are organized in directory structure LOCALITY / DATE
-            # date is the parent directory and locality is the leaf directory
-            grps = match2.groups()
-            date_str = grps[0]
-            date = _ensure_date_format(date_str)
-
-            locality = pth_no_suffix.parts[-2]
-            error_message = None
-            checked_subdirs.append(pth_no_suffix.parts[-2])
-        elif pth_no_suffix.parts[-1] in checked_subdirs:
-            parent_dir_to_be_deleted = True
-            # the parent directory which was already checked
-            error_message = (None,)
-            locality = ""
-            date = ""
-            # continue
-        else:
-            logger.debug(f"Path withouth the suffix: {pth_no_suffix=}")
-            logger.debug("Name of the directory or file is not in format {YYYY-MM-DD}_{locality_name}." + "Skipping.")
-            error_message = "Name of the directory or file is not in correct format. " + "Skipping."
-            locality = ""
-            date = ""
-
-        # locality = path_of_locality_check.parts[-2]
-        # date = path_of_locality_check.parts[-1]
-        # logger.debug(f"{path_of_locality_check.parts=}")
-
-        # remove diacritics and spaces from zip_name
-
-        zip_name = model_tools.remove_diacritics(f"{locality}_{date}.zip").replace(" ", "_")
-
-        relative_path = path_of_locality_check.relative_to(path)
-        is_already_processed = relative_path.parts[0] in (
-            "_imported",
-            "#recycle",
-            "_trash_bin",
-            "_del_me",
-        )
-
-        yield_dict = SimpleNamespace(
-            date=date,
-            locality=locality,
-            locality_exists=len(Locality.objects.filter(name=locality, **params)) > 0,
-            zip_name_exists=zip_name in archives,
-            is_already_processed=is_already_processed,
-            path_of_locality_check=path_of_locality_check,
-            path=str(relative_path),
-            error_message=error_message,
-            zip_name=zip_name,
-            parent_dir_to_be_deleted=parent_dir_to_be_deleted,
-        )
-
-        yield yield_dict
 
 
 def assign_unidentified_to_identification(caiduser: CaIDUser):

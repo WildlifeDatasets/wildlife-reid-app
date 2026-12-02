@@ -79,7 +79,6 @@ services:
       # - shared_data_external:/shared_data_external
       - api-data:/data  # data used only by API
       - private-data:/private_data  # private keys that should not be automatically backed up
-      - ${CAID_IMPORT:-./caid_import}:/caid_import
 #      - shared_data_external:/shared_data_external
       - shared_data_external:/shared_data
     expose:

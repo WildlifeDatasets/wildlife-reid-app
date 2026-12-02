@@ -57,7 +57,6 @@ class UrlSmokeTest(TestCase):
 
         self.caiduser.workgroup = self.workgroup
         self.caiduser.workgroup_admin = True
-        self.caiduser.import_dir = "/tmp/caid_import"  # nastavit import_dir pro testy
         self.caiduser.save()
 
         self.client.force_login(self.user)
