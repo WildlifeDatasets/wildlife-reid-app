@@ -1122,35 +1122,43 @@ def detect_image_copies(
         for pair in image_copies.embedding_pairs(vectors, owners, embedding_top_k):
             candidates.setdefault(pair, None)
 
-        # Compare the aligned images of each candidate pair
-        logger.info("Comparing %s candidate pairs.", len(candidates))
-        progress.stage("compare", "Comparing candidate pairs")
-        step = image_copies.LoopProgress(progress, logger, "Comparing", len(candidates))
-        for (a, b), phash in sorted(candidates.items()):
-            step.advance()
-            if prints[a]["pixel_sha256"] == prints[b]["pixel_sha256"]:
-                continue  # exact copy
+        # Compare the aligned images of each candidate pair, in threads (OpenCV and NumPy release the GIL)
+        jobs = [
+            (a, b, phash)
+            for (a, b), phash in sorted(candidates.items())
+            if prints[a]["pixel_sha256"] != prints[b]["pixel_sha256"]  # exact copies are already paired
+        ]
+
+        def compare(job):
+            a, b, phash = job
             mirrored = phash is not None and phash[1] in image_copies.MIRRORED  # hash matched a mirrored image
             try:
-                found = image_copies.compare_images(files[a]["path"], files[b]["path"], mirror_first=mirrored)
+                return image_copies.compare_images(files[a]["path"], files[b]["path"], mirror_first=mirrored)
             except (OSError, ValueError, cv2.error) as e:
                 logger.warning(f"Could not compare {files[a]['path']} and {files[b]['path']}: {e}")
-                continue
-            if found is None:
-                continue
-            if phash is not None:
-                found["evidence"]["phash_distance"] = phash[0]
-            taken_a, taken_b = prints[a]["taken"], prints[b]["taken"]
-            if taken_a and taken_b and taken_a != taken_b:
-                # two shots of a still scene, proposed like a copy: `changes` says how the frames differ
-                found["kind"] = "near_identical"
-                found["evidence"] |= {"taken_a": taken_a, "taken_b": taken_b}
-            copy_pairs.append(
-                image_copies.copy_pair(
-                    files[a], files[b], found["kind"], found["changes"], found["evidence"], found["source"]
+                return None
+
+        logger.info("Comparing %s candidate pairs.", len(jobs))
+        progress.stage("compare", "Comparing candidate pairs")
+        step = image_copies.LoopProgress(progress, logger, "Comparing", len(jobs))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for (a, b, phash), found in zip(jobs, pool.map(compare, jobs)):
+                step.advance()
+                if found is None:
+                    continue
+                if phash is not None:
+                    found["evidence"]["phash_distance"] = phash[0]
+                taken_a, taken_b = prints[a]["taken"], prints[b]["taken"]
+                if taken_a and taken_b and taken_a != taken_b:
+                    # two shots of a still scene, proposed like a copy: `changes` says how the frames differ
+                    found["kind"] = "near_identical"
+                    found["evidence"] |= {"taken_a": taken_a, "taken_b": taken_b}
+                copy_pairs.append(
+                    image_copies.copy_pair(
+                        files[a], files[b], found["kind"], found["changes"], found["evidence"], found["source"]
+                    )
                 )
-            )
-            edges.append((a, b))
+                edges.append((a, b))
 
         # Groups of copies: keep the uncropped file with the most pixels, report identities that differ
         copy_groups = []
