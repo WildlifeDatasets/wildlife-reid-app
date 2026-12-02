@@ -1431,14 +1431,22 @@ class IdentityListView(LoginRequiredMixin, ListView):
         return context
 
 
+def _lock_identity_pedigree(workgroup_id):
+    """Serialize pedigree writes in a workgroup until the transaction commits."""
+    if workgroup_id is not None:
+        WorkGroup.objects.select_for_update(no_key=True).only("id").get(pk=workgroup_id)
+
+
 @login_required
+@transaction.atomic
 def individual_identity_create(request):
     """Create new individual_identity."""
+    workgroup = request.user.caiduser.workgroup
     if request.method == "POST":
-        form = IndividualIdentityForm(request.POST)
+        _lock_identity_pedigree(request.user.caiduser.workgroup_id)
+        form = IndividualIdentityForm(request.POST, workgroup=workgroup)
         if form.is_valid():
             individual_identity = form.save(commit=False)
-            individual_identity.owner_workgroup = request.user.caiduser.workgroup
             individual_identity.updated_by = request.user.caiduser
             individual_identity.save()
             url = request.META.get("HTTP_REFERER", reverse("caidapp:individual_identities"))
@@ -1453,7 +1461,7 @@ def individual_identity_create(request):
                 )
             return redirect(next_url)
     else:
-        form = IndividualIdentityForm()
+        form = IndividualIdentityForm(workgroup=workgroup)
     return render(
         request,
         "caidapp/update_form.html",
@@ -1468,6 +1476,11 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
     form_class = IndividualIdentityForm
     template_name = "caidapp/update_form.html"
     context_object_name = "individual_identity"
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        _lock_identity_pedigree(request.user.caiduser.workgroup_id)
+        return super().post(request, *args, **kwargs)
 
     def get_queryset(self):
         """Get queryset for the view."""
@@ -1554,9 +1567,7 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
     # validation
     def form_valid(self, form):
         """Set updated_by before saving."""
-        individual_identity = form.save(commit=False)
-        individual_identity.updated_by = self.request.user.caiduser
-        individual_identity.save()
+        form.instance.updated_by = self.request.user.caiduser
         return super().form_valid(form)
 
 
@@ -7243,6 +7254,7 @@ def _prepare_merged_individual_identity_object(
     # Suggestion based on merging logic
     suggestion = IndividualIdentity(
         name=f"{individual_to.name}",
+        owner_workgroup_id=individual_to.owner_workgroup_id,
         sex=individual_to.sex if individual_to.sex != "U" else individual_from.sex,
         coat_type=(individual_to.coat_type if individual_to.coat_type != "U" else individual_from.coat_type),
         birth_date=individual_to.birth_date or individual_from.birth_date,
@@ -7251,6 +7263,9 @@ def _prepare_merged_individual_identity_object(
         code=f"{individual_to.code}",
         juv_code=f"{individual_to.juv_code}",
     )
+    for field in IndividualIdentity.PARENT_FIELDS:
+        id_field = f"{field}_id"
+        setattr(suggestion, id_field, getattr(individual_to, id_field) or getattr(individual_from, id_field))
 
     return suggestion, differences
 
@@ -7258,7 +7273,7 @@ def _prepare_merged_individual_identity_object(
 def generate_differences(individual1, individual2):
     """Generate differences between two identities."""
     differences = {}
-    fields_to_compare = ["sex", "coat_type", "birth_date", "death_date", "code", "juv_code"]
+    fields_to_compare = ["sex", "coat_type", "birth_date", "death_date", "code", "juv_code", "mother", "father"]
     for field in fields_to_compare:
         value1 = getattr(individual1, field)
         value2 = getattr(individual2, field)
@@ -7432,33 +7447,35 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
         if individual_from.pk == individual_to.pk:
             raise Http404("Choose two different identities to merge.")
         suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
-        form = IndividualIdentityForm(instance=suggestion)
+        form = IndividualIdentityForm(instance=suggestion, excluded_parent_ids=(individual_from.pk, individual_to.pk))
         return self._render_preview(request, individual_from, individual_to, form)
 
+    @transaction.atomic
     def post(self, request, individual_identity_from_id, individual_identity_to_id):
         """Handle form submission."""
+        _lock_identity_pedigree(request.user.caiduser.workgroup_id)
         individual_from, individual_to = get_individuals(
             request, individual_identity_from_id, individual_identity_to_id
         )
         if individual_from.pk == individual_to.pk:
             raise Http404("Choose two different identities to merge.")
 
-        form = IndividualIdentityForm(request.POST, instance=individual_to)
+        suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
+        form = IndividualIdentityForm(
+            request.POST,
+            instance=individual_to,
+            initial={field: getattr(suggestion, f"{field}_id") for field in IndividualIdentity.PARENT_FIELDS},
+            excluded_parent_ids=(individual_from.pk,),
+        )
         if form.is_valid():
             review_queue = self._review_queue(request, individual_from, individual_to)
             individual_identity = form.save(commit=False)
             individual_identity.updated_by = request.user.caiduser
-            individual_identity.save()
-
-            AnimalObservation.objects.filter(identity=individual_from).update(identity=individual_to)
-
-            models.MediafileIdentificationSuggestion.objects.filter(identity=individual_from).update(
-                identity=individual_to
-            )
-
-            # remove old identity
-
-            individual_from.delete()
+            try:
+                _finish_identity_merge(individual_from, individual_identity)
+            except ValidationError as exc:
+                form.add_error(None, " ".join(exc.messages))
+                return self._render_preview(request, individual_from, individual_to, form)
 
             if request.POST.get("action") == "merge_next" and review_queue:
                 next_url = self._next_review_url(request, review_queue, self._return_url(request))
@@ -7480,7 +7497,10 @@ class MergeIdentitiesNoPreview(LoginRequiredMixin, View):
             request, individual_identity_from_id, individual_identity_to_id
         )
 
-        merge_identities_helper(request, individual_from, individual_to)
+        try:
+            merge_identities_helper(request, individual_from, individual_to)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
 
         # go back to prev page
         return redirect(request.META.get("HTTP_REFERER", "/"))
@@ -7493,6 +7513,12 @@ def merge_identities_helper(request, individual_from, individual_to):
         messages.warning(request, "Individual identity not found.")
         return
 
+    if individual_from.pk == individual_to.pk:
+        raise ValidationError("Choose two different identities to merge.")
+    _lock_identity_pedigree(individual_to.owner_workgroup_id)
+    for identity in (individual_from, individual_to):
+        identity.refresh_from_db(fields=IndividualIdentity.PARENT_FIELDS)
+
     # # TODO check if it has been finished already and show here time of last update
 
     suggestion, _ = _prepare_merged_individual_identity_object(
@@ -7503,18 +7529,41 @@ def merge_identities_helper(request, individual_from, individual_to):
     # set individual_to to suggestion
     # Convert the suggestion to a dict, excluding the primary key (and any other fields you want to skip)
     suggestion_data = model_to_dict(
-        suggestion, exclude=["id", "updated_by", "id_worker", "owner", "owner_workgroup", "hash"]
+        suggestion, exclude=["id", "updated_by", "id_worker", "owner", "owner_workgroup", "hash", "mother", "father"]
     )
     for field, value in suggestion_data.items():
         logger.debug(f"{field=}, {value=}")
         setattr(individual_to, field, value)
+    individual_to.mother_id = suggestion.mother_id
+    individual_to.father_id = suggestion.father_id
+    _finish_identity_merge(individual_from, individual_to)
+
+
+@transaction.atomic
+def _finish_identity_merge(individual_from, individual_to):
+    """Validate the merged pedigree and redirect references before deleting the source."""
+    source_id, target_id = individual_from.pk, individual_to.pk
+    if IndividualIdentity.ancestry_includes((source_id,), {target_id}) or IndividualIdentity.ancestry_includes(
+        (target_id,), {source_id}
+    ):
+        raise ValidationError("An identity cannot be merged with one of its ancestors.")
+    if IndividualIdentity.ancestry_includes((individual_to.mother_id, individual_to.father_id), {source_id}):
+        raise ValidationError("The merge would create a cycle in the pedigree.")
+    individual_to.clean()
+    offspring = IndividualIdentity.objects.exclude(pk__in=(source_id, target_id))
+    if offspring.filter(
+        Q(mother_id=source_id, father_id=target_id) | Q(mother_id=target_id, father_id=source_id)
+    ).exists():
+        raise ValidationError("The merge would assign the same identity as both parents of an offspring.")
+    individual_to.save()
+    offspring.filter(mother_id=source_id).update(mother_id=target_id)
+    offspring.filter(father_id=source_id).update(father_id=target_id)
     # Reassign observations and identification suggestions from individual_from to individual_to.
     AnimalObservation.objects.filter(identity=individual_from).update(identity=individual_to)
     models.MediaFileNoteMention.objects.filter(identity=individual_from).update(identity=individual_to)
     models.MediafileIdentificationSuggestion.objects.filter(identity=individual_from).update(identity=individual_to)
     # Remove the redundant identity.
     individual_from.delete()
-    individual_to.save()
 
 
 class UpdateUploadedArchiveBySpreadsheetFile(View):
@@ -8974,6 +9023,7 @@ def merge_similar_identity_pairs_view(request, result_id):
         )
         return redirect(return_url)
     with transaction.atomic():
+        _lock_identity_pedigree(caiduser.workgroup_id)
         identities = {
             identity.pk: identity
             for identity in IndividualIdentity.objects.select_for_update()
@@ -8988,7 +9038,12 @@ def merge_similar_identity_pairs_view(request, result_id):
             return redirect(return_url)
         for source_id, target_id in selected:
             identities[target_id].updated_by = caiduser
-            merge_identities_helper(request, identities[source_id], identities[target_id])
+            try:
+                merge_identities_helper(request, identities[source_id], identities[target_id])
+            except ValidationError as exc:
+                transaction.set_rollback(True)
+                messages.error(request, " ".join([*exc.messages, "No identities were merged."]))
+                return redirect(return_url)
     messages.success(request, f"Merged {len(selected)} selected identity pairs.")
     return redirect(return_url)
 
@@ -9030,6 +9085,8 @@ def merge_selected_identities_view(request):
                 # For example, if you have a function that handles merging:
                 # merge_identities_no_preview(request, identity_a.id, identity_b.id)
 
+            except ValidationError as exc:
+                messages.warning(request, " ".join(exc.messages))
             except Exception:
                 logger.debug(f"{suggestion=}")
                 logger.debug(traceback.format_exc())
@@ -9476,40 +9533,54 @@ def uploads_status_api(request, group: str):
     return JsonResponse({"archives": data})
 
 
+def _identity_export_dataframe(request):
+    """Build the common export and include optional parent columns on request."""
+    columns = [
+        "id",
+        "name",
+        "code",
+        "juv_code",
+        "sex",
+        "coat_type",
+        "birth_date",
+        "death_date",
+        "note",
+        "mediafile_count",
+        "mother_id",
+    ]
+    related_columns = {}
+    if request.GET.get("include_parent_details") == "1":
+        columns.append("father_id")
+        related_columns = {
+            f"{parent}_{field}": F(f"{parent}__{field}")
+            for parent in IndividualIdentity.PARENT_FIELDS
+            for field in ("code", "name")
+        }
+        columns.extend(related_columns)
+    identities = (
+        IndividualIdentity.objects.filter(owner_workgroup=request.user.caiduser.workgroup)
+        .annotate(mediafile_count=Count("animalobservation__mediafile", distinct=True))
+        .annotate(**related_columns)
+        .order_by("id")
+    )
+    records = list(identities.values(*columns))
+    dataframe = pd.DataFrame.from_records(records, columns=columns)
+    for column in ("mother_id", "father_id"):
+        if column in columns:
+            dataframe[column] = pd.array([row[column] for row in records], dtype="Int64")
+    return dataframe
+
+
 @login_required
 def export_identities_csv(request):
     """Export identities to CSV."""
-    all_identities = (
-        IndividualIdentity.objects.filter(
-            owner_workgroup=request.user.caiduser.workgroup,
-            # **user_has_access_filter_params(request.user.caiduser, "owner")
-        )
-        .annotate(mediafile_count=Count("animalobservation__mediafile", distinct=True))
-        .order_by("id")
-    )
-    df = pd.DataFrame.from_records(all_identities.values())[
-        ["id", "name", "code", "juv_code", "sex", "coat_type", "birth_date", "death_date", "note", "mediafile_count"]
-    ]
-
-    return views_general.csv_response(df, "identities")
+    return views_general.csv_response(_identity_export_dataframe(request), "identities")
 
 
 @login_required
 def export_identities_xlsx(request):
     """Export identities to Excel."""
-    all_identities = (
-        IndividualIdentity.objects.filter(
-            owner_workgroup=request.user.caiduser.workgroup,
-            # **user_has_access_filter_params(request.user.caiduser, "owner")
-        )
-        .annotate(mediafile_count=Count("animalobservation__mediafile", distinct=True))
-        .order_by("id")
-    )
-    df = pd.DataFrame.from_records(all_identities.values())[
-        ["id", "name", "code", "juv_code", "sex", "coat_type", "birth_date", "death_date", "note", "mediafile_count"]
-    ]
-
-    return views_general.excel_response(df, "identities")
+    return views_general.excel_response(_identity_export_dataframe(request), "identities")
 
 
 def _spreadsheet_cell_has_value(value) -> bool:
@@ -9556,6 +9627,39 @@ def _spreadsheet_optional_value_update(value) -> tuple[bool, object]:
     return True, value
 
 
+def _spreadsheet_parent_updates(row, identities):
+    """Resolve supplied parents within the workgroup in ID, code, then name order."""
+    updates = {}
+    for parent in IndividualIdentity.PARENT_FIELDS:
+        for field in ("id", "code", "name"):
+            column = f"{parent}_{field}"
+            supplied, value = _spreadsheet_optional_text_update(row.get(column))
+            if not supplied:
+                continue
+            if value is None:
+                updates[f"{parent}_id"] = None
+                break
+            if field == "id":
+                if not re.fullmatch(r"[0-9]{1,19}(?:\.0+)?", value):
+                    raise ValueError(f"{column} must be a positive integer.")
+                identity_id = int(value.partition(".")[0])
+                if not 0 < identity_id < 2**63:
+                    raise ValueError(f"{column} must be a valid identity ID.")
+                lookup = {"pk": identity_id}
+            else:
+                lookup = {f"{field}__iexact": value}
+            matches = list(identities.filter(**lookup).values_list("pk", flat=True)[:2])
+            if not matches:
+                raise ValueError(f"{column} did not match an identity in this workgroup.")
+            if len(matches) > 1:
+                raise ValueError(f"{column} matched multiple identities. Use an identity ID.")
+            updates[f"{parent}_id"] = matches[0]
+            break
+    return updates
+
+
+@login_required
+@transaction.atomic
 def import_identities_view(request):
     """Import identities."""
     logger.debug(f"Importing identities, method {request.method}")
@@ -9575,17 +9679,30 @@ def import_identities_view(request):
                 "lon": "longitude",
                 "Lat": "latitude",
                 "Lon": "longitude",
+                "id_mother": "mother_id",
+                "id_father": "father_id",
             }
+            parent_columns = {
+                f"{parent}_{field}": str
+                for parent in IndividualIdentity.PARENT_FIELDS
+                for field in ("id", "code", "name")
+            }
+            column_types = {**parent_columns, "code": str, "id_mother": str, "id_father": str}
 
             if file_ext == ".xlsx":
-                df = pd.read_excel(BytesIO(file_content))
-                df.rename(columns=rename_columns, inplace=True)
+                df = pd.read_excel(BytesIO(file_content), dtype=column_types)
             elif file_ext == ".csv":
-                df = pd.read_csv(BytesIO(file_content))
-                df.rename(columns=rename_columns, inplace=True)
+                df = pd.read_csv(BytesIO(file_content), dtype=column_types)
             else:
                 return HttpResponse("Only .xlsx and .csv files are supported.")
 
+            df.rename(
+                columns={source: target for source, target in rename_columns.items() if target not in df.columns},
+                inplace=True,
+            )
+            _lock_identity_pedigree(request.user.caiduser.workgroup_id)
+            identities = IndividualIdentity.objects.filter(owner_workgroup=request.user.caiduser.workgroup)
+            pending_parents = []
             for index, row in df.iterrows():
                 # row as dict
                 row = row.to_dict()
@@ -9675,6 +9792,21 @@ def import_identities_view(request):
                     identity.owner_workgroup = request.user.caiduser.workgroup
 
                 identity.save()
+                if any(_spreadsheet_cell_has_value(row.get(column)) for column in parent_columns):
+                    pending_parents.append((index + 2, identity.pk, row))
+
+            # Resolve against the finished identity import, including rows later in the file.
+            for row_number, identity_id, row in pending_parents:
+                try:
+                    parent_updates = _spreadsheet_parent_updates(row, identities)
+                    identity = identities.get(pk=identity_id)
+                    for field, value in parent_updates.items():
+                        setattr(identity, field, value)
+                    identity.clean()
+                    identity.save(update_fields=list(parent_updates))
+                except (ValueError, ValidationError) as exc:
+                    details = " ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
+                    messages.warning(request, f"Row {row_number}: Parent links were not updated. {details}")
             return redirect("caidapp:individual_identities")
     else:
         form = forms.SpreadsheetFileImportForm()
@@ -9689,9 +9821,11 @@ def import_identities_view(request):
             "text_note": "Upload CSV or XLSX file. "
             + "There should be columns 'id', 'name' or 'code' in the file. "
             + "Optional columns are 'sex', 'coat_type', 'birth_date', 'death_date', 'note'. "
+            + "For parents, use mother_id, mother_code or mother_name and father_id, father_code or father_name. "
+            + "If several fields are filled for a parent, ID takes precedence, then code, then name. "
             + "Blank cells keep existing values. "
             + f"Use {forms.SPREADSHEET_CLEAR_TOKEN} to clear supported nullable fields such as "
-            "code, juv_code, note, birth_date and death_date.",
+            "code, juv_code, note, birth_date, death_date, mother_id and father_id.",
             "next": "caidapp:individual_identities",
         },
     )

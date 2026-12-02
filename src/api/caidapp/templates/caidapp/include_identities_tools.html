@@ -5,7 +5,7 @@
 <div class="mb-2">
 
 <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-   data-bs-toggle="dropdown" aria-expanded="false">
+   data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
     <i class="bi bi-file-earmark-arrow-down"></i>
     Import / Export identities
 </a>
@@ -14,10 +14,20 @@
         <a class="dropdown-item " href="{% url 'caidapp:import_identities' %}"><i
                 class="bi bi-file-earmark-arrow-up"></i> Import identities</a>
     </li>
-    <li><a class="dropdown-item " href="{% url 'caidapp:export_identities_csv' %}"><i
-            class="bi bi-filetype-csv"></i> Export identities to CSV</a></li>
-    <li><a class="dropdown-item " href="{% url 'caidapp:export_identities_xlsx' %}"><i
-            class="bi bi-file-earmark-excel"></i> Export identities to XLSX</a></li>
+    <li>
+        <form method="get" action="{% url 'caidapp:export_identities_csv' %}">
+            <label class="dropdown-item-text">
+                <input class="form-check-input me-1" type="checkbox" name="include_parent_details" value="1">
+                Include father ID and parent codes and names
+            </label>
+            <button type="submit" class="dropdown-item">
+                <i class="bi bi-filetype-csv"></i> Export identities to CSV
+            </button>
+            <button type="submit" class="dropdown-item" formaction="{% url 'caidapp:export_identities_xlsx' %}">
+                <i class="bi bi-file-earmark-excel"></i> Export identities to XLSX
+            </button>
+        </form>
+    </li>
 </ul>
 <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
    data-bs-toggle="dropdown" aria-expanded="false">

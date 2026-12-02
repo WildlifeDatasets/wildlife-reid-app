@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 from caidapp import forms, models, tasks, views, views_mediafile
 from django.conf import settings
+from django.contrib.messages import get_messages
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -594,6 +595,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
                 "death_date",
                 "note",
                 "mediafile_count",
+                "mother_id",
             ],
         )
         self.assertEqual(int(df.iloc[0]["id"]), identity.id)
@@ -623,9 +625,113 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
                 "death_date",
                 "note",
                 "mediafile_count",
+                "mother_id",
             ],
         )
         self.assertEqual(int(df.iloc[0]["mediafile_count"]), 1)
+
+    def test_identity_export_optional_parent_details(self):
+        workgroup = self.caiduser.workgroup
+        mother = IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka", code="B505")
+        father = IndividualIdentityFactory(owner_workgroup=workgroup, name="Viktor", code="B506")
+        child = IndividualIdentityFactory(owner_workgroup=workgroup, mother=mother, father=father)
+        for extension in ("csv", "xlsx"):
+            with self.subTest(extension=extension):
+                url = reverse(f"caidapp:export_identities_{extension}")
+                response = self.client.get(url, {"include_parent_details": "1"})
+                read = pd.read_excel if extension == "xlsx" else pd.read_csv
+                row = read(BytesIO(response.content)).set_index("id").loc[child.id]
+                self.assertEqual(row["mother_id"], mother.id)
+                self.assertEqual(row["father_id"], father.id)
+                self.assertEqual((row["mother_code"], row["mother_name"]), ("B505", "Terka"))
+                self.assertEqual((row["father_code"], row["father_name"]), ("B506", "Viktor"))
+
+    def test_identity_csv_import_resolves_parent_code_and_later_name(self):
+        workgroup = self.caiduser.workgroup
+        mother = IndividualIdentityFactory(owner_workgroup=workgroup, code="0123")
+        child = IndividualIdentityFactory(owner_workgroup=workgroup)
+        response = self.client.post(
+            reverse("caidapp:import_identities"),
+            {
+                "spreadsheet_file": self._csv_upload(
+                    "identities.csv",
+                    [{"id": child.pk, "mother_code": "0123", "father_name": "VIKTOR"}, {"name": "Viktor"}],
+                )
+            },
+        )
+        self.assertRedirects(response, reverse("caidapp:individual_identities"))
+        child.refresh_from_db()
+        self.assertEqual(child.mother_id, mother.pk)
+        self.assertEqual(child.father.name, "Viktor")
+
+    def test_identity_xlsx_import_resolves_parent_id_and_rejects_ambiguous_name(self):
+        workgroup = self.caiduser.workgroup
+        mother = IndividualIdentityFactory(owner_workgroup=workgroup)
+        child = IndividualIdentityFactory(owner_workgroup=workgroup)
+        other = IndividualIdentityFactory(owner_workgroup=workgroup, mother=mother)
+        for _ in range(2):
+            IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka")
+        content = BytesIO()
+        pd.DataFrame([{"id": child.id, "mother_id": mother.id}, {"id": other.id, "mother_name": "Terka"}]).to_excel(
+            content, index=False
+        )
+        response = self.client.post(
+            reverse("caidapp:import_identities"),
+            {"spreadsheet_file": SimpleUploadedFile("identities.xlsx", content.getvalue())},
+        )
+        self.assertRedirects(response, reverse("caidapp:individual_identities"))
+        self.assertTrue(
+            any("matched multiple identities" in str(message) for message in get_messages(response.wsgi_request))
+        )
+        child.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(child.mother_id, mother.pk)
+        self.assertEqual(other.mother_id, mother.pk)
+
+    def test_identity_parent_form_scopes_choices_and_rejects_cycles(self):
+        workgroup = self.caiduser.workgroup
+        mother = IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka", code="B505")
+        child = IndividualIdentityFactory(owner_workgroup=workgroup, mother=mother)
+        foreign = IndividualIdentityFactory()
+        form = forms.IndividualIdentityForm(instance=child)
+        self.assertIn("Terka (B505)", str(form["mother"]))
+        self.assertNotIn(f'value="{child.pk}"', str(form["mother"]))
+        self.assertNotIn(f'value="{foreign.pk}"', str(form["mother"]))
+        form = forms.IndividualIdentityForm(
+            {"name": mother.name, "sex": "F", "coat_type": "U", "mother": child.pk},
+            instance=mother,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("cycle", form.errors["mother"][0])
+
+    def test_identity_parent_select_saves_and_clears_on_update(self):
+        workgroup = self.caiduser.workgroup
+        mother = IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka", code="B505")
+        child = IndividualIdentityFactory(owner_workgroup=workgroup)
+        url = reverse("caidapp:individual_identity_update", args=[child.pk])
+        response = self.client.get(url)
+        self.assertContains(response, "js-identity-parent")
+        self.assertContains(response, "identity_parents.js")
+        self.assertContains(response, "Terka (B505)")
+        data = {"name": child.name, "sex": "U", "coat_type": "U", "mother": mother.pk}
+        for value, expected in ((mother.pk, mother.pk), ("", None)):
+            with self.subTest(value=value):
+                response = self.client.post(url, {**data, "mother": value})
+                self.assertRedirects(response, reverse("caidapp:individual_identities"))
+                child.refresh_from_db()
+                self.assertEqual(child.mother_id, expected)
+
+    def test_identity_merge_reassigns_offspring_and_preserves_parent(self):
+        workgroup = self.caiduser.workgroup
+        grandmother = IndividualIdentityFactory(owner_workgroup=workgroup)
+        source = IndividualIdentityFactory(owner_workgroup=workgroup, mother=grandmother)
+        target = IndividualIdentityFactory(owner_workgroup=workgroup)
+        child = IndividualIdentityFactory(owner_workgroup=workgroup, mother=source)
+        views.merge_identities_helper(None, source, target)
+        child.refresh_from_db()
+        target.refresh_from_db()
+        self.assertEqual(child.mother_id, target.pk)
+        self.assertEqual(target.mother_id, grandmother.pk)
 
     def test_identity_import_prefers_id_for_rename(self):
         """Rename an existing identity by spreadsheet ID instead of creating a second row."""

@@ -1419,6 +1419,7 @@ class UploadedArchive(models.Model):
 
 
 class IndividualIdentity(models.Model):
+    PARENT_FIELDS = ("mother", "father")
     SEX_CHOICES = (
         ("M", "Male"),
         ("F", "Female"),
@@ -1442,6 +1443,48 @@ class IndividualIdentity(models.Model):
     hash = models.CharField(max_length=50, blank=True)
     birth_date = models.DateField("Birth date", blank=True, null=True)
     death_date = models.DateField("Death date", blank=True, null=True)
+    mother = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="maternal_offspring"
+    )
+    father = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="paternal_offspring"
+    )
+
+    @classmethod
+    def ancestry_includes(cls, parent_ids, identity_ids):
+        """Check whether any starting identity or ancestor is in identity_ids."""
+        pending = set(parent_ids) - {None}
+        visited = set()
+        while pending and identity_ids:
+            if pending.intersection(identity_ids):
+                return True
+            visited.update(pending)
+            pending = {
+                pk
+                for parents in cls.objects.filter(pk__in=pending).values_list("mother_id", "father_id")
+                for pk in parents
+                if pk is not None and pk not in visited
+            }
+        return False
+
+    def clean(self):
+        """Validate the pedigree for identity forms and spreadsheet updates."""
+        super().clean()
+        errors = {}
+        parents = {"mother": self.mother_id, "father": self.father_id}
+        identities = type(self).objects.filter(owner_workgroup_id=self.owner_workgroup_id)
+        available = set(identities.filter(pk__in=set(parents.values()) - {None}).values_list("pk", flat=True))
+        for field, pk in parents.items():
+            if pk is None:
+                continue
+            if self.owner_workgroup_id is None or pk not in available:
+                errors[field] = "Choose a parent from the same workgroup."
+            elif self.pk is not None and self.ancestry_includes([pk], {self.pk}):
+                errors[field] = "This parent would create a cycle in the pedigree."
+        if self.mother_id is not None and self.mother_id == self.father_id:
+            errors["father"] = "Choose different identities for the mother and father."
+        if errors:
+            raise ValidationError(errors)
 
     def observation_mediafiles(self):
         """Return distinct mediafiles linked through observation identities."""

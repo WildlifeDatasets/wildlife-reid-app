@@ -227,6 +227,31 @@ class LocalityForm(forms.ModelForm):
 
 
 class IndividualIdentityForm(forms.ModelForm):
+    def __init__(self, *args, workgroup=None, excluded_parent_ids=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance._state.adding and workgroup is not None:
+            self.instance.owner_workgroup = workgroup
+        parent_ids_to_exclude = {*excluded_parent_ids, self.instance.pk} - {None}
+        choices = IndividualIdentity.objects.none()
+        if self.instance.owner_workgroup_id is not None:
+            choices = (
+                IndividualIdentity.objects.filter(owner_workgroup_id=self.instance.owner_workgroup_id)
+                .exclude(pk__in=parent_ids_to_exclude)
+                .only("name", "code")
+                .order_by("name", "code", "pk")
+            )
+        for field_name in IndividualIdentity.PARENT_FIELDS:
+            field = self.fields[field_name]
+            field.queryset = choices
+            field.label_from_instance = format_identity_choice_label
+            # Older clients may omit the new fields. A submitted empty choice clears the parent.
+            if self.is_bound and self.add_prefix(field_name) not in self.data:
+                field.disabled = True
+
+    class Media:
+        css = {"all": ("admin/css/vendor/select2/select2.min.css",)}
+        js = ("admin/js/vendor/select2/select2.full.js", "caidapp/js/identity_parents.js")
+
     class Meta:
         model = IndividualIdentity
         fields = (
@@ -238,11 +263,15 @@ class IndividualIdentityForm(forms.ModelForm):
             "note",
             "birth_date",
             "death_date",
+            "mother",
+            "father",
         )
 
         widgets = {
             "birth_date": forms.DateInput(attrs={"type": "date"}),
             "death_date": forms.DateInput(attrs={"type": "date"}),
+            "mother": forms.Select(attrs={"class": "js-identity-parent"}),
+            "father": forms.Select(attrs={"class": "js-identity-parent"}),
         }
 
     # birth_date = forms.DateField(
