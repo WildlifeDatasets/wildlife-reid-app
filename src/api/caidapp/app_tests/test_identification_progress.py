@@ -85,6 +85,52 @@ class IdentificationProgressApiTest(TestCase):
         self.assertContains(response, "Step 1 of 6")
         self.assertContains(response, reverse("caidapp:task_detail", args=[run.uuid]))
 
+    @patch("caidapp.identification_refresh.AsyncResult")
+    def test_refresh_reads_the_worker_for_each_analysis_step(self, async_result):
+        """Use the child task ID and expose real counts in the step table and dashboard feed."""
+        children = {
+            "identify": models.IdentificationRunStatistic.objects.create(
+                workgroup=self.workgroup, operation="identify", task_id="identify-job",
+            ),
+            "unknown": models.TaskRun.objects.create(
+                workgroup=self.workgroup, kind="compare_unknown", status="running",
+                prepare_task_id="prepare-unknown", compute_task_id="unknown-job",
+            ),
+            "known": models.TaskRun.objects.create(
+                workgroup=self.workgroup, kind="review_known", status="running", compute_task_id="known-job",
+            ),
+            "outliers": models.IdentificationOutlierSuggestionResult.objects.create(
+                workgroup=self.workgroup, status="processing", task_id="outliers-job",
+            ),
+            "merges": models.IdentificationSimilarPairResult.objects.create(
+                workgroup=self.workgroup, task_id="merges-job",
+            ),
+        }
+        run = models.TaskRun.objects.create(workgroup=self.workgroup, kind="identification_refresh", status="running")
+        status_url = reverse("caidapp:task_status", args=[run.uuid])
+        detail_url = reverse("caidapp:task_detail", args=[run.uuid])
+        for key, child in children.items():
+            with self.subTest(step=key):
+                run.result = {"steps": {key: {"status": "running", "record_id": child.pk}}}
+                run.save(update_fields=["result"])
+                unit = "pairs" if key == "merges" else "batches"
+                work = {"completed": 2, "total": 5, "unit": unit}
+                async_result.return_value = Mock(state="PROGRESS", info={"message": "Comparing features", "work": work})
+                expected = {"label": "Comparing features", **work}
+                status = self.client.get(status_url).json()["steps"][0]
+                self.assertEqual(status["analysis_progress"], expected)
+                async_result.assert_called_with(f"{key}-job")
+                dashboard = self.client.get(self.url, {"scope": "refresh"}).json()["refresh"]
+                self.assertEqual(dashboard["analysis_progress"], expected)
+                self.assertContains(self.client.get(detail_url), f"2 / 5 {unit} completed")
+
+        children["merges"].status = "done"
+        children["merges"].pixel_status = "processing"
+        children["merges"].save(update_fields=["status", "pixel_status"])
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, "Checking for exact pixel matches")
+        self.assertNotContains(detail, "5 pairs completed")
+
 
 class IdentificationRunStatisticTest(TestCase):
     def test_finish_identification_run_statistic_sets_duration(self):

@@ -121,7 +121,52 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertEqual(self.client.get(url, {"summary": 1}).json()["items"], [])
         detail = self.client.get(reverse("caidapp:task_detail", args=[run.uuid]), {"page": 2})
         self.assertContains(detail, "Page 2 of 2")
-        self.assertContains(detail, "?page=2")
+        result_url = reverse("caidapp:task_result", args=[run.uuid])
+        self.assertContains(detail, f'href="{result_url}?page=2"')
+        html = detail.content.decode()
+        table_start = html.index('id="task-items"')
+        self.assertLess(html.index("Page 2 of 2"), table_start)
+        self.assertLess(html.index("View result JSON"), table_start)
+
+    @patch("caidapp.embedding_runs.AsyncResult")
+    def test_live_observation_progress_matches_refresh_step_and_result_page(self, async_result):
+        """Keep the submitted total stable as the live worker changes phases within one polling interval."""
+        child = models.TaskRun.objects.create(workgroup=self.workgroup, status="queued", compute_task_id="gpu")
+        parent = models.TaskRun.objects.create(
+            workgroup=self.workgroup,
+            kind="identification_refresh",
+            status="running",
+            result={"steps": {"features": {"status": "running", "record_id": child.pk}}},
+        )
+        models.EmbeddingRunItem.objects.bulk_create([
+            models.EmbeddingRunItem(
+                run=child, observation_id_snapshot=i, mediafile_id_snapshot=self.mediafile.pk,
+                status="skipped" if i == 4 else "pending",
+            )
+            for i in range(1, 5)
+        ])
+        backend = async_result.return_value
+        backend.state = "PROGRESS"
+        backend.info = {"label": "Segmenting observations", "completed": 1, "total": 2}
+        parent_status_url = reverse("caidapp:task_status", args=[parent.uuid])
+        child_status_url = reverse("caidapp:task_status", args=[child.uuid])
+        progress = self.client.get(parent_status_url).json()["steps"][0]["observation_progress"]
+        self.assertEqual(progress, {"completed": 0, "total": 4, "skipped": 1, "phase": backend.info})
+
+        # Two observations need computation, one already has features, and one was skipped.
+        backend.info = {"label": "Computing ALIKED features", "completed": 1, "total": 2}
+        progress = self.client.get(child_status_url, {"summary": 1}).json()["observation_progress"]
+        self.assertEqual(progress, {"completed": 2, "total": 4, "skipped": 1, "phase": backend.info})
+        self.assertEqual(self.client.get(parent_status_url).json()["steps"][0]["observation_progress"], progress)
+        for task in (parent, child):
+            detail = self.client.get(reverse("caidapp:task_detail", args=[task.uuid]))
+            self.assertContains(detail, "2 / 4 observations processed · 1 skipped")
+            self.assertContains(detail, 'value="2" max="4"')
+
+        child.items.filter(observation_id_snapshot__lt=4).update(status="computed")
+        models.TaskRun.objects.filter(pk=child.pk).update(status="partial")
+        progress = self.client.get(child_status_url).json()["observation_progress"]
+        self.assertEqual(progress, {"completed": 3, "total": 4, "skipped": 1, "phase": None})
 
     def test_manifest_download_requires_django_admin_access_and_a_visible_run(self):
         path = Path(settings.MEDIA_ROOT) / "observation_embeddings" / str(uuid.uuid4()) / "input.json"

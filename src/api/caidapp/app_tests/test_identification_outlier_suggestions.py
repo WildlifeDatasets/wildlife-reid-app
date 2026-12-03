@@ -176,7 +176,7 @@ class IdentificationOutlierStaffAccessTest(TestCase):
     def test_workgroup_admin_without_staff_cannot_access_outlier_actions(self):
         """Hide outlier controls and deny outlier endpoints to workgroup admins without staff access."""
         response = self.client.get(reverse("caidapp:dash_identities"))
-        self.assertNotContains(response, "Check for misassigned identities")
+        self.assertNotContains(response, "Outlier detection in assigned identities")
         self.assertNotContains(response, "Show ID outliers")
 
         self.assertEqual(self.client.get(reverse("caidapp:run_identification_outlier_detection")).status_code, 403)
@@ -201,7 +201,7 @@ class IdentificationOutlierStaffAccessTest(TestCase):
         run_detection.return_value = (result, None)
 
         response = self.client.get(reverse("caidapp:dash_identities"))
-        self.assertContains(response, "Check for misassigned identities")
+        self.assertContains(response, "Outlier detection in assigned identities")
         self.assertContains(response, "Show ID outliers")
         self.assertEqual(self.client.get(reverse("caidapp:identification_outlier_suggestions")).status_code, 200)
 

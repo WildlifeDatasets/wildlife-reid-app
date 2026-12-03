@@ -234,7 +234,7 @@ def predict_full(
 
     if progress:
         progress.stage("identify", "Comparing query images with references")
-        progress.update(1, 3)
+        progress.update(1, 3, force=True, work=(0, 1, "batches"))
     identification_output = identify(
         query_features=query_features,
         database_features=database_features,
@@ -248,7 +248,7 @@ def predict_full(
         use_sequence_post_processing=False,
     )
     if progress:
-        progress.update(1, 1)
+        progress.update(1, 1, work=(1, 1, "batches"))
 
     id2label = dict(zip(reference_images["class_id"], reference_images["label"]))
 
@@ -311,8 +311,12 @@ def predict_batch(
         progress_str = f"[{qi + 1}/{target_num_splits}] - {len(_metadata)}"
         logger.debug(f"predict_batch: {progress_str}")
         if progress:
-            progress.stage("identify", f"Loading query batch {qi + 1}/{target_num_splits}")
-            progress.update(qi, target_num_splits)
+            if qi == 0:
+                progress.stage("identify", "Comparing query observations")
+            progress.update(
+                qi, target_num_splits, message=f"Loading query batch {qi + 1}/{target_num_splits}",
+                force=True, work=(qi, target_num_splits, "batches"),
+            )
         query_features = [row["embedding"] for row in stored_queries.read(_metadata.index)]
         # prepare query metadata
         query_metadata = pd.DataFrame(
@@ -500,7 +504,7 @@ def predict_batch(
             for k, v in _identification_output.items():
                 identification_output[k].extend(v)
         if progress:
-            progress.update(qi + 1, target_num_splits)
+            progress.update(qi + 1, target_num_splits, work=(qi + 1, target_num_splits, "batches"))
 
     id2label = dict(zip(full_database_metadata["identity"], full_database_metadata["label"]))
 
@@ -638,11 +642,13 @@ def predict(
     return out
 
 
-@identification_worker.task(name="compare_observations")
-def compare_observations(references_path, mode, top_k=3):
+@identification_worker.task(bind=True, name="compare_observations")
+def compare_observations(self, references_path, mode, top_k=3):
     """Compare observation-level global vectors and exclude the query by ID."""
     if mode not in {"compare_unknown", "review_known"}:
         raise ValueError("Unsupported observation comparison mode.")
+    progress = ProgressReporter(self, operation="identify")
+    progress.stage("load_metadata", "Loading observation features")
     references = pd.read_json(references_path, lines=True, convert_dates=False)
     queries = pd.read_json(Path(references_path).with_name("queries.jsonl"), lines=True, convert_dates=False)
     reference_vectors = np.asarray([features[0] for features in references["embedding"]], dtype=np.float32)
@@ -661,8 +667,12 @@ def compare_observations(references_path, mode, top_k=3):
         }
 
     rows = []
-    for start in range(0, len(queries), 128):
-        scores = query_vectors[start : start + 128] @ reference_vectors.T
+    batch_size = 128
+    batches = range(0, len(queries), batch_size)
+    progress.stage("identify", "Comparing observation features")
+    progress.update(0, len(batches), force=True, work=(0, len(batches), "batches"))
+    for batch, start in enumerate(batches, start=1):
+        scores = query_vectors[start : start + batch_size] @ reference_vectors.T
         for offset, similarities in enumerate(scores):
             query = queries.iloc[start + offset]
             others = reference_ids != query["observation_id"]
@@ -685,6 +695,7 @@ def compare_observations(references_path, mode, top_k=3):
                     )
             if candidates:
                 rows.append({"query": observation_data(query), "candidates": candidates})
+        progress.update(batch, len(batches), work=(batch, len(batches), "batches"))
     return {"status": "DONE", "rows": rows}
 
 
@@ -706,6 +717,8 @@ def detect_identification_outliers(
     identities, their similarity difference and the media paths for review.
     """
     try:
+        progress = ProgressReporter(self, operation="identify")
+        progress.stage("load_metadata", "Loading assigned observation features")
         # Load the labeled observation snapshot (JSONL).
         metadata = load_analysis_inputs(input_metadata_file)
         assert "image_path" in metadata
@@ -740,7 +753,12 @@ def detect_identification_outliers(
             metadata=metadata,
             label_col="class_id",
         )
-        suspects = ep.likely_mislabeled(margin=0.0, min_cluster_size=min_cluster_size)
+        progress.stage("identify", "Comparing observations with identity centers")
+
+        def report_batch(completed, total):
+            progress.update(completed, total, force=completed == 0, work=(completed, total, "batches"))
+
+        suspects = ep.likely_mislabeled(margin=0.0, min_cluster_size=min_cluster_size, report_batch=report_batch)
         logger.debug("Calculated %s suspect rows for %s metadata rows.", len(suspects), len(metadata))
 
         # Add the suspects data to the metadata
@@ -760,6 +778,7 @@ def detect_identification_outliers(
         metadata["is_suspect"] = suspects_by_idx["is_suspect"].to_numpy()
 
         # Add reduced embeddings to the metadata
+        progress.stage("save_output", "Computing t-SNE projection")
         logger.info("Starting t-SNE reduction for %s embeddings.", len(metadata))
         tsne_start = time.perf_counter()
         try:
@@ -772,6 +791,7 @@ def detect_identification_outliers(
             metadata["tsne_x"] = tsne_embeddings[:, 0]
             metadata["tsne_y"] = tsne_embeddings[:, 1]
 
+        progress.stage("save_output", "Computing UMAP projection")
         logger.info("Starting UMAP reduction for %s embeddings.", len(metadata))
         umap_start = time.perf_counter()
         try:
@@ -785,6 +805,7 @@ def detect_identification_outliers(
             metadata["umap_y"] = umap_embeddings[:, 1]
 
         # Create suggestions
+        progress.stage("save_output", "Preparing outlier suggestions")
         logger.info("Creating outlier suggestions.")
         suggestions = []
         # try:
@@ -962,6 +983,8 @@ def detect_most_similar(
     sets to `output_csv_file` or a CSV alongside the input.
     """
     try:
+        progress = ProgressReporter(self, operation="identify")
+        progress.stage("load_metadata", "Loading assigned observation features")
         # Load the labeled observation snapshot (JSONL).
         metadata = load_analysis_inputs(input_metadata_file)
         assert "image_path" in metadata
@@ -977,6 +1000,7 @@ def detect_most_similar(
         aliked_embeddings, mega_embeddings = prepare_feature_types(parsed_features)
 
         # Rank all cross-identity pairs by MegaDescriptor cosine
+        progress.stage("identify", "Finding similar observations across identities")
         mega_shortlist = _most_similar_cross_label_pairs(
             mega_embeddings,
             metadata["class_id"].to_numpy(),
@@ -1003,7 +1027,12 @@ def detect_most_similar(
             # Score the mega shortlist with LightGlue match counts
             with log_model_operation("LightGlue model load", "ALIKED matcher"):
                 matcher = MatchLightGlue(features="aliked", num_workers=2)
-            score_grid = matcher(aliked_dataset, aliked_dataset, pairs=matcher_pairs)
+            progress.stage("identify", "Matching shortlisted pairs with LightGlue")
+
+            def report_pairs(completed, total):
+                progress.update(completed, total, force=completed == 0, work=(completed, total, "pairs"))
+
+            score_grid = matcher(aliked_dataset, aliked_dataset, pairs=matcher_pairs, checkpoint=report_pairs)
 
             # Convert score grid to match counts
             match_counts = np.array([score_grid[idx_a, idx_b] for idx_a, idx_b in matcher_pairs], dtype=float)
@@ -1017,6 +1046,7 @@ def detect_most_similar(
             logger.info("Mega shortlist is empty; skipping LightGlue.")
 
         # Save mega and local pairs for inspection
+        progress.stage("save_output", "Saving identity merge candidates")
         pair_rows = [{**item, "source": "mega"} for item in mega_pairs]
         pair_rows.extend({**item, "source": "local"} for item in local_pairs)
 

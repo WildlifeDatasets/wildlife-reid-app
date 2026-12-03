@@ -3251,6 +3251,7 @@ def run_identification_outlier_detection_for_workgroup(
     result = models.IdentificationOutlierSuggestionResult.objects.create(
         workgroup=workgroup,
         status="processing",
+        task_id=str(uuid.uuid4()),
         message=f"Prepared {len(csv_data['image_path'])} identified media files for outlier detection.",
         suggestions=[],
     )
@@ -3271,6 +3272,7 @@ def run_identification_outlier_detection_for_workgroup(
                 workgroup, workgroup.identification_model, metadata_file, "detect_identification_outliers",
                 metadata_file.with_name(f"{metadata_file.stem}_extended.csv"),
             ).apply_async(
+                task_id=result.task_id,
                 link=identification_outlier_detection_on_success.s(result_id=result.id),
                 link_error=identification_outlier_detection_on_error.s(result_id=result.id),
             )

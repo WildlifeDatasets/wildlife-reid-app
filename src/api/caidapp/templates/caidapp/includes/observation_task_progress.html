@@ -1,0 +1,6 @@
+{% load l10n %}
+<div class="small mt-2" data-observation-progress{% if not progress %} hidden{% endif %}>
+  <div data-progress-count>{% if progress %}{{ progress.completed }} / {{ progress.total }} observations processed{% if progress.skipped %} · {{ progress.skipped }} skipped{% endif %}{% endif %}</div>
+  <progress class="w-100 d-block" aria-label="Observations processed" value="{% if progress %}{{ progress.completed|unlocalize }}{% else %}0{% endif %}" max="{{ progress.total|default:1|unlocalize }}"></progress>
+  <div class="text-body-secondary" data-progress-phase>{% if progress.phase %}{{ progress.phase.label }}{% if progress.phase.total %} · {{ progress.phase.completed }} / {{ progress.phase.total }}{% endif %}{% endif %}</div>
+</div>

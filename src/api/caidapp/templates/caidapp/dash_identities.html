@@ -631,13 +631,13 @@ Run ({{ user.caiduser.workgroup.identification_reid_status }} {{ user.caiduser.w
                 if (refresh) {
                     interval = refresh.active ? 5000 : 15000;
                     const parts = [refresh.step ? `Step ${refresh.step} of ${refresh.total_steps} · ${refresh.step_label}` : refresh.message];
-                    const phase = refresh.feature_progress;
+                    const phase = refresh.feature_progress || refresh.analysis_progress;
                     const total = phase?.total;
                     const hasCount = Number.isInteger(total) && total > 0 && Number.isInteger(phase?.completed);
                     if (phase) {
                         const percent = hasCount ? Math.floor(100 * phase.completed / total) : null;
                         parts.push(hasCount
-                            ? `${phase.label} (${percent}% · ${phase.completed.toLocaleString()} / ${total.toLocaleString()})`
+                            ? `${phase.label} (${percent}% · ${phase.completed.toLocaleString()} / ${total.toLocaleString()}${phase.unit ? ` ${phase.unit}` : ""})`
                             : phase.label);
                     } else if (refresh.feature_status === "finalizing") {
                         parts.push("Saving results");

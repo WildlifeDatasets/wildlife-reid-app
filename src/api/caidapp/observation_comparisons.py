@@ -87,6 +87,10 @@ def prepare(self, run_id):
         generation=run.model_snapshot["generation"],
         include_non_representative=run.model_snapshot["include_non_representative"],
     )
+    # The replacement chain keeps the preparation ID on finish, so track the matcher separately.
+    compute_task_id = str(uuid.uuid4())
+    TaskRun.objects.filter(pk=run_id, status="running").update(compute_task_id=compute_task_id)
+    comparison.set(task_id=compute_task_id)
     return self.replace(comparison | finish.s(run_id))
 
 

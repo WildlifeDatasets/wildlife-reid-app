@@ -47,15 +47,20 @@ class ProgressReporter:
         self.message = "Starting identification"
         self.last_percent = -1
         self.last_update_at = 0.0
+        self.work = None
 
     def stage(self, name: str, message: str):
         """Switch to a new stage and publish its start immediately."""
         self.stage_name = name
         self.message = message
+        self.work = None
         self.update(0, 1, force=True)
 
-    def update(self, completed, total, message: str = None, force: bool = False):
+    def update(self, completed, total, message: str = None, force: bool = False, *, work=None):
         """Publish progress within the current stage, throttled unless forced."""
+        if work is not None:
+            work_completed, work_total, unit = work
+            self.work = {"completed": work_completed, "total": work_total, "unit": unit}
         start, end = self.ranges[self.stage_name]
         fraction = 0.0 if not total else min(max(float(completed) / float(total), 0.0), 1.0)
         percent = min(int(start + ((end - start) * fraction)), 99)
@@ -70,6 +75,7 @@ class ProgressReporter:
                     "percent": max(percent, self.last_percent),
                     "stage": self.stage_name,
                     "message": self.message,
+                    **({"work": self.work} if self.work else {}),
                 },
             )
         except Exception:

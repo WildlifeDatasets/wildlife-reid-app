@@ -199,6 +199,7 @@ def refresh_run(run):
     task_id = run.compute_task_id or run.prepare_task_id
     if not task_id:
         return run
+    execution_progress = None
     try:
         task = AsyncResult(task_id)
         state = task.state
@@ -231,14 +232,15 @@ def refresh_run(run):
         elif run.compute_task_id and state in {"STARTED", "PROGRESS"}:
             now = timezone.now()
             seen = run.result.get("last_execution")
+            progress = task.info if state == "PROGRESS" else None
+            evidence = {"at": now.isoformat(), "state": state}
+            if isinstance(progress, dict):
+                evidence.update({key: progress.get(key) for key in ("label", "completed", "total")})
+                execution_progress = evidence
             if (
                 run.status != "running" or not seen
                 or now - timezone.datetime.fromisoformat(seen["at"]) >= timedelta(minutes=1)
             ):
-                progress = task.info if state == "PROGRESS" else None
-                evidence = {"at": now.isoformat(), "state": state}
-                if isinstance(progress, dict):
-                    evidence.update({key: progress.get(key) for key in ("label", "completed", "total")})
                 TaskRun.objects.filter(pk=run.pk).exclude(status__in=TERMINAL).update(
                     status="running", message="Computing image features.",
                     result={**run.result, "last_execution": evidence}, updated_at=now,
@@ -254,6 +256,8 @@ def refresh_run(run):
         # A temporary result-backend outage must not overwrite durable state.
         pass
     run.refresh_from_db()
+    if run.status == "running":
+        run.execution_progress = execution_progress
     return run
 
 
@@ -281,7 +285,56 @@ def run_diagnostics(run):
                     states[stage] = AsyncResult(task_id).state
                 except Exception:
                     states[stage] = "Unavailable"
-    return {"task_ids": ids, "task_states": states, "failure": failure, "last_execution": run.result.get("last_execution")}
+    return {
+        "task_ids": ids, "task_states": states, "failure": failure,
+        "last_execution": getattr(run, "execution_progress", None) or run.result.get("last_execution"),
+    }
+
+
+def item_counts(run):
+    """Count outcomes across all result pages."""
+    counts = run.items.order_by("status").values("status").annotate(total=Count("pk"))
+    return dict(counts.values_list("status", "total"))
+
+
+def observation_progress(run, counts):
+    """Count observations with finished feature computation against the original selection."""
+    total = sum(counts.values())
+    if not total:
+        return None
+    skipped = counts.get("skipped", 0)
+    eligible = total - skipped
+    completed = sum(counts.get(status, 0) for status in ("computed", "cached", "stale"))
+    phase = None
+    if run.status == "preparing":
+        phase = {
+            "label": "Preparing inputs", "completed": run.items.exclude(input_fingerprint="", status="pending").count(),
+            "total": total,
+        }
+    elif run.status == "finalizing" or (run.result.get("failure") or {}).get("stage") == "store":
+        completed = eligible
+        if run.status == "finalizing":
+            phase = {"label": "Saving results"}
+    elif run.status in {"running", "attention", "failed", "cancelled"}:
+        seen = getattr(run, "execution_progress", None) or run.result.get("last_execution") or {}
+        label = seen.get("label")
+        if label:
+            if run.status == "running":
+                phase = {"label": label}
+            phase_completed, phase_total = seen.get("completed"), seen.get("total")
+            if (
+                type(phase_completed) is int
+                and type(phase_total) is int
+                and 0 <= phase_completed <= phase_total <= eligible
+            ):
+                if phase is not None:
+                    phase.update(completed=phase_completed, total=phase_total)
+                if label == "Computing ALIKED features":
+                    # The worker excludes cache hits and reports before starting the next observation.
+                    completed = max(completed, eligible - phase_total + phase_completed)
+            if label in {"Preparing feature output", "Writing features"}:
+                completed = eligible
+    return {"completed": completed, "total": total, "skipped": skipped, "phase": phase}
 
 
 def serialize_run(run, items=()):
@@ -297,9 +350,7 @@ def serialize_run(run, items=()):
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "result": run.result,
         "model_id": run.model_snapshot.get("model_id", run.model_snapshot.get("id")),
-        "counts": dict(
-            run.items.order_by("status").values("status").annotate(total=Count("pk")).values_list("status", "total")
-        ),
+        "counts": item_counts(run),
     }
     data["items"] = [
         {

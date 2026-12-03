@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
+from progress import ProgressReporter
 
 from utils.feature_snapshot import FeatureSnapshot, load_analysis_inputs, load_match_inputs
 
@@ -21,7 +22,7 @@ class ReferenceFeaturesTest(unittest.TestCase):
             node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "compare_observations"
         )
         function.decorator_list = []
-        namespace = {"pd": pd, "np": np, "Path": Path}
+        namespace = {"pd": pd, "np": np, "Path": Path, "ProgressReporter": ProgressReporter}
         exec(compile(ast.Module(body=[function], type_ignores=[]), "worker.py", "exec"), namespace)
         rows = [
             {
@@ -39,8 +40,12 @@ class ReferenceFeaturesTest(unittest.TestCase):
             references.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             references.with_name("queries.jsonl").write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
             compare = namespace["compare_observations"]
-            unknown = compare(references, "compare_unknown")["rows"][0]["candidates"]
-            known = compare(references, "review_known")["rows"][0]["candidates"]
+            task = Mock()
+            unknown = compare(task, references, "compare_unknown")["rows"][0]["candidates"]
+            known = compare(task, references, "review_known")["rows"][0]["candidates"]
+        self.assertEqual(
+            task.update_state.call_args.kwargs["meta"]["work"], {"completed": 1, "total": 1, "unit": "batches"}
+        )
         self.assertEqual([candidate["id"] for candidate in unknown], [3, 2])
         self.assertEqual([(candidate["role"], candidate["id"]) for candidate in known], [("own", 2), ("other", 3)])
 

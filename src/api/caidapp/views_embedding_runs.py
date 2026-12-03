@@ -107,24 +107,40 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             if entry is None:
                 continue
             detail_url = ""
-            if include_items and entry.get("record_id") and (staff_links or key not in {"outliers", "merges"}):
-                detail_url = _refresh_step_url(key, entry["record_id"], run.workgroup_id)
+            progress = None
+            analysis_progress = None
             status = entry["status"]
             message = entry.get("message", "")
-            if include_items and key == "features" and status in {"running", "failed"} and entry.get("record_id"):
-                child = models.TaskRun.objects.filter(
-                    pk=entry["record_id"], workgroup_id=run.workgroup_id, kind="embedding",
-                ).first()
-                if child and status == "failed":
-                    failure = embedding_runs.run_diagnostics(child)["failure"]
-                    message = f"{failure['stage_label']} failed. {failure['reason']}" if failure else child.message
-                elif child and child.status == "attention":
-                    status = "attention"
-                    message = child.message
-                    payload.update(status=status, status_label=STATUS_LABELS[status], message=message)
+            if include_items and entry.get("record_id"):
+                if key == "features":
+                    child = models.TaskRun.objects.filter(
+                        pk=entry["record_id"], workgroup_id=run.workgroup_id, kind="embedding",
+                    ).first()
+                    if child:
+                        detail_url = reverse("caidapp:task_detail", args=[child.uuid])
+                        if status == "running":
+                            child = embedding_runs.refresh_run(child)
+                        progress = embedding_runs.observation_progress(child, embedding_runs.item_counts(child))
+                        if status == "failed":
+                            failure = embedding_runs.run_diagnostics(child)["failure"]
+                            message = (
+                                f"{failure['stage_label']} failed. {failure['reason']}" if failure else child.message
+                            )
+                        elif status == "running" and child.status == "attention":
+                            status = "attention"
+                            message = child.message
+                            payload.update(status=status, status_label=STATUS_LABELS[status], message=message)
+                else:
+                    if status == "running":
+                        analysis_progress = identification_refresh.analysis_progress(
+                            key, entry["record_id"], run.workgroup_id,
+                        )
+                    if staff_links or key not in {"outliers", "merges"}:
+                        detail_url = _refresh_step_url(key, entry["record_id"], run.workgroup_id)
             steps.append({
                 "key": key, "label": label, "status_label": STATUS_LABELS.get(status, status.capitalize()),
-                "message": message, "detail_url": detail_url,
+                "message": message, "detail_url": detail_url, "observation_progress": progress,
+                "analysis_progress": analysis_progress,
             })
         payload.update(
             operation_label="Refresh identification suggestions", scope_label="Workgroup",
@@ -178,6 +194,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
     if run.status == "failed" and not include_items:
         payload["result_summary"] = run.message
     if include_items and run.kind == "embedding":
+        payload["observation_progress"] = embedding_runs.observation_progress(run, payload["counts"])
         payload["diagnostics"] = embedding_runs.run_diagnostics(run)
         if run.manifest_path and (manifest_access or run.status == "attention"):
             try:
@@ -233,7 +250,7 @@ def _embedding_page(run, request):
 
 
 def _refresh_step_url(step, record_id, workgroup_id):
-    if step in {"features", "unknown", "known"}:
+    if step in {"unknown", "known"}:
         uuid = models.TaskRun.objects.filter(pk=record_id, workgroup_id=workgroup_id).values_list("uuid", flat=True).first()
         return reverse("caidapp:task_detail", args=[uuid]) if uuid else ""
     if step == "identify":

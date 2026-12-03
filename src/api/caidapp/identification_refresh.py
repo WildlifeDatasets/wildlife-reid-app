@@ -21,7 +21,7 @@ STEPS = {
     "identify": "Suggest identities for unidentified observations",
     "unknown": "Find similar unidentified observations",
     "known": "Review assigned identities",
-    "outliers": "Check for misassigned identities",
+    "outliers": "Outlier detection in assigned identities",
     "merges": "Find possible identity merges",
 }
 logger = logging.getLogger(__name__)
@@ -101,6 +101,57 @@ def stop_refresh(workgroup_id, run_uuid):
     models.ObservationEmbeddingSchedule.objects.filter(workgroup_id=workgroup_id).update(task_id=None, eta=None)
 
 
+def analysis_progress(step, record_id, workgroup_id):
+    """Find the running step's own worker and expose its latest phase and completed work."""
+    if step in {"unknown", "known"}:
+        comparison = models.TaskRun.objects.filter(
+            pk=record_id, workgroup_id=workgroup_id, kind="compare_unknown" if step == "unknown" else "review_known",
+        ).values("compute_task_id", "status").first()
+        task_id = comparison["compute_task_id"] if comparison else None
+        if comparison and comparison["status"] == "succeeded":
+            return {"label": "Saving comparison results"}
+    elif step == "identify":
+        task_id = models.IdentificationRunStatistic.objects.filter(
+            pk=record_id, workgroup_id=workgroup_id, operation="identify",
+        ).values_list("task_id", flat=True).first()
+    elif step == "outliers":
+        task_id = models.IdentificationOutlierSuggestionResult.objects.filter(
+            pk=record_id, workgroup_id=workgroup_id,
+        ).values_list("task_id", flat=True).first()
+    elif step == "merges":
+        child = models.IdentificationSimilarPairResult.objects.filter(
+            pk=record_id, workgroup_id=workgroup_id,
+        ).values("task_id", "status", "pixel_status").first()
+        if child and child["status"] in {"done", "error"} and child["pixel_status"] == "processing":
+            return {"label": "Checking for exact pixel matches"}
+        task_id = child["task_id"] if child else None
+    else:
+        return None
+
+    if task_id:
+        try:
+            task = AsyncResult(task_id)
+            state = task.state
+            if state == "SUCCESS":
+                return {"label": "Saving results"}
+            metadata = task.info if state == "PROGRESS" else None
+        except Exception:
+            logger.debug("Could not read identification progress for %s.", step, exc_info=True)
+        else:
+            if isinstance(metadata, dict):
+                label = metadata.get("message") or metadata.get("label")
+                if isinstance(label, str) and label:
+                    progress = {"label": label}
+                    work = metadata.get("work")
+                    if isinstance(work, dict):
+                        completed, total, unit = work.get("completed"), work.get("total"), work.get("unit")
+                        if type(completed) is int and type(total) is int and 0 <= completed <= total and total > 0:
+                            if unit in ("batches", "pairs"):
+                                progress.update(completed=completed, total=total, unit=unit)
+                    return progress
+    return {"label": "Waiting for worker progress"}
+
+
 def dashboard_progress(workgroup_id):
     """Read the current refresh without serializing its observation list."""
     run = active_refresh(workgroup_id) or models.TaskRun.objects.filter(
@@ -143,6 +194,8 @@ def dashboard_progress(workgroup_id):
                                     }
                         except Exception:
                             logger.debug("Could not read feature progress for refresh %s.", run.pk, exc_info=True)
+            elif step.get("record_id"):
+                data["analysis_progress"] = analysis_progress(key, step["record_id"], workgroup_id)
             break
     return data
 

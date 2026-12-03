@@ -23,7 +23,7 @@
 {% endif %}
 {% if user.is_staff %}
     <a class="dropdown-item ps-4" href="{% url 'caidapp:run_identification_outlier_detection' %}">
-        Check for misassigned identities
+        Outlier detection in assigned identities
     </a>
     <form method="post" action="{% url 'caidapp:run_similar_identity_pairs' %}">
         {% csrf_token %}

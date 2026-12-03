@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load l10n static %}
 {% block head %}<script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>{% endblock %}
 {% block body %}
 <div class="pagetitle"><h1>{{ run.operation_label }}</h1><a href="{% url 'caidapp:task_list' %}">All tasks</a></div>
@@ -14,6 +14,9 @@
     <h2 class="h5" id="task-status">{{ run.status_label }}</h2>
     <p id="task-message">{{ run.message }}</p>
     <p id="task-result-summary">{{ run.result_summary }}</p>
+    {% if run.kind == 'embedding' %}
+      {% include 'caidapp/includes/observation_task_progress.html' with progress=run.observation_progress only %}
+    {% endif %}
   </div></div>
   {% if run.diagnostics %}
   <details class="mb-3"{% if run.diagnostics.failure or run.status == 'attention' %} open{% endif %}>
@@ -45,7 +48,19 @@
         {% for step in run.steps %}
         <tr data-refresh-step="{{ step.key }}">
           <td>{{ step.label }}</td>
-          <td data-step-status>{{ step.status_label }}</td>
+          <td>
+            <span data-step-status>{{ step.status_label }}</span>
+            {% if step.key == 'features' %}
+              {% include 'caidapp/includes/observation_task_progress.html' with progress=step.observation_progress only %}
+            {% elif run.kind == 'identification_refresh' %}
+              {% with progress=step.analysis_progress %}
+                <div class="small mt-2" data-analysis-progress{% if not progress %} hidden{% endif %}>
+                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total }} {{ progress.unit }} completed{% endif %}</div>
+                  <progress class="w-100 d-block" aria-label="{{ step.label }} progress"{% if progress.total %} value="{{ progress.completed|unlocalize }}" max="{{ progress.total|unlocalize }}"{% endif %}></progress>
+                </div>
+              {% endwith %}
+            {% endif %}
+          </td>
           <td>
             <span data-step-message>{{ step.message }}</span>
             <a data-step-link {% if step.detail_url %}href="{{ step.detail_url }}"{% else %}hidden{% endif %}>View result</a>
@@ -61,22 +76,27 @@
   <p class="small text-body-secondary">This export is private to you. You can return here to download it until it expires. The task history remains after the file is removed.</p>
   {% else %}
   <p class="small text-body-secondary">Results describe saved inputs captured during preparation. Later edits can require new embeddings without changing this run's outcome. Videos and no-detection placeholders are not embedding inputs.</p>
+  {% if item_page %}
+  <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+    {% if item_page.paginator.num_pages > 1 %}
+    <nav class="d-flex align-items-center flex-wrap gap-2" aria-label="Observation result pages">
+      {% if item_page.has_previous %}
+        <a class="btn btn-sm btn-outline-secondary" href="?page=1">First</a>
+        <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.previous_page_number }}">Previous</a>
+      {% endif %}
+      <span>Page {{ item_page.number }} of {{ item_page.paginator.num_pages }} · {{ item_page.start_index }}–{{ item_page.end_index }} of {{ item_page.paginator.count }} observations</span>
+      {% if item_page.has_next %}
+        <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.next_page_number }}">Next</a>
+        <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.paginator.num_pages }}">Last</a>
+      {% endif %}
+    </nav>
+    {% endif %}
+    <a href="{{ result_url }}?page={{ item_page.number }}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
+  </div>
+  {% endif %}
   <div class="table-responsive"><table class="table"><thead><tr><th>Observation</th><th>Media file</th><th>Result</th><th>Details</th></tr></thead>
     <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% empty %}<tr><td colspan="4">Preparing task inputs.</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% if item_page.paginator.num_pages > 1 %}
-  <nav class="d-flex align-items-center flex-wrap gap-2 mb-3" aria-label="Observation result pages">
-    {% if item_page.has_previous %}
-      <a class="btn btn-sm btn-outline-secondary" href="?page=1">First</a>
-      <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.previous_page_number }}">Previous</a>
-    {% endif %}
-    <span>Page {{ item_page.number }} of {{ item_page.paginator.num_pages }} · {{ item_page.start_index }}–{{ item_page.end_index }} of {{ item_page.paginator.count }} observations</span>
-    {% if item_page.has_next %}
-      <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.next_page_number }}">Next</a>
-      <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.paginator.num_pages }}">Last</a>
-    {% endif %}
-  </nav>
-  {% endif %}
   {% if item_page %}
   <form id="embedding-retry" method="post" action="{% url 'caidapp:retry_embedding_run' run.uuid %}"
         class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
@@ -86,7 +106,9 @@
   </form>
   {% endif %}
   {% endif %}
-  <a href="{{ result_url }}{% if item_page %}?page={{ item_page.number }}{% endif %}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
+  {% if not item_page %}
+    <a href="{{ result_url }}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
+  {% endif %}
 </section>
 {% endblock %}
 {% block script %}
@@ -102,6 +124,36 @@
   const options = {headers: {Accept: "application/json"}, credentials: "same-origin"};
   let itemCounts = document.getElementById("task-item-counts").textContent;
   itemCounts = JSON.stringify(JSON.parse(itemCounts));
+  function updateProgress(container, progress) {
+    if (!container) return;
+    container.hidden = !progress;
+    if (!progress) return;
+    const bar = container.querySelector("progress");
+    bar.max = progress.total;
+    bar.value = progress.completed;
+    container.querySelector("[data-progress-count]").textContent =
+      progress.completed + " / " + progress.total + " observations processed" +
+      (progress.skipped ? " · " + progress.skipped + " skipped" : "");
+    const phase = progress.phase;
+    container.querySelector("[data-progress-phase]").textContent = phase
+      ? phase.label + (phase.total ? " · " + phase.completed + " / " + phase.total : "")
+      : "";
+  }
+  function updateAnalysisProgress(container, progress) {
+    if (!container) return;
+    container.hidden = !progress;
+    if (!progress) return;
+    const bar = container.querySelector("progress");
+    container.querySelector("[data-analysis-phase]").textContent = progress.label + (progress.total
+      ? " · " + progress.completed + " / " + progress.total + " " + progress.unit + " completed" : "");
+    if (progress.total) {
+      bar.max = progress.total;
+      bar.value = progress.completed;
+    } else {
+      bar.removeAttribute("value");
+      bar.removeAttribute("max");
+    }
+  }
   async function refresh() {
     try {
       const response = await fetch(summaryUrl, options);
@@ -110,6 +162,7 @@
       document.getElementById("task-status").textContent = data.status_label;
       document.getElementById("task-message").textContent = data.message || "";
       document.getElementById("task-result-summary").textContent = data.result_summary || "";
+      updateProgress(detail.querySelector(".card [data-observation-progress]"), data.observation_progress);
       const diagnostic = document.getElementById("diagnostic-failure");
       if (diagnostic && data.diagnostics) {
         for (const [stage, taskId] of Object.entries(data.diagnostics.task_ids)) {
@@ -138,6 +191,8 @@
         const row = detail.querySelector('[data-refresh-step="' + step.key + '"]');
         if (!row) continue;
         row.querySelector("[data-step-status]").textContent = step.status_label;
+        updateProgress(row.querySelector("[data-observation-progress]"), step.observation_progress);
+        updateAnalysisProgress(row.querySelector("[data-analysis-progress]"), step.analysis_progress);
         row.querySelector("[data-step-message]").textContent = step.message || "";
         const link = row.querySelector("[data-step-link]");
         link.hidden = !step.detail_url;

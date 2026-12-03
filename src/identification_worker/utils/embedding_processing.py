@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from math import ceil
 from typing import Any, Optional
 
 import numpy as np
@@ -305,7 +306,7 @@ class EmbeddingProcessing:
             out["neighbor_label"] = self.metadata.loc[order, self.label_col].to_numpy()
         return out.reset_index(drop=True)
 
-    def likely_mislabeled(self, margin: float = 0.05, min_cluster_size: int = 3) -> pd.DataFrame:
+    def likely_mislabeled(self, margin: float = 0.05, min_cluster_size: int = 3, *, report_batch=None) -> pd.DataFrame:
         """Get the likely mislabeled embeddings."""
         lbl = self._get_labels()
         c = self.cluster_centers()
@@ -328,7 +329,11 @@ class EmbeddingProcessing:
         label_to_center = {lab: centers[i] for i, lab in enumerate(center_labels)}
 
         rows = []
+        batch_size = 128
+        batches = ceil(self.n_samples / batch_size)
         for i in range(self.n_samples):
+            if report_batch is not None and i % batch_size == 0:
+                report_batch(i // batch_size, batches)
             sample_label = lbl[i]
             own_center = label_to_center.get(sample_label)
 
@@ -359,6 +364,8 @@ class EmbeddingProcessing:
                     "is_suspect": bool(delta > margin),
                 }
             )
+        if report_batch is not None:
+            report_batch(batches, batches)
         return pd.DataFrame(rows).sort_values(["is_suspect", "delta"], ascending=[False, False]).reset_index(drop=True)
 
     def best_other_member_index(self, query_idx: int, best_other_label: str) -> Optional[int]:

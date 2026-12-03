@@ -2882,6 +2882,7 @@ class IdentificationOutlierSuggestionResult(models.Model):
     workgroup = models.ForeignKey(WorkGroup, on_delete=models.CASCADE, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=32, default="pending")
+    task_id = models.CharField(max_length=255, blank=True, default="")
     message = models.TextField(blank=True, default="")
     suggestions = models.JSONField(default=list, blank=True)
 
