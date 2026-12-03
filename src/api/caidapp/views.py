@@ -4279,6 +4279,7 @@ def observations(request: HttpRequest) -> HttpResponse:
                 if requested_selection_action.endswith("full_image_bbox")
                 else (None, None, None, None)
             )
+            # Keep per-observation save signals so a changed bbox invalidates all its embeddings.
             for observation in selected_observations:
                 (
                     observation.bbox_x_center,
@@ -4342,6 +4343,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             updated_at = django.utils.timezone.now()
             changed_count = 0
             skipped_count = 0
+            # Orientation changes need the same embedding invalidation as bbox edits.
             for observation in selected_observations.select_related("identity"):
                 if field_name == "identity_is_representative" and field_value and not observation.identity_id:
                     skipped_count += 1

@@ -78,7 +78,8 @@ def _set_taxon_for_sequence(mediafile: MediaFile, taxon, caiduser, commit=True):
         taxon_id = None
 
     with transaction.atomic():
-        # bulk update
+        # These fields leave existing feature inputs intact. If a bulk edit changes a bbox,
+        # orientation, or source, invalidate the affected embeddings and schedule a refresh.
         update_values = {"taxon_id": taxon_id, "updated_by": caiduser, "updated_at": now}
         if taxon_id is not None:
             update_values["is_no_detection_placeholder"] = False

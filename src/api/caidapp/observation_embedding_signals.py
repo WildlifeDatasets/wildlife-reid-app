@@ -9,6 +9,9 @@ from django.dispatch import receiver
 from . import models
 from .observation_embeddings import invalidate_observation_features, schedule_embeddings
 
+# QuerySet.update() and bulk_update() bypass these signals and model save().
+# Bulk edits to observation or media inputs must invalidate affected embeddings
+# and schedule the workgroup refresh after commit.
 INPUT_FIELDS = {
     models.AnimalObservation: (
         "mediafile_id",

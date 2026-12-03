@@ -28,13 +28,18 @@ def feature_configuration(weights_path):
     }
 
 
+def matching_feature_profile(model_source, config):
+    """Find the newest profile compatible with this encoder configuration."""
+    return EmbeddingProfile.objects.filter(
+        specification__feature_config=config, specification__model_source=model_source
+    ).order_by("-created_at").first()
+
+
 def prepare_feature_manifest(manifest):
     """Add stable feature profile and cache keys to an embedding request."""
-    config = feature_configuration(manifest["weights_path"])
+    config = manifest.get("feature_config") or feature_configuration(manifest["weights_path"])
     manifest["feature_config"] = config
-    profile = EmbeddingProfile.objects.filter(
-        specification__feature_config=config, specification__model_source=manifest["model_source"]
-    ).order_by("-created_at").first()
+    profile = matching_feature_profile(manifest["model_source"], config)
     manifest["cached"] = {}
     if profile:
         inputs = {row["observation_id"]: row["input_fingerprint"] for row in manifest["observations"]}
@@ -51,6 +56,7 @@ def prepare_feature_manifest(manifest):
         ]
         manifest["cached_profile"] = profile.fingerprint
         manifest["cached_dimension"] = profile.dimension
+        manifest["cached_specification"] = profile.specification
     for row in manifest["observations"]:
         directory = Path(settings.MEDIA_ROOT) / "identification_feature_images" / row["input_fingerprint"][:2]
         row["feature_image"] = str(directory / f"{row['observation_id']}-{uuid.uuid4().hex}.png")

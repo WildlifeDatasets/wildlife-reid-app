@@ -7,8 +7,15 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from caidapp.embedding_runs import cleanup_embedding_runs, create_embedding_run, prepare_run, refresh_run
-from caidapp.models import EmbeddingRunItem, ObservationEmbeddingSchedule, TaskRun
-from caidapp.observation_embeddings import fingerprint, prepare_scheduled_embeddings, store_embeddings
+from caidapp.models import (
+    EmbeddingProfile,
+    EmbeddingRunItem,
+    ObservationEmbedding,
+    ObservationEmbeddingSchedule,
+    TaskRun,
+)
+from caidapp.observation_embeddings import fingerprint, prepare_scheduled_embeddings, snapshot, store_embeddings
+from caidapp.services.shared_identification import feature_configuration
 from caidapp.tasks import store_observation_embeddings
 from celery.exceptions import Retry
 from django.core.exceptions import ValidationError
@@ -19,6 +26,56 @@ from .test_observation_embeddings import ObservationEmbeddingTests
 
 
 class EmbeddingRunServiceTests(ObservationEmbeddingTests):
+    def test_backfill_sends_only_cache_misses_and_skips_worker_for_a_full_hit(self):
+        """Keep cached rows in results and omit them from the compute manifest."""
+        from django.conf import settings
+
+        first = snapshot(self.first)
+        model = self.workgroup.identification_model
+        config = feature_configuration(model.get_runtime_checkpoint_path())
+        profile = EmbeddingProfile.objects.create(dimension=2, specification={
+            "dimension": 2, "model_source": model.get_runtime_model_source(), "feature_config": config,
+        })
+        ObservationEmbedding.objects.create(
+            observation=self.first, profile=profile, input_fingerprint=first["input_fingerprint"],
+            input_specification={**first["input_specification"], "source_version": first["source_version"]},
+            vector=[0.1, 0.9], local_features={},
+            feature_image=Path(first["image_path"]).relative_to(settings.MEDIA_ROOT).as_posix(),
+        )
+        hit = create_embedding_run(self.workgroup.pk, [self.first.pk])
+        with (
+            patch("caidapp.observation_embeddings.signature") as signature,
+            patch("caidapp.observation_embeddings.hashlib.file_digest", side_effect=AssertionError("Reread cache hit")),
+        ):
+            prepare_run(hit.pk)
+        signature.assert_not_called()
+        hit.refresh_from_db()
+        self.assertEqual(hit.status, "succeeded")
+        self.assertEqual(hit.items.get().status, "cached")
+
+        mixed = create_embedding_run(self.workgroup.pk, [self.first.pk, self.second.pk])
+        with patch("caidapp.observation_embeddings.signature") as signature:
+            prepare_run(mixed.pk)
+        worker_path = Path(signature.call_args.kwargs["kwargs"]["manifest_path"])
+        worker_manifest = json.loads(worker_path.read_text(encoding="utf-8"))
+        self.assertEqual([row["observation_id"] for row in worker_manifest["observations"]], [self.second.pk])
+        row = worker_manifest["observations"][0]
+        output_path = worker_path.with_name("output.json")
+        output_path.write_text(json.dumps({
+            "profile": profile.specification,
+            "embeddings": [{
+                "observation_id": row["observation_id"], "input_fingerprint": row["input_fingerprint"],
+                "vector": [0.1, 0.9], "feature_image": row["image_path"],
+                "local_features": {"keypoints": [], "descriptors": [], "image_size": [8, 8]},
+            }],
+        }), encoding="utf-8")
+        mixed.refresh_from_db()
+        store_embeddings({"output_path": str(output_path)}, mixed.manifest_path, mixed.pk)
+        self.assertEqual(
+            dict(mixed.items.values_list("observation_id_snapshot", "status")),
+            {self.first.pk: "cached", self.second.pk: "computed"},
+        )
+
     def test_submission_does_not_hash_and_double_click_is_idempotent(self):
         """Keep HTTP submission cheap and duplicate requests stable."""
         with patch("caidapp.embedding_runs.signature") as publish, patch(

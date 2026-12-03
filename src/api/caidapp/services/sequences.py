@@ -65,6 +65,8 @@ def recalculate_upload_sequences(upload_id):
                 media.sequence_id = sequence_id
                 changed.append(media)
 
+    # Sequence membership does not change embedding inputs. Bulk source edits must
+    # invalidate the affected observations' embeddings and schedule a refresh.
     MediaFile.objects.bulk_update(changed, ["sequence"], batch_size=500)
     sequences.filter(id__in=assigned_ids - used_ids, mediafile__isnull=True).delete()
     return len(used_ids)

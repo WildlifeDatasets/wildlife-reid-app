@@ -187,7 +187,7 @@ def fingerprint(specification):
     ).hexdigest()
 
 
-def snapshot(observation):
+def snapshot(observation, *, previous=None):
     """Describe the exact image input; videos need an explicit future frame locator."""
     mediafile = observation.mediafile
     if observation.is_no_detection_placeholder or mediafile.media_type != "image":
@@ -198,17 +198,21 @@ def snapshot(observation):
         raise FileNotFoundError(
             f"Observation {observation.pk} has no available source image for media file {mediafile.pk}."
         )
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
+    stat = path.stat()
+    # Track replacements at the same path without rereading unchanged source bytes.
+    source_version = [str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+    previous = previous or {}
+    source_sha256 = previous.get("source_sha256") if previous.get("source_version") == source_version else None
+    if not source_sha256:
+        with path.open("rb") as stream:
+            source_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
     bbox = [observation.bbox_x_center, observation.bbox_y_center, observation.bbox_width, observation.bbox_height]
     if any(value is not None for value in bbox):
         if any(value is None or not math.isfinite(value) for value in bbox) or bbox[2] <= 0 or bbox[3] <= 0:
             raise ValidationError("Embedding bbox must be complete, finite and have positive dimensions.")
     specification = {
         "mediafile_id": mediafile.pk,
-        "source_sha256": digest.hexdigest(),
+        "source_sha256": source_sha256,
         "bbox_cxcywh": bbox,
         "orientation": observation.orientation,
     }
@@ -217,6 +221,7 @@ def snapshot(observation):
         "image_path": str(path),
         "input_specification": specification,
         "input_fingerprint": fingerprint(specification),
+        "source_version": source_version,
     }
 
 
@@ -254,12 +259,27 @@ def enqueue_embeddings(
         pending_items.exclude(observation_id_snapshot__in=selected).update(
             status="skipped", message="Observation is missing or no longer eligible for this run."
         )
+    from .services.shared_identification import (
+        feature_configuration,
+        matching_feature_profile,
+        prepare_feature_manifest,
+    )
+
+    model_source = run.model_snapshot["model_source"] if run else model.get_runtime_model_source()
+    weights_path = run.model_snapshot["weights_path"] if run else model.get_runtime_checkpoint_path()
+    config = feature_configuration(weights_path)
+    profile = matching_feature_profile(model_source, config)
+    previous = {}
+    if profile:
+        previous = dict(ObservationEmbedding.objects.filter(
+            profile=profile, observation__in=observations, local_features__isnull=False,
+        ).order_by("created_at", "pk").values_list("observation_id", "input_specification"))
     inputs = []
     for index, observation in enumerate(observations.order_by("pk")):
         if run and index % 50 == 0 and not TaskRun.objects.filter(pk=run.pk, status="preparing").exists():
             return None
         try:
-            row = snapshot(observation)
+            row = snapshot(observation, previous=previous.get(observation.pk))
             inputs.append(row)
             if run:
                 pending_items.filter(observation_id_snapshot=observation.pk).update(
@@ -278,17 +298,28 @@ def enqueue_embeddings(
     manifest = {
         "workgroup_id": workgroup.pk,
         "generation": generation,
-        "model_source": run.model_snapshot["model_source"] if run else model.get_runtime_model_source(),
-        "weights_path": run.model_snapshot["weights_path"] if run else model.get_runtime_checkpoint_path(),
+        "model_source": model_source,
+        "weights_path": weights_path,
+        "feature_config": config,
         "observations": inputs,
     }
     directory = Path(settings.MEDIA_ROOT) / "observation_embeddings" / str(uuid.uuid4())
     directory.mkdir(parents=True)
-    from .services.shared_identification import prepare_feature_manifest
-
     prepare_feature_manifest(manifest)
     manifest_path = directory / "input.json"
     manifest_path.write_text(json.dumps(manifest, allow_nan=False), encoding="utf-8")
+    cached = set(manifest["cached"].get(manifest.get("cached_profile"), []))
+    worker_path = manifest_path
+    if cached:
+        missing = [row for row in inputs if f"{row['observation_id']}:{row['input_fingerprint']}" not in cached]
+        if not missing:
+            if run:
+                TaskRun.objects.filter(pk=run.pk, status="preparing").update(manifest_path=str(manifest_path))
+            return store_embeddings(None, manifest_path, run_id, cached_only=True)
+        worker_path = directory / "compute.json"
+        # Keep cache hits in the API manifest for result validation and accounting.
+        worker_manifest = {**manifest, "observations": missing, "cached": {}}
+        worker_path.write_text(json.dumps(worker_manifest, allow_nan=False), encoding="utf-8")
     if run:
         run.manifest_path = str(manifest_path)
         run.compute_task_id = str(uuid.uuid4())
@@ -302,6 +333,8 @@ def enqueue_embeddings(
             updated_at=timezone.now(),
         ):
             manifest_path.unlink()
+            if worker_path != manifest_path:
+                worker_path.unlink()
             directory.rmdir()
             return None
     callback = signature(
@@ -311,11 +344,11 @@ def enqueue_embeddings(
     if run:
         callback.set(task_id=run.store_task_id)
     return signature(
-        "compute_observation_embeddings", kwargs={"manifest_path": str(manifest_path)}, queue="identification_worker"
+        "compute_observation_embeddings", kwargs={"manifest_path": str(worker_path)}, queue="identification_worker"
     ).apply_async(link=callback, **({"task_id": run.compute_task_id} if run else {}))
 
 
-def store_embeddings(output, manifest_path, run_id=None):
+def store_embeddings(output, manifest_path, run_id=None, *, cached_only=False):
     """Validate worker results against submitted inputs and discard stale inputs."""
     from .embedding_runs import TERMINAL
 
@@ -334,10 +367,13 @@ def store_embeddings(output, manifest_path, run_id=None):
                 )
             return completed.result
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    result_path = path.with_name("output.json")
-    if output.get("output_path") != str(result_path):
-        raise ValidationError("Unexpected embedding output path.")
-    result = json.loads(result_path.read_text(encoding="utf-8"))
+    if cached_only:
+        result = {"profile": manifest["cached_specification"], "embeddings": []}
+    else:
+        result_path = path.with_name("output.json")
+        if output.get("output_path") != str(result_path):
+            raise ValidationError("Unexpected embedding output path.")
+        result = json.loads(result_path.read_text(encoding="utf-8"))
     spec = result["profile"]
     if spec["model_source"] != manifest["model_source"]:
         raise ValidationError("Encoder returned an unexpected model source.")
@@ -366,11 +402,12 @@ def store_embeddings(output, manifest_path, run_id=None):
         returned = {row["observation_id"]: row for row in result["embeddings"]}
         if len(returned) != len(result["embeddings"]) or not set(returned).issubset(submitted):
             raise ValidationError("Unexpected or duplicate result observations.")
+        cached = set(manifest.get("cached", {}).get(profile.fingerprint, []))
         for observation_id, original in submitted.items():
             row = returned.get(observation_id)
             if row is None:
                 cache_key = f"{observation_id}:{original['input_fingerprint']}"
-                if cache_key not in manifest.get("cached", {}).get(profile.fingerprint, []):
+                if cache_key not in cached:
                     raise ValidationError("Encoder result does not cover all submitted inputs.")
                 row = {"observation_id": observation_id, "input_fingerprint": original["input_fingerprint"]}
 
@@ -384,7 +421,8 @@ def store_embeddings(output, manifest_path, run_id=None):
                 .first()
             )
             try:
-                current = snapshot(observation) if observation is not None else None
+                previous = {**original["input_specification"], "source_version": original.get("source_version")}
+                current = snapshot(observation, previous=previous) if observation is not None else None
             except (OSError, ValidationError):
                 current = None
             if current is None or current["input_fingerprint"] != original["input_fingerprint"]:
@@ -402,6 +440,10 @@ def store_embeddings(output, manifest_path, run_id=None):
                 ).first()
                 if embedding is None:
                     raise ValidationError("Cached embedding is no longer available.")
+                if embedding.input_specification.get("source_version") != current["source_version"]:
+                    embedding.input_specification = {**current["input_specification"],
+                                                     "source_version": current["source_version"]}
+                    embedding.save(update_fields=["input_specification"])
                 if run:
                     run.items.filter(observation_id_snapshot=observation_id).update(
                         status="cached", embedding=embedding
@@ -416,7 +458,10 @@ def store_embeddings(output, manifest_path, run_id=None):
                 or not any(v != 0 for v in vector)
             ):
                 raise ValidationError("Encoder returned an invalid embedding vector.")
-            defaults = {"input_specification": original["input_specification"], "vector": vector}
+            defaults = {
+                "input_specification": {**current["input_specification"], "source_version": current["source_version"]},
+                "vector": vector,
+            }
             if "feature_config" in manifest:
                 from .services.shared_identification import validated_local_features
 
@@ -432,9 +477,9 @@ def store_embeddings(output, manifest_path, run_id=None):
                 or not embedding.feature_image
                 or not (Path(settings.MEDIA_ROOT) / embedding.feature_image).is_file()
             ):
-                for field in ("vector", "local_features", "feature_image"):
+                for field in ("input_specification", "vector", "local_features", "feature_image"):
                     setattr(embedding, field, defaults[field])
-                embedding.save(update_fields=["vector", "local_features", "feature_image"])
+                embedding.save(update_fields=["input_specification", "vector", "local_features", "feature_image"])
             if defaults.get("feature_image") and defaults["feature_image"] != embedding.feature_image:
                 transaction.on_commit(
                     partial(_remove_feature_images, [defaults["feature_image"]]), robust=True
