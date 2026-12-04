@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 from caidapp.beta_stability_export import BetaExportError, export_beta_stability
 from caidapp.models import AnimalObservation, EmbeddingProfile, ObservationEmbedding
-from caidapp.observation_embeddings import snapshot
+from caidapp.observation_embeddings import snapshot, snapshot_database_input
 from caidapp.tasks import create_beta_stability_export
 from caidapp.views_beta_stability import BETA_STABILITY_SELECTION_KEY
 from django.core.exceptions import ValidationError
@@ -44,7 +44,7 @@ class BetaStabilityExportTests(TestCase):
         ]
         for observation in (self.first, self.second):
             for index, profile in enumerate(self.profiles):
-                current = snapshot(observation)
+                current = snapshot_database_input(observation) if index else snapshot(observation)
                 ObservationEmbedding.objects.create(
                     observation=observation,
                     profile=profile,
@@ -231,7 +231,7 @@ class BetaStabilityExportTests(TestCase):
             )
         download = self.client.get(reverse("caidapp:task_download", kwargs={"run_uuid": run.uuid}))
         self.assertEqual(download.status_code, 200)
-        download.close()
+        self.assertTrue(b"".join(download.streaming_content).startswith(b"PK"))
 
     def test_web_rejects_foreign_observations_and_unavailable_profiles(self):
         """Session IDs and profile UUIDs must not bypass workgroup access checks."""

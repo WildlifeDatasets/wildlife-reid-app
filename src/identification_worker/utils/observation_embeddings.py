@@ -79,10 +79,11 @@ def _encode_manifest(manifest_path, manifest, rows, checkpoint, batch_written):
         raise ValueError("The model checkpoint changed after this run was prepared.")
     for index, row in enumerate(rows):
         checkpoint("Checking source files", index, len(rows))
-        if fingerprint(row["input_specification"]) != row["input_fingerprint"]:
-            raise ValueError("Invalid observation input fingerprint.")
-        if file_digest(row["image_path"]) != row["input_specification"]["source_sha256"]:
-            raise ValueError("Source media changed after this run was prepared.")
+        if "source_sha256" in row["input_specification"]:  # A manifest already queued by an older API.
+            if fingerprint(row["input_specification"]) != row["input_fingerprint"]:
+                raise ValueError("Invalid observation input fingerprint.")
+            if file_digest(row["image_path"]) != row["input_specification"]["source_sha256"]:
+                raise ValueError("Source media changed after this run was prepared.")
     jsonl = manifest.get("output_format") == "jsonl"
     output = manifest_path.with_name("output.jsonl" if jsonl else "output.json")
     temporary = output.with_suffix(output.suffix + ".tmp")

@@ -22,6 +22,7 @@ from caidapp.observation_embeddings import (
     fingerprint,
     reset_workgroup_embeddings,
     snapshot,
+    snapshot_database_input,
     store_embeddings,
 )
 from caidapp.services.shared_identification import export_match_inputs, prepare_feature_manifest, prepare_identification
@@ -45,9 +46,9 @@ class ObservationEmbeddingTests(TestCase):
         self.second = AnimalObservation.objects.create(mediafile=self.mediafile)
         self.spec = {"dimension": 2, "model_source": "test-model", "model_state_sha256": "weights-v1"}
 
-    def result(self, observations, spec=None):
+    def result(self, observations, spec=None, *, snapshot_input=snapshot):
         """Construct a worker result from exactly the submitted input snapshots."""
-        inputs = [snapshot(observation) for observation in observations]
+        inputs = [snapshot_input(observation) for observation in observations]
         manifest = {
             "workgroup_id": self.workgroup.pk,
             "model_source": "test-model",
@@ -183,11 +184,12 @@ class ObservationEmbeddingTests(TestCase):
 
     def test_bbox_change_during_computation_discards_result(self):
         """Do not apply a vector computed for an obsolete crop."""
-        output, manifest = self.result([self.first])
+        output, manifest = self.result([self.first], snapshot_input=snapshot_database_input)
         AnimalObservation.objects.filter(pk=self.first.pk).update(
             bbox_x_center=0.5, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2
         )
-        self.assertEqual(store_embeddings(output, manifest)["stale"], 1)
+        with patch("caidapp.observation_embeddings.snapshot", side_effect=AssertionError("Hashed input")):
+            self.assertEqual(store_embeddings(output, manifest)["stale"], 1)
         self.assertFalse(ObservationEmbedding.objects.exists())
 
     def test_changed_input_removes_features_and_suggestions_but_label_changes_do_not(self):

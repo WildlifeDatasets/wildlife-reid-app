@@ -84,8 +84,11 @@ class ObservationEncoderTests(unittest.TestCase):
         self.manifest["feature_config"] = {"weights_sha256": "", "segmentation": "sam3"}
         self.manifest["output_format"] = "jsonl"
         for row in self.manifest["observations"]:
-            row["input_specification"]["bbox_cxcywh"] = [0.5, 0.5, 0.3, 0.3]
-            row["input_fingerprint"] = fingerprint(row["input_specification"])
+            row["input_specification"] = {
+                "source_files": ["source.jpg", ""],
+                "bbox_cxcywh": [0.5, 0.5, 0.3, 0.3],
+            }
+            row["input_fingerprint"] = f"input-{row['observation_id']}"
             row["feature_image"] = str(self.path.with_name(f"crop-{row['observation_id']}.png"))
         inference = Mock()
         inference.get_segmentation_model.return_value = "sam3"

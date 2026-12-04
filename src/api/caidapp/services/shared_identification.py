@@ -11,7 +11,9 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 
 from ..models import AnimalObservation, EmbeddingProfile, ObservationEmbedding, WorkGroup
-from ..observation_embeddings import embedding_generation, snapshot
+from ..observation_embeddings import (
+    compatible_embeddings, database_input, embedding_generation, matching_database_input, snapshot_database_input,
+)
 from .identity_review import input_version
 
 
@@ -43,18 +45,20 @@ def prepare_feature_manifest(manifest):
     profile = matching_feature_profile(manifest["model_source"], config)
     manifest["cached"] = {}
     if profile:
-        inputs = {row["observation_id"]: row["input_fingerprint"] for row in manifest["observations"]}
-        cached = ObservationEmbedding.objects.filter(
-            profile=profile,
-            observation_id__in=inputs,
-            local_features__isnull=False,
-        ).values_list("observation_id", "input_fingerprint", "feature_image")
-        root = Path(settings.MEDIA_ROOT)
-        manifest["cached"][profile.fingerprint] = [
-            f"{observation_id}:{fingerprint}"
-            for observation_id, fingerprint, image in cached
-            if inputs[observation_id] == fingerprint and image and (root / image).is_file()
-        ]
+        inputs = {row["observation_id"]: row for row in manifest["observations"]}
+        cached = compatible_embeddings(profile).filter(observation_id__in=inputs).order_by("-pk").values_list(
+            "observation_id", "input_fingerprint", "input_specification",
+        )
+        keys = {}
+        for observation_id, token, saved in cached:
+            row = inputs[observation_id]
+            spec = row["input_specification"]
+            if observation_id not in keys and (
+                matching_database_input(saved, spec) if "source_files" in spec else row["input_fingerprint"] == token
+            ):
+                row["input_fingerprint"] = token
+                keys[observation_id] = token
+        manifest["cached"][profile.fingerprint] = [f"{pk}:{token}" for pk, token in keys.items()]
         manifest["cached_profile"] = profile.fingerprint
         manifest["cached_dimension"] = profile.dimension
         manifest["cached_specification"] = profile.specification
@@ -161,7 +165,7 @@ def prepare_identification(
         "generation": current_generation,
         "model_source": model["model_source"],
         "weights_path": model["weights_path"],
-        "observations": [snapshot(by_id[pk]) for pk in sorted(set(query_ids + reference_ids))],
+        "observations": [snapshot_database_input(by_id[pk]) for pk in sorted(set(query_ids + reference_ids))],
         "query_ids": query_ids,
         "reference_ids": reference_ids,
         "operation": operation,
@@ -190,7 +194,7 @@ def export_match_inputs(manifest_path, profile_uuid):
         observation_id__in=inputs,
         observation__mediafile__parent__owner__workgroup_id=workgroup_id,
         local_features__isnull=False,
-    ).select_related("observation__identity", "observation__mediafile__sequence").order_by("observation_id")
+    ).select_related("observation__identity", "observation__mediafile__sequence").order_by("observation_id", "-pk")
     global_only = operation in {"compare_unknown", "review_known"}
     if global_only:
         selected = selected.defer("local_features")
@@ -202,10 +206,18 @@ def export_match_inputs(manifest_path, profile_uuid):
     ):
         for feature in selected.iterator(chunk_size=32):
             pk = feature.observation_id
-            if feature.input_fingerprint != inputs[pk]["input_fingerprint"]:
+            if pk in exported:
                 continue
             observation = feature.observation
             mediafile = observation.mediafile
+            spec = inputs[pk]["input_specification"]
+            if "source_files" in spec:
+                if spec != database_input(observation):
+                    raise ValidationError("An observation changed during identification preparation. Start a new run.")
+                if not matching_database_input(feature.input_specification, spec):
+                    continue
+            elif feature.input_fingerprint != inputs[pk]["input_fingerprint"]:
+                continue
             ref = pk in reference_ids
             expects_identity = operation != "compare_unknown" and (ref or operation == "review_known")
             if (

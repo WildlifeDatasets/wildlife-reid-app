@@ -60,6 +60,8 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         worker_manifest = json.loads(worker_path.read_text(encoding="utf-8"))
         self.assertEqual([row["observation_id"] for row in worker_manifest["observations"]], [self.second.pk])
         row = worker_manifest["observations"][0]
+        self.assertIn("source_files", row["input_specification"])
+        self.assertNotIn("source_sha256", row["input_specification"])
         output_path = worker_path.with_name("output.json")
         output_path.write_text(json.dumps({
             "profile": profile.specification,

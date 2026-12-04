@@ -15,7 +15,7 @@ from django.utils import timezone
 from PIL import Image
 
 from .models import ObservationEmbedding
-from .observation_embeddings import snapshot
+from .observation_embeddings import database_input, snapshot, snapshot_database_input
 
 
 class BetaExportError(ValidationError):
@@ -49,12 +49,11 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
     if not profiles or len({profile.pk for profile in profiles}) != len(profiles):
         raise ValidationError("Choose at least one distinct embedding profile.")
     observations = list(observations.select_related("mediafile", "mediafile__parent").order_by("pk").distinct())
-    vectors = {
-        (row.observation_id, row.profile_id, row.input_fingerprint): row
-        for row in ObservationEmbedding.objects.filter(
-            observation_id__in=[observation.pk for observation in observations], profile__in=profiles
-        )
-    }
+    vectors = {}
+    for row in ObservationEmbedding.objects.filter(
+        observation_id__in=[observation.pk for observation in observations], profile__in=profiles,
+    ).order_by("-pk"):
+        vectors.setdefault((row.observation_id, row.profile_id), []).append(row)
     skipped, selected = [], []
     missing = 0
     for observation in observations:
@@ -67,7 +66,10 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
             reason = "unfinished_upload"
         else:
             try:
-                current = snapshot(observation)
+                versions = [vectors.get((observation.pk, profile.pk), []) for profile in profiles]
+                needs_legacy = any("source_sha256" in row.input_specification for rows in versions for row in rows)
+                current = snapshot_database_input(observation)
+                legacy = snapshot(observation) if needs_legacy else None
                 with Image.open(current["image_path"]) as image:
                     width, height = image.size
                     image.verify()
@@ -75,7 +77,12 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
             except (OSError, ValidationError, ValueError):
                 reason = "unavailable_or_invalid_input"
             else:
-                rows = [vectors.get((observation.pk, profile.pk, current["input_fingerprint"])) for profile in profiles]
+                rows = [
+                    next((row for row in candidates if
+                          row.input_specification == current["input_specification"]
+                          or (legacy and row.input_fingerprint == legacy["input_fingerprint"])), None)
+                    for candidates in versions
+                ]
                 absent = [str(profile.uuid) for profile, row in zip(profiles, rows) if row is None]
                 if absent:
                     reason, detail = "missing_current_embedding", {"profile_uuids": absent}
@@ -85,6 +92,10 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
                         vector = np.asarray(row.vector, dtype=np.float32)
                         if vector.shape != (profile.dimension,) or not np.isfinite(vector).all() or not np.any(vector):
                             raise ValidationError(f"Invalid stored embedding {row.pk}.")
+                    current["input_fingerprint"] = rows[0].input_fingerprint
+                    if legacy:
+                        current["source_sha256"] = legacy["input_specification"]["source_sha256"]
+                        current["legacy_fingerprint"] = legacy["input_fingerprint"]
                     selected.append((observation, current, width, height, bbox, rows))
         if reason:
             skipped.append({"observation_uuid": str(observation.uuid), "reason": reason, **detail})
@@ -121,7 +132,7 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
                             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                                 digest.update(chunk)
                                 target.write(chunk)
-                        if digest.hexdigest() != current["input_specification"]["source_sha256"]:
+                        if current.get("source_sha256") and digest.hexdigest() != current["source_sha256"]:
                             raise ValidationError("A source media file changed during export. Please retry.")
                 annotations.append(
                     {
@@ -151,7 +162,11 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
             for observation, current, *_ in selected:
                 observation.refresh_from_db()
                 observation.mediafile.refresh_from_db()
-                if snapshot(observation)["input_fingerprint"] != current["input_fingerprint"]:
+                if (
+                    database_input(observation) != current["input_specification"]
+                    or (current.get("legacy_fingerprint")
+                        and snapshot(observation)["input_fingerprint"] != current["legacy_fingerprint"])
+                ):
                     raise ValidationError("An observation changed during export. Please retry.")
             manifest = {
                 "format": "wildlife-reid-beta-stability",
