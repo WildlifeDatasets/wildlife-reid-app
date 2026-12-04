@@ -80,6 +80,33 @@ class ObservationEncoderTests(unittest.TestCase):
                 self.run_manifest()
         inference.encode_images.assert_not_called()
 
+    def test_streams_feature_batches_in_observation_order(self):
+        self.manifest["feature_config"] = {"weights_sha256": "", "segmentation": "sam3"}
+        self.manifest["output_format"] = "jsonl"
+        for row in self.manifest["observations"]:
+            row["input_specification"]["bbox_cxcywh"] = [0.5, 0.5, 0.3, 0.3]
+            row["input_fingerprint"] = fingerprint(row["input_specification"])
+            row["feature_image"] = str(self.path.with_name(f"crop-{row['observation_id']}.png"))
+        inference = Mock()
+        inference.get_segmentation_model.return_value = "sam3"
+
+        def encode(metadata, model, weights, *, checkpoint):
+            self.assertEqual(len(metadata), 1)
+            return [([0.1, 0.9], {})]
+
+        inference.encode_images.side_effect = encode
+        with (
+            patch.dict(sys.modules, {"utils.inference_identification": inference}),
+            patch("utils.observation_embeddings.FEATURE_BATCH_SIZE", 1),
+        ):
+            result = self.run_manifest()
+        output = Path(result["output_path"])
+        self.assertEqual(output.name, "output.jsonl")
+        header, first, second = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(header["profile"]["dimension"], 2)
+        self.assertEqual([first["observation_id"], second["observation_id"]], [1, 2])
+        self.assertEqual(inference.encode_images.call_count, 2)
+
     def test_stopping_during_segmentation_removes_generated_crop_and_skips_output(self):
         """A run stopped during segmentation removes its crop, writes no output and releases the models."""
         self.manifest["feature_config"] = {"weights_sha256": "", "segmentation": "sam3"}

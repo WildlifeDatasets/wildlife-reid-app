@@ -235,7 +235,10 @@ def refresh_run(run):
             progress = task.info if state == "PROGRESS" else None
             evidence = {"at": now.isoformat(), "state": state}
             if isinstance(progress, dict):
-                evidence.update({key: progress.get(key) for key in ("label", "completed", "total")})
+                evidence.update({
+                    key: progress.get(key)
+                    for key in ("label", "completed", "total", "features_completed", "features_total")
+                })
                 execution_progress = evidence
             if (
                 run.status != "running" or not seen
@@ -329,11 +332,14 @@ def observation_progress(run, counts):
             ):
                 if phase is not None:
                     phase.update(completed=phase_completed, total=phase_total)
-                if label == "Computing ALIKED features":
+                if label == "Computing ALIKED features" and seen.get("features_total") is None:
                     # The worker excludes cache hits and reports before starting the next observation.
                     completed = max(completed, eligible - phase_total + phase_completed)
             if label in {"Preparing feature output", "Writing features"}:
                 completed = eligible
+            written, missing = seen.get("features_completed"), seen.get("features_total")
+            if type(written) is int and type(missing) is int and 0 <= written <= missing <= eligible:
+                completed = max(completed, eligible - missing + written)
     return {"completed": completed, "total": total, "skipped": skipped, "phase": phase}
 
 

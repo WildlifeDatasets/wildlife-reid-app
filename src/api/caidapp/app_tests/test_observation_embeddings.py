@@ -96,7 +96,7 @@ class ObservationEmbeddingTests(TestCase):
         prepare_feature_manifest(manifest)
         self.assertNotEqual(rows[0]["feature_image"], rows[1]["feature_image"])
         path = Path(self.directory.name) / "input.json"
-        output = path.with_name("output.json")
+        output = path.with_name("output.jsonl")
         payload = []
         for row in rows:
             image = Path(row["feature_image"])
@@ -111,7 +111,11 @@ class ObservationEmbeddingTests(TestCase):
             })
         path.write_text(json.dumps(manifest), encoding="utf-8")
         spec = {"model_source": "test-model", "dimension": 2, "feature_config": manifest["feature_config"]}
-        output.write_text(json.dumps({"profile": spec, "embeddings": payload}), encoding="utf-8")
+        output.write_text(json.dumps({"profile": spec}) + "\n" + json.dumps(payload[0]) + "\n", encoding="utf-8")
+        with self.assertRaisesMessage(ValidationError, "does not cover all submitted inputs"):
+            store_embeddings({"output_path": str(output)}, path)
+        self.assertFalse(ObservationEmbedding.objects.exists())
+        output.write_text("".join(json.dumps(row) + "\n" for row in [{"profile": spec}, *payload]), encoding="utf-8")
         result = store_embeddings({"output_path": str(output)}, path)
         self.assertEqual(result["stored"], 2)
         submitted = path.with_name("queries.csv")

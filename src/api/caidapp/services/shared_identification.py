@@ -37,6 +37,7 @@ def matching_feature_profile(model_source, config):
 
 def prepare_feature_manifest(manifest):
     """Add stable feature profile and cache keys to an embedding request."""
+    manifest["output_format"] = "jsonl"
     config = manifest.get("feature_config") or feature_configuration(manifest["weights_path"])
     manifest["feature_config"] = config
     profile = matching_feature_profile(manifest["model_source"], config)

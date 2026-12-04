@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import uuid
+from contextlib import contextmanager
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
@@ -368,13 +369,45 @@ def store_embeddings(output, manifest_path, run_id=None, *, cached_only=False):
             return completed.result
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if cached_only:
-        result = {"profile": manifest["cached_specification"], "embeddings": []}
+        return _store_embedding_rows(manifest, manifest["cached_specification"], (), run_id)
+    with _read_embedding_output(output, path) as (spec, rows):
+        return _store_embedding_rows(manifest, spec, rows, run_id)
+
+
+@contextmanager
+def _read_embedding_output(output, manifest_path):
+    """Keep reading the old JSON format for jobs from an earlier worker."""
+    result_path = manifest_path.with_name("output.jsonl")
+    if output.get("output_path") == str(result_path):
+        with result_path.open(encoding="utf-8") as stream:
+            spec = json.loads(stream.readline())["profile"]
+            yield spec, (json.loads(line) for line in stream)
+    elif output.get("output_path") == str(manifest_path.with_name("output.json")):
+        result = json.loads(Path(output["output_path"]).read_text(encoding="utf-8"))
+        yield result["profile"], result["embeddings"]
     else:
-        result_path = path.with_name("output.json")
-        if output.get("output_path") != str(result_path):
-            raise ValidationError("Unexpected embedding output path.")
-        result = json.loads(result_path.read_text(encoding="utf-8"))
-    spec = result["profile"]
+        raise ValidationError("Unexpected embedding output path.")
+
+
+def _submitted_embedding_rows(rows, submitted, cached):
+    seen = set()
+    for row in rows:
+        observation_id = row["observation_id"]
+        if observation_id in seen or observation_id not in submitted:
+            raise ValidationError("Unexpected or duplicate result observations.")
+        seen.add(observation_id)
+        yield row, submitted[observation_id]
+    for observation_id, original in submitted.items():
+        if observation_id in seen:
+            continue
+        if f"{observation_id}:{original['input_fingerprint']}" not in cached:
+            raise ValidationError("Encoder result does not cover all submitted inputs.")
+        yield {"observation_id": observation_id, "input_fingerprint": original["input_fingerprint"]}, original
+
+
+def _store_embedding_rows(manifest, spec, rows, run_id):
+    from .embedding_runs import TERMINAL
+
     if spec["model_source"] != manifest["model_source"]:
         raise ValidationError("Encoder returned an unexpected model source.")
     if spec.get("feature_config") != manifest.get("feature_config"):
@@ -399,19 +432,9 @@ def store_embeddings(output, manifest_path, run_id=None, *, cached_only=False):
         profile, _ = EmbeddingProfile.objects.get_or_create(
             fingerprint=fingerprint(spec), defaults={"specification": spec, "dimension": spec["dimension"]}
         )
-        returned = {row["observation_id"]: row for row in result["embeddings"]}
-        if len(returned) != len(result["embeddings"]) or not set(returned).issubset(submitted):
-            raise ValidationError("Unexpected or duplicate result observations.")
         cached = set(manifest.get("cached", {}).get(profile.fingerprint, []))
-        for observation_id, original in submitted.items():
-            row = returned.get(observation_id)
-            if row is None:
-                cache_key = f"{observation_id}:{original['input_fingerprint']}"
-                if cache_key not in cached:
-                    raise ValidationError("Encoder result does not cover all submitted inputs.")
-                row = {"observation_id": observation_id, "input_fingerprint": original["input_fingerprint"]}
-
-            original = submitted[row["observation_id"]]
+        for row, original in _submitted_embedding_rows(rows, submitted, cached):
+            observation_id = row["observation_id"]
             if row["input_fingerprint"] != original["input_fingerprint"]:
                 raise ValidationError("Encoder input fingerprint does not match the submitted input.")
             observation = (

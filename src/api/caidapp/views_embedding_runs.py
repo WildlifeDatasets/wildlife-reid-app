@@ -199,7 +199,9 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
         if run.manifest_path and (manifest_access or run.status == "attention"):
             try:
                 path = embedding_runs.embedding_manifest_path(run)
-                payload["diagnostics"]["output_available"] = path.with_name("output.json").is_file()
+                payload["diagnostics"]["output_available"] = (
+                    path.with_name("output.jsonl").is_file() or path.with_name("output.json").is_file()
+                )
                 if manifest_access and path.is_file():
                     payload["diagnostics"]["manifest_url"] = reverse("caidapp:task_manifest", args=[run.uuid])
             except (ValueError, OSError):

@@ -77,8 +77,8 @@ def compute_observation_embeddings(self, manifest_path):
     `manifest_path` points to `input.json` (UTF-8 JSON) on shared storage.
     It describes the feature profile, cache keys and observations, including
     the source path, bbox and input version for each observation. Write newly
-    computed features and their profile to `output.json` next to the manifest
-    and return its path for Django to import.
+    computed features and their profile next to the manifest as `output.jsonl`
+    when requested (legacy `output.json` otherwise) and return its path.
     """
     from utils.observation_embeddings import EmbeddingRunStopped, compute_manifest
 

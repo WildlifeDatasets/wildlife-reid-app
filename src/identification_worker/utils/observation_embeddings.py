@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+FEATURE_BATCH_SIZE = 512
 
 
 class EmbeddingRunStopped(Exception):
@@ -32,6 +33,7 @@ def compute_manifest(manifest_path, report_progress=None):
     last_label = None
     next_report = 0
     crop_count = 0
+    written = 0
 
     def checkpoint(label, completed=None, total=None):
         nonlocal last_label, next_report, crop_count
@@ -45,10 +47,18 @@ def compute_manifest(manifest_path, report_progress=None):
         last_label = label
         next_report = now + 2
         if report_progress:
-            report_progress({"label": label, "completed": completed, "total": total})
+            report_progress({
+                "label": label, "completed": completed, "total": total,
+                "features_completed": written, "features_total": len(rows),
+            })
+
+    def batch_written(count):
+        nonlocal written
+        written = count
+        checkpoint("Writing feature batches", written, len(rows))
 
     try:
-        return _encode_manifest(manifest_path, manifest, rows, checkpoint)
+        return _encode_manifest(manifest_path, manifest, rows, checkpoint, batch_written)
     except EmbeddingRunStopped:
         for row in rows[:crop_count]:
             try:
@@ -58,7 +68,7 @@ def compute_manifest(manifest_path, report_progress=None):
         raise
 
 
-def _encode_manifest(manifest_path, manifest, rows, checkpoint):
+def _encode_manifest(manifest_path, manifest, rows, checkpoint, batch_written):
     import pandas as pd
 
     from .inference_identification import del_models, encode_images, get_segmentation_model
@@ -73,47 +83,76 @@ def _encode_manifest(manifest_path, manifest, rows, checkpoint):
             raise ValueError("Invalid observation input fingerprint.")
         if file_digest(row["image_path"]) != row["input_specification"]["source_sha256"]:
             raise ValueError("Source media changed after this run was prepared.")
-    data = []
-    if rows:
-        try:
+    jsonl = manifest.get("output_format") == "jsonl"
+    output = manifest_path.with_name("output.jsonl" if jsonl else "output.json")
+    temporary = output.with_suffix(output.suffix + ".tmp")
+    profile = {"model_source": manifest["model_source"], "feature_config": config}
+    try:
+        if rows:
             if get_segmentation_model() != config["segmentation"]:
                 raise ValueError("The worker segmentation backend does not match the configured feature profile.")
-            metadata = pd.DataFrame(
-                {
-                    "image_path": row["image_path"],
-                    "feature_image": row["feature_image"],
-                    "observation_id": row["observation_id"],
-                    "label": "",
-                    **dict(zip(("bbox_cx", "bbox_cy", "bbox_w", "bbox_h"), row["input_specification"]["bbox_cxcywh"])),
-                }
-                for row in rows
-            )
-            features = encode_images(
-                metadata,
-                manifest["model_source"],
-                manifest["weights_path"],
-                checkpoint=checkpoint,
-            )
-            data = [
-                {
-                    "observation_id": row["observation_id"],
-                    "input_fingerprint": row["input_fingerprint"],
-                    "vector": vector,
-                    "local_features": local,
-                    "feature_image": str(path),
-                }
-                for row, (vector, local), path in zip(rows, features, metadata["image_path"], strict=True)
-            ]
-        finally:
+        with temporary.open("w", encoding="utf-8") as stream:
+            written = 0
+            for offset in range(0, len(rows), FEATURE_BATCH_SIZE):
+                batch = rows[offset:offset + FEATURE_BATCH_SIZE]
+                metadata = pd.DataFrame(
+                    {
+                        "image_path": row["image_path"],
+                        "feature_image": row["feature_image"],
+                        "observation_id": row["observation_id"],
+                        "label": "",
+                        **dict(zip(
+                            ("bbox_cx", "bbox_cy", "bbox_w", "bbox_h"), row["input_specification"]["bbox_cxcywh"],
+                        )),
+                    }
+                    for row in batch
+                )
+
+                def report_batch(label, completed=None, total=None):
+                    if label == "Preparing feature output":
+                        label = "Preparing feature batch"
+                    if completed is not None:
+                        completed, total = offset + completed, len(rows)
+                    checkpoint(label, completed, total)
+
+                features = encode_images(
+                    metadata, manifest["model_source"], manifest["weights_path"], checkpoint=report_batch,
+                )
+                if not written:
+                    profile["dimension"] = len(features[0][0])
+                    _write_profile(stream, profile, jsonl)
+                for row, (vector, local), path in zip(batch, features, metadata["image_path"], strict=True):
+                    if written and not jsonl:
+                        stream.write(",")
+                    stream.write(json.dumps({
+                        "observation_id": row["observation_id"],
+                        "input_fingerprint": row["input_fingerprint"],
+                        "vector": vector,
+                        "local_features": local,
+                        "feature_image": str(path),
+                    }, allow_nan=False))
+                    if jsonl:
+                        stream.write("\n")
+                    written += 1
+                del features
+                batch_written(written)
+            if not rows:
+                profile["dimension"] = manifest["cached_dimension"]
+                _write_profile(stream, profile, jsonl)
+            if not jsonl:
+                stream.write("]}")
+        checkpoint("Writing features")
+        temporary.replace(output)
+    finally:
+        temporary.unlink(missing_ok=True)
+        if rows:
             del_models()
-    checkpoint("Writing features")
-    dimension = len(data[0]["vector"]) if data else manifest["cached_dimension"]
-    profile = {"model_source": manifest["model_source"], "feature_config": config, "dimension": dimension}
-    output = manifest_path.with_name("output.json")
-    temporary = output.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"profile": profile, "embeddings": data}, allow_nan=False), encoding="utf-8")
-    temporary.replace(output)
     return {"output_path": str(output)}
+
+
+def _write_profile(stream, profile, jsonl):
+    header = json.dumps({"profile": profile}, allow_nan=False)
+    stream.write(header + "\n" if jsonl else header[:-1] + ',"embeddings":[')
 
 
 def file_digest(path):
