@@ -904,12 +904,52 @@ class UploadedArchiveFilterForm:
 
 
 class UserSelectForm(forms.Form):
-    user = forms.ModelChoiceField(queryset=User.objects.all().order_by("username"), label="Select User")
+    user = forms.ModelChoiceField(
+        queryset=User.objects.filter(is_active=True).order_by("username"),
+        label="Select User",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, workgroup="", role="", **kwargs):
         super().__init__(*args, **kwargs)
+        field = self.fields["user"]
+        queryset = field.queryset.select_related("caiduser__workgroup")
+        if workgroup == "none":
+            queryset = queryset.filter(caiduser__workgroup__isnull=True)
+        elif workgroup.isdecimal():
+            queryset = queryset.filter(caiduser__workgroup_id=workgroup)
+        if role == "admin":
+            queryset = queryset.filter(caiduser__workgroup_admin=True, caiduser__workgroup__isnull=False)
+        elif role == "observer":
+            queryset = queryset.filter(caiduser__workgroup_admin=False, caiduser__is_observer=True)
+        elif role == "member":
+            queryset = queryset.filter(
+                caiduser__workgroup_admin=False, caiduser__is_observer=False, caiduser__workgroup__isnull=False
+            )
+        elif role == "superuser":
+            queryset = queryset.filter(is_superuser=True)
+        elif role == "staff":
+            queryset = queryset.filter(is_staff=True)
+        field.queryset = queryset
+        field.label_from_instance = self.user_label
 
-        self.fields["user"].label_from_instance = format_user_label
+    @staticmethod
+    def user_label(user):
+        """Identify the account, its workgroup, and its effective roles."""
+        profile = getattr(user, "caiduser", None)
+        group = profile.workgroup if profile else None
+        roles = []
+        if group and profile.workgroup_admin:
+            roles.append("Group admin")
+        elif profile and profile.is_observer:
+            roles.append("Observer")
+        elif group:
+            roles.append("Member")
+        if user.is_superuser:
+            roles.append("Superuser")
+        if user.is_staff:
+            roles.append("Staff")
+        return f"{format_user_label(user)} — {group or 'No workgroup'}" + (f" ({', '.join(roles)})" if roles else "")
 
 
 class ColumnMappingForm(forms.Form):

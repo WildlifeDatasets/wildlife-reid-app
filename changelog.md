@@ -3,6 +3,11 @@
 
 ## Release v0.5.0 – identification workflow overhaul
 
+
+## 2026-12
+
+* [changed] - in Impersonate User group users according to their workgroup
+
 ## 2026-11
 
 * [added] Searchable identity mentions in media file notes, with suggestions above the cursor and clickable codes that show identity details on hover.

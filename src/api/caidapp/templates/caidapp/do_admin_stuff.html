@@ -21,7 +21,7 @@
             <li>
                 <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:impersonate_user' %}">
                     <i class="bi bi-person"></i>
-                    Impersonate User</a>
+                    {% if request.session.impersonate_user_id %}Switch impersonated user{% else %}Impersonate User{% endif %}</a>
             </li>
         {% endif %}
         <li>
@@ -85,7 +85,7 @@
             <li>
                 <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:impersonate_user' %}">
                     <i class="bi bi-person"></i>
-                    Impersonate User</a>
+                    {% if request.session.impersonate_user_id %}Switch impersonated user{% else %}Impersonate User{% endif %}</a>
             </li>
         {% endif %}
         {% if request.session.impersonate_user_id %}

@@ -23,6 +23,13 @@
            title="Username: {{ user.username }}{% if user.email %}&#10;Email: {{ user.email }}{% endif %}"
            aria-label="User menu for {{ user.username }}">
             <i class="bi bi-person-circle"></i>
+            {% if request.session.impersonate_user_id %}
+                <span class="badge text-bg-warning" title="Impersonation active — signed in as {{ request.impersonation_return_label }}">
+                    <i class="bi bi-person-fill-exclamation" aria-hidden="true"></i>
+                    <span class="d-none d-xl-inline">Impersonating</span>
+                    <span class="visually-hidden d-xl-none">Impersonation active</span>
+                </span>
+            {% endif %}
             <span class="d-none d-md-inline ms-1">
                     {% if user.first_name or user.last_name %}
                         {{ user.first_name }} {{ user.last_name }}
@@ -59,11 +66,15 @@
                 <p class="dropdown-item-text">
                     <i class="bi bi-people"></i> {{ user.caiduser.workgroup }}</p>
             </li>
-            {% if request.user.is_superuser %}
+            {% if request.can_impersonate %}
+                {% if request.session.impersonate_user_id %}
+                    <li><h6 class="dropdown-header text-warning">Impersonation active</h6></li>
+                    <li class="dropdown-item-text small text-body-secondary">Signed in as {{ request.impersonation_return_label }}</li>
+                {% endif %}
                 <li>
                     <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:impersonate_user' %}">
                         <i class="bi bi-person"></i>
-                        Impersonate User</a>
+                        {% if request.session.impersonate_user_id %}Switch impersonated user{% else %}Impersonate User{% endif %}</a>
                 </li>
             {% endif %}
             {% if request.session.impersonate_user_id %}

@@ -145,6 +145,9 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
 
         caiduser = request.user.caiduser
         route_name = request.resolver_match.url_name if request.resolver_match else None
+        # Switching accounts is an authenticated-superuser action, not a record edit.
+        if route_name == "impersonate_user":
+            return None
         explicit_area = None
         if route_name in IDENTITY_WRITE_ROUTES:
             explicit_area = "identity"
@@ -195,23 +198,21 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
 class ImpersonateMiddleware(MiddlewareMixin):
     def process_request(self, request):
         """Impersonate user."""
+        request.authenticated_user = request.user
+        request.can_impersonate = bool(
+            request.user.is_authenticated and request.user.is_active and request.user.is_superuser
+        )
         request.impersonation_return_label = ""
-        if request.user.is_authenticated and request.session.get("impersonate_user_id"):
-            request.impersonation_return_label = format_user_label(request.user)
-        if request.user.is_authenticated and request.user.is_superuser:
-            impersonate_user_id = request.session.get("impersonate_user_id")
-            if impersonate_user_id:
-                try:
-                    user = User.objects.get(id=impersonate_user_id)
-                    request.user = user
-                except User.DoesNotExist:
-                    pass
-        elif request.user.is_authenticated and "impersonate_user_id" in request.session:
-            try:
-                user = User.objects.get(id=request.session["impersonate_user_id"])
-                request.user = user
-            except User.DoesNotExist:
-                pass
+        target_id = request.session.get("impersonate_user_id")
+        if target_id and request.can_impersonate:
+            target = User.objects.filter(pk=target_id, is_active=True).first()
+            if target is not None and target.pk != request.authenticated_user.pk:
+                request.impersonation_return_label = format_user_label(request.authenticated_user)
+                request.user = target
+                return
+        # Expired or revoked impersonation must not survive in the session.
+        request.session.pop("impersonate_user_id", None)
+        request.session.pop("original_user_id", None)
 
 
 class UploadLimitExceededMiddleware(MiddlewareMixin):

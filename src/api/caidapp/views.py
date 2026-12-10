@@ -28,7 +28,7 @@ from celery import current_app, signature
 from celery.result import AsyncResult
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import SESSION_KEY, get_user_model, logout
+from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 
@@ -291,20 +291,48 @@ PATH_REGEX_CHATGPT_PROMPT_SUFFIX = (
 )
 
 
-@user_passes_test(lambda u: u.is_superuser)
+@login_required
 def impersonate_user(request):
-    """Impersonate user."""
-    if request.method == "POST":
-        form = UserSelectForm(request.POST)
-        if form.is_valid():
-            user = form.cleaned_data["user"]
-            request.session["original_user_id"] = int(request.session[SESSION_KEY])
-            request.session["impersonate_user_id"] = user.id
-            return redirect("caidapp:home")
-    else:
-        form = UserSelectForm()
-
-    return render(request, "caidapp/impersonate_user.html", {"form": form})
+    """Start or switch impersonation using the authenticated administrator."""
+    if not request.can_impersonate:
+        raise PermissionDenied
+    workgroup = request.GET.get("workgroup", "")
+    role = request.GET.get("role", "")
+    groups = list(
+        WorkGroup.objects.annotate(
+            admin_count=Count("caiduser", filter=Q(caiduser__workgroup_admin=True, caiduser__user__is_active=True)),
+        ).order_by("name", "pk")
+    )
+    if workgroup not in {"", "none", *(str(group.pk) for group in groups)}:
+        workgroup = ""
+    roles = [
+        ("admin", "Group admin"),
+        ("member", "Member"),
+        ("observer", "Observer"),
+        ("superuser", "Superuser"),
+        ("staff", "Staff"),
+    ]
+    if role not in {"", *(value for value, _ in roles)}:
+        role = ""
+    form = UserSelectForm(request.POST if request.method == "POST" else None, workgroup=workgroup, role=role)
+    if request.method == "POST" and form.is_valid():
+        user = form.cleaned_data["user"]
+        if user.pk == request.authenticated_user.pk:
+            return stop_impersonation(request)
+        request.session["original_user_id"] = request.authenticated_user.pk
+        request.session["impersonate_user_id"] = user.pk
+        return redirect("caidapp:home")
+    return render(
+        request,
+        "caidapp/impersonate_user.html",
+        {
+            "form": form,
+            "groups": groups,
+            "selected_workgroup": workgroup,
+            "roles": roles,
+            "selected_role": role,
+        },
+    )
 
 
 @login_required
@@ -332,16 +360,9 @@ def staff_or_impersonated_staff_required(view_func):
         if request.user.is_staff:
             return view_func(request, *args, **kwargs)
 
-        # Check if the user is impersonating a staff member
-        if "original_user_id" in request.session:
-            original_user_id = request.session.get("original_user_id")
-            # logger.debug(f"{original_user_id=}")
-            try:
-                impersonated_user = User.objects.get(id=original_user_id)
-                if impersonated_user.is_staff:
-                    return view_func(request, *args, **kwargs)
-            except User.DoesNotExist:
-                pass  # If impersonated user does not exist, continue to deny access
+        # Trust the authenticated account, not a potentially stale session ID.
+        if request.can_impersonate and is_impersonating(request) and request.authenticated_user.is_staff:
+            return view_func(request, *args, **kwargs)
 
         # If neither condition is met, deny access
         raise PermissionDenied("You do not have permission to access this page.")
