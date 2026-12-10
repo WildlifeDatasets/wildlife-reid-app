@@ -78,6 +78,7 @@ services:
       # - shared-data:/shared_data  # shared data with API, Workers, and Nginx
       # - shared_data_external:/shared_data_external
       - api-data:/data  # data used only by API
+      - operations-data:/operations:ro
       - private-data:/private_data  # private keys that should not be automatically backed up
 #      - shared_data_external:/shared_data_external
       - shared_data_external:/shared_data
@@ -91,6 +92,27 @@ services:
       com.piva-ai.group: "applications"
     networks:
       - frontend
+      - backend
+
+  operations_monitor:
+    image: ${API_IMAGE:-api}${TAG:-:latest}
+    restart: always
+    command: ["python", "caidapp/operations_monitor.py"]
+    env_file:
+      - "src/variables.env"
+      - "src/variables.prod.env"
+      - ".env"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+    volumes:
+      - operations-data:/operations
+    networks:
       - backend
 
   taxon_worker:
@@ -225,6 +247,7 @@ services:
 
 
 volumes:
+  operations-data:
   # The SSHFS docker plugin is required on host machine
   # docker plugin install vieux/sshfs
   shared_data_external:

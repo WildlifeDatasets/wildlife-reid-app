@@ -80,6 +80,7 @@ services:
     volumes:
       - ./src/api:/api
       - api-data-dev:/data  # data used only by API
+      - operations-data-dev:/operations:ro
       - private-data-dev:/private_data  # private keys that should not be automatically backed up
       - ${WRAP_TEST_DATA_HOST_DIR:-./caid_import}:/wrap_test_data:ro
       - shared-data:/shared_data
@@ -92,6 +93,28 @@ services:
     networks:
       - dev_backend
       - dev_frontend
+
+  operations_monitor_dev:
+    image: caid/api:dev
+    restart: unless-stopped
+    command: ["python", "caidapp/operations_monitor.py"]
+    env_file:
+      - "src/variables.env"
+      - "src/variables.dev.env"
+      - ".env"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+    volumes:
+      - ./src/api:/api:ro
+      - operations-data-dev:/operations
+    networks:
+      - dev_backend
 
   taxon_worker_dev:
     platform: linux/amd64
@@ -231,6 +254,7 @@ services:
 #      - "./shared_data_2/:/shared_data"
 
 volumes:
+  operations-data-dev:
   redis-data-dev:
     driver: local
   db-data-dev:
