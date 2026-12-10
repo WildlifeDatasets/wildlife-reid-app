@@ -13,6 +13,7 @@ from caidapp.model_tools import remove_diacritics
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpResponseNotAllowed
 from django.shortcuts import HttpResponse, get_object_or_404, redirect, render
@@ -33,19 +34,6 @@ def _spreadsheet_cell_requests_clear(value) -> bool:
     if pd.isna(value):
         return False
     return str(value).strip().upper() == forms.SPREADSHEET_CLEAR_TOKEN.upper()
-
-
-def _round_location(locality: Locality, order: int = 3):
-    """Round location for anonymization."""
-    if (locality.location is None) or (locality.location == ""):
-        return locality.location
-    lat, lon = str(locality.location).split(",")
-    locality.set_location(lat, lon)
-    # lat = round(float(lat), order)
-    # lon = round(float(lon), order)
-    # locality.location = f"{lat},{lon}"
-    # locality.save()
-    return f"{lat},{lon}"
 
 
 class LocalityDeleteView(LoginRequiredMixin, DeleteView):
@@ -87,9 +75,7 @@ def update_locality(request, locality_id=None):
     """Show and create or update location."""
     # TODO turn into generic view class
     if locality_id is None:
-        locality = Locality(
-            owner=request.user.caiduser,
-        )
+        locality = Locality.new_for_owner(request.user.caiduser)
     else:
         locality = get_object_or_404(
             Locality,
@@ -99,10 +85,12 @@ def update_locality(request, locality_id=None):
     if request.method == "POST":
         form = LocalityForm(request.POST, instance=locality)
         if form.is_valid():
-
-            # get uploaded archive
-            locality = form.save()
-            _round_location(locality, order=3)
+            locality = form.save(commit=False)
+            with transaction.atomic():
+                if locality.location:
+                    locality.set_location_from_str(locality.location)
+                else:
+                    locality.save()
             next_url = request.GET.get("next") or request.POST.get("next")
             if next_url:
                 return redirect(next_url)

@@ -2698,7 +2698,10 @@ class SequenceViewTest(TestCase):
         self.assertIn("Row 3: mediafile_id must be a positive integer", errors[1])
 
     def test_observation_import_option_creates_missing_locality(self):
-        """Create a missing locality owned by the importer when the option is enabled."""
+        """Create a missing locality with the importer's ownership and workgroup defaults."""
+        workgroup = self.caiduser.workgroup
+        workgroup.preserve_exact_locality_coordinates_by_default = True
+        workgroup.save(update_fields=["preserve_exact_locality_coordinates_by_default"])
         archive = UploadedArchiveFactory(owner=self.caiduser)
         mediafile = MediaFileFactory(parent=archive, locality=None)
         locality_name = "New import locality"
@@ -2713,6 +2716,7 @@ class SequenceViewTest(TestCase):
         mediafile.refresh_from_db()
         self.assertEqual(mediafile.locality.name, locality_name)
         self.assertEqual(mediafile.locality.owner, self.caiduser)
+        self.assertTrue(mediafile.locality.preserve_exact_coordinates)
 
     def test_observation_import_missing_locality_requires_checkbox(self):
         """Reject a missing locality unless automatic locality creation is explicitly enabled."""

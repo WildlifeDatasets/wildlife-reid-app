@@ -57,7 +57,14 @@
                                     <div class="form-group">
                                         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                                         {{ field.errors }}
-                                        {{ field|add_class:"form-control" }}
+                                        {% if field.name == "preserve_exact_coordinates" %}
+                                            {{ field|add_class:"form-select" }}
+                                        {% else %}
+                                            {{ field|add_class:"form-control" }}
+                                        {% endif %}
+                                        {% if field.help_text %}
+                                            <div id="{{ field.auto_id }}_helptext" class="form-text">{{ field.help_text }}</div>
+                                        {% endif %}
                                     </div>
                                 {% endfor %}
                                 {#                {{ form.as_p }}#}

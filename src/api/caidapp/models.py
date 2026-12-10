@@ -346,6 +346,15 @@ def _join_model_names(objects) -> Optional[str]:
 
 class WorkGroup(models.Model):
     name = models.CharField(max_length=50)
+    preserve_exact_locality_coordinates_by_default = models.BooleanField(
+        "Keep exact locality coordinates by default",
+        default=False,
+        help_text=(
+            "To help protect camera traps, their coordinates are normally rounded to three decimal places. "
+            "Enable this option to keep exact coordinates for new localities by default. "
+            "You can change the precision for each locality."
+        ),
+    )
     hash = models.CharField(max_length=50, default=random_string12)
     identification_init_at = models.DateTimeField("Identification init at", blank=True, null=True)
     identification_init_status = models.CharField(max_length=255, blank=True, default="Not initiated")
@@ -864,6 +873,7 @@ class Locality(models.Model):
         null=True,
         blank=True,
     )
+    preserve_exact_coordinates = models.BooleanField(default=False)
     hash = models.CharField(max_length=50, default=get_hash8)
     # If the user is deleted, then we will keep the locality but it does not
     # belong to any user which is not good.
@@ -874,28 +884,30 @@ class Locality(models.Model):
     def __str__(self):
         return str(self.name)
 
-    # def set_location_from_str(self, order: int = 3):
-    #     """Round location for anonymization."""
-    #     if (self.location is None) or (self.location == ""):
-    #         return self.location
-    #     location_str = str(self.location)
-    #     if "," in location_str:
-    #         lat, lon = location_str.split(",")
-    #         self.set_location(lat, lon, order=order)
-    #     else:
-    #         logger.debug(f"Location {self.location} is not in format 'lat,lon'.")
+    @classmethod
+    def new_for_owner(cls, owner: CaIDUser, *, name: str = ""):
+        """Create an unsaved locality with the owner's workgroup precision default."""
+        workgroup = owner.workgroup
+        return cls(
+            name=name,
+            owner=owner,
+            preserve_exact_coordinates=workgroup.preserve_exact_locality_coordinates_by_default if workgroup else False,
+        )
+
     def set_location_from_str(self, location_str: str, order: int = 3):
-        """Round location for anonymization."""
+        """Save coordinates supplied as a latitude and longitude pair."""
         if "," in location_str:
             lat, lon = location_str.split(",")
             self.set_location(lat, lon, order=order)
         else:
             logger.debug(f"Location {location_str} is not in format 'lat,lon'.")
 
-    def set_location(self, lat: float, lon: float, order: int = 3):
-        """Round location for anonymization."""
-        lat = round(float(lat), order)
-        lon = round(float(lon), order)
+    def set_location(self, lat: Union[float, str], lon: Union[float, str], order: int = 3):
+        """Save coordinates at the configured precision and update the nearest area."""
+        if self.preserve_exact_coordinates:
+            lat, lon = str(lat).strip(), str(lon).strip()
+        else:
+            lat, lon = round(float(lat), order), round(float(lon), order)
         self.location = f"{lat},{lon}"
         self.save()
         self.set_closest_area()
@@ -2558,7 +2570,7 @@ def get_locality(caiduser: CaIDUser, name: str) -> Union[Locality, None]:
 
     objs = Locality.objects.filter(name=name, **user_has_access_filter_params(caiduser, "owner"))
     if len(objs) == 0:
-        location = Locality(name=name, owner=caiduser)
+        location = Locality.new_for_owner(caiduser, name=name)
         location.save()
     else:
         location = objs[0]

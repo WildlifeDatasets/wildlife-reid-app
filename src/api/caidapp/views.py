@@ -10036,7 +10036,9 @@ def _resolve_imported_locality(row, queryset, caiduser, create_missing=False):
     if match_count == 0 and create_missing:
         if len(locality_name) > Locality._meta.get_field("name").max_length:
             raise ValueError("locality name is too long")
-        return Locality.objects.create(name=locality_name, owner=caiduser), True
+        locality = Locality.new_for_owner(caiduser, name=locality_name)
+        locality.save()
+        return locality, True
     if match_count == 0:
         raise ValueError(f"locality name '{locality_name}' matched 0 records; it must identify exactly one record")
     raise ValueError(

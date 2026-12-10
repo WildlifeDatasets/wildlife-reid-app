@@ -7,6 +7,7 @@
 ## 2026-12
 
 * [changed] - in Impersonate User group users according to their workgroup
+* [added] - keep precise location
 
 ## 2026-11
 

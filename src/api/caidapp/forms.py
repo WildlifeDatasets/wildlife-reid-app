@@ -104,6 +104,7 @@ class WorkgroupForm(forms.ModelForm):
         model = WorkGroup
         fields = [
             "name",
+            "preserve_exact_locality_coordinates_by_default",
             "default_taxon_for_identification",
             "sequence_time_limit",
             "check_taxon_before_identification",
@@ -221,9 +222,38 @@ class AlbumForm(forms.ModelForm):
 
 
 class LocalityForm(forms.ModelForm):
+    preserve_exact_coordinates = forms.TypedChoiceField(
+        label="Coordinate precision",
+        choices=[(False, "Round to three decimal places"), (True, "Keep exact coordinates")],
+        coerce=lambda value: value == "True",
+        required=False,
+        empty_value=None,
+        help_text="Rounding reduces the precision of the saved camera location.",
+    )
+
     class Meta:
         model = models.Locality
-        fields = ("name", "visible_name", "location", "note")
+        fields = ("name", "visible_name", "location", "preserve_exact_coordinates", "note")
+
+    def clean_preserve_exact_coordinates(self):
+        """Keep the saved setting when a submission omits the precision field."""
+        preserve_exact = self.cleaned_data["preserve_exact_coordinates"]
+        if preserve_exact is None:
+            return self.instance.preserve_exact_coordinates
+        return preserve_exact
+
+    def clean_location(self):
+        """Validate decimal coordinates before any part of the locality is saved."""
+        location = self.cleaned_data["location"]
+        if not location:
+            return location
+        try:
+            latitude, longitude = map(float, location.split(","))
+        except ValueError:
+            raise forms.ValidationError("Enter latitude and longitude in decimal degrees, separated by a comma.")
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise forms.ValidationError("Latitude must be within ±90° and longitude within ±180°.")
+        return location
 
 
 class IndividualIdentityForm(forms.ModelForm):
