@@ -120,6 +120,29 @@ The management command remains available for a manual, immediate refresh
 docker compose exec api python manage.py refresh_identification_dashboard_stats --workgroup-id 1
 ```
 
+## Email photo import
+
+Set `EMAIL_IMPORT_ENCRYPTION_KEY` in the API and API worker environment before saving a Gmail app password.
+Generate the key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+and keep it with the other deployment secrets. Apply the Django migrations.
+
+In **Workgroup Settings → Email photo import**, a workgroup administrator can enable one receiving Gmail
+mailbox and enter its app password and the permitted sender's full address. For example,
+`Dec 11 2026 10:05:11, podyji1` uses the application time zone and matches the workgroup locality `podyji1`.
+A new locality name creates a workgroup locality without coordinates. An ambiguous name leaves the photo's
+locality empty so it can be assigned later.
+
+Celery checks the Gmail inbox every minute. The first check starts with matching messages already in the inbox.
+Each message must contain one image. Its plain-text body is saved as a note. Photos go into the workgroup's
+monthly upload by capture date and each photo is queued for classification immediately. The settings page shows
+the latest check and the most recent rejected message.
+
+If Gmail IMAP certificate verification fails, check whether the API container's network uses TLS inspection.
+If the inspection is intentional, obtain its trusted root CA certificate in PEM format from the network
+administrator. Make it readable inside the API container, for example at `/private_data/mail-proxy-ca.pem`, set
+`EMAIL_IMPORT_CA_FILE=/private_data/mail-proxy-ca.pem` in the deployment environment, and recreate the API container.
+For Gmail IMAP, the importer trusts this CA alongside the system CAs and verifies the server hostname.
+
 ## Build `wrid-mlbase` image
 
 ```bash

@@ -2227,7 +2227,7 @@ def run_taxon_classification_force_init(request, uploadedarchive_id):
 def run_taxon_classification(request, uploadedarchive_id, force_init=False):
     """Run processing of uploaded archive."""
     uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if uploaded_archive.mediafiles_at_upload == 0:
+    if uploaded_archive.email_import_month is None and uploaded_archive.mediafiles_at_upload == 0:
         uploaded_archive.number_of_media_files_in_archive()
 
     try:
@@ -6277,6 +6277,7 @@ class WorkgroupUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
         context["nav_dict"] = {
             "Personal Settings": reverse_lazy("caidapp:update_caiduser"),
             "Users": reverse_lazy("caidapp:workgroup_members"),
+            "Email photo import": reverse_lazy("caidapp:email_import_settings"),
             "Invitations": reverse_lazy("caidapp:workgroup_invitations"),
             "Invite User": reverse_lazy("caidapp:workgroup_invitation"),
         }

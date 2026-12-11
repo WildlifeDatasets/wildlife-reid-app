@@ -128,6 +128,7 @@
                                                             class="bi bi-download"></i> Download images from worker</a>
                                                         </li>
                                                     {% endif %}
+                                                    {% if not uploadedarchive.email_import_month %}
                                                     <li><a class="dropdown-item"
                                                            href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
                                                         <i class="fa-solid fa-hippo"></i>
@@ -138,6 +139,7 @@
                                                         <i class="fa-solid fa-hippo"></i>
                                                         Run taxon classification (force init)
                                                     </a></li>
+                                                    {% endif %}
                                                     {% include "caidapp/reset_taxon_processing_item.html" %}
                                                     <li>
                                                         <a class="dropdown-item"

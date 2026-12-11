@@ -648,6 +648,20 @@ class WorkGroup(models.Model):
         return download_url
 
 
+class EmailImport(models.Model):
+    workgroup = models.OneToOneField(WorkGroup, on_delete=models.CASCADE)
+    enabled = models.BooleanField(default=False)
+    mailbox = models.EmailField()
+    allowed_sender = models.EmailField()
+    encrypted_password = models.TextField(editable=False)
+    uid_validity = models.PositiveBigIntegerField(default=0, editable=False)
+    last_uid = models.PositiveBigIntegerField(default=0, editable=False)
+    polling_until = models.DateTimeField(null=True, editable=False)
+    last_checked_at = models.DateTimeField(null=True, editable=False)
+    last_error = models.TextField(blank=True, editable=False)
+    last_rejection = models.TextField(blank=True, editable=False)
+
+
 class ObservationImport(models.Model):
     """A persisted, user-owned observation spreadsheet import."""
 
@@ -1020,6 +1034,8 @@ class Area(models.Model):
 
 class UploadedArchive(models.Model):
     name = models.CharField(max_length=255, blank=True, default="")
+    email_import_workgroup = models.ForeignKey(WorkGroup, on_delete=models.SET_NULL, null=True, editable=False)
+    email_import_month = models.DateField(null=True, editable=False)
     uploaded_at = models.DateTimeField("Uploaded at", default=datetime.now)
     archivefile = models.FileField(
         "Archive File",
@@ -1074,6 +1090,13 @@ class UploadedArchive(models.Model):
     import_log = models.TextField(blank=True, default="")
     import_mapping = models.JSONField(blank=True, default=dict)
     path_structure_regex = models.TextField(blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email_import_workgroup", "email_import_month"], name="unique_email_upload_month"
+            ),
+        ]
 
     def refresh_status_after_migration(self, request: Optional[object] = None):
         """Refresh possible old setup of object to 'migrated' one."""

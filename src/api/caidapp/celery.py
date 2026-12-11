@@ -39,6 +39,11 @@ app.conf.update(task_track_started=True)
 # Beat publishes this task every three hours; the API worker performs the refresh.
 app.conf.beat_schedule = {
     **(app.conf.beat_schedule or {}),
+    "check-email-imports": {
+        "task": "caidapp.tasks.check_email_imports",
+        "schedule": timedelta(minutes=1),
+        "options": {"queue": "celery", "expires": 60},
+    },
     "maintain-model-weight-download": {
         "task": "caidapp.tasks.maintain_model_weight_download",
         "schedule": timedelta(minutes=1),

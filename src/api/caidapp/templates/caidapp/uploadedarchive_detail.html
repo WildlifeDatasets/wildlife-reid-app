@@ -83,6 +83,7 @@
               </a>
             </li>
           {% endif %}
+          {% if not uploadedarchive.email_import_month %}
           <li>
             <a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
               <i class="bi bi-table"></i> Download internal taxon processing CSV
@@ -98,6 +99,7 @@
               <i class="bi bi-arrow-clockwise"></i> Run taxon classification (force init)
             </a>
           </li>
+          {% endif %}
           <li>
             <a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.id %}">
               <i class="bi bi-pencil"></i> Edit in admin

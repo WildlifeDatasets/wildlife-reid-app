@@ -1,0 +1,179 @@
+import ssl
+from datetime import date
+from email.message import EmailMessage
+from io import BytesIO
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from caidapp.app_tests.factories import CaidUserFactory, LocalityFactory
+from caidapp.models import EmailImport, Locality, MediaFile, UploadedArchive
+from caidapp.services.email_import import password_cipher, poll_mailbox, read_matching_messages
+from cryptography.fernet import Fernet
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+from PIL import Image
+
+SENDER = "camera@example.com"
+MAILBOX = "photos@gmail.com"
+APP_PASSWORD = "abcd efgh ijkl mnop"
+NOTE = "Battery: Full\nTemperature: 1 degree Celsius"
+
+
+def camera_message(subject, sender=SENDER):
+    """Build a message with the camera's subject, diagnostics and one image."""
+    content = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(content, format="JPEG")
+    message = EmailMessage()
+    message["From"] = f"Camera <{sender}>"
+    message["Subject"] = subject
+    message.set_content(NOTE)
+    message.add_attachment(content.getvalue(), maintype="image", subtype="jpeg", filename="photo.jpg")
+    return message.as_bytes()
+
+
+class EmailImportTest(TestCase):
+    def setUp(self):
+        """Create a workgroup with a receiving mailbox and known camera locality."""
+        root = self.enterContext(TemporaryDirectory())
+        self.enterContext(self.settings(EMAIL_IMPORT_ENCRYPTION_KEY=Fernet.generate_key(), MEDIA_ROOT=root))
+        self.admin = CaidUserFactory(admin=True)
+        self.locality = LocalityFactory(owner=self.admin, name="podyji1")
+        self.config = EmailImport.objects.create(
+            workgroup=self.admin.workgroup,
+            enabled=True,
+            mailbox=MAILBOX,
+            allowed_sender=SENDER,
+            encrypted_password=password_cipher().encrypt(APP_PASSWORD.replace(" ", "").encode()).decode(),
+        )
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.read_matching_messages")
+    def test_import_groups_by_capture_month_and_dispatches_only_matching_images(self, read, queue):
+        """Import the accepted photos and use each photo's capture month."""
+        foreign_locality = LocalityFactory(name="new-camera")
+        LocalityFactory(owner=self.admin, name="ambiguous")
+        LocalityFactory(owner=self.admin, name="AMBIGUOUS")
+        read.return_value = iter(
+            [
+                (7, 1, "101", camera_message("Jan 01 2027 00:01:00, podyji1")),
+                (7, 2, "102", camera_message("Dec 11 2026 10:05:11, podyji1")),
+                (7, 3, "103", camera_message("Dec 12 2026 14:01:06, podyji1", "other@example.com")),
+                (7, 4, "104", camera_message("Dec 31 2026 23:59:00, PODYJI1")),
+                (7, 5, "105", camera_message("bad subject")),
+                (7, 6, "106", camera_message("Dec 30 2026 08:04:00, new-camera")),
+                (7, 7, "107", camera_message("Dec 30 2026 08:05:00, NEW-CAMERA")),
+                (7, 8, "108", camera_message("Dec 30 2026 08:06:00, ambiguous")),
+            ]
+        )
+        poll_mailbox(self.config.pk)
+
+        uploads = UploadedArchive.objects.filter(email_import_workgroup=self.admin.workgroup)
+        self.assertEqual(uploads.count(), 2)
+        december = uploads.get(email_import_month=date(2026, 12, 1))
+        january = uploads.get(email_import_month=date(2027, 1, 1))
+        self.assertEqual(december.mediafile_set.count(), 5)
+        self.assertEqual(january.mediafile_set.count(), 1)
+        self.assertEqual(timezone.localtime(december.earliest_captured_at).day, 11)
+        self.assertEqual(timezone.localtime(december.latest_captured_at).day, 31)
+        first = december.mediafile_set.first()
+        self.assertEqual(first.locality, self.locality)
+        self.assertEqual(first.note, NOTE)
+        self.assertTrue(first.observations.get().is_no_detection_placeholder)
+        new_locality = Locality.objects.get(owner__workgroup=self.admin.workgroup, name="new-camera")
+        self.assertNotEqual(new_locality, foreign_locality)
+        self.assertFalse(new_locality.location)
+        self.assertEqual(december.mediafile_set.filter(locality=new_locality).count(), 2)
+        self.assertEqual(december.mediafile_set.filter(locality__isnull=True).count(), 1)
+        queued_media = [call.args[0] for call in queue.call_args_list]
+        self.assertCountEqual(queued_media, MediaFile.objects.values_list("pk", flat=True))
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.last_uid, 8)
+        self.assertIsNotNone(self.config.last_checked_at)
+        self.assertIn("Message UID 5:", self.config.last_rejection)
+
+        detail = reverse("caidapp:uploadedarchive_detail", args=[december.pk])
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.client.force_login(CaidUserFactory(admin=True).user)
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.client.force_login(self.admin.user)
+        self.assertContains(self.client.get(detail), "Email photos 2026-12")
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.read_matching_messages")
+    def test_broker_failure_leaves_message_retryable_without_duplicating_image(self, read, queue):
+        """Retry dispatch if the broker was unavailable after storage."""
+        row = (7, 2, "102", camera_message("Dec 11 2026 10:05:11, podyji1"))
+        read.side_effect = [iter([row]), iter([row])]
+        queue.side_effect = [OSError("broker unavailable"), None]
+        with self.assertRaises(OSError):
+            poll_mailbox(self.config.pk)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.last_uid, 0)
+        media = MediaFile.objects.get()
+
+        poll_mailbox(self.config.pk)
+
+        self.assertEqual(MediaFile.objects.count(), 1)
+        self.assertEqual([call.args for call in queue.call_args_list], [(media.pk,), (media.pk,)])
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.last_uid, 2)
+        self.assertEqual(self.config.last_error, "")
+
+    @patch("caidapp.services.email_import.imaplib.IMAP4_SSL")
+    def test_reads_gmail_inbox_in_read_only_mode_from_saved_uid(self, connect):
+        """Read only previously unseen UIDs without modifying the inbox."""
+        self.config.uid_validity = 7
+        self.config.last_uid = 10
+        client = connect.return_value.__enter__.return_value
+        client.select.return_value = ("OK", [b"2"])
+        client.response.return_value = ("UIDVALIDITY", [b"7"])
+        client.uid.side_effect = [("OK", [b"10 11"]), ("OK", [(b"1 (X-GM-MSGID 203 BODY[]<0> {3}", b"raw")])]
+
+        self.assertEqual(list(read_matching_messages(self.config, "test-password")), [(7, 11, "203", b"raw")])
+        client.select.assert_called_once_with("INBOX", readonly=True)
+        self.assertEqual(client.uid.call_args_list[0].args, ("SEARCH", None, "UID", "11:*", "FROM", f'"{SENDER}"'))
+        self.assertIn("BODY.PEEK", client.uid.call_args_list[1].args[2])
+
+    @patch("caidapp.services.email_import.imaplib.IMAP4_SSL", side_effect=ssl.SSLCertVerificationError())
+    @patch("caidapp.services.email_import.ssl.SSLContext")
+    def test_tls_failure_records_the_error_without_advancing_the_cursor(self, ssl_context, connect):
+        """Load the configured CA and record a verification failure before login."""
+        self.config.last_uid = 10
+        self.config.save(update_fields=["last_uid"])
+        with self.settings(EMAIL_IMPORT_CA_FILE="/private_data/mail-proxy-ca.pem"):
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                poll_mailbox(self.config.pk)
+
+        ssl_context.assert_called_once_with(ssl.PROTOCOL_TLS_CLIENT)
+        ssl_context.return_value.load_default_certs.assert_called_once_with()
+        ssl_context.return_value.load_verify_locations.assert_called_once_with(cafile="/private_data/mail-proxy-ca.pem")
+        connect.return_value.login.assert_not_called()
+        self.config.refresh_from_db()
+        self.assertIn("certificate verification failed", self.config.last_error)
+        self.assertEqual(self.config.last_uid, 10)
+        self.assertIsNone(self.config.polling_until)
+
+    def test_only_admin_can_configure_own_group_and_password_is_never_displayed(self):
+        """Limit settings to group administrators and leave stored passwords in the database."""
+        url = reverse("caidapp:email_import_settings")
+        member = CaidUserFactory(workgroup=self.admin.workgroup)
+        member.workgroup = self.admin.workgroup
+        member.workgroup_admin = False
+        member.save(update_fields=["workgroup", "workgroup_admin"])
+        self.client.force_login(member.user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        data = {"enabled": "on", "mailbox": MAILBOX, "allowed_sender": SENDER, "app_password": APP_PASSWORD}
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+
+        other_admin = CaidUserFactory(admin=True)
+        self.client.force_login(other_admin.user)
+        self.assertNotContains(self.client.get(url), MAILBOX)
+
+        self.client.force_login(self.admin.user)
+        response = self.client.post(url, data)
+        self.assertRedirects(response, url)
+        self.config.refresh_from_db()
+        self.assertNotIn(APP_PASSWORD.replace(" ", ""), self.config.encrypted_password)
+        self.assertNotContains(self.client.get(url), self.config.encrypted_password)
+        self.assertNotContains(self.client.get(url), APP_PASSWORD)

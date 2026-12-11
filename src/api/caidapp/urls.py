@@ -7,6 +7,7 @@ from . import (
     views_beta_stability,
     views_comparison,
     views_duplicates,
+    views_email_import,
     views_embedding_runs,
     views_general,
     views_locality,
@@ -758,6 +759,7 @@ urlpatterns = [
         name="toggle_identity_representative",
     ),
     path("workgroups/<int:pk>/update/", views.WorkgroupUpdateView.as_view(), name="workgroup-update"),
+    path("workgroups/email-import/", views_email_import.email_import_settings, name="email_import_settings"),
     # notifications
     path("notifications/create/", views.NotificationCreateView.as_view(), name="notification-create"),
     path("notifications/", views.NotificationListView.as_view(), name="notifications"),

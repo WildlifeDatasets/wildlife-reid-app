@@ -54,6 +54,21 @@ from .services.identity_review import input_version, model_version
 logger = logging.getLogger("app")
 
 
+@shared_task(name="caidapp.tasks.check_email_imports", queue="celery")
+def check_email_imports():
+    """Queue one check per enabled receiving mailbox."""
+    for config_id in models.EmailImport.objects.filter(enabled=True).values_list("pk", flat=True):
+        check_email_import.apply_async(args=[config_id], expires=60)
+
+
+@shared_task(name="caidapp.tasks.check_email_import", queue="celery", soft_time_limit=45, time_limit=60)
+def check_email_import(config_id):
+    """Import the next batch from a workgroup mailbox."""
+    from .services.email_import import poll_mailbox
+
+    poll_mailbox(config_id)
+
+
 @shared_task(name="caidapp.tasks.scan_note_mentions", queue="celery")
 def scan_note_mentions(run_id):
     """Build a review preview for existing media file notes."""
@@ -1333,6 +1348,8 @@ def run_species_prediction_async(uploaded_archive: UploadedArchive, *, extract_i
     prepare_id = str(uuid.uuid4())
     with transaction.atomic():
         archive = UploadedArchive.objects.select_for_update().get(pk=uploaded_archive.pk)
+        if archive.email_import_month is not None:
+            raise ValidationError("Email uploads use per-image classification.")
         if archive.mediafile_set.filter(added_directory__isnull=False).exists():
             raise ValidationError("Archive-based classification is unavailable after images have been added.")
         if archive.taxon_status == "TAIP":

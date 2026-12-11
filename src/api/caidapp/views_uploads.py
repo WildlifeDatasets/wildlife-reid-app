@@ -5,7 +5,7 @@ from typing import Optional
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F, Q
 from django.http import HttpResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 
 from . import models, views
@@ -233,7 +233,13 @@ def camera_trap_check_date_view(
 
 def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
     """View for the detail of the uploaded archive."""
-    uarch = UploadedArchive.objects.get(id=uploadedarchive_id)
+    uarch = get_object_or_404(UploadedArchive.objects.select_related("owner"), pk=uploadedarchive_id)
+    if uarch.email_import_month is not None:
+        if not request.user.is_authenticated:
+            return HttpResponse(status=404)
+        member = request.user.caiduser
+        if not uarch.owner or not member.workgroup_id or uarch.owner.workgroup_id != member.workgroup_id:
+            return HttpResponse(status=404)
 
     # fmt: off
     dictionary = {
@@ -263,7 +269,11 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
         request,
         "caidapp/uploadedarchive_detail.html",
         context=dict(
-            headline="Uploaded Archive " + f"{uarch.localities_display or '-'} " + f"{uarch.locality_check_at}",
+            headline=(
+                uarch.name
+                if uarch.email_import_month
+                else f"Uploaded Archive {uarch.localities_display or '-'} {uarch.locality_check_at}"
+            ),
             dictionary=dictionary,
             uploadedarchive=uarch,
         ),

@@ -29,6 +29,8 @@ POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
 
 ALLAUTH_GOOGLE_CLIENT_ID = os.getenv("ALLAUTH_GOOGLE_CLIENT_ID", default="")
 ALLAUTH_GOOGLE_CLIENT_SECRET = os.getenv("ALLAUTH_GOOGLE_CLIENT_SECRET", default="")
+EMAIL_IMPORT_ENCRYPTION_KEY = os.getenv("EMAIL_IMPORT_ENCRYPTION_KEY", "")
+EMAIL_IMPORT_CA_FILE = os.getenv("EMAIL_IMPORT_CA_FILE", "")
 
 setup_logging()
 logger = logging.getLogger("app")

@@ -11,7 +11,9 @@ from django.utils import timezone
 from PIL import Image
 
 
-def append_image(upload_id, image_file, *, addition_key=None, captured_at=None):
+def append_image(
+    upload_id, image_file, *, addition_key=None, captured_at=None, locality=None, note="", schedule_inference=True
+):
     """Store an image and schedule inference after its registration commits."""
     from caidapp.tasks import queue_added_image_inference
 
@@ -77,9 +79,15 @@ def append_image(upload_id, image_file, *, addition_key=None, captured_at=None):
                     added_directory=directory,
                     addition_key=addition_key,
                     captured_at=captured_at,
-                    locality=upload.locality_at_upload_object,
+                    locality=locality or upload.locality_at_upload_object,
+                    note=note,
                 )
-                transaction.on_commit(lambda: queue_added_image_inference(media.pk), robust=True)
+                if captured_at is not None and upload.email_import_month is not None:
+                    upload.earliest_captured_at = min(upload.earliest_captured_at or captured_at, captured_at)
+                    upload.latest_captured_at = max(upload.latest_captured_at or captured_at, captured_at)
+                    upload.save(update_fields=["earliest_captured_at", "latest_captured_at"])
+                if schedule_inference:
+                    transaction.on_commit(lambda: queue_added_image_inference(media.pk), robust=True)
                 return media
             raise ValidationError("Could not allocate a unique path for the image.")
     except Exception:

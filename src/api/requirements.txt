@@ -21,6 +21,7 @@ django-extensions==4.1
 # Transitional ranges for the Python 3.14 upgrade; lock after runtime validation.
 uvicorn>=0.38,<1
 celery[redis]>=5.6,<6
+cryptography>=46,<51
 PyYAML>=6.0.3,<7
 Pillow>=12,<13
 scikit-image>=0.25,<1
