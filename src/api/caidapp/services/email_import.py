@@ -1,13 +1,15 @@
 import imaplib
+import logging
 import re
 import ssl
-from datetime import datetime, timedelta
+from datetime import timedelta
 from email import policy
 from email.errors import MessageError
 from email.parser import BytesParser
 from hashlib import sha256
 from time import monotonic
 
+from caidapp.email_subject import parse_subject
 from caidapp.models import CaIDUser, EmailImport, Locality, UploadedArchive, WorkGroup
 from caidapp.services.media_append import append_image
 from cryptography.fernet import Fernet, InvalidToken
@@ -21,12 +23,8 @@ IMAP_HOST = "imap.gmail.com"
 IMAP_PORT = 993
 BATCH_SIZE = 20
 MAX_MESSAGE_BYTES = 20 * 1024 * 1024
-MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-SUBJECT = re.compile(
-    r"(?P<month>[A-Za-z]{3}) (?P<day>[0-9]{1,2}) (?P<year>[0-9]{4}) "
-    r"(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2}),\s*(?P<locality>.+)"
-)
 GMAIL_ID = re.compile(rb"\bX-GM-MSGID ([0-9]+)\b")
+logger = logging.getLogger("app.email_import")
 
 
 def password_cipher():
@@ -35,25 +33,6 @@ def password_cipher():
         return Fernet(settings.EMAIL_IMPORT_ENCRYPTION_KEY)
     except (ValueError, TypeError) as exc:
         raise ValidationError("Configure a valid EMAIL_IMPORT_ENCRYPTION_KEY on the application server.") from exc
-
-
-def parse_subject(subject):
-    """Read the fixed camera subject format in the application's local time zone."""
-    match = SUBJECT.fullmatch(subject.strip())
-    if not match:
-        raise ValidationError("Expected a subject like Dec 11 2026 10:05:11, podyji1.")
-    try:
-        captured_at = datetime(
-            int(match["year"]),
-            MONTHS.index(match["month"].title()) + 1,
-            int(match["day"]),
-            int(match["hour"]),
-            int(match["minute"]),
-            int(match["second"]),
-        )
-    except ValueError as exc:
-        raise ValidationError("Invalid capture date or time in the subject.") from exc
-    return timezone.make_aware(captured_at, timezone.get_default_timezone()), match["locality"].strip()
 
 
 def resolve_camera_locality(owner, name):
@@ -86,7 +65,7 @@ def import_message(config, owner, gmail_id, raw_message):
         sender = addresses[0]
         if config.allowed_sender and sender.addr_spec.casefold() != config.allowed_sender.casefold():
             return
-        captured_at, locality_name = parse_subject(str(message.get("Subject", "")))
+        subject = parse_subject(str(message.get("Subject", "")), config.subject_template)
         images = [part for part in message.walk() if part.get_content_maintype() == "image"]
         if len(images) != 1:
             raise ValidationError("Expected exactly one image in the message.")
@@ -102,7 +81,7 @@ def import_message(config, owner, gmail_id, raw_message):
     except (MessageError, ValueError, LookupError) as exc:
         raise ValidationError("The email has invalid MIME headers or content.") from exc
 
-    month = captured_at.date().replace(day=1)
+    month = subject.captured_at.date().replace(day=1)
     key = f"gmail:{sha256(config.mailbox.casefold().encode()).hexdigest()}:{gmail_id}"
     month_scope = {"email_import_workgroup_id": config.workgroup_id, "email_import_month": month}
     upload = UploadedArchive.objects.select_related("owner").filter(**month_scope).first()
@@ -110,7 +89,7 @@ def import_message(config, owner, gmail_id, raw_message):
         raise RuntimeError("The monthly upload is no longer owned by this workgroup.")
     media = upload.mediafile_set.filter(addition_key=key).first() if upload else None
     if media is None:
-        locality = resolve_camera_locality(owner, locality_name)
+        locality = resolve_camera_locality(owner, subject.locality)
         if upload is None:
             upload, _ = UploadedArchive.objects.get_or_create(
                 **month_scope,
@@ -122,13 +101,17 @@ def import_message(config, owner, gmail_id, raw_message):
                     "uploaded_at": timezone.now(),
                 },
             )
+        reported_values = {
+            name: value for name, value in (("taxon", subject.taxon), ("identity", subject.identity)) if value
+        }
         media = append_image(
             upload.pk,
             ContentFile(content, name=image.get_filename() or "camera.jpg"),
             addition_key=key,
-            captured_at=captured_at,
+            captured_at=subject.captured_at,
             locality=locality,
             note=note,
+            metadata={"email_subject": reported_values} if reported_values else None,
             schedule_inference=False,
         )
     if not (media.metadata_json or {}).get("taxon_inference_complete"):
@@ -215,6 +198,7 @@ def poll_mailbox(config_id):
                     import_message(config, owner, message_id, raw_message)
             except ValidationError as exc:
                 config.last_rejection = f"Message UID {uid}: {exc.messages[0]}"
+                logger.warning("Email import skipped for workgroup %s: %s", config.workgroup_id, config.last_rejection)
             updated = EmailImport.objects.filter(pk=config.pk, polling_until=config.polling_until).update(
                 uid_validity=validity, last_uid=uid, last_rejection=config.last_rejection
             )
@@ -236,3 +220,5 @@ def poll_mailbox(config_id):
         EmailImport.objects.filter(pk=config.pk, polling_until=config.polling_until).update(
             polling_until=None, last_checked_at=config.last_checked_at, last_error=config.last_error
         )
+        if config.last_error:
+            logger.warning("Email import check failed for workgroup %s: %s", config.workgroup_id, config.last_error)

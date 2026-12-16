@@ -25,6 +25,7 @@ from django.utils.text import slugify
 from location_field.models.plain import PlainLocationField
 
 from . import fs_data
+from .email_subject import DEFAULT_EMAIL_SUBJECT_TEMPLATE
 from .fs_data import convert_to_mp4
 from .model_tools import generate_sha1, get_output_dir, get_zip_path_in_unique_folder, random_string, random_string12
 
@@ -652,6 +653,7 @@ class EmailImport(models.Model):
     workgroup = models.OneToOneField(WorkGroup, on_delete=models.CASCADE)
     enabled = models.BooleanField(default=False)
     mailbox = models.EmailField()
+    subject_template = models.CharField(max_length=255, default=DEFAULT_EMAIL_SUBJECT_TEMPLATE)
     allowed_sender = models.EmailField(blank=True, help_text="Leave blank to accept messages from any sender.")
     encrypted_password = models.TextField(editable=False)
     uid_validity = models.PositiveBigIntegerField(default=0, editable=False)

@@ -1,14 +1,15 @@
+from caidapp.email_subject import MAX_SUBJECT_LENGTH, compile_subject_template, parse_subject
 from caidapp.models import EmailImport, WorkGroup
 from caidapp.services.email_import import password_cipher
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html_join
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
@@ -23,8 +24,14 @@ class EmailImportForm(forms.ModelForm):
 
     class Meta:
         model = EmailImport
-        fields = ["enabled", "mailbox", "allowed_sender", "app_password"]
+        fields = ["enabled", "mailbox", "allowed_sender", "app_password", "subject_template"]
         labels = {"mailbox": "Receiving Gmail address", "allowed_sender": "Allowed sender address"}
+
+    def clean_subject_template(self):
+        """Validate the template before saving mailbox settings."""
+        template = self.cleaned_data["subject_template"]
+        compile_subject_template(template)
+        return template
 
     def clean(self):
         """Validate changes and encrypt the password before saving."""
@@ -66,6 +73,26 @@ def email_import_settings(request):
     if not user.workgroup_id or not user.workgroup_admin:
         raise PermissionDenied
 
+    if request.method == "POST" and request.POST.get("action") == "preview_subject":
+        template = request.POST.get("subject_template", "").strip()
+        example = request.POST.get("example_subject", "")
+        try:
+            if len(template) > EmailImport._meta.get_field("subject_template").max_length:
+                raise ValidationError("The subject template is too long.")
+            if not example.strip() or len(example) > MAX_SUBJECT_LENGTH:
+                raise ValidationError("Enter a sample subject of up to 1000 characters.")
+            subject = parse_subject(example, template)
+        except ValidationError as exc:
+            return JsonResponse({"error": exc.messages[0]}, status=400)
+        return JsonResponse(
+            {
+                "captured_at": subject.captured_at.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                "locality": subject.locality,
+                "taxon": subject.taxon,
+                "identity": subject.identity,
+            }
+        )
+
     if request.method == "POST":
         with transaction.atomic():
             WorkGroup.objects.select_for_update().get(pk=user.workgroup_id)
@@ -88,12 +115,11 @@ def email_import_settings(request):
         details.append(f"Last skipped message: {config.last_rejection}")
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/email_import_settings.html",
         {
             "form": form,
             "headline": "Email photo import",
-            "button": "Save",
             "nav_dict": {"Workgroup Settings": reverse("caidapp:workgroup-update", args=[user.workgroup_id])},
-            "text_note": format_html_join("", "<p>{}</p>", ((detail,) for detail in details)),
+            "details": details,
         },
     )

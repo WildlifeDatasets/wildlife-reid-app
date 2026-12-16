@@ -12,7 +12,15 @@ from PIL import Image
 
 
 def append_image(
-    upload_id, image_file, *, addition_key=None, captured_at=None, locality=None, note="", schedule_inference=True
+    upload_id,
+    image_file,
+    *,
+    addition_key=None,
+    captured_at=None,
+    locality=None,
+    note="",
+    metadata=None,
+    schedule_inference=True,
 ):
     """Store an image and schedule inference after its registration commits."""
     from caidapp.tasks import queue_added_image_inference
@@ -75,7 +83,11 @@ def append_image(
                     preview=saved_path,
                     media_type="image",
                     original_filename=relative_path,
-                    metadata_json={"original_path": relative_path, "original_file_is_mediafile": True},
+                    metadata_json={
+                        **(metadata or {}),
+                        "original_path": relative_path,
+                        "original_file_is_mediafile": True,
+                    },
                     added_directory=directory,
                     addition_key=addition_key,
                     captured_at=captured_at,

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from caidapp.app_tests.factories import CaidUserFactory, LocalityFactory
+from caidapp.email_subject import DEFAULT_EMAIL_SUBJECT_TEMPLATE
 from caidapp.models import EmailImport, Locality, MediaFile, UploadedArchive
 from caidapp.services.email_import import password_cipher, poll_mailbox, read_matching_messages
 from cryptography.fernet import Fernet
@@ -59,14 +60,16 @@ class EmailImportTest(TestCase):
                 (7, 1, "101", camera_message("Jan 01 2027 00:01:00, podyji1")),
                 (7, 2, "102", camera_message("Dec 11 2026 10:05:11, podyji1")),
                 (7, 3, "103", camera_message("Dec 12 2026 14:01:06, podyji1", "other@example.com")),
-                (7, 4, "104", camera_message("Dec 31 2026 23:59:00, PODYJI1")),
+                (7, 4, "104", camera_message("Fwd: Fw: Dec 31 2026 23:59:00, PODYJI1")),
                 (7, 5, "105", camera_message("bad subject")),
                 (7, 6, "106", camera_message("Dec 30 2026 08:04:00, new-camera")),
                 (7, 7, "107", camera_message("Dec 30 2026 08:05:00, NEW-CAMERA")),
                 (7, 8, "108", camera_message("Dec 30 2026 08:06:00, ambiguous")),
+                (7, 9, "109", camera_message("Dec 32 2026 08:00:00, podyji1")),
             ]
         )
-        poll_mailbox(self.config.pk)
+        with self.assertLogs("app.email_import", level="WARNING") as logs:
+            poll_mailbox(self.config.pk)
 
         uploads = UploadedArchive.objects.filter(email_import_workgroup=self.admin.workgroup)
         self.assertEqual(uploads.count(), 2)
@@ -88,9 +91,13 @@ class EmailImportTest(TestCase):
         queued_media = [call.args[0] for call in queue.call_args_list]
         self.assertCountEqual(queued_media, MediaFile.objects.values_list("pk", flat=True))
         self.config.refresh_from_db()
-        self.assertEqual(self.config.last_uid, 8)
+        self.assertEqual(self.config.last_uid, 9)
         self.assertIsNotNone(self.config.last_checked_at)
-        self.assertIn("Message UID 5:", self.config.last_rejection)
+        self.assertIn("Message UID 9: Invalid capture date or time", self.config.last_rejection)
+        self.assertIn("Received subject: 'Dec 32 2026 08:00:00, podyji1'.", self.config.last_rejection)
+        self.assertIn("Message UID 5:", logs.output[0])
+        self.assertIn("Received subject: 'bad subject'.", logs.output[0])
+        self.assertIn(self.config.last_rejection, logs.output[1])
 
         detail = reverse("caidapp:uploadedarchive_detail", args=[december.pk])
         self.assertEqual(self.client.get(detail).status_code, 404)
@@ -98,6 +105,48 @@ class EmailImportTest(TestCase):
         self.assertEqual(self.client.get(detail).status_code, 404)
         self.client.force_login(self.admin.user)
         self.assertContains(self.client.get(detail), "Email photos 2026-12")
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.read_matching_messages")
+    def test_preview_and_import_use_the_same_saved_subject_template(self, read, queue):
+        """Preview an unsaved template, then use it in the normal mailbox poll."""
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:email_import_settings")
+        page = self.client.get(url)
+        self.assertContains(page, DEFAULT_EMAIL_SUBJECT_TEMPLATE)
+        self.assertContains(page, "Test template")
+        self.assertContains(page, "Help with placeholders and date formatting")
+        template = "{locality} | {datetime:YYYY-MM-DD HH:mm} | {taxon} | {identity}"
+        example = "podyji1 | 2026-12-11 10:05 | Lynx lynx | Karel"
+        preview = {"action": "preview_subject", "subject_template": template, "example_subject": example}
+        response = self.client.post(url, preview)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "captured_at": "2026-12-11 10:05:00 CET",
+                "locality": "podyji1",
+                "taxon": "Lynx lynx",
+                "identity": "Karel",
+            },
+        )
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.subject_template, DEFAULT_EMAIL_SUBJECT_TEMPLATE)
+        self.assertFalse(MediaFile.objects.exists())
+
+        data = {"enabled": "on", "mailbox": MAILBOX, "allowed_sender": SENDER, "subject_template": template}
+        invalid = self.client.post(url, {**data, "subject_template": "{datetime:YYYY-MM-DD}{locality}"})
+        self.assertContains(invalid, "Separate placeholders with punctuation")
+        self.assertRedirects(self.client.post(url, data), url)
+
+        read.return_value = iter([(7, 1, "101", camera_message(example))])
+        poll_mailbox(self.config.pk)
+        image = MediaFile.objects.get()
+        self.assertEqual(image.parent.email_import_month, date(2026, 12, 1))
+        self.assertEqual(image.locality, self.locality)
+        self.assertEqual(image.metadata_json["email_subject"], {"taxon": "Lynx lynx", "identity": "Karel"})
+        self.assertTrue(image.observations.get().is_no_detection_placeholder)
+        queue.assert_called_once_with(image.pk)
 
     @patch("caidapp.tasks.queue_added_image_inference")
     @patch("caidapp.services.email_import.read_matching_messages")
@@ -141,11 +190,12 @@ class EmailImportTest(TestCase):
         """Accept other senders when the administrator clears the filter."""
         self.client.force_login(self.admin.user)
         url = reverse("caidapp:email_import_settings")
-        self.assertRedirects(self.client.post(url, {"enabled": "on", "mailbox": MAILBOX, "allowed_sender": ""}), url)
+        settings_data = {"enabled": "on", "mailbox": MAILBOX, "subject_template": DEFAULT_EMAIL_SUBJECT_TEMPLATE}
+        self.assertRedirects(self.client.post(url, settings_data), url)
         self.config.refresh_from_db()
         self.assertEqual(self.config.allowed_sender, "")
 
-        message = camera_message("Dec 11 2026 10:05:11, podyji1", "other@example.com", sender_name="")
+        message = camera_message("Přep.: Dec 11 2026 10:05:11, podyji1", "other@example.com", sender_name="")
         client = connect.return_value.__enter__.return_value
         client.select.return_value = ("OK", [b"1"])
         client.response.return_value = ("UIDVALIDITY", [b"7"])
@@ -185,7 +235,13 @@ class EmailImportTest(TestCase):
         member.save(update_fields=["workgroup", "workgroup_admin"])
         self.client.force_login(member.user)
         self.assertEqual(self.client.get(url).status_code, 403)
-        data = {"enabled": "on", "mailbox": MAILBOX, "allowed_sender": SENDER, "app_password": APP_PASSWORD}
+        data = {
+            "enabled": "on",
+            "mailbox": MAILBOX,
+            "allowed_sender": SENDER,
+            "app_password": APP_PASSWORD,
+            "subject_template": DEFAULT_EMAIL_SUBJECT_TEMPLATE,
+        }
         self.assertEqual(self.client.post(url, data).status_code, 403)
 
         other_admin = CaidUserFactory(admin=True)
