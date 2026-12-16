@@ -127,14 +127,15 @@ Generate the key once with `python -c "from cryptography.fernet import Fernet; p
 and keep it with the other deployment secrets. Apply the Django migrations.
 
 In **Workgroup Settings → Email photo import**, a workgroup administrator can enable one receiving Gmail
-mailbox and enter its app password and the permitted sender's full address. For example,
+mailbox and enter its app password. Enter a sender's full address to filter incoming messages or leave it blank
+to accept any sender. For example,
 `Dec 11 2026 10:05:11, podyji1` uses the application time zone and matches the workgroup locality `podyji1`.
 A new locality name creates a workgroup locality without coordinates. An ambiguous name leaves the photo's
 locality empty so it can be assigned later.
 
 Celery checks the Gmail inbox every minute. The first check starts with matching messages already in the inbox.
-Each message must contain one image. Its plain-text body is saved as a note. Photos go into the workgroup's
-monthly upload by capture date and each photo is queued for classification immediately. The settings page shows
+Each message must contain one image. Its sender and plain-text body are saved as a note. Photos go into the
+workgroup's monthly upload by capture date and each photo is queued for classification immediately. The settings page shows
 the latest check and the most recent rejected message.
 
 If Gmail IMAP certificate verification fails, check whether the API container's network uses TLS inspection.

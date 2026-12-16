@@ -1293,6 +1293,8 @@ def create_original_media_zip(upload_id, output_path):
 @transaction.atomic
 def apply_added_image_inference(results, media_id):
     """Apply one result once, preserving any edits made while inference ran."""
+    from .services.automation_rules import notify_for_email_image
+
     if len(results) != 1 or results[0]["media_id"] != media_id or results[0]["detection_results"] is None:
         raise ValueError(f"Missing inference result for added media ID {media_id}.")
     media = MediaFile.objects.select_for_update().filter(pk=media_id, added_directory__isnull=False).first()
@@ -1314,17 +1316,21 @@ def apply_added_image_inference(results, media_id):
         if archive.contains_single_taxon and archive.taxon_for_identification_id
         else get_taxon(result["predicted_category"])
     )
-    _sync_observations_from_detection_results_atomic(
+    predicted_taxon = get_taxon(result["predicted_category_raw"])
+    has_detections = _sync_observations_from_detection_results_atomic(
         media,
         result["detection_results"],
         taxon=taxon,
-        predicted_taxon=get_taxon(result["predicted_category_raw"]),
+        predicted_taxon=predicted_taxon,
         predicted_taxon_confidence=result["predicted_prob_raw"],
         identity=None,
         identity_is_representative=False,
     )
     media.metadata_json = {**metadata, **result, "taxon_inference_complete": True}
     media.save(update_fields=["metadata_json"])
+    notify_for_email_image(
+        media, predicted_taxon if has_detections else None, result["predicted_prob_raw"] if has_detections else None
+    )
 
 
 def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):

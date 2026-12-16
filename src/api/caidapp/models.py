@@ -652,7 +652,7 @@ class EmailImport(models.Model):
     workgroup = models.OneToOneField(WorkGroup, on_delete=models.CASCADE)
     enabled = models.BooleanField(default=False)
     mailbox = models.EmailField()
-    allowed_sender = models.EmailField()
+    allowed_sender = models.EmailField(blank=True, help_text="Leave blank to accept messages from any sender.")
     encrypted_password = models.TextField(editable=False)
     uid_validity = models.PositiveBigIntegerField(default=0, editable=False)
     last_uid = models.PositiveBigIntegerField(default=0, editable=False)
@@ -660,6 +660,21 @@ class EmailImport(models.Model):
     last_checked_at = models.DateTimeField(null=True, editable=False)
     last_error = models.TextField(blank=True, editable=False)
     last_rejection = models.TextField(blank=True, editable=False)
+
+
+class AutomationRule(models.Model):
+    class Trigger(models.TextChoices):
+        EMAIL_IMAGE_CLASSIFIED = "email_image_classified", "Email photo classification completed"
+
+    workgroup = models.ForeignKey(WorkGroup, on_delete=models.CASCADE)
+    owner = models.ForeignKey("CaIDUser", on_delete=models.CASCADE)
+    name = models.CharField(max_length=100)
+    enabled = models.BooleanField(default=True)
+    trigger = models.CharField(max_length=32, choices=Trigger.choices, default=Trigger.EMAIL_IMAGE_CLASSIFIED)
+    conditions = models.JSONField(default=dict)
+
+    class Meta:
+        indexes = [models.Index(fields=["workgroup", "trigger", "enabled"], name="automation_rule_trigger_idx")]
 
 
 class ObservationImport(models.Model):

@@ -20,12 +20,12 @@ APP_PASSWORD = "abcd efgh ijkl mnop"
 NOTE = "Battery: Full\nTemperature: 1 degree Celsius"
 
 
-def camera_message(subject, sender=SENDER):
+def camera_message(subject, sender=SENDER, *, sender_name="Camera"):
     """Build a message with the camera's subject, diagnostics and one image."""
     content = BytesIO()
     Image.new("RGB", (8, 8), "red").save(content, format="JPEG")
     message = EmailMessage()
-    message["From"] = f"Camera <{sender}>"
+    message["From"] = f"{sender_name} <{sender}>" if sender_name else sender
     message["Subject"] = subject
     message.set_content(NOTE)
     message.add_attachment(content.getvalue(), maintype="image", subtype="jpeg", filename="photo.jpg")
@@ -78,7 +78,7 @@ class EmailImportTest(TestCase):
         self.assertEqual(timezone.localtime(december.latest_captured_at).day, 31)
         first = december.mediafile_set.first()
         self.assertEqual(first.locality, self.locality)
-        self.assertEqual(first.note, NOTE)
+        self.assertEqual(first.note, f"From: Camera <{SENDER}>\n\n{NOTE}")
         self.assertTrue(first.observations.get().is_no_detection_placeholder)
         new_locality = Locality.objects.get(owner__workgroup=self.admin.workgroup, name="new-camera")
         self.assertNotEqual(new_locality, foreign_locality)
@@ -134,6 +134,28 @@ class EmailImportTest(TestCase):
         client.select.assert_called_once_with("INBOX", readonly=True)
         self.assertEqual(client.uid.call_args_list[0].args, ("SEARCH", None, "UID", "11:*", "FROM", f'"{SENDER}"'))
         self.assertIn("BODY.PEEK", client.uid.call_args_list[1].args[2])
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.imaplib.IMAP4_SSL")
+    def test_blank_sender_removes_the_filter_and_records_the_message_sender(self, connect, queue):
+        """Accept other senders when the administrator clears the filter."""
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:email_import_settings")
+        self.assertRedirects(self.client.post(url, {"enabled": "on", "mailbox": MAILBOX, "allowed_sender": ""}), url)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.allowed_sender, "")
+
+        message = camera_message("Dec 11 2026 10:05:11, podyji1", "other@example.com", sender_name="")
+        client = connect.return_value.__enter__.return_value
+        client.select.return_value = ("OK", [b"1"])
+        client.response.return_value = ("UIDVALIDITY", [b"7"])
+        client.uid.side_effect = [("OK", [b"11"]), ("OK", [(b"1 (X-GM-MSGID 203 BODY[]<0>", message)])]
+        poll_mailbox(self.config.pk)
+
+        self.assertEqual(client.uid.call_args_list[0].args, ("SEARCH", None, "UID", "1:*"))
+        image = MediaFile.objects.get()
+        self.assertEqual(image.note, f"From: other@example.com\n\n{NOTE}")
+        queue.assert_called_once_with(image.pk)
 
     @patch("caidapp.services.email_import.imaplib.IMAP4_SSL", side_effect=ssl.SSLCertVerificationError())
     @patch("caidapp.services.email_import.ssl.SSLContext")

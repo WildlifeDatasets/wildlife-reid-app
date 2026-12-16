@@ -6278,6 +6278,7 @@ class WorkgroupUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
             "Personal Settings": reverse_lazy("caidapp:update_caiduser"),
             "Users": reverse_lazy("caidapp:workgroup_members"),
             "Email photo import": reverse_lazy("caidapp:email_import_settings"),
+            "Automation rules": reverse_lazy("caidapp:automation_rules"),
             "Invitations": reverse_lazy("caidapp:workgroup_invitations"),
             "Invite User": reverse_lazy("caidapp:workgroup_invitation"),
         }

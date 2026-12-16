@@ -3,6 +3,7 @@ from django.urls import include, path
 from . import (
     views,
     views_admin,
+    views_automation_rules,
     views_bbox,
     views_beta_stability,
     views_comparison,
@@ -760,6 +761,13 @@ urlpatterns = [
     ),
     path("workgroups/<int:pk>/update/", views.WorkgroupUpdateView.as_view(), name="workgroup-update"),
     path("workgroups/email-import/", views_email_import.email_import_settings, name="email_import_settings"),
+    path("workgroups/automation-rules/", views_automation_rules.automation_rule_list, name="automation_rules"),
+    path("workgroups/automation-rules/new/", views_automation_rules.automation_rule_edit, name="automation_rule_create"),
+    path(
+        "workgroups/automation-rules/<int:rule_id>/",
+        views_automation_rules.automation_rule_edit,
+        name="automation_rule_edit",
+    ),
     # notifications
     path("notifications/create/", views.NotificationCreateView.as_view(), name="notification-create"),
     path("notifications/", views.NotificationListView.as_view(), name="notifications"),

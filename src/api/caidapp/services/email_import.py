@@ -81,7 +81,10 @@ def import_message(config, owner, gmail_id, raw_message):
         if len(sender_headers) != 1 or sender_headers[0].defects:
             return
         addresses = sender_headers[0].addresses
-        if len(addresses) != 1 or addresses[0].addr_spec.casefold() != config.allowed_sender.casefold():
+        if len(addresses) != 1:
+            return
+        sender = addresses[0]
+        if config.allowed_sender and sender.addr_spec.casefold() != config.allowed_sender.casefold():
             return
         captured_at, locality_name = parse_subject(str(message.get("Subject", "")))
         images = [part for part in message.walk() if part.get_content_maintype() == "image"]
@@ -92,7 +95,10 @@ def import_message(config, owner, gmail_id, raw_message):
         if not content:
             raise ValidationError("The image is empty.")
         body = message.get_body(preferencelist=("plain",))
-        note = body.get_content(errors="replace").strip() if body else ""
+        note = f"From: {sender}"
+        body_text = body.get_content(errors="replace").strip() if body else ""
+        if body_text:
+            note += f"\n\n{body_text}"
     except (MessageError, ValueError, LookupError) as exc:
         raise ValidationError("The email has invalid MIME headers or content.") from exc
 
@@ -148,8 +154,11 @@ def read_matching_messages(config, password):
         _, values = client.response("UIDVALIDITY")
         uid_validity = int(values[0])
         last_uid = config.last_uid if config.uid_validity == uid_validity else 0
-        sender = config.allowed_sender.replace("\\", "\\\\").replace('"', '\\"')
-        status, results = client.uid("SEARCH", None, "UID", f"{last_uid + 1}:*", "FROM", f'"{sender}"')
+        search_terms = ["UID", f"{last_uid + 1}:*"]
+        if config.allowed_sender:
+            sender = config.allowed_sender.replace("\\", "\\\\").replace('"', '\\"')
+            search_terms.extend(["FROM", f'"{sender}"'])
+        status, results = client.uid("SEARCH", None, *search_terms)
         if status != "OK":
             raise imaplib.IMAP4.error("Could not search Gmail inbox")
         uids = sorted(int(uid) for uid in (results[0] or b"").split() if int(uid) > last_uid)

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block body %}
+<div class="pagetitle">
+    <h1>{{ headline }}</h1>
+    {% include "caidapp/include_breadcrumb_nav.html" %}
+</div>
+<a href="{% url 'caidapp:automation_rule_create' %}" class="btn btn-primary mb-3">New rule</a>
+<div class="list-group">
+    {% for rule in rules %}
+        <a href="{% url 'caidapp:automation_rule_edit' rule.pk %}" class="list-group-item list-group-item-action">
+            {{ rule.name }}
+            <span class="text-body-secondary ms-2">{% if rule.enabled %}Enabled{% else %}Disabled{% endif %}</span>
+        </a>
+    {% empty %}
+        <p>No automation rules yet.</p>
+    {% endfor %}
+</div>
+{% endblock %}
