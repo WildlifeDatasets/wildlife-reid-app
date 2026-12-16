@@ -97,11 +97,16 @@ def compile_subject_template(template):
     return re.compile("".join(pattern))
 
 
-def _invalid_subject(subject, reason):
+def subject_preview(subject):
+    """Return a bounded subject with control characters escaped for diagnostics."""
     preview = subject[:200]
     if len(subject) > len(preview):
         preview += "…"
-    return ValidationError(f"{reason} Received subject: {preview!r}.")
+    return repr(preview)
+
+
+def _invalid_subject(subject, reason):
+    return ValidationError(f"{reason} Received subject: {subject_preview(subject)}.")
 
 
 def parse_subject(subject, template=DEFAULT_EMAIL_SUBJECT_TEMPLATE):

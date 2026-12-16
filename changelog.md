@@ -8,6 +8,7 @@
 
 * [changed] - in Impersonate User group users according to their workgroup
 * [added] - keep precise location
+* [added] - Email data import
 
 ## 2026-11
 

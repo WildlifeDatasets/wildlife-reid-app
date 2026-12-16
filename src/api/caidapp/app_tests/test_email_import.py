@@ -1,6 +1,8 @@
 import ssl
 from datetime import date
+from email import policy
 from email.message import EmailMessage
+from email.parser import BytesParser
 from io import BytesIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -47,6 +49,26 @@ class EmailImportTest(TestCase):
             allowed_sender=SENDER,
             encrypted_password=password_cipher().encrypt(APP_PASSWORD.replace(" ", "").encode()).decode(),
         )
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.read_matching_messages")
+    def test_attachment_rejection_reports_subject_and_mime_counts(self, read, queue):
+        """Report inline images separately from attachments on a rejected message."""
+        subject = "Dec 11 2026 10:05:11, podyji1"
+        message = BytesParser(policy=policy.default).parsebytes(camera_message(subject))
+        message.add_attachment(b"image", maintype="image", subtype="png", disposition="inline")
+        message.add_attachment(b"document", maintype="application", subtype="pdf", filename="report.pdf")
+        read.return_value = iter([(7, 483, "101", message.as_bytes())])
+        with self.assertLogs("app.email_import", level="WARNING") as logs:
+            poll_mailbox(self.config.pk)
+
+        self.config.refresh_from_db()
+        self.assertIn("Message UID 483", self.config.last_rejection)
+        self.assertIn(f"Received subject: {subject!r}", self.config.last_rejection)
+        self.assertIn("Attachments: 2, image attachments: 1, image parts (including inline): 2", logs.output[0])
+        self.assertIn(self.config.last_rejection, logs.output[0])
+        self.assertFalse(MediaFile.objects.exists())
+        queue.assert_not_called()
 
     @patch("caidapp.tasks.queue_added_image_inference")
     @patch("caidapp.services.email_import.read_matching_messages")

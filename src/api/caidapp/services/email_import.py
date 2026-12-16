@@ -9,7 +9,7 @@ from email.parser import BytesParser
 from hashlib import sha256
 from time import monotonic
 
-from caidapp.email_subject import parse_subject
+from caidapp.email_subject import parse_subject, subject_preview
 from caidapp.models import CaIDUser, EmailImport, Locality, UploadedArchive, WorkGroup
 from caidapp.services.media_append import append_image
 from cryptography.fernet import Fernet, InvalidToken
@@ -65,10 +65,17 @@ def import_message(config, owner, gmail_id, raw_message):
         sender = addresses[0]
         if config.allowed_sender and sender.addr_spec.casefold() != config.allowed_sender.casefold():
             return
-        subject = parse_subject(str(message.get("Subject", "")), config.subject_template)
+        raw_subject = str(message.get("Subject", ""))
+        subject = parse_subject(raw_subject, config.subject_template)
         images = [part for part in message.walk() if part.get_content_maintype() == "image"]
         if len(images) != 1:
-            raise ValidationError("Expected exactly one image in the message.")
+            attachments = [part for part in message.walk() if part.get_content_disposition() == "attachment"]
+            image_attachments = sum(part.get_content_maintype() == "image" for part in attachments)
+            raise ValidationError(
+                f"Expected exactly one image in the message. Received subject: {subject_preview(raw_subject)}. "
+                f"Attachments: {len(attachments)}, image attachments: {image_attachments}, "
+                f"image parts (including inline): {len(images)}."
+            )
         image = images[0]
         content = image.get_payload(decode=True)
         if not content:

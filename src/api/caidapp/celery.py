@@ -3,7 +3,7 @@ import os
 import threading
 from datetime import timedelta
 
-from celery import Celery, signals
+from celery import Celery, signals, states
 
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
 REDIS_URL = os.environ["REDIS_URL"]
@@ -11,7 +11,7 @@ REDIS_URL = os.environ["REDIS_URL"]
 # set the default Django settings module for the 'celery' program
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "CarnivoreIDApp.settings")
 
-logger = logging.getLogger("app")
+logger = logging.getLogger("app.celery")
 
 app = Celery("caidapp", broker=RABBITMQ_URL, backend=REDIS_URL)
 app.config_from_object("django.conf:settings", namespace="CELERY")
@@ -119,7 +119,7 @@ def _on_worker_shutdown(sender=None, **kwargs):
 
 @signals.task_received.connect
 def _on_task_received(sender=None, request=None, **kwargs):
-    logger.info(
+    logger.debug(
         "Celery task received: %s",
         _signal_context(
             sender=sender,
@@ -133,14 +133,15 @@ def _on_task_received(sender=None, request=None, **kwargs):
 
 @signals.task_prerun.connect
 def _on_task_prerun(sender=None, task_id=None, task=None, args=None, kwargs=None, **extra):
-    logger.info(
+    logger.debug(
         "Celery task prerun: %s", _signal_context(sender=sender, task_id=task_id, task=task, args=args, kwargs=kwargs)
     )
 
 
 @signals.task_postrun.connect
 def _on_task_postrun(sender=None, task_id=None, task=None, args=None, kwargs=None, retval=None, state=None, **extra):
-    logger.info(
+    logger.log(
+        logging.DEBUG if state == states.SUCCESS else logging.INFO,
         "Celery task postrun: %s state=%r retval_type=%s",
         _signal_context(sender=sender, task_id=task_id, task=task, args=args, kwargs=kwargs),
         state,
