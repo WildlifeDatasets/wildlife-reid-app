@@ -139,7 +139,15 @@
 .secondary-action i { font-size: 1.15rem }
 .secondary-action:hover { border-color: var(--accent) }
 .file-actions label:focus-within { outline: 3px solid #2691d7; outline-offset: 3px }
-.upload-controls { border-top: 1px solid var(--rule); padding: 1.25rem var(--pad) }
+.upload-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    border-top: 1px solid var(--rule);
+    border-radius: 0 0 20px 20px;
+    background: var(--surface);
+    padding: 1.25rem var(--pad);
+}
 #new-upload-step-label { color: var(--muted); margin-right: auto; font-size: .9rem }
 #new-upload-prev:not([hidden]) + #new-upload-step-label { margin-left: auto }
 #new-upload-dropzone.has-files { min-height: 0; padding-block: 1.5rem }
@@ -147,9 +155,17 @@
 #new-upload-dropzone.has-files h3 { font-size: 1.22rem }
 .has-files .file-actions { margin-top: .9rem }
 #new-upload-file-summary:not(:empty) { margin-top: .9rem; font-size: .9rem }
-#new-upload-selected-files { max-height: 16rem; overflow: auto; scrollbar-gutter: stable }
+#new-upload-selected-files-panel { margin-top: .55rem }
 #new-upload-selected-files .btn-close { padding: .65rem; font-size: .72rem; flex-shrink: 0 }
-#new-upload-selected-files-button { border-top: none; padding-bottom: .75rem }
+#new-upload-selected-files-button { display: flex; align-items: center; gap: .5rem; border-top: none; padding-bottom: .75rem }
+#new-upload-selected-files-button::-webkit-details-marker { display: none }
+#new-upload-selected-files-panel[open] .upload-section-chevron { transform: rotate(180deg) }
+#new-upload-selection-note { padding-top: .55rem }
+.upload-file-list { margin: 0; padding: 0; list-style: none }
+.upload-file-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; margin-top: .4rem }
+.upload-zip-contents { margin-top: .35rem; color: var(--muted) }
+.upload-zip-contents summary { cursor: pointer; color: var(--accent); font-weight: 600 }
+.upload-zip-contents ul { margin-top: .4rem; padding-left: 1.2rem }
 #new-upload-path-summary, #new-upload-spreadsheet-summary { margin-top: .6rem }
 .upload-section-toggle {
     display: block;

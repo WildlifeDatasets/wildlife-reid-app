@@ -8,7 +8,8 @@
     const fileInput = document.getElementById("id_upload_files");
     const relativePathsInput = document.getElementById("id_upload_relative_paths");
     const fileSummary = document.getElementById("new-upload-file-summary");
-    const selectedFilesButton = document.getElementById("new-upload-selected-files-button");
+    const selectionNote = document.getElementById("new-upload-selection-note");
+    const selectedFilesPanel = document.getElementById("new-upload-selected-files-panel");
     const selectedFilesBadge = document.getElementById("new-upload-selected-files-badge");
     const selectedFilesContainer = document.getElementById("new-upload-selected-files");
     const wizardSteps = Array.from(document.querySelectorAll(".upload-wizard-step"));
@@ -72,6 +73,8 @@
     let zipDefaults = null;
     let pathAdjustmentConfig = {remove_prefix: "", add_prefix: ""};
     let pendingPathAdjustmentConfig = {remove_prefix: "", add_prefix: ""};
+    const zipContents = new WeakMap();
+    const filePageSize = 8;
     const pathRoles = [
         ["", "Ignore"],
         ["locality", "Locality"],
@@ -138,7 +141,9 @@
             return `The limit is ${maxUploadFiles.toLocaleString()} files. Use a ZIP archive or split the selection into smaller batches.`;
         }
         const spreadsheets = selectedEntries.filter(entry => isSpreadsheet(entry.file));
-        if (spreadsheets.length > 1) return "Keep one CSV or XLSX spreadsheet per upload.";
+        if (spreadsheets.length > 1) {
+            return "Keep one CSV or XLSX spreadsheet per upload. Remove the extra spreadsheet under Selected files.";
+        }
         if (spreadsheets.length && selectedEntries.length === spreadsheets.length) {
             return "Add media files or a ZIP archive to go with your spreadsheet.";
         }
@@ -252,32 +257,96 @@
 
     function renderSelectedFiles() {
         selectedFilesContainer.replaceChildren();
-        selectedFilesButton.classList.toggle("d-none", !selectedEntries.length);
+        selectedFilesPanel.hidden = !selectedEntries.length;
         selectedFilesBadge.textContent = selectedEntries.length.toLocaleString();
-        if (!selectedEntries.length) return;
-
-        const list = document.createElement("div");
-        list.className = "d-flex flex-column gap-2";
-        selectedFilesContainer.appendChild(list);
-        // Keep large camera-trap batches from creating thousands of controls at once.
-        const more = document.createElement("button");
-        more.className = "edit-files";
-        more.type = "button";
-        more.textContent = "Show more files";
-        more.addEventListener("click", appendRows);
-        selectedFilesContainer.appendChild(more);
-        function appendRows() {
-            const start = list.childElementCount;
-            for (const entry of selectedEntries.slice(start, start + 50)) {
-                list.appendChild(fileRow(entry));
-            }
-            more.hidden = list.childElementCount >= selectedEntries.length;
+        if (!selectedEntries.length) {
+            selectedFilesPanel.open = false;
+            delete selectedFilesContainer.dataset.page;
+            return;
         }
-        appendRows();
+
+        const isArchiveOrSpreadsheet = ({file}) => isZip(file) || isSpreadsheet(file);
+        const entries = [
+            ...selectedEntries.filter(isArchiveOrSpreadsheet),
+            ...selectedEntries.filter(entry => !isArchiveOrSpreadsheet(entry)),
+        ];
+        renderFilePages(selectedFilesContainer, entries, fileRow, "upload-file-list d-flex flex-column gap-2");
+    }
+
+    function renderFilePages(container, entries, renderRow, listClass = "") {
+        const list = document.createElement("ul");
+        list.className = listClass;
+        container.appendChild(list);
+        const lastPage = Math.max(0, Math.ceil(entries.length / filePageSize) - 1);
+        let page = Math.min(Number(container.dataset.page) || 0, lastPage);
+        container.dataset.page = String(page);
+        const drawRows = () => {
+            const start = page * filePageSize;
+            list.replaceChildren(...entries.slice(start, start + filePageSize).map(renderRow));
+        };
+        drawRows();
+        if (!lastPage) return;
+
+        const controls = document.createElement("div");
+        controls.className = "upload-file-pages";
+        const previous = document.createElement("button");
+        const next = document.createElement("button");
+        const range = document.createElement("span");
+        range.className = "small text-muted";
+        range.setAttribute("aria-live", "polite");
+        const updateControls = () => {
+            previous.disabled = page === 0;
+            next.disabled = page === lastPage;
+            const start = page * filePageSize;
+            range.textContent = `${start + 1}–${Math.min(start + filePageSize, entries.length)} of ${entries.length.toLocaleString()}`;
+        };
+        for (const [button, label, direction] of [[previous, "Previous files", -1], [next, "Next files", 1]]) {
+            button.type = "button";
+            button.className = "edit-files";
+            button.textContent = label;
+            button.addEventListener("click", () => {
+                page += direction;
+                container.dataset.page = String(page);
+                drawRows();
+                updateControls();
+            });
+        }
+        updateControls();
+        controls.append(previous, range, next);
+        container.appendChild(controls);
+    }
+
+    function zipContentsRow(file) {
+        const contents = document.createElement("details");
+        contents.className = "upload-zip-contents";
+        const summary = document.createElement("summary");
+        const paths = zipContents.get(file);
+        summary.textContent = paths
+            ? `ZIP contents (${paths.length.toLocaleString()} ${paths.length === 1 ? "file" : "files"})`
+            : "ZIP contents";
+        contents.appendChild(summary);
+        contents.addEventListener("toggle", function showPreview() {
+            if (!contents.open) return;
+            contents.removeEventListener("toggle", showPreview);
+            if (paths?.length) {
+                const list = document.createElement("div");
+                renderFilePages(list, paths, path => {
+                    const item = document.createElement("li");
+                    item.textContent = path;
+                    return item;
+                });
+                contents.appendChild(list);
+            } else {
+                const description = document.createElement("p");
+                description.textContent = paths ? "This ZIP has no files." : "The browser could not preview this ZIP.";
+                contents.appendChild(description);
+            }
+        });
+        return contents;
     }
 
     function fileRow(entry) {
-        const row = document.createElement("div");
+        const row = document.createElement("li");
         row.className = "d-flex align-items-start justify-content-between gap-2 border rounded p-2 bg-body-tertiary";
 
         const info = document.createElement("div");
@@ -298,6 +367,9 @@
             detail.textContent = entry.relative_path;
             info.appendChild(detail);
         }
+        if (isZip(entry.file) && zipContents.has(entry.file)) {
+            info.appendChild(zipContentsRow(entry.file));
+        }
 
         const removeButton = document.createElement("button");
         removeButton.type = "button";
@@ -307,7 +379,6 @@
             if (readingFiles) return;
             selectedEntries = selectedEntries.filter((item) => item.key !== entry.key);
             syncSelectedEntriesToInput();
-            renderSelectedFiles();
             await updateFileSummary();
         });
 
@@ -317,8 +388,14 @@
     }
 
     function mergeSelectedEntries(entries) {
+        const files = entries.filter(({file}) => !/^~\$.*\.xls[xm]?$/i.test(file.name));
+        const ignored = entries.length - files.length;
+        selectionNote.hidden = !ignored;
+        selectionNote.textContent = ignored === 1
+            ? "Skipped 1 temporary Office file."
+            : `Skipped ${ignored.toLocaleString()} temporary Office files.`;
         const seenKeys = new Set(selectedEntries.map((entry) => entry.key));
-        for (const entry of entries) {
+        for (const entry of files) {
             if (seenKeys.has(entry.key)) {
                 continue;
             }
@@ -326,7 +403,6 @@
             selectedEntries.push(entry);
         }
         syncSelectedEntriesToInput();
-        renderSelectedFiles();
     }
 
     function setInfoText(element, text, className) {
@@ -593,12 +669,15 @@
         const tailBytes = new Uint8Array(await file.slice(tailOffset).arrayBuffer());
         const eocdIndex = findEndOfCentralDirectory(tailBytes);
         if (eocdIndex < 0) {
-            return [];
+            return null;
         }
 
         const view = new DataView(tailBytes.buffer);
         const centralDirectorySize = view.getUint32(eocdIndex + 12, true);
         const centralDirectoryOffset = view.getUint32(eocdIndex + 16, true);
+        if (centralDirectoryOffset + centralDirectorySize > tailOffset + eocdIndex) {
+            return null;
+        }
         const centralDirectoryBytes = new Uint8Array(
             await file.slice(centralDirectoryOffset, centralDirectoryOffset + centralDirectorySize).arrayBuffer()
         );
@@ -616,7 +695,8 @@
             const commentLength = centralView.getUint16(offset + 32, true);
             const filenameStart = offset + 46;
             const filenameEnd = filenameStart + filenameLength;
-            filenames.push(decodeZipFilename(centralDirectoryBytes.slice(filenameStart, filenameEnd)));
+            const name = decodeZipFilename(centralDirectoryBytes.subarray(filenameStart, filenameEnd));
+            if (name && !name.endsWith("/")) filenames.push(name);
             offset = filenameEnd + extraLength + commentLength;
         }
 
@@ -906,17 +986,6 @@
         }
     }
 
-    async function updateZipSpreadsheetPreview(zipFiles) {
-        const zipSpreadsheetNames = [];
-        for (const file of zipFiles) {
-            const filenames = await listZipFilenames(file);
-            zipSpreadsheetNames.push(
-                ...filenames.filter((filename) => [".csv", ".xlsx"].includes(fileSuffix(filename)))
-            );
-        }
-        return zipSpreadsheetNames;
-    }
-
     async function readSpreadsheetColumnsFromZipFile(zipFile) {
         if (!window.JSZip) {
             return {filename: "", columns: [], rows: []};
@@ -973,17 +1042,9 @@
         };
     }
 
-    async function listZipMediaPaths(zipFiles) {
-        const mediaPaths = [];
-        for (const file of zipFiles) {
-            const filenames = await listZipFilenames(file);
-            mediaPaths.push(...filenames.filter(isMediaPath));
-        }
-        return mediaPaths;
-    }
-
     async function updateSpreadsheetPreview(spreadsheetFiles, zipFiles) {
-        const zipSpreadsheetNames = await updateZipSpreadsheetPreview(zipFiles);
+        const zipSpreadsheetNames = zipFiles.flatMap(file => (zipContents.get(file) || [])
+            .filter(filename => [".csv", ".xlsx"].includes(fileSuffix(filename))));
         if (!spreadsheetFiles.length && !zipSpreadsheetNames.length) {
             spreadsheetButton.classList.add("d-none");
             setSummaryText(spreadsheetSummary, "");
@@ -1308,6 +1369,7 @@
             showError("Could not read the file details. Check your selection and try again.");
         } finally {
             readingFiles = false;
+            renderSelectedFiles();
             updateWizardUi();
         }
     }
@@ -1325,7 +1387,13 @@
         const spreadsheetFiles = files.filter(isSpreadsheet);
         const zipFiles = files.filter(isZip);
         const relativePaths = manifest.map((item) => item.relative_path);
-        const zipMediaPaths = await listZipMediaPaths(zipFiles);
+        for (const file of zipFiles) {
+            if (!zipContents.has(file)) {
+                // A failed browser preview does not disqualify an archive from upload.
+                zipContents.set(file, await listZipFilenames(file).catch(() => null));
+            }
+        }
+        const zipMediaPaths = zipFiles.flatMap(file => (zipContents.get(file) || []).filter(isMediaPath));
         currentMediaPaths = [
             ...relativePaths.filter(isMediaPath),
             ...zipMediaPaths,
@@ -1367,7 +1435,7 @@
     clearFiles.addEventListener("click", async () => {
         selectedEntries = [];
         syncSelectedEntriesToInput();
-        renderSelectedFiles();
+        selectionNote.hidden = true;
         pathAdjustmentConfig = {remove_prefix: "", add_prefix: ""};
         syncSpreadsheetPathAdjustmentInput();
         pathRegexInput.value = advancedRegexInput.value = "";
@@ -1479,29 +1547,23 @@
         });
     }
 
-    async function collectEntryFiles(entry, prefix) {
+    async function collectEntryFiles(entry, prefix, collected) {
         if (entry.isFile) {
             const file = await readEntryFile(entry);
-            return [{
-                file: file,
-                relative_path: `${prefix}${file.name}`,
-            }];
+            collected.push(createSelectedEntry(file, `${prefix}${file.name}`));
+            return;
         }
 
-        if (!entry.isDirectory) {
-            return [];
-        }
+        if (!entry.isDirectory) return;
 
         const reader = entry.createReader();
-        const collected = [];
         let entries = await readDirectoryEntries(reader);
         while (entries.length) {
             for (const child of entries) {
-                collected.push(...await collectEntryFiles(child, `${prefix}${entry.name}/`));
+                await collectEntryFiles(child, `${prefix}${entry.name}/`, collected);
             }
             entries = await readDirectoryEntries(reader);
         }
-        return collected;
     }
 
     async function handleDroppedItems(dataTransfer) {
@@ -1521,21 +1583,12 @@
 
         const collected = [];
         for (const entry of entries) {
-            collected.push(...await collectEntryFiles(entry, ""));
+            await collectEntryFiles(entry, "", collected);
         }
 
-        if (!collected.length) {
-            mergeSelectedEntries(
-                Array.from(dataTransfer.files || []).map((file) => createSelectedEntry(file))
-            );
-            await updateFileSummary();
-            return;
-        }
-
-        mergeSelectedEntries(
-            collected.map((item) => createSelectedEntry(item.file, item.relative_path))
-        );
+        mergeSelectedEntries(collected);
         await updateFileSummary();
+        if (!collected.length) showError("No files were found in this folder.");
     }
 
     function setProgress(percent) {

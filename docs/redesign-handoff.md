@@ -27,6 +27,8 @@ git switch --track origin/codex/signed-in-dashboard
 
 The public redesign predates PR #39. The signed-in commits are `c9b46762` (dashboard and welcome), `7aa45cd5` (upload) and `a7226a0e` (taxon processing).
 
+On Upload media, **Selected files** starts collapsed and pages through the selection. Each ZIP can show its internal paths without adding those entries to the upload payload. Folder selection skips temporary Office lock files, while the one-spreadsheet limit still applies to actual metadata spreadsheets.
+
 ## Reuse the signed-in layout
 
 [dashboard_base.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/dashboard_base.html) extends [base.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/base.html). It supplies the dashboard body class, local DM Sans font, favicon and [home.css](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/static/caidapp/css/home.css). Keep the shared navigation, notifications, impersonation indicator, theme switch and workgroup controls. Use the existing Bootstrap icons.

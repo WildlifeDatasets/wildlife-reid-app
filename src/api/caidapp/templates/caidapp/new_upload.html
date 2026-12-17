@@ -68,15 +68,14 @@
                     </div>
                 </div>
                 <div id="new-upload-file-summary" class="upload-pathcheck-warning" role="status"></div>
-                <button class="upload-section-toggle d-none" type="button" data-bs-toggle="collapse" data-bs-target="#new-upload-selected-files-panel" id="new-upload-selected-files-button" aria-expanded="true">
-                    <span class="d-flex align-items-center gap-2">
+                <p id="new-upload-selection-note" class="small text-muted" role="status" hidden></p>
+                <details id="new-upload-selected-files-panel" hidden>
+                    <summary class="upload-section-toggle" id="new-upload-selected-files-button">
                         Selected files <span class="badge" id="new-upload-selected-files-badge">0</span>
-                        <i class="bi bi-chevron-down upload-section-chevron ms-auto"></i>
-                    </span>
-                </button>
-                <div class="collapse show" id="new-upload-selected-files-panel">
+                        <i class="bi bi-chevron-down upload-section-chevron ms-auto" aria-hidden="true"></i>
+                    </summary>
                     <div id="new-upload-selected-files"></div>
-                </div>
+                </details>
                 <div id="new-upload-path-summary" class="small text-muted d-none"></div>
                 <div id="new-upload-spreadsheet-summary" class="small text-muted d-none"></div>
             </section>
@@ -260,8 +259,8 @@
                 <div id="upload-selection" hidden>
                     <h2>Your selection</h2>
                     <dl id="selection-details"></dl>
-                    <button id="edit-files" class="edit-files" type="button"><i class="bi bi-pencil"></i> Edit files</button>
-                    <button class="edit-files" id="clear-files" type="button"><i class="bi bi-x-circle"></i> Clear selection</button>
+                    <button id="edit-files" class="edit-files" type="button"><i class="bi bi-pencil" aria-hidden="true"></i> Edit files</button>
+                    <button class="edit-files" id="clear-files" type="button"><i class="bi bi-x-circle" aria-hidden="true"></i> Clear selection</button>
                 </div>
             </aside>
         </div>
@@ -271,14 +270,14 @@
         </div>
         <footer class="upload-controls">
             <button class="secondary-action" type="button" id="new-upload-prev" hidden>
-                <i class="bi bi-arrow-left"></i> Back
+                <i class="bi bi-arrow-left" aria-hidden="true"></i> Back
             </button>
             <span id="new-upload-step-label" aria-live="polite">Step 1 of 3</span>
             <button class="upload-link" type="button" id="new-upload-next" disabled>
-                <span>Continue</span> <i class="bi bi-arrow-right"></i>
+                <span>Continue</span> <i class="bi bi-arrow-right" aria-hidden="true"></i>
             </button>
             <button class="upload-link d-none" type="submit" id="new-upload-submit">
-                <i class="bi bi-cloud-arrow-up"></i> <span>Upload media</span>
+                <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> <span>Upload media</span>
             </button>
         </footer>
     </form>
