@@ -383,6 +383,13 @@ def home_view(request):
     )
 
 
+def landing(request):
+    """Introduce Wildlife ReID to visitors and keep the dashboard as the signed-in entry point."""
+    if request.user.is_authenticated:
+        return redirect("caidapp:home")
+    return render(request, "caidapp/landing.html")
+
+
 def login(request):
     """Login page."""
     if request.user.is_authenticated:

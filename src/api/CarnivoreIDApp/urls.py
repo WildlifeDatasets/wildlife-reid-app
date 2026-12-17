@@ -15,12 +15,11 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
-from caidapp import operations_admin
+from caidapp import operations_admin, views
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
-from django.views.generic import RedirectView  # TemplateView
 
 admin.site.index_template = "admin/operations_index.html"
 
@@ -31,7 +30,7 @@ urlpatterns = [
     path("caidapp/", include("caidapp.urls")),
     path("accounts/", include("allauth.urls")),  # <--
     # path("accounts/", include("allauth.socialaccount.urls")),  # <--
-    path("", RedirectView.as_view(url="/caidapp/")),  # <--I
+    path("", views.landing, name="landing"),
 ]
 
 if settings.DEBUG_TOOLBAR:

@@ -1,0 +1,136 @@
+{% extends 'caidapp/public_base.html' %}
+{% load static %}
+
+{% block title %}Wildlife ReID · AI-assisted individual animal identification{% endblock %}
+{% block head %}
+    <meta name="description" content="Compare camera-trap images, review AI suggestions and build a catalog of individual animals with Wildlife ReID.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Wildlife ReID · Individual animal identification">
+    <meta property="og:description" content="Recognize individual animals across camera-trap images with AI-assisted matching and expert review.">
+    <meta property="og:url" content="{{ request.scheme }}://{{ request.get_host }}{% url 'landing' %}">
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'caidapp/public/lynx.webp' %}">
+    <meta property="og:image:alt" content="A Eurasian lynx among green ferns">
+    <meta name="twitter:card" content="summary_large_image">
+    <script defer src="{% static 'caidapp/public/gallery.js' %}"></script>
+{% endblock %}
+
+{% block body %}
+<header class="wrap masthead">
+    {% include 'caidapp/brand.html' %}
+    <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#research">Research</a>
+        <a href="#access">Access</a>
+        <a href="https://wildlifedatasets.github.io/wildlife-reid-app/">Documentation <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+    </nav>
+    <a class="button outline" href="{% url 'account_login' %}">Sign in <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+</header>
+<main id="main">
+    <section class="hero" aria-labelledby="headline">
+        <div class="wrap hero-inner">
+            <div class="intro">
+                <p class="kicker">AI-assisted wildlife identification</p>
+                <h1 id="headline">Every animal<br>has an <em>identity.</em></h1>
+                <p class="lead">Wildlife ReID helps researchers recognize individual animals in camera-trap images. AI suggests possible matches. Your team decides which to confirm.</p>
+                <div class="actions">
+                    <a class="button" href="{% url 'account_login' %}">Open application <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+                    <a class="button outline" href="https://wildlifedatasets.github.io/wildlife-reid-app/identification/"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> User guide</a>
+                </div>
+            </div>
+            <div class="gallery" role="group" aria-label="Wildlife photographs">
+                <div aria-live="polite" aria-atomic="true">
+                    <figure class="slide lynx">
+                        <img src="{% static 'caidapp/public/lynx.webp' %}" srcset="{% static 'caidapp/public/lynx-small.webp' %} 1050w, {% static 'caidapp/public/lynx.webp' %} 1920w" sizes="(max-width: 700px) 170vw, 100vw" fetchpriority="high" alt="A lynx peering through ferns">
+                        <figcaption>Eurasian lynx <i>Lynx lynx</i></figcaption>
+                    </figure>
+                    <figure class="slide bear" hidden>
+                        <img loading="lazy" src="{% static 'caidapp/public/bear.webp' %}" alt="A brown bear standing in forest undergrowth">
+                        <figcaption>Brown bear <i>Ursus arctos</i></figcaption>
+                    </figure>
+                    <figure class="slide salamander" hidden>
+                        <img loading="lazy" src="{% static 'caidapp/public/salamander.webp' %}" alt="A yellow-spotted fire salamander on moss">
+                        <figcaption>Fire salamander <i>Salamandra salamandra</i></figcaption>
+                    </figure>
+                </div>
+                <div class="controls" hidden>
+                    <button aria-label="Previous photograph"><svg class="icon reverse" aria-hidden="true"><use href="#arrow"/></svg></button>
+                    <button aria-label="Next photograph"><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+                    <span class="counter" aria-hidden="true">01</span><span class="track"></span><span aria-hidden="true">03</span>
+                </div>
+            </div>
+        </div>
+    </section>
+    <section class="wrap workflow" id="how" aria-labelledby="how-title">
+        <div>
+            <p class="kicker">How it works</p>
+            <h2 id="how-title">Have you seen this animal before?</h2>
+            <ol>
+                <li><h3>Import your observations</h3>Upload new images or import a catalog organized by individual. You can also start with species classification.</li>
+                <li><h3>Compare possible matches</h3>Wildlife ReID ranks candidates from your catalog by visual similarity. Check the markings side by side.</li>
+                <li><h3>Decide what to record</h3>Confirm a match, create a new identity or leave the observation unidentified. Confirmed sightings join the individual’s gallery.</li>
+            </ol>
+        </div>
+        <figure class="example">
+            <div class="pair">
+                <div><img loading="lazy" src="{% static 'caidapp/public/observation.webp' %}" alt="A black salamander with irregular yellow markings along its back"><span>New observation</span></div>
+                <div>
+                    <img loading="lazy" src="{% static 'caidapp/public/candidate.webp' %}" alt="First candidate with a similar arrangement of yellow spots">
+                    <img loading="lazy" src="{% static 'caidapp/public/candidate-2.webp' %}" alt="Second candidate with two long rows of spots">
+                    <img loading="lazy" src="{% static 'caidapp/public/candidate-3.webp' %}" alt="Third candidate with a broad patch behind the head">
+                    <span>Suggested matches</span>
+                </div>
+            </div>
+            <figcaption>Follow the yellow markings down the salamander’s back. Which pattern looks closest? The <a href="https://wildlifedatasets.github.io/wildlife-reid-app/identification/#the-matching-interface">user guide</a> shows these candidates before review.</figcaption>
+            <a class="text-link" href="{% static 'caidapp/public/review.webp' %}">View original review screen <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </figure>
+    </section>
+    <section class="research" id="research" aria-labelledby="research-title">
+        <div class="wrap split">
+            <div>
+                <p class="kicker">Research</p>
+                <h2 id="research-title">The science behind the match</h2>
+                <p>Wildlife ReID grew out of research on carnivores in camera-trap imagery. It is developed by the Department of Cybernetics at the University of West Bohemia.</p>
+            </div>
+            <div class="papers">
+                <p>The matching software compares overall appearance and fine details, such as the position of spots on a coat.</p>
+                <a href="https://arxiv.org/abs/2311.09118"><span><strong>WildlifeDatasets</strong>Learning to recognize individuals with MegaDescriptor</span><svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+                <a href="https://arxiv.org/abs/2408.12934"><span><strong>WildFusion</strong>Combining visual clues to rank possible matches</span><svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+        </div>
+    </section>
+    <section class="wrap split access" id="access" aria-labelledby="access-title">
+        <div>
+            <p class="kicker">Get access</p>
+            <h2 id="access-title">Use Wildlife ReID in your project</h2>
+        </div>
+        <div>
+            <p>Sign in with Google or an account provided by an administrator. Individual identification is available to collaborating researchers and groups. Contact the team to request access for your project.</p>
+            <div class="actions">
+                <a class="button" href="{% url 'account_login' %}">Sign in <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+                <a class="text-link" href="https://wildlifedatasets.github.io/wildlife-reid-app/contact/">Contact the team <svg class="icon diagonal" aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div>
+            <p class="note">Uploading requires consent to use your images and videos for AI model training.</p>
+        </div>
+    </section>
+</main>
+<footer>
+    <div class="wrap">
+        <div class="logos">
+            <img src="{% static 'caidapp/FAV_cmyk_english.png' %}" loading="lazy" alt="Faculty of Applied Sciences, University of West Bohemia">
+            <img src="{% static 'caidapp/logo_cvut_en.jpg' %}" loading="lazy" alt="Czech Technical University in Prague">
+            <img src="{% static 'caidapp/Mendelu_LDF_logo-ENG_rgb.png' %}" loading="lazy" alt="Faculty of Forestry and Wood Technology, Mendel University in Brno">
+            <img src="{% static 'caidapp/prostredi_pro_zivot_programme_red.png' %}" loading="lazy" alt="Technology Agency of the Czech Republic, Environment for Life programme">
+        </div>
+        <p>Funded by the Technology Agency of the Czech Republic (TAČR) under project <a href="https://starfos.tacr.cz/en/projekty/SS05010008">SS05010008-V9</a>. <a href="https://sites.google.com/view/caid-zcu/">Project website</a></p>
+        <details>
+            <summary>Image credits</summary>
+            Wildlife photographs under the <a href="https://www.pexels.com/license/">Pexels license</a> by
+            <a href="https://www.pexels.com/photo/eurasian-lynx-walking-in-green-forest-18280266/">Miguel Cuenca</a>,
+            <a href="https://www.pexels.com/photo/a-brown-bear-standing-between-green-plants-in-woods-18149155/">Gabriele Brancati</a> and
+            <a href="https://www.pexels.com/photo/fire-salamander-on-mossy-rock-in-forest-setting-28430996/">Michał Robak</a>.
+            Review screenshot and crops © 2025 University of West Bohemia in Pilsen
+            (<a href="{% static 'caidapp/public/review-LICENSE.txt' %}">BSD 3-Clause</a>).
+        </details>
+    </div>
+</footer>
+{% endblock %}

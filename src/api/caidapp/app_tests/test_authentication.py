@@ -1,4 +1,4 @@
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.test import TestCase, override_settings
@@ -16,12 +16,28 @@ from django.urls import reverse
     },
 )
 class AuthenticationTest(TestCase):
+    def test_public_landing_page(self):
+        """Anonymous visitors can learn about the app before signing in."""
+        response = self.client.get("/")
+        self.assertTemplateUsed(response, "caidapp/landing.html")
+        self.assertContains(response, reverse("account_login"))
+        self.assertContains(response, "SS05010008-V9")
+        self.assertNotContains(response, reverse("google_login"))
+
+    def test_signed_in_entry_points(self):
+        """Existing sessions continue directly to the dashboard."""
+        self.client.force_login(get_user_model().objects.create_user(username="visitor"))
+        for path in ("/", reverse("caidapp:index")):
+            self.assertRedirects(self.client.get(path), reverse("caidapp:home"), fetch_redirect_response=False)
+
     def test_login_page_offers_both_login_methods(self):
         """Show Google and password login links on the account login page."""
         response = self.client.get(reverse("account_login"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, reverse("google_login"))
+        query = urlencode({"next": reverse("caidapp:uploads")})
+        self.assertContains(response, f'{reverse("google_login")}?{query}')
+        self.assertNotContains(response, "SS05010008-V9")
         self.assertContains(response, reverse("caidapp:djangologin"))
 
     def test_google_login_redirects_to_provider_with_callback(self):
