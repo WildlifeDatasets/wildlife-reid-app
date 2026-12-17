@@ -4513,10 +4513,6 @@ def observations(request: HttpRequest) -> HttpResponse:
         )
         group["mediafile_count"] = len({observation.mediafile_id for observation in group_observations})
         group["bbox_count"] = sum(observation.bbox_x_center is not None for observation in real_observations)
-        group["taxon_count"] = len({observation.taxon_id for observation in group_observations if observation.taxon_id})
-        group["identity_count"] = len(
-            {observation.identity_id for observation in group_observations if observation.identity_id}
-        )
         captured_values = [
             observation.mediafile.captured_at
             for observation in group_observations
@@ -4524,6 +4520,16 @@ def observations(request: HttpRequest) -> HttpResponse:
         ]
         group["captured_at_start"] = min(captured_values) if captured_values else None
         group["captured_at_end"] = max(captured_values) if captured_values else None
+
+    active_filter_values = (
+        field.value() for field in observation_filter.form if field.name not in {"search", "captured_at"}
+    )
+    active_filter_count = sum(value not in (None, "", "unknown") for value in active_filter_values)
+    active_filter_count += int(any(observation_filter.form["captured_at"].value() or ())) + int(sequence_id is not None)
+    display_query = request.GET.copy()
+    for key in list(display_query):
+        if key not in {"view", "preview", "group", "sort", "per_page"}:
+            del display_query[key]
 
     context = {
         **page_context,
@@ -4539,7 +4545,10 @@ def observations(request: HttpRequest) -> HttpResponse:
         "observation_per_page_options": OBSERVATION_PER_PAGE_OPTIONS,
         "number_of_observations": paginator.count,
         "number_of_mediafiles": matching_mediafiles.count(),
-        "show_observation_result_summary": True,
+        "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),
+        "active_observation_filters": active_filter_count,
+        "has_observation_query": active_filter_count > 0 or bool(observation_filter.form["search"].value()),
+        "observation_display_query": display_query,
         "number_of_editable_observations": editable_observations.count(),
         "number_of_editable_observation_mediafiles": editable_observations.values("mediafile_id").distinct().count(),
         "number_of_editable_observation_sequences": editable_sequence_ids.count(),

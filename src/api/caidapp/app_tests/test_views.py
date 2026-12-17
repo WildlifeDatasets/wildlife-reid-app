@@ -3776,7 +3776,6 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, f"#observation-{first.id}")
         self.assertContains(response, "observation-group-collapsed")
         self.assertContains(response, "observation-group-collapsed-card")
-        self.assertContains(response, "observation-group-break")
         self.assertContains(response, "observation-group-hover-highlight")
         self.assertContains(response, "animateObservationGridChange")
         self.assertContains(response, "animateObservationCollapse")
@@ -3808,7 +3807,7 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, '<i class="bi bi-lightning"></i> Actions')
         self.assertNotContains(response, '<i class="bi bi-three-dots"></i> Actions')
         self.assertContains(response, "> Data</button>")
-        self.assertContains(response, "Metadata uses one row per observation")
+        self.assertContains(response, "Spreadsheet exports include all observations in matching media files")
         self.assertContains(response, "A media file without observations")
         self.assertNotContains(response, "Export includes every observation belonging to a matching media file")
         self.assertContains(response, 'id="observation-scope-modal"')
@@ -3825,10 +3824,19 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, 'title="2 observations grouped by three-animals.jpg · 1 media file on this page"')
         self.assertContains(response, 'class="observation-group-controls"', count=1)
         self.assertNotContains(response, "observation-group-toggle-label")
-        self.assertContains(
-            response, ".observation-group-collapsed .observation-group-lead .observation-image-select{display:none}"
+        self.assertContains(response, "caidapp/css/observations.css")
+
+    def test_clear_filters_keeps_observation_display_settings(self):
+        """Clear search and date filtering while retaining the user's display settings."""
+        url = reverse("caidapp:observations")
+        response = self.client.get(
+            url, {"view": "list", "group": "none", "search": "lynx", "captured_at_min": "2025-01-01", "page": 1}
         )
-        self.assertContains(response, ".observation-group-expanded .observation-group-select{display:none}")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["active_observation_filters"], 1)
+        self.assertContains(response, f'<a class="observation-clear-filters" href="{url}?view=list&amp;group=none">')
+        self.assertContains(response, "No observations matched the current filter.")
 
     def test_single_observation_group_has_no_group_card_controls(self):
         """Omit group-card controls for a group containing only one observation."""
@@ -3853,9 +3861,6 @@ class ObservationViewTest(TestCase):
         self.assertEqual(response.context["view_mode"], "large_cards")
         self.assertContains(response, f'id="observation-{observation.id}"')
         self.assertContains(response, 'class="observation-groups observation-groups-large"')
-        self.assertContains(
-            response, ".observation-groups-large .observation-group-member{flex-basis:calc(50% - 1.5rem)"
-        )
         self.assertContains(response, 'title="Large cards view" aria-label="Large cards view" aria-current="page"')
         self.assertContains(response, '<i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>')
         self.assertContains(response, '<i class="bi bi-grid" aria-hidden="true"></i>')
@@ -4071,7 +4076,6 @@ class ObservationViewTest(TestCase):
             response, f'id="observation-list-{second.id}" class="observation-list-member" data-group-id=', count=1
         )
         self.assertContains(response, "observation-list-detail-table")
-        self.assertContains(response, "observation-list-detail-table td{border:0!important")
         self.assertContains(response, "setObservationListGroupExpanded")
         self.assertContains(response, "details.hidden = !expanded")
         self.assertContains(response, "height .22s ease, opacity .18s ease")

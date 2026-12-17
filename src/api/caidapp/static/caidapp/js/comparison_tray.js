@@ -114,7 +114,7 @@
       selectedButton.title = ready ? 'Open the two selected observations in comparison.' : 'Select exactly two observations on this page.';
     }
     document.addEventListener('change', function(event) {
-      if (event.target.matches('.js-observation-checkbox, #observation-select-all-filtered, #observation-select-page')) {
+      if (event.target.matches('.js-observation-checkbox, .js-observation-group-checkbox, #observation-select-all-filtered, #observation-select-page')) {
         window.setTimeout(updateSelectedObservationAction, 0);
       }
     });

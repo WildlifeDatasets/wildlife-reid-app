@@ -5,8 +5,8 @@
       <i class="bi bi-fingerprint" aria-hidden="true"></i> Review identity suggestions
     </button>
   {% else %}
-    <a class="btn btn-sm btn-outline-primary" href="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23{{ observation_anchor }}{{ observation.pk }}">
-      <i class="bi bi-fingerprint" aria-hidden="true"></i> Review identity suggestions
+    <a class="btn btn-sm btn-outline-primary" href="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23{{ observation_anchor }}{{ observation.pk }}"{% if compact %} title="Review identity suggestions"{% endif %}>
+      <i class="bi bi-fingerprint" aria-hidden="true"></i> {% if compact %}<span class="visually-hidden">Review identity suggestions</span>{% else %}Review identity suggestions{% endif %}
     </a>
   {% endif %}
 {% endif %}
