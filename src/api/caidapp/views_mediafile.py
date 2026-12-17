@@ -396,6 +396,7 @@ class MediaFileManualIdentificationView(MediaFileUpdateView):
 
     @transaction.atomic
     def forms_valid(self, form, inlines):
+        """Save the observation edits and advance once the current media file is complete."""
         pending_observations = models.filter_observations_for_identification(
             self.object.observations.all(), workgroup=self.request.user.caiduser.workgroup, require_identity=False
         )

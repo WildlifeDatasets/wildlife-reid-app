@@ -18,6 +18,7 @@ from django.utils import timezone
 class HomeDashboardQueriesTest(TestCase):
     @classmethod
     def setUpTestData(cls):
+        """Create a workgroup and user for dashboard query tests."""
         cls.member = CaidUserFactory()
         cls.member.workgroup_admin = True
         cls.member.show_taxon_classification = False
@@ -33,17 +34,21 @@ class HomeDashboardQueriesTest(TestCase):
         cls.identity = IndividualIdentityFactory(owner_workgroup=cls.group)
 
     def make_archive(self, **archive_fields):
+        """Create an archive with the requested workflow and import state."""
         fields = {"owner": self.member, "is_for_identification": True, **archive_fields}
         return UploadedArchiveFactory(**fields)
 
     def make_mediafile(self, archive, media_type="image"):
+        """Create a media file in the supplied archive."""
         return models.MediaFile.objects.create(parent=archive, media_type=media_type)
 
     def observe(self, mediafile, **observation_fields):
+        """Create a test observation on the supplied media file."""
         fields = {"taxon": self.taxon, "taxon_verified": True, **observation_fields}
         return models.AnimalObservation.objects.create(mediafile=mediafile, **fields)
 
     def test_pending_archives_and_home_recommendation_scale_at_constant_query_count(self):
+        """Keep archive and dashboard recommendation queries constant as the collection grows."""
         pending = set()
         baseline = None
         for size in (1, 10, 100):
@@ -70,6 +75,7 @@ class HomeDashboardQueriesTest(TestCase):
                 self.assertLessEqual(len(queries), 5)
 
     def test_pending_archives_match_existing_run_selection(self):
+        """Use the same archive eligibility for the dashboard and identification runs."""
         default = self.make_archive()
         default_media = self.make_mediafile(default)
         self.observe(default_media, identity=self.identity)
@@ -114,6 +120,7 @@ class HomeDashboardQueriesTest(TestCase):
                 self.assertEqual(ids, legacy_ids)
 
     def test_empty_workgroup_skips_reference_and_manual_candidate_queries(self):
+        """Skip representative and manual candidate lookups for an empty workgroup."""
         self.identity.delete()
         with patch.object(models.WorkGroup, "mediafiles_for_train_or_init_identification") as references:
             with CaptureQueriesContext(connection) as queries:
@@ -133,6 +140,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(context["monthly_uploads"], [])
 
     def test_selected_model_controls_run_recommendation(self):
+        """Recommend an identification run only when the selected model is ready."""
         mediafile = self.make_mediafile(self.make_archive())
         self.observe(mediafile, identity=self.identity, identity_is_representative=True)
         self.observe(mediafile)
@@ -145,6 +153,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(views._home_next_step(self.member)["label"], "Init identification")
 
     def test_confirmation_count_matches_pending_observations(self):
+        """Use the number of pending observations for the confirmation recommendation."""
         mediafile = self.make_mediafile(self.make_archive())
         identified = self.observe(mediafile, identity=self.identity)
         actionable = [self.observe(mediafile), self.observe(mediafile)]
@@ -159,6 +168,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(recommendation["count"], views._identification_queue(self.group).count())
 
     def test_observer_has_no_workflow_queries_or_recommendation(self):
+        """Skip edit recommendations and related workflow queries for observers."""
         self.observe(self.make_mediafile(self.make_archive()))
         self.member.workgroup_admin = False
         self.member.is_observer = True
@@ -175,6 +185,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(snapshot.payload["primary_next_step"]["code"], "manual_identification")
 
     def test_empty_workgroup_dashboard_does_not_prompt_observer_to_upload(self):
+        """Keep upload prompts out of an observer's empty dashboard."""
         self.member.workgroup_admin = False
         self.member.is_observer = True
         self.member.save(update_fields=["workgroup_admin", "is_observer"])
@@ -186,6 +197,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(response.context["next_step_candidates"], [])
 
     def test_automatic_work_is_not_recommended_for_video_only_or_non_admin(self):
+        """Filter automatic identification prompts by media type and workgroup role."""
         video = self.make_mediafile(self.make_archive(), media_type="video")
         self.observe(video, identity=self.identity, identity_is_representative=True)
         self.observe(video)
@@ -196,6 +208,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(views._home_next_step(self.member)["label"], "Manual identification")
 
     def test_taxon_recommendation_counts_only_queries_it_reaches(self):
+        """Stop querying lower-priority taxon queues once a recommendation is found."""
         self.member.show_taxon_classification = True
         archive = self.make_archive(is_for_identification=False)
         mediafile = self.make_mediafile(archive)
@@ -209,6 +222,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual((recommendation["label"], recommendation["count"]), ("Verify taxa", 1))
 
     def test_snapshot_payload_reuses_the_chart_aggregates_for_summary(self):
+        """Reuse the chart queries to build summary counts."""
         archive = self.make_archive()
         self.make_mediafile(archive)
         self.make_mediafile(archive, media_type="video")
@@ -219,6 +233,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(payload["summary"], {"total_mediafiles": 2, "images_count": 1, "videos_count": 1})
 
     def test_snapshot_context_keeps_personal_charts_separate_and_group_totals_live(self):
+        """Separate personal statistics from workgroup snapshots and refresh group totals live."""
         archive = self.make_archive()
         self.observe(self.make_mediafile(archive))
         colleague = CaidUserFactory()

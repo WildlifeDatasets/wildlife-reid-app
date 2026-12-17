@@ -11,6 +11,7 @@ MEDIA_ROOT = Path("/shared_data/media")
 
 
 def detect_file(relative_path, options, *, task_id=None):
+    """Run the configured bounding-box detector on one shared media file."""
     from detection_utils import inference_detection as detection
 
     root = MEDIA_ROOT.resolve()
@@ -48,7 +49,8 @@ def detect_file(relative_path, options, *, task_id=None):
         animals = [d for d in detections if d["class"] == "animal"]
         max_confidence = max((d["confidence"] for d in animals), default=0)
         logger.info(
-            "MegaDetector finished task_id=%s detections=%d animal_detections=%d max_animal_confidence=%.3f duration_s=%.2f",
+            "MegaDetector finished task_id=%s detections=%d animal_detections=%d "
+            "max_animal_confidence=%.3f duration_s=%.2f",
             task_id,
             len(detections),
             len(animals),

@@ -314,8 +314,11 @@ def predict_batch(
             if qi == 0:
                 progress.stage("identify", "Comparing query observations")
             progress.update(
-                qi, target_num_splits, message=f"Loading query batch {qi + 1}/{target_num_splits}",
-                force=True, work=(qi, target_num_splits, "batches"),
+                qi,
+                target_num_splits,
+                message=f"Loading query batch {qi + 1}/{target_num_splits}",
+                force=True,
+                work=(qi, target_num_splits, "batches"),
             )
         query_features = [row["embedding"] for row in stored_queries.read(_metadata.index)]
         # prepare query metadata

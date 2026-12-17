@@ -1,7 +1,12 @@
 from unittest.mock import Mock, call, patch
 
 from caidapp import models, tasks, views
-from caidapp.app_tests.factories import AnimalObservationFactory, CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
+from caidapp.app_tests.factories import (
+    AnimalObservationFactory,
+    CaidUserFactory,
+    MediaFileFactory,
+    UploadedArchiveFactory,
+)
 from django.test import TestCase
 from django.urls import reverse
 
@@ -72,7 +77,9 @@ class IdentificationProgressApiTest(TestCase):
     def test_dashboard_reports_refresh_progress(self):
         """Render the current refresh step and link to its task details."""
         run = models.TaskRun.objects.create(
-            workgroup=self.workgroup, kind="identification_refresh", status="running",
+            workgroup=self.workgroup,
+            kind="identification_refresh",
+            status="running",
             message="Calculate missing image features",
             result={"steps": {"features": {"status": "running", "record_id": 0}}},
         )
@@ -99,7 +106,8 @@ class IdentificationProgressApiTest(TestCase):
         self.assertContains(
             dashboard,
             '<span id="identification-run-status" class="small text-body-secondary" role="status">'
-            '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Generating identification suggestions</span>',
+            '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> '
+            "Generating identification suggestions</span>",
             html=True,
         )
         self.assertContains(
@@ -121,20 +129,31 @@ class IdentificationProgressApiTest(TestCase):
         """Use the child task ID and expose real counts in the step table and dashboard feed."""
         children = {
             "identify": models.IdentificationRunStatistic.objects.create(
-                workgroup=self.workgroup, operation="identify", task_id="identify-job",
+                workgroup=self.workgroup,
+                operation="identify",
+                task_id="identify-job",
             ),
             "unknown": models.TaskRun.objects.create(
-                workgroup=self.workgroup, kind="compare_unknown", status="running",
-                prepare_task_id="prepare-unknown", compute_task_id="unknown-job",
+                workgroup=self.workgroup,
+                kind="compare_unknown",
+                status="running",
+                prepare_task_id="prepare-unknown",
+                compute_task_id="unknown-job",
             ),
             "known": models.TaskRun.objects.create(
-                workgroup=self.workgroup, kind="review_known", status="running", compute_task_id="known-job",
+                workgroup=self.workgroup,
+                kind="review_known",
+                status="running",
+                compute_task_id="known-job",
             ),
             "outliers": models.IdentificationOutlierSuggestionResult.objects.create(
-                workgroup=self.workgroup, status="processing", task_id="outliers-job",
+                workgroup=self.workgroup,
+                status="processing",
+                task_id="outliers-job",
             ),
             "merges": models.IdentificationSimilarPairResult.objects.create(
-                workgroup=self.workgroup, task_id="merges-job",
+                workgroup=self.workgroup,
+                task_id="merges-job",
             ),
         }
         run = models.TaskRun.objects.create(workgroup=self.workgroup, kind="identification_refresh", status="running")

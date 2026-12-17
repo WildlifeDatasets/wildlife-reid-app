@@ -41,9 +41,12 @@ def recalculate_upload_sequences(upload_id):
     sequences = Sequence.objects.filter(uploaded_archive=archive)
     local_sequence_ids = set(sequences.values_list("id", flat=True))
     assigned_ids = {media.sequence_id for media in mediafiles if media.sequence_id is not None}
-    if assigned_ids - local_sequence_ids or MediaFile.objects.filter(sequence_id__in=local_sequence_ids).filter(
-        Q(parent__isnull=True) | ~Q(parent=archive)
-    ).exists():
+    if (
+        assigned_ids - local_sequence_ids
+        or MediaFile.objects.filter(sequence_id__in=local_sequence_ids)
+        .filter(Q(parent__isnull=True) | ~Q(parent=archive))
+        .exists()
+    ):
         raise ValidationError("This upload has sequences shared with another collection.")
 
     max_local_id = sequences.aggregate(value=Max("local_id"))["value"]

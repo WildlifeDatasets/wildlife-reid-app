@@ -15,7 +15,7 @@ from caidapp.app_tests.factories import (
     TaxonFactory,
     UploadedArchiveFactory,
 )
-from caidapp.models import MediafileIdentificationSuggestion, MediafilesForIdentification
+from caidapp.models import MediafileIdentificationSuggestion
 from django.conf import settings
 from django.test import TestCase, override_settings
 from PIL import Image
@@ -247,7 +247,12 @@ class MediaFileLocationFallbackTest(TestCase):
         }
         media = target.mediafile
         tasks._prepare_mediafile_for_identification(
-            data, 0, media.pk, {target.pk: tasks.input_version(target, media)}, {}, [archive.pk],
+            data,
+            0,
+            media.pk,
+            {target.pk: tasks.input_version(target, media)},
+            {},
+            [archive.pk],
             self.caiduser.workgroup_id,
         )
         suggestion = MediafileIdentificationSuggestion.objects.get(for_identification__observation=target)

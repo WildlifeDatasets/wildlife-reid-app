@@ -29,8 +29,8 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
 from PIL import Image
 
-from . import model_tools, models
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
+from . import model_tools, models
 from .fs_data import make_thumbnail_from_file
 from .log_tools import StatusCounts
 from .model_extra import compute_identity_suggestions
@@ -548,9 +548,9 @@ def maintain_identification_refreshes():
     from .identification_refresh import KIND
 
     active = models.TaskRun.objects.filter(kind=KIND).exclude(status__in=TERMINAL)
-    pending = models.ObservationEmbeddingSchedule.objects.filter(
-        task_id__isnull=False, eta__lte=now()
-    ).exclude(workgroup_id__in=active.values("workgroup_id"))
+    pending = models.ObservationEmbeddingSchedule.objects.filter(task_id__isnull=False, eta__lte=now()).exclude(
+        workgroup_id__in=active.values("workgroup_id")
+    )
     for workgroup_id, task_id in pending.values_list("workgroup_id", "task_id"):
         prepare_observation_embeddings.delay(workgroup_id, task_id)
     for run_id in active.values_list("pk", flat=True):
@@ -623,18 +623,33 @@ def identification_feature_job(
 
 @shared_task(bind=True)
 def prepare_shared_identification(
-    self, organization_id, metadata_path, identification_model, operation, output_path=None, generation=0,
+    self,
+    organization_id,
+    metadata_path,
+    identification_model,
+    operation,
+    output_path=None,
+    generation=0,
     include_non_representative=False,
 ):
     """Prepare and encode the missing features before publishing an identification result."""
     from .services.shared_identification import prepare_identification
 
     if operation not in {
-        "init", "identify", "detect_identification_outliers", "detect_most_similar", "compare_unknown", "review_known",
+        "init",
+        "identify",
+        "detect_identification_outliers",
+        "detect_most_similar",
+        "compare_unknown",
+        "review_known",
     }:
         raise ValueError("Unsupported identification operation.")
     manifest_path = prepare_identification(
-        organization_id, metadata_path, identification_model, operation, generation,
+        organization_id,
+        metadata_path,
+        identification_model,
+        operation,
+        generation,
         include_non_representative=include_non_representative,
     )
     compute = signature(
@@ -651,7 +666,9 @@ def prepare_shared_identification(
 
 
 @shared_task(bind=True)
-def finish_shared_identification(self, output, manifest_path, organization_id, identification_model, operation, output_path):
+def finish_shared_identification(
+    self, output, manifest_path, organization_id, identification_model, operation, output_path
+):
     """Commit computed features and run the matcher entirely on persisted inputs."""
     from .observation_embeddings import store_embeddings
     from .services.shared_identification import export_match_inputs
@@ -664,10 +681,13 @@ def finish_shared_identification(self, output, manifest_path, organization_id, i
     export_match_inputs(manifest_path, result["profile_uuid"])
     path = Path(manifest_path)
     if operation in {"compare_unknown", "review_known"}:
-        return self.replace(signature(
-            "compare_observations", kwargs={"references_path": str(path.with_name("references.jsonl")),
-                                            "mode": operation}, queue="identification_worker",
-        ))
+        return self.replace(
+            signature(
+                "compare_observations",
+                kwargs={"references_path": str(path.with_name("references.jsonl")), "mode": operation},
+                queue="identification_worker",
+            )
+        )
     if operation != "identify":
         worker_inputs = {
             "organization_id": organization_id,
@@ -675,23 +695,27 @@ def finish_shared_identification(self, output, manifest_path, organization_id, i
         }
         if output_path:
             worker_inputs["output_csv_file"] = output_path
-        return self.replace(signature(
-            operation,
-            kwargs=worker_inputs,
+        return self.replace(
+            signature(
+                operation,
+                kwargs=worker_inputs,
+                queue="identification_worker",
+            )
+        )
+    return self.replace(
+        signature(
+            "identify",
+            kwargs={
+                "input_metadata_file_path": str(path.with_name("query_metadata.json")),
+                "organization_id": organization_id,
+                "output_json_file_path": output_path,
+                "identification_model": identification_model,
+                "top_k": 3,
+                "feature_config": json.loads(Path(manifest_path).read_text(encoding="utf-8"))["feature_config"],
+            },
             queue="identification_worker",
-        ))
-    return self.replace(signature(
-        "identify",
-        kwargs={
-            "input_metadata_file_path": str(path.with_name("query_metadata.json")),
-            "organization_id": organization_id,
-            "output_json_file_path": output_path,
-            "identification_model": identification_model,
-            "top_k": 3,
-            "feature_config": json.loads(Path(manifest_path).read_text(encoding="utf-8"))["feature_config"],
-        },
-        queue="identification_worker",
-    ))
+        )
+    )
 
 
 @shared_task
@@ -873,9 +897,7 @@ def _get_identification_source_image_path(mediafile: MediaFile, media_root: Path
         )
         if source_path:
             return str(source_path)
-        raise FileNotFoundError(
-            f"Media file {mediafile.id} has no readable source image or preview."
-        )
+        raise FileNotFoundError(f"Media file {mediafile.id} has no readable source image or preview.")
 
     image_file_name = getattr(mediafile.image_file, "name", "")
     image_file_path = media_root / image_file_name if image_file_name else None
@@ -1170,15 +1192,18 @@ def on_error_with_uploaded_archive(
     archives = UploadedArchive.objects.filter(pk=uploaded_archive_id)
     if expected_taxon_task_id is not None:
         archives = archives.filter(taxon_task_id=expected_taxon_task_id, taxon_status="TAIP")
-    archives.update(
-        taxon_status="F", identification_status="F", finished_at=now(), status_message=error_message
-    )
+    archives.update(taxon_status="F", identification_status="F", finished_at=now(), status_message=error_message)
     logger.error(f"Detection error message: {error_message}")
 
 
 @shared_task
 def register_prepared_taxon_archive(
-    uploaded_archive_id, prepare_task_id, manifest_path, output_archive_file, output_metadata_file, extract_identities,
+    uploaded_archive_id,
+    prepare_task_id,
+    manifest_path,
+    output_archive_file,
+    output_metadata_file,
+    extract_identities,
 ):
     """Register archive media before scheduling classification of the registered IDs."""
     archive = UploadedArchive.objects.get(pk=uploaded_archive_id)
@@ -1192,8 +1217,16 @@ def register_prepared_taxon_archive(
             locality = get_locality(archive.owner, str(archive.locality_at_upload))
             for index, row in metadata.iterrows():
                 _update_database_by_one_row_of_metadata(
-                    metadata, index, row, True, False, locality,
-                    Path(settings.MEDIA_ROOT) / archive.outputdir, 400, archive, register_only=True,
+                    metadata,
+                    index,
+                    row,
+                    True,
+                    False,
+                    locality,
+                    Path(settings.MEDIA_ROOT) / archive.outputdir,
+                    400,
+                    archive,
+                    register_only=True,
                 )
             if not archive.import_finished:
                 _restore_prepared_media_originals(archive, metadata)
@@ -1204,12 +1237,14 @@ def register_prepared_taxon_archive(
             archive.save(update_fields=["taxon_task_id"])
         signature(
             "predict_prepared_media",
-            kwargs={"archive": {
-                "manifest_path": manifest_path,
-                "output_dir": str(Path(settings.MEDIA_ROOT) / archive.outputdir),
-                "output_archive_file": output_archive_file,
-                "output_metadata_file": output_metadata_file,
-            }},
+            kwargs={
+                "archive": {
+                    "manifest_path": manifest_path,
+                    "output_dir": str(Path(settings.MEDIA_ROOT) / archive.outputdir),
+                    "output_archive_file": output_archive_file,
+                    "output_metadata_file": output_metadata_file,
+                }
+            },
         ).apply_async(
             task_id=inference_id,
             link=on_success_predict_taxon.s(
@@ -1221,12 +1256,16 @@ def register_prepared_taxon_archive(
                 manifest_path=manifest_path,
             ),
             link_error=on_error_with_uploaded_archive.s(
-                uploaded_archive_id=uploaded_archive_id, expected_taxon_task_id=inference_id,
+                uploaded_archive_id=uploaded_archive_id,
+                expected_taxon_task_id=inference_id,
             ),
         )
     except Exception:
         UploadedArchive.objects.filter(pk=uploaded_archive_id, taxon_task_id=archive.taxon_task_id).update(
-            taxon_status="F", identification_status="F", finished_at=now(), status_message=traceback.format_exc(),
+            taxon_status="F",
+            identification_status="F",
+            finished_at=now(),
+            status_message=traceback.format_exc(),
         )
         raise
 
@@ -1264,11 +1303,7 @@ def queue_added_image_inference(media_id):
     media = MediaFile.objects.get(pk=media_id, added_directory__isnull=False)
     return signature(
         "predict_prepared_media",
-        kwargs={
-            "files": [
-                {"media_id": media.pk, "media_type": media.media_type, "image_path": media.image_file.name}
-            ]
-        },
+        kwargs={"files": [{"media_id": media.pk, "media_type": media.media_type, "image_path": media.image_file.name}]},
     ).apply_async(link=apply_added_image_inference.s(media_id))
 
 
@@ -1377,16 +1412,24 @@ def run_species_prediction_async(uploaded_archive: UploadedArchive, *, extract_i
         ).apply_async(
             task_id=prepare_id,
             link=register_prepared_taxon_archive.si(
-                archive.pk, prepare_id, manifest_path, str(output_archive_file), str(output_metadata_file),
+                archive.pk,
+                prepare_id,
+                manifest_path,
+                str(output_archive_file),
+                str(output_metadata_file),
                 extract_identites,
             ),
             link_error=on_error_with_uploaded_archive.s(
-                uploaded_archive_id=archive.pk, expected_taxon_task_id=prepare_id,
+                uploaded_archive_id=archive.pk,
+                expected_taxon_task_id=prepare_id,
             ),
         )
     except Exception:
         UploadedArchive.objects.filter(pk=archive.pk, taxon_task_id=prepare_id).update(
-            taxon_status="F", identification_status="F", finished_at=now(), status_message=traceback.format_exc(),
+            taxon_status="F",
+            identification_status="F",
+            finished_at=now(),
+            status_message=traceback.format_exc(),
         )
         logger.exception("Could not start archive preparation for upload %s", archive.pk)
 
@@ -1848,9 +1891,10 @@ def _update_database_by_one_row_of_metadata(
 
     if require_registered_media:
         mf = uploaded_archive.mediafile_set.get(pk=int(row["media_id"]))
-        if mf.mediafile.name.replace("\\", "/") != media_rel_pth.as_posix() or mf.image_file.name.replace(
-            "\\", "/"
-        ) != image_rel_pth.as_posix():
+        if (
+            mf.mediafile.name.replace("\\", "/") != media_rel_pth.as_posix()
+            or mf.image_file.name.replace("\\", "/") != image_rel_pth.as_posix()
+        ):
             raise ValueError(f"Registered media paths changed for media ID {mf.pk}.")
     else:
         mf = uploaded_archive.mediafile_set.filter(mediafile__in={str(media_rel_pth), media_rel_pth.as_posix()}).first()
@@ -1922,9 +1966,10 @@ def _update_database_by_one_row_of_metadata(
     mf.metadata_json = {**(mf.metadata_json or {}), **metadata_json}
 
     # if the mediafile was updated by user, we believe into users input
-    has_reviewed_observations = require_registered_media and mf.observations.filter(
-        Q(updated_by__isnull=False) | Q(taxon_verified=True)
-    ).exists()
+    has_reviewed_observations = (
+        require_registered_media
+        and mf.observations.filter(Q(updated_by__isnull=False) | Q(taxon_verified=True)).exists()
+    )
     if mf.updated_by is None and not has_reviewed_observations:
         status = status + " and not updated by user"
         # logger.debug(f"{row.keys()=}")
@@ -2816,7 +2861,15 @@ def _store_identification_results(data, workgroup, archive_ids, options, statist
 
 @transaction.atomic
 def _prepare_mediafile_for_identification(
-    data, index, mediafile_id, submitted, version, archive_ids, workgroup_id, *, run_id=None,
+    data,
+    index,
+    mediafile_id,
+    submitted,
+    version,
+    archive_ids,
+    workgroup_id,
+    *,
+    run_id=None,
     include_non_representative=False,
 ):
     """Replace the pending result for exactly one unchanged observation."""
@@ -2946,7 +2999,9 @@ def run_identification_on_unidentified_for_workgroup_task(workgroup_id: int):
     return run_identification_on_unidentified_for_workgroup(workgroup_id)
 
 
-def run_identification_on_unidentified_for_workgroup(workgroup_id: int, request=None, *, include_non_representative=False):
+def run_identification_on_unidentified_for_workgroup(
+    workgroup_id: int, request=None, *, include_non_representative=False
+):
     """Run identification suggestions in one batch for all eligible uploads in a workgroup."""
     logger.debug(f"Running identification suggestions for workgroup {workgroup_id}...")
     from .views import run_identification_bulk
@@ -3271,7 +3326,9 @@ def compute_identity_code_suggestions_task(self, workgroup_id: int):
 
 
 def run_identification_outlier_detection_for_workgroup(
-    workgroup: WorkGroup, *, defer_submission=False,
+    workgroup: WorkGroup,
+    *,
+    defer_submission=False,
 ) -> models.IdentificationOutlierSuggestionResult:
     """Prepare metadata and start identification outlier detection for a workgroup."""
     mediafiles_qs = (
@@ -3305,12 +3362,16 @@ def run_identification_outlier_detection_for_workgroup(
         "caidapp:identification_outlier_suggestions_result",
         result.id,
     )
+
     def publish():
         try:
             metadata_file.parent.mkdir(exist_ok=True, parents=True)
             pd.DataFrame(csv_data).to_csv(metadata_file, index=False)
             identification_feature_job(
-                workgroup, workgroup.identification_model, metadata_file, "detect_identification_outliers",
+                workgroup,
+                workgroup.identification_model,
+                metadata_file,
+                "detect_identification_outliers",
                 metadata_file.with_name(f"{metadata_file.stem}_extended.csv"),
             ).apply_async(
                 task_id=result.task_id,
@@ -3616,7 +3677,10 @@ def prepare_similar_identity_pairs(result_id: int) -> int:
         result.message = f"Comparing {len(csv_data['image_path'])} identified observations."
         result.save(update_fields=["message"])
         job = identification_feature_job(
-            workgroup, workgroup.identification_model, metadata_file, "detect_most_similar",
+            workgroup,
+            workgroup.identification_model,
+            metadata_file,
+            "detect_most_similar",
             workgroup.file_path(result.output_csv_filename),
         ).apply_async(
             link=similar_identity_pairs_on_success.s(result_id=result.id),

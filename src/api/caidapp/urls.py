@@ -48,17 +48,27 @@ urlpatterns = [
     path("duplicate-matches/<uuid:proposal_uuid>/review/", views_duplicates.review, name="duplicate_review"),
     path("tasks/<uuid:run_uuid>/download/", views_embedding_runs.task_download, name="task_download"),
     path("tasks/<uuid:run_uuid>/manifest/", views_embedding_runs.task_manifest, name="task_manifest"),
-    path("tasks/<uuid:run_uuid>/retry-embeddings/", views_embedding_runs.retry_embedding_run, name="retry_embedding_run"),
+    path(
+        "tasks/<uuid:run_uuid>/retry-embeddings/", views_embedding_runs.retry_embedding_run, name="retry_embedding_run"
+    ),
     path("embedding-runs/", views_embedding_runs.embedding_run_start, name="embedding_run_start"),
     path(
-        "embedding-runs/workgroup/", views_embedding_runs.manage_workgroup_embeddings, name="manage_workgroup_embeddings"
+        "embedding-runs/workgroup/",
+        views_embedding_runs.manage_workgroup_embeddings,
+        name="manage_workgroup_embeddings",
     ),
     path("tasks/", views_embedding_runs.task_list, name="task_list"),
     path("tasks/<uuid:run_uuid>/apply-note-review/", views_note_mentions.apply_review, name="apply_note_review"),
     path("media_files/note-identity-suggestions/", views_note_mentions.suggestions, name="note_identity_suggestions"),
     path("tasks/model-weights/", views_admin.download_model_weights, name="download_model_weights"),
-    path("tasks/compare-observations/", views_embedding_runs.start_observation_comparison, name="start_observation_comparison"),
-    path("tasks/<uuid:run_uuid>/group-pair/", views_embedding_runs.group_observation_pair, name="group_observation_pair"),
+    path(
+        "tasks/compare-observations/",
+        views_embedding_runs.start_observation_comparison,
+        name="start_observation_comparison",
+    ),
+    path(
+        "tasks/<uuid:run_uuid>/group-pair/", views_embedding_runs.group_observation_pair, name="group_observation_pair"
+    ),
     path("tasks/<uuid:run_uuid>/", views_embedding_runs.task_detail, name="task_detail"),
     path("tasks/<uuid:run_uuid>/status/", views_embedding_runs.task_status, name="task_status"),
     path("tasks/<uuid:run_uuid>/result/", views_embedding_runs.task_status, name="task_result"),
@@ -762,7 +772,9 @@ urlpatterns = [
     path("workgroups/<int:pk>/update/", views.WorkgroupUpdateView.as_view(), name="workgroup-update"),
     path("workgroups/email-import/", views_email_import.email_import_settings, name="email_import_settings"),
     path("workgroups/automation-rules/", views_automation_rules.automation_rule_list, name="automation_rules"),
-    path("workgroups/automation-rules/new/", views_automation_rules.automation_rule_edit, name="automation_rule_create"),
+    path(
+        "workgroups/automation-rules/new/", views_automation_rules.automation_rule_edit, name="automation_rule_create"
+    ),
     path(
         "workgroups/automation-rules/<int:rule_id>/",
         views_automation_rules.automation_rule_edit,

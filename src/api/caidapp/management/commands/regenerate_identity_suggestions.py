@@ -1,11 +1,10 @@
 """Queue observation reviews after deploying the new review schema."""
 
-from celery.result import AsyncResult
-from django.core.management.base import BaseCommand
-
 from caidapp.models import WorkGroup
 from caidapp.tasks import get_uploaded_archives_pending_identification
 from caidapp.views import run_identification_bulk
+from celery.result import AsyncResult
+from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):

@@ -103,15 +103,20 @@ class EmbeddingRunViewsTests(TestCase):
             },
         )
         restarted = models.TaskRun.objects.exclude(pk=run.pk).get()
-        self.assertRedirects(retry, reverse("caidapp:task_detail", args=[restarted.uuid]), fetch_redirect_response=False)
+        self.assertRedirects(
+            retry, reverse("caidapp:task_detail", args=[restarted.uuid]), fetch_redirect_response=False
+        )
         self.assertEqual(list(restarted.items.values_list("observation_id_snapshot", flat=True)), [self.first.pk])
 
     def test_large_result_pages_and_summary(self):
+        """Paginate large feature runs and retain whole-run totals."""
         run = models.TaskRun.objects.create(workgroup=self.workgroup, status="succeeded")
-        models.EmbeddingRunItem.objects.bulk_create([
-            models.EmbeddingRunItem(run=run, observation_id_snapshot=i, mediafile_id_snapshot=self.mediafile.pk)
-            for i in range(1, 1003)
-        ])
+        models.EmbeddingRunItem.objects.bulk_create(
+            [
+                models.EmbeddingRunItem(run=run, observation_id_snapshot=i, mediafile_id_snapshot=self.mediafile.pk)
+                for i in range(1, 1003)
+            ]
+        )
         url = reverse("caidapp:task_status", args=[run.uuid])
         self.assertEqual(len(self.client.get(url).json()["items"]), 1000)
         second = self.client.get(url, {"page": 2}).json()
@@ -138,13 +143,17 @@ class EmbeddingRunViewsTests(TestCase):
             status="running",
             result={"steps": {"features": {"status": "running", "record_id": child.pk}}},
         )
-        models.EmbeddingRunItem.objects.bulk_create([
-            models.EmbeddingRunItem(
-                run=child, observation_id_snapshot=i, mediafile_id_snapshot=self.mediafile.pk,
-                status="skipped" if i == 4 else "pending",
-            )
-            for i in range(1, 5)
-        ])
+        models.EmbeddingRunItem.objects.bulk_create(
+            [
+                models.EmbeddingRunItem(
+                    run=child,
+                    observation_id_snapshot=i,
+                    mediafile_id_snapshot=self.mediafile.pk,
+                    status="skipped" if i == 4 else "pending",
+                )
+                for i in range(1, 5)
+            ]
+        )
         backend = async_result.return_value
         backend.state = "PROGRESS"
         backend.info = {"label": "Segmenting observations", "completed": 1, "total": 2}
@@ -169,6 +178,7 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertEqual(progress, {"completed": 3, "total": 4, "skipped": 1, "phase": None})
 
     def test_manifest_download_requires_django_admin_access_and_a_visible_run(self):
+        """Allow manifest downloads only for visible runs with Django admin access."""
         path = Path(settings.MEDIA_ROOT) / "observation_embeddings" / str(uuid.uuid4()) / "input.json"
         path.parent.mkdir(parents=True)
         path.write_bytes(b'{"observations":[]}')
@@ -198,6 +208,7 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_old_failure_displays_celery_evidence_without_exposing_private_paths(self):
+        """Display evidence for an old worker failure without leaking its private paths."""
         run = models.TaskRun.objects.create(workgroup=self.workgroup, status="failed", compute_task_id="compute-job")
         detail_url = reverse("caidapp:task_detail", kwargs={"run_uuid": run.uuid})
         status_url = reverse("caidapp:task_status", kwargs={"run_uuid": run.uuid})

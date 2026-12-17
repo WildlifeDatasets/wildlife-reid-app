@@ -259,8 +259,15 @@ def _archive_progress(task, output_dir, *, do_init):
 
 @taxon_worker.task(bind=True, name="prepare_taxon_archive")
 def prepare_taxon_archive(
-    self, input_archive_file, output_dir, output_metadata_file, manifest_path, contains_identities=False,
-    force_init=False, path_structure_regex=None, path_structure_mapping=None,
+    self,
+    input_archive_file,
+    output_dir,
+    output_metadata_file,
+    manifest_path,
+    contains_identities=False,
+    force_init=False,
+    path_structure_regex=None,
+    path_structure_mapping=None,
 ):
     """Prepare archive media and hand the manifest to the API for registration."""
     output_dir = Path(output_dir)
@@ -272,7 +279,9 @@ def prepare_taxon_archive(
         output_dir,
         output_metadata_file,
         _archive_progress(self, output_dir, do_init=do_init),
-        do_init=do_init, contains_identities=contains_identities, path_structure_regex=path_structure_regex,
+        do_init=do_init,
+        contains_identities=contains_identities,
+        path_structure_regex=path_structure_regex,
         path_structure_mapping=path_structure_mapping,
     )
     metadata.to_csv(manifest_path, encoding="utf-8-sig")
@@ -289,7 +298,12 @@ def _predict_prepared_manifest(task, manifest_path, output_dir, output_archive_f
     if metadata["detection_results"].isna().any():
         raise ValueError("Detection did not produce results for all registered media.")
     _finish_archive_metadata(
-        metadata, Path(output_dir), Path(output_archive_file), Path(output_metadata_file), progress, do_init=True,
+        metadata,
+        Path(output_dir),
+        Path(output_archive_file),
+        Path(output_metadata_file),
+        progress,
+        do_init=True,
     )
     return {"status": "DONE"}
 
@@ -347,13 +361,24 @@ def predict_legacy_archive(
         progress = _archive_progress(self, output_dir, do_init=do_init)
 
         metadata = _prepare_archive_metadata(
-            input_archive_file, output_dir, output_metadata_file, progress, do_init=do_init,
-            contains_identities=contains_identities, sequence_time_limit_s=sequence_time_limit_s,
-            path_structure_regex=path_structure_regex, path_structure_mapping=path_structure_mapping,
+            input_archive_file,
+            output_dir,
+            output_metadata_file,
+            progress,
+            do_init=do_init,
+            contains_identities=contains_identities,
+            sequence_time_limit_s=sequence_time_limit_s,
+            path_structure_regex=path_structure_regex,
+            path_structure_mapping=path_structure_mapping,
         )
         metadata = infer_prepared_media(metadata, progress)
         _finish_archive_metadata(
-            metadata, output_dir, output_archive_file, output_metadata_file, progress, do_init=do_init,
+            metadata,
+            output_dir,
+            output_archive_file,
+            output_metadata_file,
+            progress,
+            do_init=do_init,
         )
         logger.info("Finished processing in %.1fs", time.monotonic() - task_started_at)
         out = {"status": "DONE"}

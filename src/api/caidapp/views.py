@@ -6,7 +6,6 @@ import math
 import os
 import random
 import re
-import time
 import traceback
 import urllib.parse
 import uuid
@@ -29,7 +28,7 @@ from celery.result import AsyncResult
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, logout
-from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 
 # from django.contrib.auth.models import User
@@ -110,8 +109,8 @@ from .models import (
 )
 from .observation_embeddings import embedding_generation
 from .services.home_dashboard import render_home_dashboard_context
-from .services.identification_dashboard import identification_dashboard_context
 from .services.identification_coverage import workgroup_coverage
+from .services.identification_dashboard import identification_dashboard_context
 from .services.identity_review import input_version, model_version
 from .services.individual_summary import summarize_individuals
 from .services.media_bboxes import mediafile_bbox_unions
@@ -762,9 +761,7 @@ def dash_identities(request) -> HttpResponse:
     can_edit_identities = member.show_reid and member.can_edit("identity")
     upload_steps = {"no_uploads": can_upload, "no_identities": can_upload and can_edit_identities}
     next_steps = [
-        step
-        for step in dashboard_context["next_step_candidates"]
-        if upload_steps.get(step.code, can_edit_identities)
+        step for step in dashboard_context["next_step_candidates"] if upload_steps.get(step.code, can_edit_identities)
     ]
     dashboard_context.update(
         workgroup=workgroup,
@@ -1205,7 +1202,12 @@ def _home_next_step(caiduser) -> dict | None:
     if caiduser.show_taxon_classification and caiduser.can_edit("taxon"):
         actions = {
             "annotate_missing_taxa": ("Annotate missing taxa", "missing_taxon_annotation", "", "media file"),
-            "verify_taxa": ("Verify taxa", "sequences", "?show_overview_button=true&taxon_verified=false", "media file"),
+            "verify_taxa": (
+                "Verify taxa",
+                "sequences",
+                "?show_overview_button=true&taxon_verified=false",
+                "media file",
+            ),
             "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "archive"),
         }
         for action, queue in _taxon_workflow_queues(
@@ -1463,6 +1465,7 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
+        """Lock the workgroup pedigree before applying changes to an identity."""
         _lock_identity_pedigree(request.user.caiduser.workgroup_id)
         return super().post(request, *args, **kwargs)
 
@@ -2676,7 +2679,12 @@ def run_identification_bulk(
     generation = embedding_generation(workgroup.pk)
     reference_options = {"include_non_representative": True} if selection.get("include_non_representative") else {}
     identify_signature = tasks.identification_feature_job(
-        workgroup, initialized_model, identity_metadata_file, "identify", output_json_file, generation=generation,
+        workgroup,
+        initialized_model,
+        identity_metadata_file,
+        "identify",
+        output_json_file,
+        generation=generation,
         **reference_options,
     )
     callbacks = dict(
@@ -2705,8 +2713,10 @@ def run_identification_bulk(
                 logger.exception("Could not submit identification run %s.", statistic.pk)
                 tasks.finish_identification_run_statistic(statistic.pk, "failed", statistic.task_id)
                 tasks.identify_bulk_on_error(
-                    statistic.task_id, workgroup_id=workgroup.pk,
-                    uploaded_archive_ids=uploaded_archive_ids, statistic_id=statistic.pk,
+                    statistic.task_id,
+                    workgroup_id=workgroup.pk,
+                    uploaded_archive_ids=uploaded_archive_ids,
+                    statistic_id=statistic.pk,
                 )
 
         transaction.on_commit(publish)
@@ -5379,9 +5389,7 @@ def sequences(
     standalone_ids = [item_id for is_standalone, item_id, *_ in page_entries if is_standalone]
     card_mediafiles = (
         MediaFile.objects.annotate(
-            _is_preidentified=Exists(
-                _review_items(request).filter(observation__mediafile_id=OuterRef("pk"))
-            )
+            _is_preidentified=Exists(_review_items(request).filter(observation__mediafile_id=OuterRef("pk")))
         )
         .select_related("parent", "locality", "updated_by", "sequence")
         .prefetch_related("observations__taxon", "observations__identity")
@@ -8517,10 +8525,15 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
 
         for raw_candidate in raw_item.get("suggestions", []):
             candidate_mediafile = group_media.filter(pk=raw_candidate.get("mediafile_id")).first()
-            reference = group_observations.filter(
-                pk=raw_candidate.get("observation_id"), mediafile=candidate_mediafile,
-                identity_id=raw_candidate.get("identity_id"),
-            ).first() if raw_candidate.get("observation_id") else None
+            reference = (
+                group_observations.filter(
+                    pk=raw_candidate.get("observation_id"),
+                    mediafile=candidate_mediafile,
+                    identity_id=raw_candidate.get("identity_id"),
+                ).first()
+                if raw_candidate.get("observation_id")
+                else None
+            )
             candidate_cards.append(
                 {
                     "identity": group_identities.filter(pk=raw_candidate.get("identity_id")).first(),
@@ -8535,10 +8548,12 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
                 "suspicious_mediafile": _mediafile_card_data(suspicious_mediafile, observation),
                 "observation": observation,
                 "can_accept": (
-                    observation is not None
-                    and raw_item.get("input_version") == input_version(observation, suspicious_mediafile)
-                ) if raw_item.get("observation_id") else (
-                    suspicious_mediafile is not None and suspicious_mediafile.observations.count() == 1
+                    (
+                        observation is not None
+                        and raw_item.get("input_version") == input_version(observation, suspicious_mediafile)
+                    )
+                    if raw_item.get("observation_id")
+                    else (suspicious_mediafile is not None and suspicious_mediafile.observations.count() == 1)
                 ),
                 "current_identity": current_identity,
                 "reason": raw_item.get("reason", ""),
@@ -8668,7 +8683,8 @@ def accept_identification_outlier_suggestion_view(request):
         raise PermissionDenied
     result = get_object_or_404(
         models.IdentificationOutlierSuggestionResult.objects.select_for_update(),
-        workgroup_id=workgroup_id, status="done",
+        workgroup_id=workgroup_id,
+        status="done",
         pk=_parse_int_query_param_or_404(request.POST.get("result_id"), "result"),
     )
     next_url = _review_return_url(request, request.POST.get("next")) or reverse(
@@ -8680,9 +8696,14 @@ def accept_identification_outlier_suggestion_view(request):
     matching = [
         (index, item)
         for index, item in enumerate(result.suggestions or [])
-        if ((observation_id and item.get("observation_id") == observation_id)
-            or (not observation_id and not item.get("observation_id")
-                and item.get("suspicious_mediafile_id") == mediafile_id))
+        if (
+            (observation_id and item.get("observation_id") == observation_id)
+            or (
+                not observation_id
+                and not item.get("observation_id")
+                and item.get("suspicious_mediafile_id") == mediafile_id
+            )
+        )
         and any(candidate.get("identity_id") == suggested_identity_id for candidate in item.get("suggestions", []))
     ]
     if len(matching) != 1:
@@ -8691,7 +8712,8 @@ def accept_identification_outlier_suggestion_view(request):
     index, suggestion = matching[0]
     suspicious_mediafile = get_object_or_404(
         MediaFile.objects.select_for_update(of=("self",)),
-        pk=suggestion.get("suspicious_mediafile_id"), parent__owner__workgroup_id=workgroup_id,
+        pk=suggestion.get("suspicious_mediafile_id"),
+        parent__owner__workgroup_id=workgroup_id,
     )
     observations = suspicious_mediafile.observations.select_for_update().order_by("pk")
     if observation_id:

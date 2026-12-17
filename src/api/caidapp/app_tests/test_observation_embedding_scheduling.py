@@ -52,9 +52,7 @@ class EmbeddingSchedulingTests(TestCase):
             publish.assert_called_once()
         self.assertEqual(prepare_scheduled_embeddings(self.workgroup.pk, first)["status"], "superseded")
         ObservationEmbeddingSchedule.objects.filter(workgroup=self.workgroup).update(eta=timezone.now())
-        with patch(
-            "caidapp.identification_refresh.create_refresh", return_value=Mock(pk=42)
-        ) as enqueue:
+        with patch("caidapp.identification_refresh.create_refresh", return_value=Mock(pk=42)) as enqueue:
             ready = prepare_scheduled_embeddings(self.workgroup.pk, result["task_id"])
             self.assertEqual(ready, {"status": "queued", "run_id": 42})
             enqueue.assert_called_once_with(self.workgroup)

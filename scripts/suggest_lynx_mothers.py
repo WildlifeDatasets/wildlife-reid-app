@@ -50,6 +50,7 @@ def suggest_mothers(rows):
 
 
 def main():
+    """Write a review CSV of suggested mother identities from the exported records."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path, help="CSV export from the lynx workgroup")
     parser.add_argument("review", type=Path, help="New CSV to review before importing")

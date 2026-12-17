@@ -2,18 +2,18 @@
 
 from unittest.mock import patch
 
-from django.test import TestCase
-from django.urls import reverse
-
 from caidapp import models, observation_comparisons
 from caidapp.observation_embeddings import embedding_generation
 from caidapp.services.identity_review import input_version
+from django.test import TestCase
+from django.urls import reverse
 
 from .factories import AnimalObservationFactory, CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
 
 
 class ObservationComparisonTest(TestCase):
     def setUp(self):
+        """Authenticate the workgroup administrator and prepare comparison fixtures."""
         self.member = CaidUserFactory(admin=True)
         self.member.user.is_staff = True
         self.member.user.save(update_fields=["is_staff"])
@@ -23,6 +23,7 @@ class ObservationComparisonTest(TestCase):
         self.observations = [AnimalObservationFactory(mediafile=self.media) for _ in range(3)]
 
     def test_comparison_runs_appear_alongside_existing_identification_tasks(self):
+        """Include observation comparison runs alongside other identification tasks."""
         with patch("caidapp.observation_comparisons.prepare.apply_async") as submit:
             response = self.client.post(
                 reverse("caidapp:start_observation_comparison"), {"mode": "review_known", "gallery": "all_identified"}
@@ -35,24 +36,41 @@ class ObservationComparisonTest(TestCase):
         models.IdentificationOutlierSuggestionResult.objects.create(workgroup=self.group, status="processing")
         models.IdentificationSimilarPairResult.objects.create(workgroup=self.group)
         tasks = self.client.get(reverse("caidapp:task_list"), {"state": "active"})
-        for label in ("Review assigned identities", "Init identification", "Identification outliers",
-                      "Identity merge suggestions"):
+        for label in (
+            "Review assigned identities",
+            "Init identification",
+            "Identification outliers",
+            "Identity merge suggestions",
+        ):
             self.assertContains(tasks, label)
 
     def test_confirmed_pairs_extend_one_temporary_identity(self):
+        """Reuse a temporary identity when confirmed pairs share an observation."""
+
         def evidence(observation):
-            return {"id": observation.pk, "mediafile_id": self.media.pk, "identity": "",
-                    "version": input_version(observation, self.media)}
+            return {
+                "id": observation.pk,
+                "mediafile_id": self.media.pk,
+                "identity": "",
+                "version": input_version(observation, self.media),
+            }
 
         first, second, third = self.observations
         run = models.TaskRun.objects.create(
-            kind="compare_unknown", status="running", workgroup=self.group,
+            kind="compare_unknown",
+            status="running",
+            workgroup=self.group,
             model_snapshot={"generation": embedding_generation(self.group.pk)},
         )
-        observation_comparisons.finish({"rows": [
-            {"query": evidence(first), "candidates": [{**evidence(second), "score": 0.9, "role": "similar"}]},
-            {"query": evidence(second), "candidates": [{**evidence(third), "score": 0.8, "role": "similar"}]},
-        ]}, run.pk)
+        observation_comparisons.finish(
+            {
+                "rows": [
+                    {"query": evidence(first), "candidates": [{**evidence(second), "score": 0.9, "role": "similar"}]},
+                    {"query": evidence(second), "candidates": [{**evidence(third), "score": 0.8, "role": "similar"}]},
+                ]
+            },
+            run.pk,
+        )
         detail = self.client.get(reverse("caidapp:task_detail", args=[run.uuid]))
         self.assertContains(detail, "Group pair", count=2)
         url = reverse("caidapp:group_observation_pair", args=[run.uuid])

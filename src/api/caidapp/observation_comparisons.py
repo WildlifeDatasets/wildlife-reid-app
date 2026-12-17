@@ -26,15 +26,23 @@ def start(workgroup, user, mode, *, include_non_representative=False, defer_subm
     if not model or mode not in COMPARISON_LABELS:
         raise ValidationError("Select an identification model and comparison method.")
     run = TaskRun.objects.create(
-        workgroup=workgroup, requested_by=user, kind=mode, status="queued",
+        workgroup=workgroup,
+        requested_by=user,
+        kind=mode,
+        status="queued",
         prepare_task_id=str(uuid.uuid4()),
-        model_snapshot={**model, "generation": embedding_generation(workgroup.pk),
-                        "include_non_representative": include_non_representative},
+        model_snapshot={
+            **model,
+            "generation": embedding_generation(workgroup.pk),
+            "include_non_representative": include_non_representative,
+        },
     )
+
     def publish():
         try:
             prepare.apply_async(
-                args=[run.pk], task_id=run.prepare_task_id,
+                args=[run.pk],
+                task_id=run.prepare_task_id,
                 link_error=fail.si(run.pk),
             )
         except Exception:
@@ -83,7 +91,10 @@ def prepare(self, run_id):
         status="running", started_at=timezone.now(), updated_at=timezone.now()
     )
     comparison = identification_feature_job(
-        group, group.identification_model, metadata, run.kind,
+        group,
+        group.identification_model,
+        metadata,
+        run.kind,
         generation=run.model_snapshot["generation"],
         include_non_representative=run.model_snapshot["include_non_representative"],
     )
@@ -109,9 +120,12 @@ def finish(output, run_id):
 
 @shared_task
 def fail(run_id):
+    """Mark a nonterminal observation comparison run as failed."""
     TaskRun.objects.filter(pk=run_id).exclude(status__in=TERMINAL).update(
-        status="failed", message="Observation comparison failed. Check the inputs and start a new run.",
-        finished_at=timezone.now(), updated_at=timezone.now(),
+        status="failed",
+        message="Observation comparison failed. Check the inputs and start a new run.",
+        finished_at=timezone.now(),
+        updated_at=timezone.now(),
     )
 
 
@@ -148,28 +162,39 @@ def group_pair(run, query_id, candidate_id, user):
         raise ValidationError("This pair is no longer available.")
     # Bbox editors lock media files before individual observations.
     media_ids = AnimalObservation.objects.filter(pk__in=evidence).values("mediafile_id")
-    locked_media = list(MediaFile.objects.select_for_update(of=("self",)).filter(
-        pk__in=media_ids, parent__owner__workgroup=group
-    ).order_by("pk").values_list("pk", flat=True))
-    observations = list(AnimalObservation.objects.select_for_update(of=("self",)).filter(
-        pk__in=evidence, mediafile_id__in=locked_media, is_no_detection_placeholder=False,
-    ).select_related("mediafile").order_by("pk"))
+    locked_media = list(
+        MediaFile.objects.select_for_update(of=("self",))
+        .filter(pk__in=media_ids, parent__owner__workgroup=group)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    observations = list(
+        AnimalObservation.objects.select_for_update(of=("self",))
+        .filter(
+            pk__in=evidence,
+            mediafile_id__in=locked_media,
+            is_no_detection_placeholder=False,
+        )
+        .select_related("mediafile")
+        .order_by("pk")
+    )
     if len(observations) != 2:
         raise ValidationError("An observation is no longer available.")
     assigned = run.result.setdefault("assigned", {})
     for observation in observations:
         saved = assigned.get(str(observation.pk), evidence[observation.pk])
-        if (observation.identity_id != saved.get("assigned_identity_id")
-                or input_version(observation, observation.mediafile) != saved["version"]):
+        if (
+            observation.identity_id != saved.get("assigned_identity_id")
+            or input_version(observation, observation.mediafile) != saved["version"]
+        ):
             raise ValidationError("An observation changed. Start a new comparison.")
     assigned_ids = {observation.identity_id for observation in observations if observation.identity_id}
     if len(assigned_ids) > 1:
         raise ValidationError("This pair is already assigned to two different identities.")
     identity = (
         IndividualIdentity.objects.get(pk=assigned_ids.pop(), owner_workgroup=group)
-        if assigned_ids else IndividualIdentity.objects.create(
-            owner_workgroup=group, name=f"Unknown-{uuid.uuid4().hex[:8]}"
-        )
+        if assigned_ids
+        else IndividualIdentity.objects.create(owner_workgroup=group, name=f"Unknown-{uuid.uuid4().hex[:8]}")
     )
     for observation in observations:
         if observation.identity_id is None:
@@ -179,7 +204,8 @@ def group_pair(run, query_id, candidate_id, user):
             observation.updated_at = timezone.now()
             observation.save(update_fields=["identity", "identity_is_representative", "updated_by", "updated_at"])
         assigned[str(observation.pk)] = {
-            "assigned_identity_id": identity.pk, "version": input_version(observation, observation.mediafile),
+            "assigned_identity_id": identity.pk,
+            "version": input_version(observation, observation.mediafile),
         }
     run.save(update_fields=["result", "updated_at"])
     return identity

@@ -51,7 +51,8 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
     observations = list(observations.select_related("mediafile", "mediafile__parent").order_by("pk").distinct())
     vectors = {}
     for row in ObservationEmbedding.objects.filter(
-        observation_id__in=[observation.pk for observation in observations], profile__in=profiles,
+        observation_id__in=[observation.pk for observation in observations],
+        profile__in=profiles,
     ).order_by("-pk"):
         vectors.setdefault((row.observation_id, row.profile_id), []).append(row)
     skipped, selected = [], []
@@ -78,9 +79,15 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
                 reason = "unavailable_or_invalid_input"
             else:
                 rows = [
-                    next((row for row in candidates if
-                          row.input_specification == current["input_specification"]
-                          or (legacy and row.input_fingerprint == legacy["input_fingerprint"])), None)
+                    next(
+                        (
+                            row
+                            for row in candidates
+                            if row.input_specification == current["input_specification"]
+                            or (legacy and row.input_fingerprint == legacy["input_fingerprint"])
+                        ),
+                        None,
+                    )
                     for candidates in versions
                 ]
                 absent = [str(profile.uuid) for profile, row in zip(profiles, rows) if row is None]
@@ -162,10 +169,9 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
             for observation, current, *_ in selected:
                 observation.refresh_from_db()
                 observation.mediafile.refresh_from_db()
-                if (
-                    database_input(observation) != current["input_specification"]
-                    or (current.get("legacy_fingerprint")
-                        and snapshot(observation)["input_fingerprint"] != current["legacy_fingerprint"])
+                if database_input(observation) != current["input_specification"] or (
+                    current.get("legacy_fingerprint")
+                    and snapshot(observation)["input_fingerprint"] != current["legacy_fingerprint"]
                 ):
                     raise ValidationError("An observation changed during export. Please retry.")
             manifest = {

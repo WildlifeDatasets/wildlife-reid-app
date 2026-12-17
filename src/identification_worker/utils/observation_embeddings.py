@@ -47,10 +47,15 @@ def compute_manifest(manifest_path, report_progress=None):
         last_label = label
         next_report = now + 2
         if report_progress:
-            report_progress({
-                "label": label, "completed": completed, "total": total,
-                "features_completed": written, "features_total": len(rows),
-            })
+            report_progress(
+                {
+                    "label": label,
+                    "completed": completed,
+                    "total": total,
+                    "features_completed": written,
+                    "features_total": len(rows),
+                }
+            )
 
     def batch_written(count):
         nonlocal written
@@ -95,16 +100,19 @@ def _encode_manifest(manifest_path, manifest, rows, checkpoint, batch_written):
         with temporary.open("w", encoding="utf-8") as stream:
             written = 0
             for offset in range(0, len(rows), FEATURE_BATCH_SIZE):
-                batch = rows[offset:offset + FEATURE_BATCH_SIZE]
+                batch = rows[offset : offset + FEATURE_BATCH_SIZE]
                 metadata = pd.DataFrame(
                     {
                         "image_path": row["image_path"],
                         "feature_image": row["feature_image"],
                         "observation_id": row["observation_id"],
                         "label": "",
-                        **dict(zip(
-                            ("bbox_cx", "bbox_cy", "bbox_w", "bbox_h"), row["input_specification"]["bbox_cxcywh"],
-                        )),
+                        **dict(
+                            zip(
+                                ("bbox_cx", "bbox_cy", "bbox_w", "bbox_h"),
+                                row["input_specification"]["bbox_cxcywh"],
+                            )
+                        ),
                     }
                     for row in batch
                 )
@@ -117,7 +125,10 @@ def _encode_manifest(manifest_path, manifest, rows, checkpoint, batch_written):
                     checkpoint(label, completed, total)
 
                 features = encode_images(
-                    metadata, manifest["model_source"], manifest["weights_path"], checkpoint=report_batch,
+                    metadata,
+                    manifest["model_source"],
+                    manifest["weights_path"],
+                    checkpoint=report_batch,
                 )
                 if not written:
                     profile["dimension"] = len(features[0][0])
@@ -125,13 +136,18 @@ def _encode_manifest(manifest_path, manifest, rows, checkpoint, batch_written):
                 for row, (vector, local), path in zip(batch, features, metadata["image_path"], strict=True):
                     if written and not jsonl:
                         stream.write(",")
-                    stream.write(json.dumps({
-                        "observation_id": row["observation_id"],
-                        "input_fingerprint": row["input_fingerprint"],
-                        "vector": vector,
-                        "local_features": local,
-                        "feature_image": str(path),
-                    }, allow_nan=False))
+                    stream.write(
+                        json.dumps(
+                            {
+                                "observation_id": row["observation_id"],
+                                "input_fingerprint": row["input_fingerprint"],
+                                "vector": vector,
+                                "local_features": local,
+                                "feature_image": str(path),
+                            },
+                            allow_nan=False,
+                        )
+                    )
                     if jsonl:
                         stream.write("\n")
                     written += 1

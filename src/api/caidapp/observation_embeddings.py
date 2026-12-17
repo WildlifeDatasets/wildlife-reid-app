@@ -233,7 +233,10 @@ def database_input(observation):
         "mediafile_id": media.pk,
         "source_files": [media.image_file.name or "", media.mediafile.name or ""],
         "bbox_cxcywh": [
-            observation.bbox_x_center, observation.bbox_y_center, observation.bbox_width, observation.bbox_height,
+            observation.bbox_x_center,
+            observation.bbox_y_center,
+            observation.bbox_width,
+            observation.bbox_height,
         ],
         "orientation": observation.orientation,
     }
@@ -263,8 +266,10 @@ def snapshot_database_input(observation):
     if path is None:
         raise FileNotFoundError(f"Observation {observation.pk} has no available source image.")
     return {
-        "observation_id": observation.pk, "image_path": str(path),
-        "input_specification": spec, "input_fingerprint": uuid.uuid4().hex,
+        "observation_id": observation.pk,
+        "image_path": str(path),
+        "input_specification": spec,
+        "input_fingerprint": uuid.uuid4().hex,
     }
 
 
@@ -318,11 +323,16 @@ def enqueue_embeddings(
     config = feature_configuration(weights_path)
     profile = matching_feature_profile(model_source, config)
     if run and profile:
-        cache = compatible_embeddings(profile).filter(observation_id=OuterRef("observation_id_snapshot")).order_by("-pk")
+        cache = (
+            compatible_embeddings(profile).filter(observation_id=OuterRef("observation_id_snapshot")).order_by("-pk")
+        )
         pending_items.filter(
             observation_id_snapshot__in=observations.values("pk"),
-        ).alias(cached_id=Subquery(cache.values("pk")[:1])).filter(cached_id__isnull=False).update(
-            status="cached", embedding_id=Subquery(cache.values("pk")[:1]),
+        ).alias(
+            cached_id=Subquery(cache.values("pk")[:1])
+        ).filter(cached_id__isnull=False).update(
+            status="cached",
+            embedding_id=Subquery(cache.values("pk")[:1]),
         )
         observations = observations.filter(pk__in=pending_items.values("observation_id_snapshot"))
     inputs = []
@@ -411,10 +421,9 @@ def store_embeddings(output, manifest_path, run_id=None, *, cached_only=False):
         completed = TaskRun.objects.filter(pk=run_id, status__in=TERMINAL).first()
         if completed:
             if (
-                (completed.status == "cancelled"
-                 or completed.model_snapshot.get("generation", 0) != embedding_generation(completed.workgroup_id))
-                and path.is_file()
-            ):
+                completed.status == "cancelled"
+                or completed.model_snapshot.get("generation", 0) != embedding_generation(completed.workgroup_id)
+            ) and path.is_file():
                 manifest = json.loads(path.read_text(encoding="utf-8"))
                 _remove_feature_images(
                     row["feature_image"] for row in manifest["observations"] if row.get("feature_image")
@@ -498,7 +507,11 @@ def _store_embedding_rows(manifest, spec, rows, run_id):
             )
             database_version = "source_files" in original["input_specification"]
             current = None
-            if observation is not None and not observation.is_no_detection_placeholder and observation.mediafile.media_type == "image":
+            if (
+                observation is not None
+                and not observation.is_no_detection_placeholder
+                and observation.mediafile.media_type == "image"
+            ):
                 if database_version:
                     current = {"input_specification": database_input(observation)}
                     if current["input_specification"] != original["input_specification"]:
@@ -526,9 +539,14 @@ def _store_embedding_rows(manifest, spec, rows, run_id):
                 ).first()
                 if embedding is None:
                     raise ValidationError("Cached embedding is no longer available.")
-                if not database_version and embedding.input_specification.get("source_version") != current["source_version"]:
-                    embedding.input_specification = {**current["input_specification"],
-                                                     "source_version": current["source_version"]}
+                if (
+                    not database_version
+                    and embedding.input_specification.get("source_version") != current["source_version"]
+                ):
+                    embedding.input_specification = {
+                        **current["input_specification"],
+                        "source_version": current["source_version"],
+                    }
                     embedding.save(update_fields=["input_specification"])
                 if run:
                     run.items.filter(observation_id_snapshot=observation_id).update(
@@ -541,15 +559,21 @@ def _store_embedding_rows(manifest, spec, rows, run_id):
                 # Another run can commit this input while the worker is computing it.
                 source = current["input_specification"]
             else:
-                delete_embedding_rows(observation.embeddings.exclude(
-                    Q(input_fingerprint=token) | Q(input_specification__has_key="source_files"),
-                ))
+                delete_embedding_rows(
+                    observation.embeddings.exclude(
+                        Q(input_fingerprint=token) | Q(input_specification__has_key="source_files"),
+                    )
+                )
                 versions = versions.filter(input_specification__has_key="source_files")
                 source = database_input(observation)
-            token = next((
-                key for key, spec in versions.values_list("input_fingerprint", "input_specification")
-                if matching_database_input(spec, source)
-            ), token)
+            token = next(
+                (
+                    key
+                    for key, spec in versions.values_list("input_fingerprint", "input_specification")
+                    if matching_database_input(spec, source)
+                ),
+                token,
+            )
             vector = row["vector"]
             if (
                 not isinstance(vector, list)
@@ -574,18 +598,20 @@ def _store_embedding_rows(manifest, spec, rows, run_id):
                 input_fingerprint=token,
                 defaults=defaults,
             )
-            if "feature_config" in manifest and not created and (
-                embedding.local_features is None
-                or not embedding.feature_image
-                or not (Path(settings.MEDIA_ROOT) / embedding.feature_image).is_file()
+            if (
+                "feature_config" in manifest
+                and not created
+                and (
+                    embedding.local_features is None
+                    or not embedding.feature_image
+                    or not (Path(settings.MEDIA_ROOT) / embedding.feature_image).is_file()
+                )
             ):
                 for field in ("input_specification", "vector", "local_features", "feature_image"):
                     setattr(embedding, field, defaults[field])
                 embedding.save(update_fields=["input_specification", "vector", "local_features", "feature_image"])
             if defaults.get("feature_image") and defaults["feature_image"] != embedding.feature_image:
-                transaction.on_commit(
-                    partial(_remove_feature_images, [defaults["feature_image"]]), robust=True
-                )
+                transaction.on_commit(partial(_remove_feature_images, [defaults["feature_image"]]), robust=True)
             stored += int(created)
             if run:
                 run.items.filter(observation_id_snapshot=observation_id).update(status="computed", embedding=embedding)
@@ -593,7 +619,8 @@ def _store_embedding_rows(manifest, spec, rows, run_id):
             from collections import Counter
 
             stale += run.items.filter(status="cached", embedding__isnull=True).update(
-                status="stale", message="Cached input changed during computation.",
+                status="stale",
+                message="Cached input changed during computation.",
             )
             counts = dict(Counter(run.items.values_list("status", flat=True)))
             run.result = {**counts, "profile_uuid": str(profile.uuid)}

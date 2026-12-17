@@ -107,22 +107,34 @@ class TaxonTaskDispatchTest(TestCase):
             with ZipFile(media_root / "source.zip", "w") as source:
                 source.writestr(ZipInfo("camera/a.jpg", date_time=(2020, 3, 4, 9, 0, 0)), b"original JPG")
             archive = UploadedArchiveFactory(
-                outputdir=str(output_dir), taxon_status="TAIP", taxon_task_id="prepare",
-                import_finished=False, archivefile="source.zip",
+                outputdir=str(output_dir),
+                taxon_status="TAIP",
+                taxon_task_id="prepare",
+                import_finished=False,
+                archivefile="source.zip",
             )
             manifest_path = output_dir / "prepared.csv"
             metadata_file = output_dir / "metadata.csv"
             prepared_image = output_dir / "images" / "a.webp"
-            pd.DataFrame([{
-                "image_path": "a.webp",
-                "absolute_media_path": str(prepared_image),
-                "datetime": "2026-11-19T14:32:08Z",
-                "datetime_source": "File system",
-                "media_type": "image",
-                "original_path": "camera/a.jpg",
-            }]).to_csv(manifest_path)
+            pd.DataFrame(
+                [
+                    {
+                        "image_path": "a.webp",
+                        "absolute_media_path": str(prepared_image),
+                        "datetime": "2026-11-19T14:32:08Z",
+                        "datetime_source": "File system",
+                        "media_type": "image",
+                        "original_path": "camera/a.jpg",
+                    }
+                ]
+            ).to_csv(manifest_path)
             tasks.register_prepared_taxon_archive(
-                archive.pk, "prepare", str(manifest_path), str(output_dir / "images.zip"), str(metadata_file), False,
+                archive.pk,
+                "prepare",
+                str(manifest_path),
+                str(output_dir / "images.zip"),
+                str(metadata_file),
+                False,
             )
 
             media = archive.mediafile_set.get()
@@ -139,14 +151,19 @@ class TaxonTaskDispatchTest(TestCase):
 
             archive.refresh_from_db()
             prepared["predicted_category"] = "Canis lupus"
-            prepared["detection_results"] = repr([
-                {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
-            ])
+            prepared["detection_results"] = repr(
+                [
+                    {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
+                ]
+            )
             prepared.to_csv(metadata_file)
             with patch("caidapp.models.MediaFile.make_thumbnail_for_mediafile_if_necessary"):
                 tasks.on_success_predict_taxon(
-                    {"status": "DONE"}, uploaded_archive_id=archive.pk, zip_file="output/images.zip",
-                    csv_file="output/metadata.csv", expected_taxon_task_id=archive.taxon_task_id,
+                    {"status": "DONE"},
+                    uploaded_archive_id=archive.pk,
+                    zip_file="output/images.zip",
+                    csv_file="output/metadata.csv",
+                    expected_taxon_task_id=archive.taxon_task_id,
                 )
             archive.refresh_from_db()
             self.assertEqual(archive.taxon_status, "TAID", archive.status_message)
@@ -179,7 +196,10 @@ class ResetTaxonProcessingTest(TestCase):
         with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
             owner = CaidUserFactory()
             archive = UploadedArchiveFactory(
-                owner=owner, outputdir=str(Path(root) / "output"), taxon_status="TAIP", taxon_task_id="active",
+                owner=owner,
+                outputdir=str(Path(root) / "output"),
+                taxon_status="TAIP",
+                taxon_task_id="active",
             )
             url = reverse("caidapp:reset_taxon_processing", args=[archive.pk])
             self.client.force_login(owner.user)
@@ -206,7 +226,10 @@ class ResetTaxonProcessingTest(TestCase):
             archive.taxon_task_id = "replacement"
             archive.save(update_fields=["taxon_status", "taxon_task_id"])
             tasks.on_success_predict_taxon(
-                {"status": "DONE"}, uploaded_archive_id=archive.pk, zip_file="", csv_file="",
+                {"status": "DONE"},
+                uploaded_archive_id=archive.pk,
+                zip_file="",
+                csv_file="",
                 expected_taxon_task_id="active",
             )
             archive.refresh_from_db()

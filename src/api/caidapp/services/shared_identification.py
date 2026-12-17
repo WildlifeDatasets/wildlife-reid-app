@@ -12,7 +12,11 @@ from django.core.exceptions import ValidationError
 
 from ..models import AnimalObservation, EmbeddingProfile, ObservationEmbedding, WorkGroup
 from ..observation_embeddings import (
-    compatible_embeddings, database_input, embedding_generation, matching_database_input, snapshot_database_input,
+    compatible_embeddings,
+    database_input,
+    embedding_generation,
+    matching_database_input,
+    snapshot_database_input,
 )
 from .identity_review import input_version
 
@@ -32,9 +36,11 @@ def feature_configuration(weights_path):
 
 def matching_feature_profile(model_source, config):
     """Find the newest profile compatible with this encoder configuration."""
-    return EmbeddingProfile.objects.filter(
-        specification__feature_config=config, specification__model_source=model_source
-    ).order_by("-created_at").first()
+    return (
+        EmbeddingProfile.objects.filter(specification__feature_config=config, specification__model_source=model_source)
+        .order_by("-created_at")
+        .first()
+    )
 
 
 def prepare_feature_manifest(manifest):
@@ -46,8 +52,15 @@ def prepare_feature_manifest(manifest):
     manifest["cached"] = {}
     if profile:
         inputs = {row["observation_id"]: row for row in manifest["observations"]}
-        cached = compatible_embeddings(profile).filter(observation_id__in=inputs).order_by("-pk").values_list(
-            "observation_id", "input_fingerprint", "input_specification",
+        cached = (
+            compatible_embeddings(profile)
+            .filter(observation_id__in=inputs)
+            .order_by("-pk")
+            .values_list(
+                "observation_id",
+                "input_fingerprint",
+                "input_specification",
+            )
         )
         keys = {}
         for observation_id, token, saved in cached:
@@ -75,8 +88,10 @@ def validated_local_features(row, submitted):
     points, descriptors, size = (local[key] for key in ("keypoints", "descriptors", "image_size"))
 
     def valid_vector(values, width):
-        return isinstance(values, list) and len(values) == width and all(
-            type(value) in (int, float) and math.isfinite(value) for value in values
+        return (
+            isinstance(values, list)
+            and len(values) == width
+            and all(type(value) in (int, float) and math.isfinite(value) for value in values)
         )
 
     if (
@@ -142,7 +157,9 @@ def prepare_identification(
     elif operation in {"identify", "review_known"}:
         query_ids = ids
         references = reference_observations(
-            workgroup, include_non_representative=include_non_representative, restrict_taxon=operation == "identify",
+            workgroup,
+            include_non_representative=include_non_representative,
+            restrict_taxon=operation == "identify",
         )
         reference_ids = list(references.order_by("pk").values_list("pk", flat=True))
         if operation == "identify":
@@ -189,12 +206,16 @@ def export_match_inputs(manifest_path, profile_uuid):
     operation = manifest["operation"]
     only_representatives = operation in {"identify", "review_known"} and not manifest.get("include_non_representative")
     workgroup_id = manifest["workgroup_id"]
-    selected = ObservationEmbedding.objects.filter(
-        profile__uuid=profile_uuid,
-        observation_id__in=inputs,
-        observation__mediafile__parent__owner__workgroup_id=workgroup_id,
-        local_features__isnull=False,
-    ).select_related("observation__identity", "observation__mediafile__sequence").order_by("observation_id", "-pk")
+    selected = (
+        ObservationEmbedding.objects.filter(
+            profile__uuid=profile_uuid,
+            observation_id__in=inputs,
+            observation__mediafile__parent__owner__workgroup_id=workgroup_id,
+            local_features__isnull=False,
+        )
+        .select_related("observation__identity", "observation__mediafile__sequence")
+        .order_by("observation_id", "-pk")
+    )
     global_only = operation in {"compare_unknown", "review_known"}
     if global_only:
         selected = selected.defer("local_features")
@@ -224,9 +245,10 @@ def export_match_inputs(manifest_path, profile_uuid):
                 observation.is_no_detection_placeholder
                 or (only_representatives and ref and not observation.identity_is_representative)
                 or (expects_identity and observation.identity_id is None)
-                or (observation.identity_id is not None and (
-                    not expects_identity or observation.identity.owner_workgroup_id != workgroup_id
-                ))
+                or (
+                    observation.identity_id is not None
+                    and (not expects_identity or observation.identity.owner_workgroup_id != workgroup_id)
+                )
             ):
                 raise ValidationError("An observation changed during identification preparation. Start a new run.")
             row = {

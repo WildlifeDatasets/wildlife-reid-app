@@ -23,6 +23,7 @@ TASK_STAGES = {"prepare": "Preparing inputs", "compute": "Computing image featur
 
 
 def task_ids(run):
+    """Return the Celery task identifier for each stage of the embedding run."""
     return {"prepare": run.prepare_task_id, "compute": run.compute_task_id, "store": run.store_task_id}
 
 
@@ -35,7 +36,9 @@ def failure_details(stage, task_id, *, error=None, state="FAILURE"):
     elif error_type in {"OutOfMemoryError", "MemoryError"} or "cuda out of memory" in detail:
         reason = "The worker ran out of memory."
     elif error_type in {"WorkerLostError", "Terminated"}:
-        reason = "The worker process exited before completing the task. Check worker logs for a restart or memory limit."
+        reason = (
+            "The worker process exited before completing the task. Check worker logs for a restart or memory limit."
+        )
     elif error_type in {"TimeLimitExceeded", "SoftTimeLimitExceeded", "TimeoutError"}:
         reason = "The task exceeded a time limit."
     elif isinstance(error, FileNotFoundError) or error_type in {"LocalEntryNotFoundError", "EntryNotFoundError"}:
@@ -67,6 +70,7 @@ def failure_details(stage, task_id, *, error=None, state="FAILURE"):
 
 
 def record_failure(run_id, stage, task_id, *, error=None, state="FAILURE"):
+    """Record a worker failure with a sanitized diagnostic."""
     diagnostic = failure_details(stage, task_id, error=error, state=state)
     fail_run(run_id, f"{diagnostic['stage_label']} failed. {diagnostic['reason']}", diagnostic=diagnostic)
 
@@ -235,25 +239,31 @@ def refresh_run(run):
             progress = task.info if state == "PROGRESS" else None
             evidence = {"at": now.isoformat(), "state": state}
             if isinstance(progress, dict):
-                evidence.update({
-                    key: progress.get(key)
-                    for key in ("label", "completed", "total", "features_completed", "features_total")
-                })
+                evidence.update(
+                    {
+                        key: progress.get(key)
+                        for key in ("label", "completed", "total", "features_completed", "features_total")
+                    }
+                )
                 execution_progress = evidence
             if (
-                run.status != "running" or not seen
+                run.status != "running"
+                or not seen
                 or now - timezone.datetime.fromisoformat(seen["at"]) >= timedelta(minutes=1)
             ):
                 TaskRun.objects.filter(pk=run.pk).exclude(status__in=TERMINAL).update(
-                    status="running", message="Computing image features.",
-                    result={**run.result, "last_execution": evidence}, updated_at=now,
+                    status="running",
+                    message="Computing image features.",
+                    result={**run.result, "last_execution": evidence},
+                    updated_at=now,
                 )
         elif timezone.now() - run.updated_at > timedelta(hours=2):
             TaskRun.objects.filter(pk=run.pk).exclude(status__in=TERMINAL).update(
-                status="attention", message=(
-                    f"{TASK_STAGES['compute' if run.compute_task_id else 'prepare']}: Celery has no confirmed execution "
-                    "result. Check the task IDs and manifest before restarting."
-                )
+                status="attention",
+                message=(
+                    f"{TASK_STAGES['compute' if run.compute_task_id else 'prepare']}: "
+                    "Celery has no confirmed execution result. Check the task IDs and manifest before restarting."
+                ),
             )
     except Exception:
         # A temporary result-backend outage must not overwrite durable state.
@@ -289,7 +299,9 @@ def run_diagnostics(run):
                 except Exception:
                     states[stage] = "Unavailable"
     return {
-        "task_ids": ids, "task_states": states, "failure": failure,
+        "task_ids": ids,
+        "task_states": states,
+        "failure": failure,
         "last_execution": getattr(run, "execution_progress", None) or run.result.get("last_execution"),
     }
 
@@ -311,7 +323,8 @@ def observation_progress(run, counts):
     phase = None
     if run.status == "preparing":
         phase = {
-            "label": "Preparing inputs", "completed": run.items.exclude(input_fingerprint="", status="pending").count(),
+            "label": "Preparing inputs",
+            "completed": run.items.exclude(input_fingerprint="", status="pending").count(),
             "total": total,
         }
     elif run.status == "finalizing" or (run.result.get("failure") or {}).get("stage") == "store":

@@ -9,8 +9,8 @@ from unittest.mock import Mock, patch
 import pandas as pd
 from caidapp import forms, models, tasks, views, views_mediafile
 from django.conf import settings
-from django.contrib.messages import get_messages
 from django.contrib.auth import get_user_model
+from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
@@ -682,6 +682,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
         self.assertEqual(int(df.iloc[0]["mediafile_count"]), 1)
 
     def test_identity_export_optional_parent_details(self):
+        """Include parent identity details only when requested in an export."""
         workgroup = self.caiduser.workgroup
         mother = IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka", code="B505")
         father = IndividualIdentityFactory(owner_workgroup=workgroup, name="Viktor", code="B506")
@@ -698,6 +699,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
                 self.assertEqual((row["father_code"], row["father_name"]), ("B506", "Viktor"))
 
     def test_identity_csv_import_resolves_parent_code_and_later_name(self):
+        """Resolve CSV parent links by code or by a name imported later."""
         workgroup = self.caiduser.workgroup
         mother = IndividualIdentityFactory(owner_workgroup=workgroup, code="0123")
         child = IndividualIdentityFactory(owner_workgroup=workgroup)
@@ -716,6 +718,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
         self.assertEqual(child.father.name, "Viktor")
 
     def test_identity_xlsx_import_resolves_parent_id_and_rejects_ambiguous_name(self):
+        """Accept unambiguous XLSX parent IDs and reject ambiguous names."""
         workgroup = self.caiduser.workgroup
         mother = IndividualIdentityFactory(owner_workgroup=workgroup)
         child = IndividualIdentityFactory(owner_workgroup=workgroup)
@@ -740,6 +743,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
         self.assertEqual(other.mother_id, mother.pk)
 
     def test_identity_parent_form_scopes_choices_and_rejects_cycles(self):
+        """Limit parent choices by workgroup and reject ancestry cycles."""
         workgroup = self.caiduser.workgroup
         mother = IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka", code="B505")
         child = IndividualIdentityFactory(owner_workgroup=workgroup, mother=mother)
@@ -756,6 +760,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
         self.assertIn("cycle", form.errors["mother"][0])
 
     def test_identity_parent_select_saves_and_clears_on_update(self):
+        """Save or clear a parent identity through the edit form."""
         workgroup = self.caiduser.workgroup
         mother = IndividualIdentityFactory(owner_workgroup=workgroup, name="Terka", code="B505")
         child = IndividualIdentityFactory(owner_workgroup=workgroup)
@@ -773,6 +778,7 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
                 self.assertEqual(child.mother_id, expected)
 
     def test_identity_merge_reassigns_offspring_and_preserves_parent(self):
+        """Move offspring to the surviving identity while keeping its parent link."""
         workgroup = self.caiduser.workgroup
         grandmother = IndividualIdentityFactory(owner_workgroup=workgroup)
         source = IndividualIdentityFactory(owner_workgroup=workgroup, mother=grandmother)
@@ -1516,6 +1522,7 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         self.assertEqual(observation.identity, identity)
 
     def test_manual_identification_keeps_eligible_sibling_and_skip_moves_forward(self):
+        """Keep the current file while a sibling needs an identity and advance after a skip."""
         archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
         earlier = AnimalObservationFactory(mediafile__parent=archive)
         first = AnimalObservationFactory(mediafile__parent=archive)
@@ -4784,7 +4791,9 @@ class IdentificationUploadsViewTest(TestCase):
         sibling_url = reverse("caidapp:observation_identity_suggestions", args=[sibling.uuid])
         sibling_page = self.client.get(sibling_url)
         self.assertEqual(sibling_page.context["foridentification"], sibling_item)
-        self.assertEqual(self.client.post(confirmation, {"review": sibling_page.context["review_token"]}).status_code, 404)
+        self.assertEqual(
+            self.client.post(confirmation, {"review": sibling_page.context["review_token"]}).status_code, 404
+        )
         self.client.force_login(CaidUserFactory().user)
         self.assertEqual(self.client.get(sibling_url).status_code, 404)
         self.assertEqual(self.client.post(confirmation, {"review": token}).status_code, 404)
@@ -6156,7 +6165,9 @@ class IdentificationRerunTest(TestCase):
         second = AnimalObservationFactory(mediafile=mediafile)
         identity = IndividualIdentityFactory(owner_workgroup=self.workgroup)
         reference = MediaFileFactory(parent=archive, image_file="images/review-reference.jpg")
-        reference_observation = AnimalObservationFactory(mediafile=reference, identity=identity, identity_is_representative=True)
+        reference_observation = AnimalObservationFactory(
+            mediafile=reference, identity=identity, identity_is_representative=True
+        )
         output_dir = Path(settings.MEDIA_ROOT) / archive.outputdir
         output_dir.mkdir(parents=True, exist_ok=True)
         manifest = output_dir / "review-inputs.csv"

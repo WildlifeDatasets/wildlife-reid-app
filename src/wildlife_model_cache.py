@@ -22,7 +22,9 @@ def log_model_operation(operation: str, model):
     try:
         yield
     except Exception as exc:
-        logger.warning("%s failed after %.1f s (%s): %s", operation, time.monotonic() - started, type(exc).__name__, model)
+        logger.warning(
+            "%s failed after %.1f s (%s): %s", operation, time.monotonic() - started, type(exc).__name__, model
+        )
         raise
     else:
         logger.info("%s completed in %.1f s: %s", operation, time.monotonic() - started, model)

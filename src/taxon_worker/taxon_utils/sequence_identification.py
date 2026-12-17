@@ -773,6 +773,7 @@ def add_datetime(
     num_cores: int = 1,
 ) -> Tuple[list, list, list, list]:
     # get full paths
+    """Collect and reconcile EXIF and OCR capture times for the supplied media files."""
     if dataset_basedir:
         full_paths = [dataset_basedir / original_path for original_path in original_paths]
     else:

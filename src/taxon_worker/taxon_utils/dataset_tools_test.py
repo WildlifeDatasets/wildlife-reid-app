@@ -221,6 +221,7 @@ def test_data_preprocessing_with_user_directory_locality_mapping(tmp_path):
 
 
 def test_make_dataset_keeps_video_extension_when_converting_images(tmp_path, monkeypatch):
+    """Preserve video extensions when image conversion is enabled."""
     metadata = pd.DataFrame(
         [
             {"original_path": "photo.jpg", "media_type": "image"},
@@ -244,6 +245,7 @@ def test_make_dataset_keeps_video_extension_when_converting_images(tmp_path, mon
 
 
 def test_add_column_with_lynx_id_does_not_infer_identity_without_contains_identities():
+    """Keep identity unset when the dataset does not declare identities."""
     df = pd.DataFrame(
         {
             "original_path": ["Brdy/2026-10-01/IMG_0001.jpg", "Brdy/Charles/IMG_0002.jpg"],
@@ -258,6 +260,7 @@ def test_add_column_with_lynx_id_does_not_infer_identity_without_contains_identi
 
 
 def test_add_column_with_lynx_id_uses_parent_dir_with_contains_identities():
+    """Read declared identities from each media file's parent directory."""
     df = pd.DataFrame({"original_path": ["Brdy/Charles/IMG_0001.jpg"]})
 
     result = dataset_tools.add_column_with_lynx_id(df, contain_identities=True)
@@ -266,6 +269,7 @@ def test_add_column_with_lynx_id_uses_parent_dir_with_contains_identities():
 
 
 def test_path_structure_identity_mapping_sets_unique_name():
+    """Map the configured path segment to a unique identity name."""
     df = pd.DataFrame(
         {
             "original_path": ["Lynx/Charles/first.jpg"],
@@ -283,6 +287,7 @@ def test_path_structure_identity_mapping_sets_unique_name():
 
 
 def test_path_structure_identity_regex_sets_unique_name():
+    """Extract a unique identity name from the configured path regex."""
     df = pd.DataFrame(
         {
             "original_path": ["Lynx/Charles/first.jpg"],
@@ -303,6 +308,7 @@ def test_path_structure_identity_regex_sets_unique_name():
 
 
 def test_find_any_spreadsheet_and_save_as_csv_prefers_normalized_csv(tmp_path):
+    """Prefer the normalized metadata CSV when several spreadsheets are available."""
     tmp_dir = tmp_path / "input"
     tmp_dir.mkdir()
     pd.DataFrame([{"original path": "ignored.jpg"}]).to_excel(tmp_dir / "metadata.xlsx", index=False)
@@ -320,6 +326,7 @@ def test_find_any_spreadsheet_and_save_as_csv_prefers_normalized_csv(tmp_path):
 
 
 def test_make_zipfile_with_categories_skips_missing_media_files(tmp_path):
+    """Build the category archive from media files that still exist."""
     media_dir = tmp_path / "media"
     media_dir.mkdir()
     existing_file = media_dir / "existing.webp"

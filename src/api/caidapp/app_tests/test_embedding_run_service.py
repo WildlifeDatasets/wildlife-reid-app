@@ -33,13 +33,21 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         first = snapshot(self.first)
         model = self.workgroup.identification_model
         config = feature_configuration(model.get_runtime_checkpoint_path())
-        profile = EmbeddingProfile.objects.create(dimension=2, specification={
-            "dimension": 2, "model_source": model.get_runtime_model_source(), "feature_config": config,
-        })
+        profile = EmbeddingProfile.objects.create(
+            dimension=2,
+            specification={
+                "dimension": 2,
+                "model_source": model.get_runtime_model_source(),
+                "feature_config": config,
+            },
+        )
         ObservationEmbedding.objects.create(
-            observation=self.first, profile=profile, input_fingerprint=first["input_fingerprint"],
+            observation=self.first,
+            profile=profile,
+            input_fingerprint=first["input_fingerprint"],
             input_specification={**first["input_specification"], "source_version": first["source_version"]},
-            vector=[0.1, 0.9], local_features={},
+            vector=[0.1, 0.9],
+            local_features={},
             feature_image=Path(first["image_path"]).relative_to(settings.MEDIA_ROOT).as_posix(),
         )
         hit = create_embedding_run(self.workgroup.pk, [self.first.pk])
@@ -63,14 +71,23 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         self.assertIn("source_files", row["input_specification"])
         self.assertNotIn("source_sha256", row["input_specification"])
         output_path = worker_path.with_name("output.json")
-        output_path.write_text(json.dumps({
-            "profile": profile.specification,
-            "embeddings": [{
-                "observation_id": row["observation_id"], "input_fingerprint": row["input_fingerprint"],
-                "vector": [0.1, 0.9], "feature_image": row["image_path"],
-                "local_features": {"keypoints": [], "descriptors": [], "image_size": [8, 8]},
-            }],
-        }), encoding="utf-8")
+        output_path.write_text(
+            json.dumps(
+                {
+                    "profile": profile.specification,
+                    "embeddings": [
+                        {
+                            "observation_id": row["observation_id"],
+                            "input_fingerprint": row["input_fingerprint"],
+                            "vector": [0.1, 0.9],
+                            "feature_image": row["image_path"],
+                            "local_features": {"keypoints": [], "descriptors": [], "image_size": [8, 8]},
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
         mixed.refresh_from_db()
         store_embeddings({"output_path": str(output_path)}, mixed.manifest_path, mixed.pk)
         self.assertEqual(
@@ -80,9 +97,10 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
 
     def test_submission_does_not_hash_and_double_click_is_idempotent(self):
         """Keep HTTP submission cheap and duplicate requests stable."""
-        with patch("caidapp.embedding_runs.signature") as publish, patch(
-            "caidapp.observation_embeddings.snapshot"
-        ) as snap:
+        with (
+            patch("caidapp.embedding_runs.signature") as publish,
+            patch("caidapp.observation_embeddings.snapshot") as snap,
+        ):
             with self.captureOnCommitCallbacks(execute=True):
                 run = create_embedding_run(self.workgroup.pk, [self.first.pk], request_key="double-click")
                 duplicate = create_embedding_run(self.workgroup.pk, [self.first.pk], request_key="double-click")
@@ -142,6 +160,7 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         enqueue.assert_called_once()
 
     def test_failed_computation_persists_safe_diagnostic(self):
+        """Save a sanitized diagnostic when worker computation fails."""
         run = TaskRun.objects.create(workgroup=self.workgroup, compute_task_id="gpu-job", status="running")
         error = RuntimeError("CUDA out of memory. Private details: /private/weights.bin")
         with patch("caidapp.embedding_runs.AsyncResult", return_value=Mock(state="FAILURE", result=error)):
@@ -153,8 +172,12 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         self.assertNotIn("/private/", str(run.result))
 
     def test_failed_storage_is_terminal_and_reports_the_storage_task_id(self):
+        """Mark a storage failure as terminal and identify the failed task."""
         run = TaskRun.objects.create(
-            workgroup=self.workgroup, compute_task_id="gpu-job", store_task_id="store-job", status="running",
+            workgroup=self.workgroup,
+            compute_task_id="gpu-job",
+            store_task_id="store-job",
+            status="running",
         )
         backend = [Mock(state="SUCCESS"), Mock(state="FAILURE", result=FileNotFoundError("/private/output.json"))]
         with patch("caidapp.embedding_runs.AsyncResult", side_effect=backend):
@@ -165,6 +188,7 @@ class EmbeddingRunServiceTests(ObservationEmbeddingTests):
         self.assertNotIn("/private/", run.message)
 
     def test_missing_worker_state_retains_last_observed_compute_progress(self):
+        """Keep the latest observed progress when the result backend loses task state."""
         run = TaskRun.objects.create(workgroup=self.workgroup, compute_task_id="gpu-job", status="queued")
         progress = {"label": "Computing ALIKED features", "completed": 125, "total": 1000}
         with patch("caidapp.embedding_runs.AsyncResult", return_value=Mock(state="PROGRESS", info=progress)):

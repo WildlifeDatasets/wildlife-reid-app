@@ -10,6 +10,7 @@ from easyocr.config import detection_models, recognition_models
 from easyocr.utils import calculate_md5, download_and_unzip
 from torch.utils.data import DataLoader, Dataset
 from tqdm.auto import tqdm
+
 from wildlife_model_cache import WEIGHTS_DIR, cache_checkpoint
 
 
@@ -35,7 +36,6 @@ def get_english_ocr_reader():
 
 def is_correct_datetime_format(date):
     """Check if the date is in the correct format."""
-
     if isinstance(date, datetime):
         date = date.strftime("%Y-%m-%d %H:%M:%S")
     if date is None:

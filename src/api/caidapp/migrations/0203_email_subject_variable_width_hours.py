@@ -2,7 +2,6 @@
 
 from django.db import migrations, models
 
-
 OLD_TEMPLATE = "{datetime:MMM D YYYY HH:mm:ss}, {locality}"
 NEW_TEMPLATE = "{datetime:MMM D YYYY H:mm:ss}, {locality}"
 

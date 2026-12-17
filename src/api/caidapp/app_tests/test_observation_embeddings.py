@@ -5,10 +5,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
-from django.test import TestCase
-
 from caidapp.models import (
     AnimalObservation,
     EmbeddingProfile,
@@ -26,6 +22,9 @@ from caidapp.observation_embeddings import (
     store_embeddings,
 )
 from caidapp.services.shared_identification import export_match_inputs, prepare_feature_manifest, prepare_identification
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.test import TestCase
 
 from .factories import IndividualIdentityFactory, MediaFileFactory
 
@@ -103,13 +102,15 @@ class ObservationEmbeddingTests(TestCase):
             image = Path(row["feature_image"])
             image.parent.mkdir(parents=True, exist_ok=True)
             image.write_bytes(b"fixture")
-            payload.append({
-                "observation_id": row["observation_id"],
-                "input_fingerprint": row["input_fingerprint"],
-                "feature_image": str(image),
-                "vector": [0.1, 0.9],
-                "local_features": {"keypoints": [[1, 2]], "descriptors": [[0.3, 0.5]], "image_size": [8, 8]},
-            })
+            payload.append(
+                {
+                    "observation_id": row["observation_id"],
+                    "input_fingerprint": row["input_fingerprint"],
+                    "feature_image": str(image),
+                    "vector": [0.1, 0.9],
+                    "local_features": {"keypoints": [[1, 2]], "descriptors": [[0.3, 0.5]], "image_size": [8, 8]},
+                }
+            )
         path.write_text(json.dumps(manifest), encoding="utf-8")
         spec = {"model_source": "test-model", "dimension": 2, "feature_config": manifest["feature_config"]}
         output.write_text(json.dumps({"profile": spec}) + "\n" + json.dumps(payload[0]) + "\n", encoding="utf-8")
@@ -134,9 +135,7 @@ class ObservationEmbeddingTests(TestCase):
         self.second.taxon = self.workgroup.default_taxon_for_identification
         self.second.save()
         submitted.write_text(f"observation_id\n{self.first.pk}\n", encoding="utf-8")
-        match = Path(prepare_identification(
-            self.workgroup.pk, submitted, model, "identify"
-        ))
+        match = Path(prepare_identification(self.workgroup.pk, submitted, model, "identify"))
         export_match_inputs(match, result["profile_uuid"])
         reference = json.loads(match.with_name("references.jsonl").read_text(encoding="utf-8"))
         query = json.loads(match.with_name("queries.jsonl").read_text(encoding="utf-8"))
@@ -147,13 +146,18 @@ class ObservationEmbeddingTests(TestCase):
         self.second.save(update_fields=["identity_is_representative"])
         self.assertRaises(ValidationError, prepare_identification, self.workgroup.pk, submitted, model, "identify")
         expanded = prepare_identification(
-            self.workgroup.pk, submitted, model, "identify", include_non_representative=True,
+            self.workgroup.pk,
+            submitted,
+            model,
+            "identify",
+            include_non_representative=True,
         )
         export_match_inputs(expanded, result["profile_uuid"])
         prepare_feature_manifest(manifest)
-        self.assertCountEqual(manifest["cached"][fingerprint(spec)], [
-            f"{row['observation_id']}:{row['input_fingerprint']}" for row in rows
-        ])
+        self.assertCountEqual(
+            manifest["cached"][fingerprint(spec)],
+            [f"{row['observation_id']}:{row['input_fingerprint']}" for row in rows],
+        )
 
     def test_multiple_observations_and_idempotent_callback(self):
         """Keep observations distinct and tolerate repeated Celery delivery."""
@@ -193,7 +197,7 @@ class ObservationEmbeddingTests(TestCase):
         self.assertFalse(ObservationEmbedding.objects.exists())
 
     def test_changed_input_removes_features_and_suggestions_but_label_changes_do_not(self):
-        """BBox and source changes invalidate inputs, while labels do not."""
+        """Invalidate feature inputs when bounding boxes or media sources change."""
         store_embeddings(*self.result([self.first]))
         original = snapshot(self.first)["input_fingerprint"]
         self.first.identity_is_representative = True

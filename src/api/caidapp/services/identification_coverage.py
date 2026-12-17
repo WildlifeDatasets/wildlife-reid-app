@@ -2,7 +2,7 @@
 
 from django.db.models import Count, F, Q
 
-from ..models import AnimalObservation, MediafileIdentificationSuggestion, MediaFile, TaskRun
+from ..models import AnimalObservation, MediaFile, MediafileIdentificationSuggestion, TaskRun
 from ..observation_embeddings import backfill_observations, embedding_generation
 from .identity_review import input_version, model_version
 
@@ -10,7 +10,8 @@ from .identity_review import input_version, model_version
 def workgroup_coverage(workgroup):
     """Count distinct observations and disregard stale comparison inputs."""
     observations = AnimalObservation.objects.filter(
-        mediafile__parent__owner__workgroup=workgroup, is_no_detection_placeholder=False,
+        mediafile__parent__owner__workgroup=workgroup,
+        is_no_detection_placeholder=False,
     )
     counts = observations.aggregate(
         observations=Count("pk"),
@@ -26,25 +27,34 @@ def workgroup_coverage(workgroup):
     comparisons = {}
     if model:
         for mode in ("compare_unknown", "review_known"):
-            comparisons[mode] = TaskRun.objects.filter(
-                workgroup=workgroup, kind=mode, status="succeeded",
-                model_snapshot__contains={**model, "generation": generation},
-            ).only("result", "uuid").order_by("-finished_at", "-pk").first()
-    comparison_rows = {
-        mode: run.result.get("rows", []) for mode, run in comparisons.items() if run is not None
-    }
+            comparisons[mode] = (
+                TaskRun.objects.filter(
+                    workgroup=workgroup,
+                    kind=mode,
+                    status="succeeded",
+                    model_snapshot__contains={**model, "generation": generation},
+                )
+                .only("result", "uuid")
+                .order_by("-finished_at", "-pk")
+                .first()
+            )
+    comparison_rows = {mode: run.result.get("rows", []) for mode, run in comparisons.items() if run is not None}
     pending = (
-        MediafileIdentificationSuggestion.objects.filter(
-            for_identification__observation__in=observations.filter(identity__isnull=True),
-            for_identification__model_version=model,
-            identity__owner_workgroup=workgroup,
-            reference_observation__in=observations,
-            reference_observation__identity_id=F("identity_id"),
+        (
+            MediafileIdentificationSuggestion.objects.filter(
+                for_identification__observation__in=observations.filter(identity__isnull=True),
+                for_identification__model_version=model,
+                identity__owner_workgroup=workgroup,
+                reference_observation__in=observations,
+                reference_observation__identity_id=F("identity_id"),
+            )
+            .order_by()
+            .values_list("for_identification__observation_id", "for_identification__input_version")
+            .distinct()
         )
-        .order_by()
-        .values_list("for_identification__observation_id", "for_identification__input_version")
-        .distinct()
-    ) if model else []
+        if model
+        else []
+    )
     pending_versions = dict(pending)
     ids = set(pending_versions)
     for rows in comparison_rows.values():
@@ -53,11 +63,25 @@ def workgroup_coverage(workgroup):
             ids.update(candidate["id"] for candidate in row["candidates"])
     versions = {
         observation.pk: input_version(observation, observation.mediafile)
-        for observation in observations.filter(pk__in=ids).select_related("mediafile").only(
-            "uuid", "identity", "identity_is_representative", "updated_at", "taxon", "orientation",
-            "bbox_x_center", "bbox_y_center", "bbox_width", "bbox_height", "is_no_detection_placeholder",
-            "mediafile__image_file", "mediafile__mediafile", "mediafile__media_type",
-        ).iterator(chunk_size=2000)
+        for observation in observations.filter(pk__in=ids)
+        .select_related("mediafile")
+        .only(
+            "uuid",
+            "identity",
+            "identity_is_representative",
+            "updated_at",
+            "taxon",
+            "orientation",
+            "bbox_x_center",
+            "bbox_y_center",
+            "bbox_width",
+            "bbox_height",
+            "is_no_detection_placeholder",
+            "mediafile__image_file",
+            "mediafile__mediafile",
+            "mediafile__media_type",
+        )
+        .iterator(chunk_size=2000)
     }
     pending_ids = {pk for pk, version in pending_versions.items() if versions.get(pk) == version}
     comparison_ids = {

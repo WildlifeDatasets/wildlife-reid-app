@@ -16,12 +16,14 @@ class DuplicateInterfaceTest(TestCase):
     proposal = fixtures.DuplicateReviewTest.proposal
 
     def group_proposal(self, rows, kind="pixel_exact"):
+        """Create a duplicate proposal scoped to the test workgroup."""
         proposal = self.proposal(rows, kind=kind)
         proposal.scan.workgroup = self.user.workgroup
         proposal.scan.save(update_fields=["workgroup"])
         return proposal
 
     def copies(self, different_boxes=False):
+        """Create two media files with observations that can share a bounding box."""
         first, second = self.media(), self.media()
         a = IndividualIdentityFactory(owner_workgroup=self.user.workgroup)
         b = IndividualIdentityFactory(owner_workgroup=self.user.workgroup)
@@ -33,6 +35,7 @@ class DuplicateInterfaceTest(TestCase):
         return first, second, obs_a, obs_b
 
     def test_ring_handles_complete_partial_empty_and_failed_groups(self):
+        """Show distinct progress states for complete, partial, empty and failed groups."""
         for total, ready, failed, label, pending in [
             (8969, 8969, 0, "100%", 0),
             (10, 8, 1, "80%", 1),
@@ -49,6 +52,7 @@ class DuplicateInterfaceTest(TestCase):
                 self.assertNotIn("nan", str(summary).lower())
 
     def test_compact_summary_keeps_counts_and_removes_category_switches(self):
+        """Keep aggregate counts visible in the compact duplicate summary."""
         ready, failed = self.media(), self.media()
         self.media()
         # Source-file factory hooks invalidate hashes; set the completed worker states afterwards.
@@ -72,6 +76,7 @@ class DuplicateInterfaceTest(TestCase):
         self.assertNotContains(response, ">Media file duplicates</a>")
 
     def test_identity_offer_is_in_list_and_review_without_merging(self):
+        """Show the suggested identity merge in both views before the user acts."""
         a, b, obs_a, obs_b = self.copies()
         proposal = self.group_proposal([a, b])
         before = models.IndividualIdentity.objects.count()
@@ -89,22 +94,26 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(models.IndividualIdentity.objects.count(), before)
 
     def test_different_animals_in_copies_do_not_offer_a_merge(self):
+        """Suppress merge suggestions when observations in duplicate files show different animals."""
         a, b, _, _ = self.copies(different_boxes=True)
         self.assertEqual(duplicate_services.identity_merge_candidates(self.group_proposal([a, b])), [])
 
     def test_same_identity_needs_no_merge(self):
+        """Skip merge suggestions for observations already assigned to the same identity."""
         a, b, first, second = self.copies()
         second.identity = first.identity
         second.save(update_fields=["identity"])
         self.assertEqual(duplicate_services.identity_merge_candidates(self.group_proposal([a, b])), [])
 
     def test_missing_boxes_do_not_infer_an_identity_match(self):
+        """Leave observations unmatched when their bounding boxes are missing."""
         a, b, first, _ = self.copies()
         first.bbox_width = None
         first.save(update_fields=["bbox_width"])
         self.assertEqual(duplicate_services.identity_merge_candidates(self.group_proposal([a, b])), [])
 
     def test_foreign_and_excluded_identities_are_not_offered(self):
+        """Exclude pairs involving foreign or manually excluded identities."""
         a, b, first, second = self.copies()
         proposal = self.group_proposal([a, b])
         pair = sorted([first.identity_id, second.identity_id])
@@ -118,6 +127,7 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(duplicate_services.identity_merge_candidates(proposal), [])
 
     def test_video_reference_and_legacy_private_scans_do_not_offer_merges(self):
+        """Suppress merge suggestions for video references and legacy private scans."""
         a, b, _, _ = self.copies()
         self.assertEqual(
             duplicate_services.identity_merge_candidates(self.group_proposal([a, b], kind="reference_exact")), []
@@ -125,11 +135,16 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(duplicate_services.identity_merge_candidates(self.proposal([a, b])), [])
 
     def test_review_offers_only_identities_from_the_selected_pair(self):
+        """Restrict the duplicate review to identities on the selected pair."""
         a, b, first, second = self.copies()
         third = self.media()
         other = AnimalObservationFactory(
-            mediafile=third, identity=IndividualIdentityFactory(owner_workgroup=self.user.workgroup),
-            bbox_x_center=0.3, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2,
+            mediafile=third,
+            identity=IndividualIdentityFactory(owner_workgroup=self.user.workgroup),
+            bbox_x_center=0.3,
+            bbox_y_center=0.5,
+            bbox_width=0.2,
+            bbox_height=0.2,
         )
         proposal = self.group_proposal([a, b, third])
         response = self.client.get(
@@ -142,6 +157,7 @@ class DuplicateInterfaceTest(TestCase):
         self.assertNotIn(other.identity_id, {pairs[0]["source"].pk, pairs[0]["target"].pk})
 
     def test_obsolete_identity_view_is_removed(self):
+        """Verify that the retired identity review route is absent."""
         with self.assertRaises(NoReverseMatch):
             reverse("caidapp:duplicate_identity_suggestions")
         url = reverse("caidapp:duplicates").replace("duplicates/", "duplicate-identities/")

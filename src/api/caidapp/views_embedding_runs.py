@@ -114,7 +114,9 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             if include_items and entry.get("record_id"):
                 if key == "features":
                     child = models.TaskRun.objects.filter(
-                        pk=entry["record_id"], workgroup_id=run.workgroup_id, kind="embedding",
+                        pk=entry["record_id"],
+                        workgroup_id=run.workgroup_id,
+                        kind="embedding",
                     ).first()
                     if child:
                         detail_url = reverse("caidapp:task_detail", args=[child.uuid])
@@ -133,18 +135,29 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
                 else:
                     if status == "running":
                         analysis_progress = identification_refresh.analysis_progress(
-                            key, entry["record_id"], run.workgroup_id,
+                            key,
+                            entry["record_id"],
+                            run.workgroup_id,
                         )
                     if staff_links or key not in {"outliers", "merges"}:
                         detail_url = _refresh_step_url(key, entry["record_id"], run.workgroup_id)
-            steps.append({
-                "key": key, "label": label, "status_label": STATUS_LABELS.get(status, status.capitalize()),
-                "message": message, "detail_url": detail_url, "observation_progress": progress,
-                "analysis_progress": analysis_progress,
-            })
+            steps.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "status_label": STATUS_LABELS.get(status, status.capitalize()),
+                    "message": message,
+                    "detail_url": detail_url,
+                    "observation_progress": progress,
+                    "analysis_progress": analysis_progress,
+                }
+            )
         payload.update(
-            operation_label="Refresh identification suggestions", scope_label="Workgroup",
-            steps=steps, result_summary="", result={},
+            operation_label="Refresh identification suggestions",
+            scope_label="Workgroup",
+            steps=steps,
+            result_summary="",
+            result={},
         )
         return payload
     if run.kind in observation_comparisons.COMPARISON_LABELS:
@@ -209,8 +222,10 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
     payload["scope_label"] = f"{sum(payload['counts'].values())} observations"
     if item_page is not None:
         payload["pagination"] = {
-            "page": item_page.number, "pages": item_page.paginator.num_pages,
-            "first": item_page.start_index(), "last": item_page.end_index(),
+            "page": item_page.number,
+            "pages": item_page.paginator.num_pages,
+            "first": item_page.start_index(),
+            "last": item_page.end_index(),
         }
     for item in payload.get("items", []):
         item["status_label"] = ITEM_LABELS.get(item.get("status"), item.get("status", ""))
@@ -253,7 +268,11 @@ def _embedding_page(run, request):
 
 def _refresh_step_url(step, record_id, workgroup_id):
     if step in {"unknown", "known"}:
-        uuid = models.TaskRun.objects.filter(pk=record_id, workgroup_id=workgroup_id).values_list("uuid", flat=True).first()
+        uuid = (
+            models.TaskRun.objects.filter(pk=record_id, workgroup_id=workgroup_id)
+            .values_list("uuid", flat=True)
+            .first()
+        )
         return reverse("caidapp:task_detail", args=[uuid]) if uuid else ""
     if step == "identify":
         return reverse("caidapp:not_identified_mediafiles")
@@ -350,16 +369,16 @@ def manage_workgroup_embeddings(request):
             return redirect("caidapp:dash_identities")
     elif action == "backfill":
         try:
-            run = embedding_runs.create_embedding_run(
-                caiduser.workgroup_id, requested_by=caiduser, trigger="backfill"
-            )
+            run = embedding_runs.create_embedding_run(caiduser.workgroup_id, requested_by=caiduser, trigger="backfill")
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))
         else:
             return redirect("caidapp:task_detail", run_uuid=run.uuid)
     elif action == "reset" and request.POST.get("confirm_reset") == "yes":
         count = reset_workgroup_embeddings(caiduser.workgroup_id)
-        messages.success(request, f"Reset embeddings and ALIKED features in this workgroup. Removed {count} feature sets.")
+        messages.success(
+            request, f"Reset embeddings and ALIKED features in this workgroup. Removed {count} feature sets."
+        )
     else:
         messages.error(request, "Confirm the reset before removing feature data.")
     return redirect("caidapp:task_list")
@@ -393,15 +412,17 @@ def task_list(request):
         }.get(kind)
         if active is not None and state in {"active", "history"}:
             queryset = queryset.filter(active if state == "active" else ~active)
-        projections.append(queryset.order_by().annotate(task_type=Value(kind)).values_list(
-            "pk", "created_at", "task_type"
-        ))
+        projections.append(
+            queryset.order_by().annotate(task_type=Value(kind)).values_list("pk", "created_at", "task_type")
+        )
 
     index = projections[0].union(*projections[1:], all=True) if len(projections) > 1 else projections[0]
     page = Paginator(index.order_by("-created_at", "task_type", "-pk"), 25).get_page(request.GET.get("page"))
     page_rows = list(page)
-    records = {kind: queryset.in_bulk([pk for pk, _, source in page_rows if source == kind])
-               for kind, queryset in sources.items()}
+    records = {
+        kind: queryset.in_bulk([pk for pk, _, source in page_rows if source == kind])
+        for kind, queryset in sources.items()
+    }
     payloads = []
     for pk, _, kind in page_rows:
         run = records[kind].get(pk)
@@ -453,7 +474,10 @@ def task_detail(request, run_uuid):
     run = _refresh(get_object_or_404(_runs_for(request), uuid=run_uuid))
     item_page = _embedding_page(run, request) if run.kind == "embedding" else None
     payload = _payload(
-        run, include_items=True, staff_links=request.user.is_staff, item_page=item_page,
+        run,
+        include_items=True,
+        staff_links=request.user.is_staff,
+        item_page=item_page,
         manifest_access=admin.site.has_permission(request),
     )
     if run.kind == note_mention_review.KIND:
@@ -481,10 +505,14 @@ def task_detail(request, run_uuid):
             rows = sorted(rows, key=_comparison_margin, reverse=True)
         page = Paginator(rows, 25).get_page(request.GET.get("page"))
         saved = [item for row in page for item in [row["query"], *row["candidates"]]]
-        live = models.AnimalObservation.objects.filter(
-            mediafile__parent__owner__workgroup_id=run.workgroup_id,
-            is_no_detection_placeholder=False,
-        ).select_related("mediafile", "identity").in_bulk({item["id"] for item in saved})
+        live = (
+            models.AnimalObservation.objects.filter(
+                mediafile__parent__owner__workgroup_id=run.workgroup_id,
+                is_no_detection_placeholder=False,
+            )
+            .select_related("mediafile", "identity")
+            .in_bulk({item["id"] for item in saved})
+        )
         assigned = run.result.get("assigned", {})
         for item in saved:
             observation = live.get(item["id"])
@@ -499,15 +527,25 @@ def task_detail(request, run_uuid):
             for candidate in row["candidates"]:
                 candidate_id = assigned.get(str(candidate["id"]), {}).get("assigned_identity_id")
                 candidate["grouped"] = query_id is not None and query_id == candidate_id
-        return render(request, "caidapp/observation_comparison.html", {
-            "run": payload, "page_obj": page,
-            "can_group": run.kind == "compare_unknown" and user_can_manage_identification(request.user),
-        })
+        return render(
+            request,
+            "caidapp/observation_comparison.html",
+            {
+                "run": payload,
+                "page_obj": page,
+                "can_group": run.kind == "compare_unknown" and user_can_manage_identification(request.user),
+            },
+        )
     return render(
         request,
         "caidapp/task_detail.html",
-        {"run": payload, "status_url": payload["status_url"], "result_url": payload["result_url"],
-         "item_page": item_page, "retry_key": uuid.uuid4()},
+        {
+            "run": payload,
+            "status_url": payload["status_url"],
+            "result_url": payload["result_url"],
+            "item_page": item_page,
+            "retry_key": uuid.uuid4(),
+        },
     )
 
 
@@ -517,10 +555,15 @@ def task_status(request, run_uuid):
     """Expose state and item outcomes only through authorized public run UUIDs."""
     run = _refresh(get_object_or_404(_runs_for(request), uuid=run_uuid))
     item_page = _embedding_page(run, request) if run.kind == "embedding" and request.GET.get("summary") != "1" else None
-    return JsonResponse(_payload(
-        run, include_items=True, staff_links=request.user.is_staff, item_page=item_page,
-        manifest_access=admin.site.has_permission(request),
-    ))
+    return JsonResponse(
+        _payload(
+            run,
+            include_items=True,
+            staff_links=request.user.is_staff,
+            item_page=item_page,
+            manifest_access=admin.site.has_permission(request),
+        )
+    )
 
 
 @login_required
@@ -533,7 +576,9 @@ def task_manifest(request, run_uuid):
     try:
         response = FileResponse(
             embedding_runs.embedding_manifest_path(run).open("rb"),
-            as_attachment=True, filename="input.json", content_type="application/json",
+            as_attachment=True,
+            filename="input.json",
+            content_type="application/json",
         )
     except (ValueError, OSError) as exc:
         raise Http404("The input manifest is unavailable.") from exc
@@ -551,10 +596,15 @@ def retry_embedding_run(request, run_uuid):
         key = str(uuid.UUID(request.POST.get("request_key", "")))
         observations = _retry_observations(run).filter(mediafile__in=models.MediaFile.objects.for_user(user))
         retry = embedding_runs.create_embedding_run(
-            run.workgroup_id, observation_ids=observations.values_list("pk", flat=True), requested_by=user, request_key=key,
+            run.workgroup_id,
+            observation_ids=observations.values_list("pk", flat=True),
+            requested_by=user,
+            request_key=key,
         )
     except (ValueError, ValidationError):
-        messages.warning(request, "Could not retry this task. Check that its unfinished observations are still available.")
+        messages.warning(
+            request, "Could not retry this task. Check that its unfinished observations are still available."
+        )
         return redirect("caidapp:task_detail", run_uuid=run.uuid)
     return redirect("caidapp:task_detail", run_uuid=retry.uuid)
 
@@ -567,6 +617,7 @@ def _comparison_margin(row):
 @login_required
 @require_POST
 def start_observation_comparison(request):
+    """Start a comparison run for an authorized workgroup administrator."""
     from .views import user_can_manage_identification
 
     if not user_can_manage_identification(request.user):
@@ -574,7 +625,9 @@ def start_observation_comparison(request):
     user = request.user.caiduser
     try:
         run = observation_comparisons.start(
-            user.workgroup, user, request.POST.get("mode"),
+            user.workgroup,
+            user,
+            request.POST.get("mode"),
             include_non_representative=request.POST.get("gallery") == "all_identified",
         )
     except ValidationError as exc:
@@ -586,6 +639,7 @@ def start_observation_comparison(request):
 @login_required
 @require_POST
 def group_observation_pair(request, run_uuid):
+    """Assign the selected observation pair to a temporary identity."""
     from .views import user_can_manage_identification
 
     if not user_can_manage_identification(request.user):
@@ -593,7 +647,9 @@ def group_observation_pair(request, run_uuid):
     run = get_object_or_404(_runs_for(request), uuid=run_uuid, kind="compare_unknown", status="succeeded")
     try:
         identity = observation_comparisons.group_pair(
-            run, int(request.POST.get("query_id", "")), int(request.POST.get("candidate_id", "")),
+            run,
+            int(request.POST.get("query_id", "")),
+            int(request.POST.get("candidate_id", "")),
             request.user.caiduser,
         )
     except (ValidationError, ValueError) as exc:

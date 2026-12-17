@@ -138,16 +138,20 @@ class IdentificationOutlierSuggestionsAcceptViewTest(TestCase):
         self.assertEqual(result.suggestions, [])
 
     def test_accepts_explicit_box_and_rejects_changed_sibling(self):
+        """Accept the selected observation box while rejecting the result for a changed sibling."""
         media = MediaFile.objects.create(parent=self.archive, media_type="image", image_file="images/suspicious.jpg")
         first = AnimalObservationFactory(mediafile=media, identity=self.current_identity)
         second = AnimalObservationFactory(mediafile=media, identity=self.current_identity)
         media.refresh_from_db()
         result = IdentificationOutlierSuggestionResult.objects.create(
-            workgroup=self.workgroup, status="done",
+            workgroup=self.workgroup,
+            status="done",
             suggestions=[
                 {
-                    "observation_id": observation.pk, "suspicious_mediafile_id": media.pk,
-                    "current_identity_id": self.current_identity.pk, "input_version": input_version(observation, media),
+                    "observation_id": observation.pk,
+                    "suspicious_mediafile_id": media.pk,
+                    "current_identity_id": self.current_identity.pk,
+                    "input_version": input_version(observation, media),
                     "suggestions": [{"identity_id": self.suggested_identity.pk, "mediafile_id": media.pk}],
                 }
                 for observation in (first, second)

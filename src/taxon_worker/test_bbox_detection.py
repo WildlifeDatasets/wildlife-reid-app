@@ -13,6 +13,7 @@ from PIL import Image
 
 class DetectionContractTest(unittest.TestCase):
     def setUp(self):
+        """Prepare a temporary shared media directory for detector tests."""
         self.detector = SimpleNamespace(
             SAM3_FALLBACK_CONF=0.5,
             detect_animals_with_megadetector=Mock(return_value=None),
@@ -32,6 +33,7 @@ class DetectionContractTest(unittest.TestCase):
         Image.new("RGB", (200, 100)).save(self.image_path)
 
     def test_empty_success_is_explicit(self):
+        """Distinguish a successful empty detection from a failed detector."""
         result = detect_file("example.jpg", self.options)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["detections"], [])
@@ -39,11 +41,13 @@ class DetectionContractTest(unittest.TestCase):
         self.assertTrue(self.detector.detect_animals_with_sam3.call_args.kwargs["strict"])
 
     def test_sam_failure_is_not_a_successful_empty_detection(self):
+        """Report SAM errors as failures even when no boxes are returned."""
         self.detector.detect_animals_with_sam3.side_effect = RuntimeError("GPU unavailable")
         with self.assertRaises(RuntimeError):
             detect_file("example.jpg", self.options)
 
     def test_person_detection_does_not_suppress_animal_fallback(self):
+        """Run the animal fallback when the primary detector finds only a person."""
         self.detector.detect_animals_with_megadetector.return_value = [
             {"class": "person", "confidence": 0.99, "bbox": [0, 0, 200, 100]}
         ]
@@ -55,6 +59,7 @@ class DetectionContractTest(unittest.TestCase):
         self.assertEqual(result["detections"][0]["bbox"], [0.1, 0.1, 0.4, 0.9])
 
     def test_forced_sam_does_not_run_megadetector(self):
+        """Skip MegaDetector when SAM is explicitly selected."""
         detect_file("example.jpg", {**self.options, "detector": "sam3"})
         self.detector.detect_animals_with_megadetector.assert_not_called()
 
@@ -75,14 +80,17 @@ class DetectionContractTest(unittest.TestCase):
         self.assertEqual(result["detections"][0]["bbox"], [0.3, 0.1, 0.7, 0.3])
 
     def test_megadetector_only_does_not_run_sam(self):
+        """Skip SAM when only MegaDetector was requested."""
         detect_file("example.jpg", {**self.options, "detector": "megadetector"})
         self.detector.detect_animals_with_sam3.assert_not_called()
 
     def test_path_outside_shared_media_is_rejected(self):
+        """Reject input paths outside the shared media directory."""
         with self.assertRaises(ValueError):
             detect_file("../../private.jpg", self.options)
 
     def test_unreadable_image_is_an_error(self):
+        """Report an error when the image file cannot be decoded."""
         self.image_path.write_bytes(b"invalid image")
         with self.assertRaisesRegex(ValueError, "Cannot read the image"):
             detect_file("example.jpg", self.options)

@@ -4,7 +4,6 @@ import logging
 from pathlib import Path
 
 from celery.result import AsyncResult
-
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count
@@ -28,9 +27,12 @@ logger = logging.getLogger(__name__)
 
 
 def active_refresh(workgroup_id):
-    return models.TaskRun.objects.filter(workgroup_id=workgroup_id, kind=KIND).exclude(
-        status__in=embedding_runs.TERMINAL
-    ).first()
+    """Find the active identification refresh for a workgroup."""
+    return (
+        models.TaskRun.objects.filter(workgroup_id=workgroup_id, kind=KIND)
+        .exclude(status__in=embedding_runs.TERMINAL)
+        .first()
+    )
 
 
 def create_refresh(workgroup, *, requested_by=None):
@@ -39,7 +41,10 @@ def create_refresh(workgroup, *, requested_by=None):
     if not model:
         raise ValidationError("Select an identification model first.")
     return models.TaskRun.objects.create(
-        workgroup=workgroup, requested_by=requested_by, kind=KIND, status="queued",
+        workgroup=workgroup,
+        requested_by=requested_by,
+        kind=KIND,
+        status="queued",
         trigger="manual" if requested_by else "automatic",
         message="Waiting to calculate missing image features.",
         model_snapshot={**model, "generation": embedding_generation(workgroup.pk)},
@@ -68,9 +73,15 @@ def request_refresh(workgroup_id, user):
 def stop_refresh(workgroup_id, run_uuid):
     """Stop the selected refresh and discard unfinished feature work."""
     models.WorkGroup.objects.select_for_update().get(pk=workgroup_id)
-    run = models.TaskRun.objects.filter(
-        workgroup_id=workgroup_id, kind=KIND, uuid=run_uuid,
-    ).exclude(status__in=embedding_runs.TERMINAL).first()
+    run = (
+        models.TaskRun.objects.filter(
+            workgroup_id=workgroup_id,
+            kind=KIND,
+            uuid=run_uuid,
+        )
+        .exclude(status__in=embedding_runs.TERMINAL)
+        .first()
+    )
     if run is None:
         return
 
@@ -78,9 +89,15 @@ def stop_refresh(workgroup_id, run_uuid):
     for key, step in run.result["steps"].items():
         if step["status"] == "running":
             if key == "features":
-                child = models.TaskRun.objects.select_for_update().filter(
-                    pk=step["record_id"], workgroup_id=workgroup_id, kind="embedding",
-                ).first()
+                child = (
+                    models.TaskRun.objects.select_for_update()
+                    .filter(
+                        pk=step["record_id"],
+                        workgroup_id=workgroup_id,
+                        kind="embedding",
+                    )
+                    .first()
+                )
                 if child is not None:
                     if child.status in embedding_runs.TERMINAL:
                         step.update(status=child.status, message=child.message)
@@ -104,24 +121,46 @@ def stop_refresh(workgroup_id, run_uuid):
 def analysis_progress(step, record_id, workgroup_id):
     """Find the running step's own worker and expose its latest phase and completed work."""
     if step in {"unknown", "known"}:
-        comparison = models.TaskRun.objects.filter(
-            pk=record_id, workgroup_id=workgroup_id, kind="compare_unknown" if step == "unknown" else "review_known",
-        ).values("compute_task_id", "status").first()
+        comparison = (
+            models.TaskRun.objects.filter(
+                pk=record_id,
+                workgroup_id=workgroup_id,
+                kind="compare_unknown" if step == "unknown" else "review_known",
+            )
+            .values("compute_task_id", "status")
+            .first()
+        )
         task_id = comparison["compute_task_id"] if comparison else None
         if comparison and comparison["status"] == "succeeded":
             return {"label": "Saving comparison results"}
     elif step == "identify":
-        task_id = models.IdentificationRunStatistic.objects.filter(
-            pk=record_id, workgroup_id=workgroup_id, operation="identify",
-        ).values_list("task_id", flat=True).first()
+        task_id = (
+            models.IdentificationRunStatistic.objects.filter(
+                pk=record_id,
+                workgroup_id=workgroup_id,
+                operation="identify",
+            )
+            .values_list("task_id", flat=True)
+            .first()
+        )
     elif step == "outliers":
-        task_id = models.IdentificationOutlierSuggestionResult.objects.filter(
-            pk=record_id, workgroup_id=workgroup_id,
-        ).values_list("task_id", flat=True).first()
+        task_id = (
+            models.IdentificationOutlierSuggestionResult.objects.filter(
+                pk=record_id,
+                workgroup_id=workgroup_id,
+            )
+            .values_list("task_id", flat=True)
+            .first()
+        )
     elif step == "merges":
-        child = models.IdentificationSimilarPairResult.objects.filter(
-            pk=record_id, workgroup_id=workgroup_id,
-        ).values("task_id", "status", "pixel_status").first()
+        child = (
+            models.IdentificationSimilarPairResult.objects.filter(
+                pk=record_id,
+                workgroup_id=workgroup_id,
+            )
+            .values("task_id", "status", "pixel_status")
+            .first()
+        )
         if child and child["status"] in {"done", "error"} and child["pixel_status"] == "processing":
             return {"label": "Checking for exact pixel matches"}
         task_id = child["task_id"] if child else None
@@ -154,9 +193,15 @@ def analysis_progress(step, record_id, workgroup_id):
 
 def dashboard_progress(workgroup_id):
     """Read the current refresh without serializing its observation list."""
-    run = active_refresh(workgroup_id) or models.TaskRun.objects.filter(
-        workgroup_id=workgroup_id, kind=KIND,
-    ).order_by("-created_at", "-pk").first()
+    run = (
+        active_refresh(workgroup_id)
+        or models.TaskRun.objects.filter(
+            workgroup_id=workgroup_id,
+            kind=KIND,
+        )
+        .order_by("-created_at", "-pk")
+        .first()
+    )
     if run is None:
         return None
     steps = run.result["steps"]
@@ -222,7 +267,11 @@ def _launch(step, group):
         if not reference_ids or (len(reference_ids) == 1 and not known.exclude(pk=reference_ids[0]).exists()):
             return "No other identified reference observation is available."
         return observation_comparisons.start(
-            group, None, "review_known", include_non_representative=True, defer_submission=True,
+            group,
+            None,
+            "review_known",
+            include_non_representative=True,
+            defer_submission=True,
         )
     if step == "identify":
         if not reference_observations(group, include_non_representative=True).exists():
@@ -232,16 +281,25 @@ def _launch(step, group):
         archives = models.UploadedArchive.objects.filter(pk__in=archive_ids)
         if not archives.exists():
             return "No unidentified observations with bounding boxes are available."
-        return views.run_identification_bulk(
-            group, uploaded_archives=archives, selection={
-                "include_non_representative": True, "observation_ids": unknown.values_list("pk", flat=True),
-            },
-            defer_submission=True,
-        ) or "No eligible unidentified observations for the selected taxon."
+        return (
+            views.run_identification_bulk(
+                group,
+                uploaded_archives=archives,
+                selection={
+                    "include_non_representative": True,
+                    "observation_ids": unknown.values_list("pk", flat=True),
+                },
+                defer_submission=True,
+            )
+            or "No eligible unidentified observations for the selected taxon."
+        )
 
     known = models.AnimalObservation.objects.filter(
-        mediafile__parent__owner__workgroup=group, mediafile__parent__import_finished=True,
-        mediafile__media_type="image", identity__owner_workgroup=group, is_no_detection_placeholder=False,
+        mediafile__parent__owner__workgroup=group,
+        mediafile__parent__import_finished=True,
+        mediafile__media_type="image",
+        identity__owner_workgroup=group,
+        is_no_detection_placeholder=False,
     )
     if step == "outliers":
         enough_members = known.values("identity_id").annotate(members=Count("pk")).filter(members__gte=3)
@@ -268,7 +326,9 @@ def _child_status(step, child_id):
         if child.finished_at is None:
             return None
         return "succeeded" if child.status == "finished" else "failed"
-    model = models.IdentificationOutlierSuggestionResult if step == "outliers" else models.IdentificationSimilarPairResult
+    model = (
+        models.IdentificationOutlierSuggestionResult if step == "outliers" else models.IdentificationSimilarPairResult
+    )
     child = model.objects.filter(pk=child_id).first()
     if child is None:
         return "failed"
@@ -287,15 +347,16 @@ def advance(run_id):
     group = models.WorkGroup.objects.select_for_update(skip_locked=True).filter(pk=group_id).first()
     if group is None:
         return
-    run = models.TaskRun.objects.select_for_update().filter(pk=run_id).exclude(
-        status__in=embedding_runs.TERMINAL
-    ).first()
+    run = (
+        models.TaskRun.objects.select_for_update().filter(pk=run_id).exclude(status__in=embedding_runs.TERMINAL).first()
+    )
     if run is None:
         return
     steps = run.result["steps"]
     now = timezone.now()
     changed = run.model_snapshot != {
-        **model_version(group.identification_model), "generation": embedding_generation(group.pk),
+        **model_version(group.identification_model),
+        "generation": embedding_generation(group.pk),
     }
     for step, progress in steps.items():
         if progress["status"] != "running":
@@ -305,18 +366,22 @@ def advance(run_id):
             return
         progress["status"] = status
         if step == "features" and status in {"failed", "partial"}:
-            progress["message"] = models.TaskRun.objects.filter(
-                pk=progress["record_id"], workgroup=group, kind="embedding"
-            ).values_list("message", flat=True).first() or "Image features could not be prepared."
+            progress["message"] = (
+                models.TaskRun.objects.filter(pk=progress["record_id"], workgroup=group, kind="embedding")
+                .values_list("message", flat=True)
+                .first()
+                or "Image features could not be prepared."
+            )
 
     for step in STEPS:
         progress = steps.setdefault(step, {"status": "queued"})
         if progress["status"] != "queued":
             continue
         if changed or steps["features"]["status"] == "failed":
-            progress.update(status="skipped", message=(
-                "The model or feature generation changed." if changed else "Preparing image features failed."
-            ))
+            progress.update(
+                status="skipped",
+                message=("The model or feature generation changed." if changed else "Preparing image features failed."),
+            )
             continue
         try:
             with transaction.atomic():

@@ -81,6 +81,7 @@ class ObservationEncoderTests(unittest.TestCase):
         inference.encode_images.assert_not_called()
 
     def test_streams_feature_batches_in_observation_order(self):
+        """Stream feature batches in the same order as their target observations."""
         self.manifest["feature_config"] = {"weights_sha256": "", "segmentation": "sam3"}
         self.manifest["output_format"] = "jsonl"
         for row in self.manifest["observations"]:

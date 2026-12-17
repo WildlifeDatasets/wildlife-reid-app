@@ -11,7 +11,8 @@ class Migration(migrations.Migration):
             model_name="observationembedding", name="feature_image", field=models.CharField(blank=True, max_length=500)
         ),
         migrations.AddField(
-            model_name="mediafileidentificationsuggestion", name="feature_images",
+            model_name="mediafileidentificationsuggestion",
+            name="feature_images",
             field=models.JSONField(blank=True, default=list),
         ),
     ]
