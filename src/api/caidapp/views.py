@@ -115,6 +115,7 @@ from .services.identity_review import input_version, model_version
 from .services.individual_summary import summarize_individuals
 from .services.media_bboxes import mediafile_bbox_unions
 from .services.note_mentions import append_to_selection
+from .services.taxon_catalog import TAXON_SORTS, prepare_taxon_previews, taxon_catalog
 from .services.workgroup_migration import migrate_user_to_workgroup
 from .tasks import (
     _prepare_dataframe_for_identification,
@@ -473,34 +474,28 @@ def show_log(request):
     return render(request, "caidapp/show_log.html", {"log": log})
 
 
+@login_required
 def show_taxons(request):
-    """List of taxons."""
-    all_taxons = Taxon.objects.all().order_by("name")
-    # logger.debug(f"Found {len(all_taxons)} taxa in total.")
-    taxons = []
-    taxons_mediafiles = []
-    if request.user.caiduser.workgroup:
-        filter_params = dict(parent__owner__workgroup=request.user.caiduser.workgroup)
-    else:
-        filter_params = dict(parent__owner=request.user.caiduser)
-
-    for taxon in all_taxons:
-        mediafiles_of_taxon = MediaFile.objects.filter(observations__taxon=taxon, **filter_params).order_by(
-            "-captured_at"
-        )
-        # logger.debug(f"Taxon '{taxon.name}' has {len(mediafiles_of_taxon)} media files.")
-        if len(mediafiles_of_taxon) > 0:
-            # taxon.image = mediafiles_of_taxon.first().image
-            taxons.append(taxon)
-            taxons_mediafiles.append(mediafiles_of_taxon)
-            # logger.debug(f"{mediafiles_of_taxon=}")
+    """Browse the taxa recorded in the active collection."""
+    profile = request.user.caiduser
+    sort = request.GET.get("sort", "name_asc")
+    if sort not in TAXON_SORTS:
+        sort = "name_asc"
+    view_mode = "list" if request.GET.get("view") == "list" else "cards"
+    page_obj = Paginator(taxon_catalog(profile, sort), 24).get_page(request.GET.get("page"))
+    if view_mode == "cards":
+        prepare_taxon_previews(page_obj, profile)
 
     return render(
         request,
         "caidapp/show_taxons.html",
         {
-            "taxons": taxons,
-            "taxons_with_mediafiles": zip(taxons, taxons_mediafiles),
+            "page_obj": page_obj,
+            "view_mode": view_mode,
+            "sort": sort,
+            "sort_label": TAXON_SORTS[sort][0],
+            "sort_options": [(key, label) for key, (label, _) in TAXON_SORTS.items()],
+            "can_edit_taxa": profile.can_edit("taxon"),
         },
     )
 

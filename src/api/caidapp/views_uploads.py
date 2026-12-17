@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from . import models, views
 from .models import UploadedArchive
+from .services.media_previews import static_card_preview_filter
 
 logger = logging.getLogger(__name__)
 
@@ -67,15 +68,9 @@ def paginate_camera_checks(queryset, request):
     if not archives:
         return page_context
 
-    # Match the existing card image choices, skipping full-size originals and animated videos.
-    has_preview = (
-        Q(static_thumbnail__gt="")
-        | Q(media_type="image") & (Q(thumbnail__gt="") | Q(preview__gt=""))
-        | Q(media_type="video", image_file__gt="")
-    )
     mediafiles = (
         models.MediaFile.objects.filter(
-            has_preview, parent_id__in=[archive.pk for archive in archives], media_file_corrupted=False
+            static_card_preview_filter(), parent_id__in=[archive.pk for archive in archives]
         )
         .annotate(
             preview_rank=Window(
