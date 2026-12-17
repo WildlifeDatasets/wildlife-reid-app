@@ -111,6 +111,49 @@ class CameraTrapCheckQueryTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertLessEqual(len(large), len(small), f"2 cards: {len(small)}, 12 cards: {len(large)}")
 
+    def test_check_preview_uses_first_usable_media_file(self):
+        """Use a static preview, with a deterministic order and a legacy fallback."""
+        archive = UploadedArchiveFactory(owner=self.user, thumbnail="archive-cover.jpg")
+        captured_at = make_aware(datetime(2026, 11, 12))
+        MediaFileFactory(parent=archive, captured_at=None, static_thumbnail="undated.webp")
+        MediaFileFactory(
+            parent=archive, captured_at=captured_at, media_type="video", thumbnail="animated.webp", image_file=""
+        )
+        MediaFileFactory(
+            parent=archive, captured_at=captured_at, static_thumbnail="unusable.webp", media_file_corrupted=True
+        )
+        first = MediaFileFactory(
+            parent=archive, captured_at=captured_at, media_type="video", image_file="video-frame.jpg"
+        )
+        later = MediaFileFactory(parent=archive, captured_at=captured_at, static_thumbnail="later.webp")
+
+        response = self.client.get(reverse("caidapp:uploads"))
+
+        self.assertContains(response, f'src="{first.image_file.url}"')
+        self.assertContains(response, f'data-fallback-src="{archive.thumbnail.url}"')
+        self.assertNotContains(response, later.static_thumbnail.url)
+        self.assertNotContains(response, "undated.webp")
+        self.assertNotContains(response, "animated.webp")
+        self.assertNotContains(response, "unusable.webp")
+
+    def test_undated_checks_use_saved_cover_or_archive_icon_when_media_have_no_preview(self):
+        """Keep old upload covers and the icon when a static media preview is unavailable."""
+        legacy = UploadedArchiveFactory(owner=self.user, thumbnail="legacy-cover.jpg")
+        MediaFileFactory(parent=legacy, image_file="original.jpg", preview="")
+        UploadedArchiveFactory(owner=self.user)
+
+        response = self.client.get(reverse("caidapp:check_date_empty"))
+
+        self.assertContains(response, f'src="{legacy.thumbnail.url}"')
+        self.assertContains(
+            response,
+            '<div class="check-thumbnail" aria-hidden="true"><i class="bi bi-archive"></i></div>',
+            count=1,
+            html=True,
+        )
+        self.assertNotContains(response, "data-fallback-src=")
+        self.assertNotContains(response, "original.jpg")
+
     def test_bulk_summaries_match_observation_based_counts(self):
         """Multiple observations and placeholders must preserve existing summary semantics."""
         archive = UploadedArchiveFactory(owner=self.user, taxon_for_identification=self.taxon)

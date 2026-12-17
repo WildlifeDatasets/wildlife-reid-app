@@ -684,7 +684,7 @@ def uploads_species(request) -> HttpResponse:
         contains_single_taxon=False,
         contains_identities=False,
     ).exclude(is_for_identification=True, taxon_for_identification__isnull=True)
-    page_context = paginate_queryset(queryset, request)
+    page_context = views_uploads.paginate_camera_checks(queryset, request)
 
     dates = views_uploads._get_check_dates(request, contains_single_taxon=False, taxon_for_identification__isnull=None)
     sorted_grouped_dates = views_uploads._get_grouped_dates(dates)

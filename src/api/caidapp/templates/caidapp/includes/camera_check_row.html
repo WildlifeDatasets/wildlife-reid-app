@@ -2,9 +2,12 @@
 <article class="check-row" aria-labelledby="check-title-{{ archive.id }}">
     <div class="check-thumbnail" aria-hidden="true">
         <i class="bi bi-archive"></i>
-        {% if archive.thumbnail %}
-            <img src="{{ archive.thumbnail.url }}" alt="" loading="lazy" decoding="async">
-        {% endif %}
+        {% with cover=archive.check_preview|default:archive.thumbnail %}
+            {% if cover %}
+                <img src="{{ cover.url }}" alt="" loading="lazy" decoding="async"
+                     {% if archive.check_preview and archive.thumbnail %}data-fallback-src="{{ archive.thumbnail.url }}"{% endif %}>
+            {% endif %}
+        {% endwith %}
     </div>
     <div class="check-identity">
         <h3 id="check-title-{{ archive.id }}">{{ archive }}</h3>

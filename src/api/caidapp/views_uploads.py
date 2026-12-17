@@ -3,7 +3,8 @@ from collections import defaultdict
 from typing import Optional
 
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Q, Window
+from django.db.models.functions import RowNumber
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -56,6 +57,40 @@ def prepare_upload_card_summaries(archives, caiduser):
         archive._card_localities = localities[archive.pk]
         if not archive._card_localities and archive.locality_at_upload_object_id:
             archive._card_localities = [archive.locality_at_upload_object]
+
+
+def paginate_camera_checks(queryset, request):
+    """Load one media file with a static preview for each visible camera check."""
+    page_context = views.paginate_queryset(queryset, request)
+    archives = page_context["page_obj"]
+    if not archives:
+        return page_context
+
+    # Match the existing card image choices, skipping full-size originals and animated videos.
+    has_preview = (
+        Q(static_thumbnail__gt="")
+        | Q(media_type="image") & (Q(thumbnail__gt="") | Q(preview__gt=""))
+        | Q(media_type="video", image_file__gt="")
+    )
+    mediafiles = (
+        models.MediaFile.objects.filter(
+            has_preview, parent_id__in=[archive.pk for archive in archives], media_file_corrupted=False
+        )
+        .annotate(
+            preview_rank=Window(
+                expression=RowNumber(),
+                partition_by=F("parent_id"),
+                order_by=[F("captured_at").asc(nulls_last=True), F("pk").asc()],
+            )
+        )
+        .filter(preview_rank=1)
+        .only("parent_id", "media_type", "static_thumbnail", "thumbnail", "preview", "image_file")
+        .order_by()
+    )
+    previews = {mediafile.parent_id: mediafile.card_image for mediafile in mediafiles}
+    for archive in archives:
+        archive.check_preview = previews.get(archive.pk)
+    return page_context
 
 
 def _uploadedarchive_taxons_display(uploadedarchive: UploadedArchive) -> str:
@@ -286,7 +321,7 @@ def camera_trap_check_date_view(
         taxon_for_identification__isnull=taxon_for_identification__isnull,
         **filter,
     )
-    page_context = views.paginate_queryset(queryset, request)
+    page_context = paginate_camera_checks(queryset, request)
 
     return render(
         request,
