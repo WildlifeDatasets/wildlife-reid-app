@@ -4,15 +4,16 @@ Start with the signed-in **Dashboard → Taxon → Processing → Camera Trap Ch
 
 ## Get oriented
 
-- [Draft PR #39](https://github.com/WildlifeDatasets/wildlife-reid-app/pull/39) carries the signed-in redesign on `codex/signed-in-dashboard`. The development branch and PR target is **`mji/ui_dev`**.
-- This guide describes [commit a7226a0e](https://github.com/WildlifeDatasets/wildlife-reid-app/tree/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1). Local work on permissions, upload handling, identification and deployment was in progress when this was written. Check the latest branch before editing. The source links below point to the reviewed snapshot.
+- [PR #39](https://github.com/WildlifeDatasets/wildlife-reid-app/pull/39) merged the signed-in redesign into **`mji/ui_dev`**. Start further redesign work from the latest `mji/ui_dev`.
+- Some links below point to the original reviewed snapshot at [commit a7226a0e](https://github.com/WildlifeDatasets/wildlife-reid-app/tree/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1). Use the current branch for implementation.
 - Read [AGENTS.md](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/AGENTS.md) for domain rules and the [README](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/README.md) for development setup. The product is a Django application. The relevant code is under [src/api/caidapp](https://github.com/WildlifeDatasets/wildlife-reid-app/tree/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp).
-- For a fresh checkout while the PR is open, run the following from the repository root. In an existing checkout, check for local work before switching branches. If the PR has merged, start from the updated development branch.
+- Check for local work before switching branches. Run the following from the repository root to update the development branch.
 
 ```sh
 git status -sb
 git fetch origin
-git switch --track origin/codex/signed-in-dashboard
+git switch mji/ui_dev
+git merge --ff-only origin/mji/ui_dev
 ```
 
 ## What is already implemented
