@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from caidapp.app_tests.factories import CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
 from caidapp.models import AutomationRule, Notification, NotificationRecipient, Taxon
 from caidapp.tasks import apply_added_image_inference
+from caidapp.views_mediafile import _set_taxon_for_sequence
 from django.test import TestCase
 from django.urls import reverse
 
@@ -27,13 +28,14 @@ class AutomationRuleTest(TestCase):
     def _image(self, key, note="Podyjí CAMERA"):
         return MediaFileFactory(parent=self.upload, addition_key=key, added_directory=f"added_{key}", note=note)
 
-    def _classify(self, image, *, confidence=0.8, detected=True):
+    def _classify(self, image, *, confidence=0.8, detected=True, final_taxon=None, final_score=None):
         detection = {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0}
         apply_added_image_inference(
             [
                 {
                     "media_id": image.pk,
-                    "predicted_category": self.wolf.name,
+                    "predicted_category": final_taxon or self.wolf.name,
+                    "predicted_prob": confidence if final_score is None else final_score,
                     "predicted_category_raw": self.wolf.name,
                     "predicted_prob_raw": confidence,
                     "detection_results": [detection, detection] if detected else [],
@@ -82,6 +84,45 @@ class AutomationRuleTest(TestCase):
         )
         self._classify(self._image("gmail:5"))
         self.assertEqual(Notification.objects.count(), 1)
+
+    def test_rule_uses_the_observation_taxon_and_its_assigned_score(self):
+        """Match Animalia with its detector score, and clear the score on manual taxon changes."""
+        animalia, _ = Taxon.objects.get_or_create(name="Animalia")
+        rule = AutomationRule.objects.create(
+            owner=self.admin,
+            workgroup=self.admin.workgroup,
+            name="Animalia alert",
+            conditions={"taxon_id": animalia.pk, "minimum_confidence_percent": 35},
+        )
+        image = self._image("gmail:1")
+        self._classify(image, confidence=0.2, final_taxon=animalia.name, final_score=0.91)
+        observation = image.observations.first()
+        self.assertEqual(observation.taxon, animalia)
+        self.assertEqual(observation.taxon_confidence, 0.91)
+        self.assertEqual(Notification.objects.count(), 1)
+
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:automation_rule_test", args=[rule.pk])
+        preview = self.client.get(url)
+        self.assertContains(preview, "Animalia (91.0%)")
+        self.assertContains(preview, "Would notify")
+        self.assertEqual(Notification.objects.count(), 1)
+        self._classify(self._image("gmail:3"), confidence=0.9, final_taxon=animalia.name, final_score=0.34)
+        self.assertEqual(Notification.objects.count(), 1)
+
+        _set_taxon_for_sequence(image, animalia, self.admin)
+        self.assertEqual(image.observations.filter(taxon_confidence=0.91).count(), 2)
+        observation.taxon_verified = True
+        observation.save(update_fields=["taxon_verified"])
+        observation.refresh_from_db()
+        self.assertEqual(observation.taxon_confidence, 0.91)
+        observation.taxon = self.wolf
+        observation.save(update_fields=["taxon"])
+        observation.refresh_from_db()
+        self.assertIsNone(observation.taxon_confidence)
+        self.assertEqual(observation.predicted_taxon_confidence, 0.2)
+        _set_taxon_for_sequence(image, self.wolf, self.admin)
+        self.assertEqual(image.observations.filter(taxon=self.wolf, taxon_confidence__isnull=True).count(), 2)
 
     def test_rules_cannot_be_edited_by_another_user(self):
         """Enforce ownership and workgroup administration."""

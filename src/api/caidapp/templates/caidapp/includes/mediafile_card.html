@@ -1,5 +1,5 @@
 {% load mediafile_info %}
-<div class="card sequence-mediafile-card {% if not mediafile.matches_current_filter %}sequence-nonmatching-mediafile{% endif %} {{ extra_card_class|default:'' }}" data-sequence-id="{{ sequence.id }}" data-matches-filter="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}">
+<div class="card sequence-mediafile-card {% if not mediafile.matches_current_filter %}sequence-nonmatching-mediafile{% endif %} {{ extra_card_class|default:'' }}"{% if sequence %} data-sequence-id="{{ sequence.id }}"{% endif %} data-matches-filter="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}">
     <div class="position-relative">
         {% if mediafile.card_image %}
             <a class="bbox-preview-frame" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
@@ -60,7 +60,7 @@
                         type="checkbox"
                         name="selected_mediafile_ids"
                         value="{{ mediafile.id }}"
-                        data-sequence-id="{{ sequence.id }}"
+                        {% if sequence %}data-sequence-id="{{ sequence.id }}"{% endif %}
                         data-matches-filter="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}"
                         id="mediafile-checkbox-{{ mediafile.id }}"
                     >
@@ -82,7 +82,7 @@
             <label class="form-label media-metadata-field small fw-semibold mb-2" for="{% if sequence_lead_card and sequence.mediafile_count == 1 %}sequence-checkbox-{{ sequence.id }}{% else %}mediafile-checkbox-{{ mediafile.id }}{% endif %}">
                 <i class="bi bi-image" role="img" aria-label="Media file" title="Media file"></i><span>{{ mediafile.original_filename|default:mediafile.id }}</span>
             </label>
-            <input
+            {% if sequence %}<input
                 type="hidden"
                 name="deselected_mediafile_ids"
                 value="{{ mediafile.id }}"
@@ -90,7 +90,7 @@
                 data-sequence-id="{{ sequence.id }}"
                 data-mediafile-id="{{ mediafile.id }}"
                 disabled
-            >
+            >{% endif %}
         {% else %}
             <div class="fw-semibold mb-2">{{ mediafile.original_filename|default:mediafile.id }}</div>
         {% endif %}

@@ -1,6 +1,6 @@
 from caidapp.models import IdentificationModel
 from django.db import transaction
-from django.db.models.signals import post_delete, post_migrate, post_save
+from django.db.models.signals import post_delete, post_migrate, post_save, pre_delete
 from django.dispatch import receiver
 
 from . import models
@@ -69,6 +69,12 @@ def create_no_detection_placeholder(sender, instance, created, raw=False, using=
     """Give every newly created media file one observation row immediately."""
     if created and not raw:
         _ensure_mediafile_has_observation(instance.pk, using=using)
+
+
+@receiver(pre_delete, sender=models.Taxon)
+def clear_deleted_taxon_confidence(sender, instance, using, **kwargs):
+    """Clear the score when taxon deletion unassigns its observations."""
+    models.AnimalObservation.objects.using(using).filter(taxon=instance).update(taxon_confidence=None)
 
 
 @receiver(post_save, sender=models.AnimalObservation)

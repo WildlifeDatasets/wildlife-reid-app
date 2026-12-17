@@ -19,7 +19,7 @@
                     <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                     {% if field.name == "subject_template" %}
                         <span class="bi bi-question-circle ms-1 text-secondary" tabindex="0"
-                              title="{datetime:FORMAT} = capture date and time, {locality} = locality, {taxon} = taxon, {identity} = individual. Use YYYY for year, MMM for an English month abbreviation, MM/M for month, DD/D for day, HH for 24-hour time, mm for minutes and ss for seconds. Separate placeholders with punctuation, such as a comma or a vertical bar."
+                              title="{datetime:FORMAT} = capture date and time, {locality} = locality, {taxon} = taxon, {identity} = individual. Use YYYY for year, MMM for an English month abbreviation, MM/M for month, DD/D for day, HH for two-digit hours (24-hour clock) or H for one or two digits, mm for minutes and ss for seconds. Separate placeholders with punctuation, such as a comma or a vertical bar."
                               aria-label="Help with placeholders and date formatting"></span>
                     {% endif %}
                     {% if field.field.widget.input_type != "checkbox" %}
@@ -49,6 +49,57 @@
         <div class="card">
             <div class="card-body pt-3">
                 {% for detail in details %}<p>{{ detail }}</p>{% endfor %}
+                {% if older_enabled or older_form.errors %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="import_older">
+                        {{ older_form.non_field_errors }}
+                        <div class="row g-2">
+                            <div class="col-sm-6">
+                                {{ older_form.received_from.label_tag }}
+                                {{ older_form.received_from|add_class:"form-control" }}
+                                {{ older_form.received_from.errors }}
+                            </div>
+                            <div class="col-sm-6">
+                                {{ older_form.received_through.label_tag }}
+                                {{ older_form.received_through|add_class:"form-control" }}
+                                {{ older_form.received_through.errors }}
+                            </div>
+                        </div>
+                        <p class="form-text">
+                            Check up to {{ older_batch_size }} messages received in the inbox during this date range.
+                            Leave both dates blank to check the last {{ older_days }} days.
+                        </p>
+                        <details class="mb-2"{% if older_form.target_uid.value or older_form.target_uid.errors %} open{% endif %}>
+                            <summary>Retry a specific message by UID</summary>
+                            {{ older_form.target_uid.label_tag }}
+                            {{ older_form.target_uid|add_class:"form-control" }}
+                            {{ older_form.target_uid.errors }}
+                            <p class="form-text">When a UID is entered, it takes precedence over the date range.</p>
+                        </details>
+                        <button class="btn btn-outline-secondary" type="submit">Import older emails</button>
+                    </form>
+                {% endif %}
+                {% if older_result %}
+                    <div class="mt-3" role="status">
+                        {% if older_result.status == "finished" %}
+                            <p>Imported: {{ older_result.imported }}. Already imported: {{ older_result.existing }}.
+                               Skipped: {{ older_result.skipped }}.</p>
+                        {% elif older_result.status == "failed" %}
+                            <p>{{ older_result.error }}</p>
+                        {% elif older_result.status == "busy" %}
+                            <p>The mailbox is busy. Try again in a moment.</p>
+                        {% elif older_result.status == "unavailable" or older_result.status == "unknown" %}
+                            <p>The import result is unavailable.</p>
+                        {% else %}
+                            <p>Import queued or running. <a href="{% url 'caidapp:email_import_settings' %}">Refresh status</a>.</p>
+                        {% endif %}
+                        {% if older_result.last_rejection %}
+                            <p>Last skipped message ({{ older_result.last_rejection_at|default:"check time unavailable" }}):
+                               {{ older_result.last_rejection }}</p>
+                        {% endif %}
+                    </div>
+                {% endif %}
             </div>
         </div>
     </div>

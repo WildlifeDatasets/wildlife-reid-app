@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
+from django.db.models import Case, F, FloatField, When
 from django.db.models.query import QuerySet
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
@@ -81,6 +82,11 @@ def _set_taxon_for_sequence(mediafile: MediaFile, taxon, caiduser, commit=True):
         # These fields leave existing feature inputs intact. If a bulk edit changes a bbox,
         # orientation, or source, invalidate the affected embeddings and schedule a refresh.
         update_values = {"taxon_id": taxon_id, "updated_by": caiduser, "updated_at": now}
+        update_values["taxon_confidence"] = (
+            Case(When(taxon_id=taxon_id, then=F("taxon_confidence")), default=None, output_field=FloatField())
+            if taxon_id is not None
+            else None
+        )
         if taxon_id is not None:
             update_values["is_no_detection_placeholder"] = False
         updated_count = obs_qs.update(**update_values)

@@ -1679,6 +1679,73 @@ class SequenceViewTest(TestCase):
         self.assertContains(response, "first.jpg")
         self.assertContains(response, "second.jpg")
 
+    def test_sequence_view_paginates_an_upload_without_sequences(self):
+        """List unsequenced files from the selected upload in both layouts."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        mediafiles = [
+            MediaFileFactory(parent=archive, sequence=None, original_filename=f"email-{index}.jpg")
+            for index in range(13)
+        ]
+        other_archive = UploadedArchiveFactory(owner=self.caiduser)
+        MediaFileFactory(parent=other_archive, sequence=None, original_filename="outside-upload.jpg")
+        url = reverse("caidapp:sequences")
+        filters = {"uploadedarchive_id": archive.id, "per_page": 12}
+
+        response = self.client.get(url, filters)
+
+        self.assertContains(response, "0 sequences, 13 media files in current filter.")
+        self.assertContains(response, "Found 13 records.")
+        self.assertContains(response, f'id="mediafile-checkbox-{mediafiles[-1].id}"')
+        self.assertNotContains(response, "email-0.jpg")
+        self.assertNotContains(response, "outside-upload.jpg")
+        self.assertEqual(self.client.session["mediafile_ids_page"], [item.id for item in reversed(mediafiles[1:])])
+
+        response = self.client.get(url, {**filters, "page": 2, "view": "list"})
+
+        self.assertContains(response, f'id="mediafile-checkbox-list-{mediafiles[0].id}"')
+        self.assertContains(response, "email-0.jpg")
+        self.assertNotContains(response, "email-12.jpg")
+        self.assertEqual(self.client.session["mediafile_ids_page"], [mediafiles[0].id])
+
+        response = self.client.post(
+            url + f"?uploadedarchive_id={archive.id}",
+            {"btnDownloadSequences": "1", "selected_mediafile_ids": [str(mediafiles[0].id)]},
+        )
+
+        self.assertRedirects(response, reverse("caidapp:download_sequences"), fetch_redirect_response=False)
+        self.assertEqual(self.client.session["sequence_download_mediafile_ids"], [mediafiles[0].id])
+
+    def test_sequence_view_sorts_and_filters_standalone_files_alongside_sequences(self):
+        """Apply shared ordering and keep complete sequences visible under a filename filter."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        sequence = SequenceFactory(uploaded_archive=archive)
+        matching = MediaFileFactory(parent=archive, sequence=sequence, original_filename="target-sequence.jpg")
+        sibling = MediaFileFactory(parent=archive, sequence=sequence, original_filename="sibling.jpg")
+        standalone = MediaFileFactory(parent=archive, sequence=None, original_filename="target-standalone.jpg")
+        MediaFileFactory(parent=archive, sequence=None, original_filename="unrelated.jpg")
+        url = reverse("caidapp:sequences")
+        filters = {"uploadedarchive_id": archive.id, "search": "target"}
+
+        for sort, expected_ids in {
+            "captured_desc": [standalone.id, matching.id, sibling.id],
+            "captured_asc": [matching.id, sibling.id, standalone.id],
+            "count_desc": [matching.id, sibling.id, standalone.id],
+            "count_asc": [standalone.id, matching.id, sibling.id],
+            "sequence_asc": [matching.id, sibling.id, standalone.id],
+            "sequence_desc": [matching.id, sibling.id, standalone.id],
+        }.items():
+            with self.subTest(sort=sort):
+                response = self.client.get(url, {**filters, "sort": sort})
+
+                self.assertContains(response, "1 sequences, 2 media files in current filter.")
+                self.assertContains(response, standalone.original_filename)
+                self.assertContains(response, sibling.original_filename)
+                self.assertNotContains(response, "unrelated.jpg")
+                self.assertEqual(self.client.session["mediafile_ids_page"], expected_ids)
+
+        standalone.refresh_from_db()
+        self.assertIsNone(standalone.sequence_id)
+
     def test_sequence_bbox_preview_uses_image_area_wrapper(self):
         """Provide an image-area wrapper and synchronization hook for sequence bbox overlays."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
@@ -2256,6 +2323,80 @@ class SequenceViewTest(TestCase):
         self.assertFalse(models.Sequence.objects.filter(id=first_sequence.id).exists())
         self.assertFalse(models.Sequence.objects.filter(id=second_sequence.id).exists())
         self.assertEqual(models.MediaFile.objects.filter(sequence_id=first_mediafile.sequence_id).count(), 2)
+
+    def test_sequence_bulk_delete_respects_deselection(self):
+        """Delete selected sequence members and their observations while keeping unselected members."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, output_updated_at=timezone.now())
+        sequence = SequenceFactory(uploaded_archive=archive)
+        selected = MediaFileFactory(parent=archive, sequence=sequence, media_type="video")
+        unselected = MediaFileFactory(parent=archive, sequence=sequence)
+        AnimalObservationFactory.create_batch(2, mediafile=selected)
+        url = reverse("caidapp:sequences") + "?view=list"
+
+        response = self.client.post(
+            url,
+            {
+                "btnDeleteMediafiles": "1",
+                "selected_sequence_ids": [sequence.pk],
+                "deselected_mediafile_ids": [unselected.pk],
+            },
+        )
+
+        self.assertRedirects(response, url, fetch_redirect_response=False)
+        self.assertFalse(models.MediaFile.objects.filter(pk=selected.pk).exists())
+        self.assertFalse(models.AnimalObservation.objects.filter(mediafile_id=selected.pk).exists())
+        unselected.refresh_from_db()
+        self.assertEqual(unselected.sequence_id, sequence.pk)
+        archive.refresh_from_db()
+        self.assertIsNone(archive.output_updated_at)
+
+    def test_bulk_delete_all_filtered_keeps_read_only_and_nonmatching_mediafiles(self):
+        """Keep media files outside the filter and files only accessible through a shared album."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        nonmatching = MediaFileFactory(parent=archive, media_type="video")
+        other_owner = CaidUserFactory()
+        other_archive = UploadedArchiveFactory(owner=other_owner, output_updated_at=timezone.now())
+        shared = MediaFileFactory(parent=other_archive)
+        album = AlbumFactory(owner=other_owner)
+        album.mediafiles.add(shared)
+        models.AlbumShareRole.objects.create(album=album, user=self.caiduser)
+
+        for view_name, select_all_field in (("sequences", "select_all_filtered"), ("media_files", "select_all")):
+            with self.subTest(view=view_name):
+                selected = MediaFileFactory(parent=archive)
+                url = reverse(f"caidapp:{view_name}") + "?media_type=image"
+                self.assertContains(self.client.get(url), 'name="btnDeleteMediafiles"')
+
+                response = self.client.post(url, {"btnDeleteMediafiles": "1", select_all_field: "on"})
+
+                self.assertRedirects(response, url, fetch_redirect_response=False)
+                self.assertFalse(models.MediaFile.objects.filter(pk=selected.pk).exists())
+                self.assertTrue(models.MediaFile.objects.filter(pk=shared.pk).exists())
+                self.assertTrue(models.MediaFile.objects.filter(pk=nonmatching.pk).exists())
+                other_archive.refresh_from_db()
+                self.assertIsNotNone(other_archive.output_updated_at)
+
+    def test_legacy_mediafiles_bulk_delete_requires_a_checked_form(self):
+        """Delete only checked media files in the legacy formset."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        selected, unselected = MediaFileFactory.create_batch(2, parent=archive)
+        url = reverse("caidapp:media_files")
+        form_data = {
+            "btnDeleteMediafiles": "1",
+            "form-TOTAL_FORMS": "2",
+            "form-INITIAL_FORMS": "2",
+            "form-0-id": str(selected.pk),
+            "form-1-id": str(unselected.pk),
+        }
+
+        self.assertRedirects(self.client.post(url, form_data), url, fetch_redirect_response=False)
+        self.assertEqual(models.MediaFile.objects.filter(parent=archive).count(), 2)
+
+        response = self.client.post(url, {**form_data, "form-0-selected": "on"})
+
+        self.assertRedirects(response, url, fetch_redirect_response=False)
+        self.assertFalse(models.MediaFile.objects.filter(pk=selected.pk).exists())
+        self.assertTrue(models.MediaFile.objects.filter(pk=unselected.pk).exists())
 
     def test_mediafiles_bulk_identity_update_updates_all_selected_observations(self):
         """Assign the target identity to each selected media file's single observation."""

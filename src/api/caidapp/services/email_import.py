@@ -7,24 +7,33 @@ from email import policy
 from email.errors import MessageError
 from email.parser import BytesParser
 from hashlib import sha256
+from io import BytesIO
+from pathlib import PureWindowsPath
 from time import monotonic
 
-from caidapp.email_subject import parse_subject, subject_preview
-from caidapp.models import CaIDUser, EmailImport, Locality, UploadedArchive, WorkGroup
-from caidapp.services.media_append import append_image
+from caidapp.email_subject import MONTHS, parse_subject, subject_preview
+from caidapp.models import CaIDUser, EmailImport, Locality, MediaFile, UploadedArchive, WorkGroup
+from caidapp.services.media_append import IMAGE_FORMAT_EXTENSIONS, append_image
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
+from PIL import Image
 
 IMAP_HOST = "imap.gmail.com"
 IMAP_PORT = 993
+IMAP_TIMEOUT_SECONDS = 15
 BATCH_SIZE = 20
+OLDER_EMAIL_DAYS = 7
 MAX_MESSAGE_BYTES = 20 * 1024 * 1024
 GMAIL_ID = re.compile(rb"\bX-GM-MSGID ([0-9]+)\b")
 logger = logging.getLogger("app.email_import")
+
+
+class MailboxTimeout(TimeoutError):
+    """A timeout in a specific IMAP operation."""
 
 
 def password_cipher():
@@ -50,6 +59,22 @@ def resolve_camera_locality(owner, name):
         return locality
 
 
+def _probe_image_attachment(part):
+    """Recognize a supported raster image from an attachment's bytes."""
+    content = part.get_payload(decode=True)
+    if not content:
+        return None
+    try:
+        with Image.open(BytesIO(content), formats=tuple(IMAGE_FORMAT_EXTENSIONS)) as image:
+            extensions = IMAGE_FORMAT_EXTENSIONS[image.format]
+    except (OSError, SyntaxError, Image.DecompressionBombError):
+        return None
+    filename = PureWindowsPath(part.get_filename() or "camera")
+    if filename.suffix.lower() not in extensions:
+        return ContentFile(content, name=(filename.stem or "camera") + extensions[0])
+    return ContentFile(content, name=filename.name)
+
+
 def import_message(config, owner, gmail_id, raw_message):
     """Register one matching photo, then publish its classification task."""
     from caidapp.tasks import queue_added_image_inference
@@ -58,28 +83,50 @@ def import_message(config, owner, gmail_id, raw_message):
         message = BytesParser(policy=policy.default).parsebytes(raw_message)
         sender_headers = message.get_all("From", [])
         if len(sender_headers) != 1 or sender_headers[0].defects:
-            return
+            return "skipped"
         addresses = sender_headers[0].addresses
         if len(addresses) != 1:
-            return
+            return "skipped"
         sender = addresses[0]
         if config.allowed_sender and sender.addr_spec.casefold() != config.allowed_sender.casefold():
-            return
+            return "skipped"
         raw_subject = str(message.get("Subject", ""))
         subject = parse_subject(raw_subject, config.subject_template)
-        images = [part for part in message.walk() if part.get_content_maintype() == "image"]
-        if len(images) != 1:
-            attachments = [part for part in message.walk() if part.get_content_disposition() == "attachment"]
+        parts = list(message.walk())
+        declared_images = [part for part in parts if part.get_content_maintype() == "image"]
+        attachments = [part for part in parts if part.get_content_disposition() == "attachment"]
+        detected_images = []
+        for part in attachments:
+            if part.get_content_maintype() != "image" and not part.is_multipart():
+                image_file = _probe_image_attachment(part)
+                if image_file is not None:
+                    detected_images.append(image_file)
+        if len(declared_images) + len(detected_images) != 1:
             image_attachments = sum(part.get_content_maintype() == "image" for part in attachments)
-            raise ValidationError(
+            reason = (
                 f"Expected exactly one image in the message. Received subject: {subject_preview(raw_subject)}. "
                 f"Attachments: {len(attachments)}, image attachments: {image_attachments}, "
-                f"image parts (including inline): {len(images)}."
+                f"image parts (including inline): {len(declared_images)}."
             )
-        image = images[0]
-        content = image.get_payload(decode=True)
-        if not content:
-            raise ValidationError("The image is empty.")
+            if detected_images:
+                reason += f" Images identified from attachment contents: {len(detected_images)}."
+            if attachments:
+                details = [
+                    f"{(part.get_filename() or '(unnamed)')[:120]!r} ({part.get_content_type()[:80]})"
+                    for part in attachments[:5]
+                ]
+                if len(attachments) > len(details):
+                    details.append(f"{len(attachments) - len(details)} more")
+                reason += f" Attachment details: {', '.join(details)}."
+            raise ValidationError(reason)
+        if declared_images:
+            image = declared_images[0]
+            content = image.get_payload(decode=True)
+            if not content:
+                raise ValidationError("The image is empty.")
+            image_file = ContentFile(content, name=image.get_filename() or "camera.jpg")
+        else:
+            image_file = detected_images[0]
         body = message.get_body(preferencelist=("plain",))
         note = f"From: {sender}"
         body_text = body.get_content(errors="replace").strip() if body else ""
@@ -91,29 +138,36 @@ def import_message(config, owner, gmail_id, raw_message):
     month = subject.captured_at.date().replace(day=1)
     key = f"gmail:{sha256(config.mailbox.casefold().encode()).hexdigest()}:{gmail_id}"
     month_scope = {"email_import_workgroup_id": config.workgroup_id, "email_import_month": month}
-    upload = UploadedArchive.objects.select_related("owner").filter(**month_scope).first()
-    if upload is not None and (upload.owner is None or upload.owner.workgroup_id != config.workgroup_id):
-        raise RuntimeError("The monthly upload is no longer owned by this workgroup.")
-    media = upload.mediafile_set.filter(addition_key=key).first() if upload else None
+    media = (
+        MediaFile.objects.filter(
+            parent__email_import_workgroup_id=config.workgroup_id,
+            parent__owner__workgroup_id=config.workgroup_id,
+            addition_key=key,
+        )
+        .order_by("pk")
+        .first()
+    )
+    outcome = "existing" if media else "imported"
     if media is None:
+        upload, _ = UploadedArchive.objects.select_related("owner").get_or_create(
+            **month_scope,
+            defaults={
+                "owner": owner,
+                "name": f"Email photos {month:%Y-%m}",
+                "import_finished": True,
+                "taxon_status": "TAID",
+                "uploaded_at": timezone.now(),
+            },
+        )
+        if upload.owner is None or upload.owner.workgroup_id != config.workgroup_id:
+            raise RuntimeError("The monthly upload is no longer owned by this workgroup.")
         locality = resolve_camera_locality(owner, subject.locality)
-        if upload is None:
-            upload, _ = UploadedArchive.objects.get_or_create(
-                **month_scope,
-                defaults={
-                    "owner": owner,
-                    "name": f"Email photos {month:%Y-%m}",
-                    "import_finished": True,
-                    "taxon_status": "TAID",
-                    "uploaded_at": timezone.now(),
-                },
-            )
         reported_values = {
             name: value for name, value in (("taxon", subject.taxon), ("identity", subject.identity)) if value
         }
         media = append_image(
             upload.pk,
-            ContentFile(content, name=image.get_filename() or "camera.jpg"),
+            image_file,
             addition_key=key,
             captured_at=subject.captured_at,
             locality=locality,
@@ -124,9 +178,21 @@ def import_message(config, owner, gmail_id, raw_message):
     if not (media.metadata_json or {}).get("taxon_inference_complete"):
         # Leave the IMAP cursor in place if publishing fails. The next poll reuses the saved photo.
         queue_added_image_inference(media.pk)
+    return outcome
 
 
-def read_matching_messages(config, password):
+def _imap_date(day):
+    return f"{day.day:02d}-{MONTHS[day.month - 1]}-{day.year:04d}"
+
+
+def _imap_call(operation, command, *args, **kwargs):
+    try:
+        return command(*args, **kwargs)
+    except TimeoutError as exc:
+        raise MailboxTimeout(f"Gmail IMAP timed out while {operation}.") from exc
+
+
+def read_matching_messages(config, password, *, since=None, before=None, target_uid=None):
     """Read bounded batches from Gmail without modifying the mailbox."""
     deadline = monotonic() + 40
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -136,26 +202,50 @@ def read_matching_messages(config, password):
             context.load_verify_locations(cafile=settings.EMAIL_IMPORT_CA_FILE)
         except OSError as exc:
             raise ValidationError("Could not load the trusted CA file configured for Gmail IMAP.") from exc
-    with imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT, ssl_context=context, timeout=10) as client:
-        client.login(config.mailbox, password)
-        status, _ = client.select("INBOX", readonly=True)
+    with _imap_call(
+        "opening the connection",
+        imaplib.IMAP4_SSL,
+        IMAP_HOST,
+        IMAP_PORT,
+        ssl_context=context,
+        timeout=IMAP_TIMEOUT_SECONDS,
+    ) as client:
+        _imap_call("signing in", client.login, config.mailbox, password)
+        status, _ = _imap_call("opening the inbox", client.select, "INBOX", readonly=True)
         if status != "OK":
             raise imaplib.IMAP4.error("Could not select Gmail inbox")
         _, values = client.response("UIDVALIDITY")
         uid_validity = int(values[0])
-        last_uid = config.last_uid if config.uid_validity == uid_validity else 0
-        search_terms = ["UID", f"{last_uid + 1}:*"]
+        if target_uid is not None:
+            last_uid = 0
+            search_terms = ["UID", str(target_uid)]
+        elif since is None:
+            last_uid = config.last_uid if config.uid_validity == uid_validity else 0
+            search_terms = ["UID", f"{last_uid + 1}:*"]
+        else:
+            last_uid = 0
+            search_terms = ["SINCE", _imap_date(since)]
+            if before is not None:
+                search_terms.extend(["BEFORE", _imap_date(before)])
         if config.allowed_sender:
             sender = config.allowed_sender.replace("\\", "\\\\").replace('"', '\\"')
             search_terms.extend(["FROM", f'"{sender}"'])
-        status, results = client.uid("SEARCH", None, *search_terms)
+        status, results = _imap_call("searching the inbox", client.uid, "SEARCH", None, *search_terms)
         if status != "OK":
             raise imaplib.IMAP4.error("Could not search Gmail inbox")
-        uids = sorted(int(uid) for uid in (results[0] or b"").split() if int(uid) > last_uid)
+        uids = sorted(
+            (int(uid) for uid in (results[0] or b"").split() if int(uid) > last_uid), reverse=since is not None
+        )
         for uid in uids[:BATCH_SIZE]:
             if monotonic() >= deadline:
                 break
-            status, data = client.uid("FETCH", str(uid), f"(X-GM-MSGID BODY.PEEK[]<0.{MAX_MESSAGE_BYTES + 1}>)")
+            status, data = _imap_call(
+                f"reading message UID {uid}",
+                client.uid,
+                "FETCH",
+                str(uid),
+                f"(X-GM-MSGID BODY.PEEK[]<0.{MAX_MESSAGE_BYTES + 1}>)",
+            )
             if status != "OK":
                 raise imaplib.IMAP4.error("Could not fetch Gmail message")
             entry = next((item for item in data if isinstance(item, tuple)), None)
@@ -172,16 +262,24 @@ def read_matching_messages(config, password):
             yield uid_validity, uid, message_id[1].decode("ascii"), raw_message
 
 
-def poll_mailbox(config_id):
-    """Claim the mailbox, import new messages, and record the most recent check."""
+def poll_mailbox(config_id, *, older=False, target_uid=None, since=None, before=None):
+    """Claim the mailbox and import a regular batch or a bounded batch of older messages."""
     with transaction.atomic():
-        config = EmailImport.objects.select_for_update().filter(pk=config_id, enabled=True).first()
+        configs = EmailImport.objects.select_for_update().filter(pk=config_id)
+        config = (configs if older else configs.filter(enabled=True)).first()
         now = timezone.now()
-        if config is None or (config.polling_until and config.polling_until > now):
-            return
+        if config is None:
+            return {"status": "unavailable"}
+        if config.polling_until and config.polling_until > now:
+            return {"status": "busy"}
         config.polling_until = now + timedelta(seconds=90)
         config.save(update_fields=["polling_until"])
 
+    counts = dict.fromkeys(("imported", "existing", "skipped"), 0)
+    error = ""
+    timed_out = False
+    last_rejection = "" if older else config.last_rejection
+    last_rejection_at = None if older else config.last_rejection_at
     try:
         owner = (
             CaIDUser.objects.filter(workgroup_id=config.workgroup_id, workgroup_admin=True, user__is_active=True)
@@ -197,35 +295,56 @@ def poll_mailbox(config_id):
                 "Could not decrypt the Gmail password. Save it again in email import settings."
             ) from exc
 
-        for validity, uid, message_id, raw_message in read_matching_messages(config, password):
+        if older and since is None and target_uid is None:
+            since = timezone.localdate(now) - timedelta(days=OLDER_EMAIL_DAYS - 1)
+        for validity, uid, message_id, raw_message in read_matching_messages(
+            config, password, since=since, before=before, target_uid=target_uid
+        ):
+            outcome = "skipped"
             try:
                 if raw_message is not None:
                     if len(raw_message) > MAX_MESSAGE_BYTES:
                         raise ValidationError("The message exceeds the 20 MiB size limit.")
-                    import_message(config, owner, message_id, raw_message)
+                    outcome = import_message(config, owner, message_id, raw_message)
             except ValidationError as exc:
-                config.last_rejection = f"Message UID {uid}: {exc.messages[0]}"
-                logger.warning("Email import skipped for workgroup %s: %s", config.workgroup_id, config.last_rejection)
+                last_rejection = f"Message UID {uid}: {exc.messages[0]}"
+                last_rejection_at = timezone.now()
+                logger.warning("Email import skipped for workgroup %s: %s", config.workgroup_id, last_rejection)
+            counts[outcome] += 1
+            if older:
+                continue
             updated = EmailImport.objects.filter(pk=config.pk, polling_until=config.polling_until).update(
-                uid_validity=validity, last_uid=uid, last_rejection=config.last_rejection
+                uid_validity=validity, last_uid=uid, last_rejection=last_rejection, last_rejection_at=last_rejection_at
             )
             if not updated:
                 return
         config.last_checked_at = timezone.now()
-        config.last_error = ""
     except ValidationError as exc:
-        config.last_error = exc.messages[0]
+        error = exc.messages[0]
     except ssl.SSLCertVerificationError:
-        config.last_error = "Gmail IMAP certificate verification failed. Check the container's trusted CAs."
+        error = "Gmail IMAP certificate verification failed. Check the container's trusted CAs."
         raise
     except imaplib.IMAP4.error:
-        config.last_error = "Could not read the Gmail inbox. Check the address and app password."
+        error = "Could not read the Gmail inbox. Check the address and app password."
+    except MailboxTimeout as exc:
+        error = str(exc)
+        timed_out = True
     except Exception:
-        config.last_error = "Email import was interrupted. The next check will retry."
+        error = "Email import was interrupted. The next check will retry."
         raise
     finally:
-        EmailImport.objects.filter(pk=config.pk, polling_until=config.polling_until).update(
-            polling_until=None, last_checked_at=config.last_checked_at, last_error=config.last_error
-        )
-        if config.last_error:
-            logger.warning("Email import check failed for workgroup %s: %s", config.workgroup_id, config.last_error)
+        updates = {"polling_until": None}
+        if not older:
+            updates.update(last_checked_at=config.last_checked_at, last_error=error)
+        EmailImport.objects.filter(pk=config.pk, polling_until=config.polling_until).update(**updates)
+        if error:
+            logger.warning("Email import check failed for workgroup %s: %s", config.workgroup_id, error)
+    return {
+        "status": "timeout" if timed_out else "failed" if error else "finished",
+        **counts,
+        "last_rejection": last_rejection,
+        "last_rejection_at": (
+            timezone.localtime(last_rejection_at).strftime("%Y-%m-%d %H:%M:%S %Z") if last_rejection_at else ""
+        ),
+        "error": error,
+    }

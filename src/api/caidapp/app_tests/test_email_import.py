@@ -1,16 +1,19 @@
 import ssl
-from datetime import date
+from datetime import date, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 from io import BytesIO
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from caidapp.app_tests.factories import CaidUserFactory, LocalityFactory
 from caidapp.email_subject import DEFAULT_EMAIL_SUBJECT_TEMPLATE
 from caidapp.models import EmailImport, Locality, MediaFile, UploadedArchive
 from caidapp.services.email_import import password_cipher, poll_mailbox, read_matching_messages
+from caidapp.tasks import import_older_emails
+from celery.exceptions import Retry
 from cryptography.fernet import Fernet
 from django.test import TestCase
 from django.urls import reverse
@@ -52,6 +55,32 @@ class EmailImportTest(TestCase):
 
     @patch("caidapp.tasks.queue_added_image_inference")
     @patch("caidapp.services.email_import.read_matching_messages")
+    def test_imports_binary_jpeg_and_rejects_non_image_with_jpeg_extension(self, read, queue):
+        """Recognize a JPEG from its payload even with a generic MIME type."""
+        subject = "Dec 17 2026 13:06:01, podyji1"
+        message = BytesParser(policy=policy.default).parsebytes(camera_message(subject))
+        attachment = next(message.iter_attachments())
+        attachment.replace_header("Content-Type", "application/octet-stream")
+        attachment.replace_header("Content-Disposition", "attachment; filename=IMAG0257.jpg")
+        original_bytes = attachment.get_payload(decode=True)
+        valid = message.as_bytes()
+        attachment.set_payload("This is not a JPEG.")
+        del attachment["Content-Transfer-Encoding"]
+        read.return_value = iter([(7, 536, "101", valid), (7, 537, "102", message.as_bytes())])
+
+        poll_mailbox(self.config.pk)
+
+        image = MediaFile.objects.get()
+        self.assertTrue(image.original_filename.endswith("/IMAG0257.jpg"))
+        with image.mediafile.open("rb") as saved:
+            self.assertEqual(saved.read(), original_bytes)
+        queue.assert_called_once_with(image.pk)
+        self.config.refresh_from_db()
+        self.assertIn("Message UID 537", self.config.last_rejection)
+        self.assertIn("'IMAG0257.jpg' (application/octet-stream)", self.config.last_rejection)
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.read_matching_messages")
     def test_attachment_rejection_reports_subject_and_mime_counts(self, read, queue):
         """Report inline images separately from attachments on a rejected message."""
         subject = "Dec 11 2026 10:05:11, podyji1"
@@ -66,9 +95,26 @@ class EmailImportTest(TestCase):
         self.assertIn("Message UID 483", self.config.last_rejection)
         self.assertIn(f"Received subject: {subject!r}", self.config.last_rejection)
         self.assertIn("Attachments: 2, image attachments: 1, image parts (including inline): 2", logs.output[0])
+        self.assertIn("Attachment details: 'photo.jpg' (image/jpeg), 'report.pdf' (application/pdf).", logs.output[0])
         self.assertIn(self.config.last_rejection, logs.output[0])
         self.assertFalse(MediaFile.objects.exists())
         queue.assert_not_called()
+        skipped_at = self.config.last_rejection_at
+        self.assertIsNotNone(skipped_at)
+
+        read.return_value = iter(())
+        later = skipped_at + timedelta(minutes=1)
+        with patch("caidapp.services.email_import.timezone.now", return_value=later):
+            poll_mailbox(self.config.pk)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.last_rejection_at, skipped_at)
+        self.assertEqual(self.config.last_checked_at, later)
+
+        self.client.force_login(self.admin.user)
+        self.assertContains(
+            self.client.get(reverse("caidapp:email_import_settings")),
+            f"Last skipped message ({timezone.localtime(skipped_at):%Y-%m-%d %H:%M:%S %Z}): Message UID 483",
+        )
 
     @patch("caidapp.tasks.queue_added_image_inference")
     @patch("caidapp.services.email_import.read_matching_messages")
@@ -80,7 +126,7 @@ class EmailImportTest(TestCase):
         read.return_value = iter(
             [
                 (7, 1, "101", camera_message("Jan 01 2027 00:01:00, podyji1")),
-                (7, 2, "102", camera_message("Dec 11 2026 10:05:11, podyji1")),
+                (7, 2, "102", camera_message("Dec 11 2026  8:24:31, podyji1")),
                 (7, 3, "103", camera_message("Dec 12 2026 14:01:06, podyji1", "other@example.com")),
                 (7, 4, "104", camera_message("Fwd: Fw: Dec 31 2026 23:59:00, PODYJI1")),
                 (7, 5, "105", camera_message("bad subject")),
@@ -103,6 +149,7 @@ class EmailImportTest(TestCase):
         self.assertEqual(timezone.localtime(december.latest_captured_at).day, 31)
         first = december.mediafile_set.first()
         self.assertEqual(first.locality, self.locality)
+        self.assertEqual(timezone.localtime(first.captured_at).strftime("%H:%M:%S"), "08:24:31")
         self.assertEqual(first.note, f"From: Camera <{SENDER}>\n\n{NOTE}")
         self.assertTrue(first.observations.get().is_no_detection_placeholder)
         new_locality = Locality.objects.get(owner__workgroup=self.admin.workgroup, name="new-camera")
@@ -190,6 +237,121 @@ class EmailImportTest(TestCase):
         self.config.refresh_from_db()
         self.assertEqual(self.config.last_uid, 2)
         self.assertEqual(self.config.last_error, "")
+
+    @patch("caidapp.services.email_import.imaplib.IMAP4_SSL")
+    def test_older_message_search_ignores_the_regular_cursor(self, connect):
+        """Search the recent inbox or a specific older UID independently."""
+        self.config.uid_validity = 7
+        self.config.last_uid = 10
+        client = connect.return_value.__enter__.return_value
+        client.select.return_value = ("OK", [b"2"])
+        client.response.return_value = ("UIDVALIDITY", [b"7"])
+        client.uid.side_effect = [
+            ("OK", [b"5 6"]),
+            ("OK", [None]),
+            ("OK", [None]),
+            ("OK", [b"5"]),
+            ("OK", [None]),
+        ]
+        recent = list(
+            read_matching_messages(self.config, "test-password", since=date(2026, 12, 11), before=date(2026, 12, 15))
+        )
+        specific = list(read_matching_messages(self.config, "test-password", target_uid=5))
+
+        self.assertEqual([row[1] for row in recent], [6, 5])
+        self.assertEqual([row[1] for row in specific], [5])
+        self.assertEqual(
+            client.uid.call_args_list[0].args,
+            ("SEARCH", None, "SINCE", "11-Dec-2026", "BEFORE", "15-Dec-2026", "FROM", f'"{SENDER}"'),
+        )
+        self.assertEqual(client.uid.call_args_list[3].args, ("SEARCH", None, "UID", "5", "FROM", f'"{SENDER}"'))
+
+    @patch("caidapp.tasks.queue_added_image_inference")
+    @patch("caidapp.services.email_import.read_matching_messages")
+    def test_older_import_keeps_the_cursor_and_deduplicates_across_months(self, read, queue):
+        """Replay older messages without duplicating media or disturbing the regular poll."""
+        december = (7, 10, "101", camera_message("Dec 17 2026 8:24:31, podyji1"))
+        read.return_value = iter([december])
+        poll_mailbox(self.config.pk)
+        self.config.refresh_from_db()
+        checked_at = self.config.last_checked_at
+        MediaFile.objects.update(metadata_json={"taxon_inference_complete": True})
+        queue.reset_mock()
+
+        read.return_value = iter(
+            [
+                (7, 5, "101", camera_message("Nov 12 2026 8:24:31, podyji1")),
+                (7, 4, "102", camera_message("Nov 12 2026 9:24:31, podyji1")),
+                (7, 3, "103", camera_message("invalid subject")),
+            ]
+        )
+        outcome = poll_mailbox(self.config.pk, older=True)
+
+        self.assertEqual(outcome["status"], "finished")
+        self.assertEqual([outcome[key] for key in ("imported", "existing", "skipped")], [1, 1, 1])
+        self.assertTrue(outcome["last_rejection_at"])
+        self.assertEqual(MediaFile.objects.count(), 2)
+        older_photo = MediaFile.objects.get(parent__email_import_month=date(2026, 11, 1))
+        queue.assert_called_once_with(older_photo.pk)
+        self.config.refresh_from_db()
+        self.assertEqual((self.config.uid_validity, self.config.last_uid), (7, 10))
+        self.assertEqual(self.config.last_checked_at, checked_at)
+        self.assertEqual(self.config.last_rejection, "")
+        self.assertIsNone(self.config.last_rejection_at)
+
+    @patch("caidapp.views_email_import.import_older_emails")
+    def test_workgroup_admin_can_queue_an_older_import_and_see_the_result(self, task):
+        """Queue the optional UID and display the result on the email settings page."""
+        task.delay.return_value.id = "older-job"
+        task.AsyncResult.return_value = SimpleNamespace(
+            successful=lambda: True, result={"status": "finished", "imported": 1, "existing": 2, "skipped": 0}
+        )
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:email_import_settings")
+        self.assertContains(self.client.get(url), "Import older emails")
+        date_range = {"action": "import_older", "received_from": "2026-12-11", "received_through": "2026-12-14"}
+        invalid = self.client.post(url, {**date_range, "received_through": "2026-12-10"})
+        self.assertContains(invalid, "The end date must be on or after the start date.")
+        task.delay.assert_not_called()
+        self.assertRedirects(self.client.post(url, date_range), url)
+        task.delay.assert_called_once_with(self.config.pk, None, "2026-12-11", "2026-12-15")
+        task.delay.reset_mock()
+        self.assertRedirects(self.client.post(url, {**date_range, "target_uid": "526"}), url)
+        task.delay.assert_called_once_with(self.config.pk, 526, None, None)
+        self.assertContains(self.client.get(url), "Imported: 1. Already imported: 2.")
+
+    @patch("caidapp.services.email_import.imaplib.IMAP4_SSL")
+    def test_fetch_timeout_reports_the_uid_without_changing_the_regular_cursor(self, connect):
+        """Report a manual read timeout separately from a rejected message."""
+        self.config.last_uid = 600
+        self.config.save(update_fields=["last_uid"])
+        client = connect.return_value.__enter__.return_value
+        client.select.return_value = ("OK", [b"1"])
+        client.response.return_value = ("UIDVALIDITY", [b"7"])
+        client.uid.side_effect = [("OK", [b"536"]), TimeoutError("read timed out")]
+
+        outcome = poll_mailbox(self.config.pk, older=True, target_uid=536)
+
+        self.assertEqual(outcome["status"], "timeout")
+        self.assertEqual(outcome["error"], "Gmail IMAP timed out while reading message UID 536.")
+        self.assertEqual(outcome["skipped"], 0)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.last_uid, 600)
+        self.assertEqual(self.config.last_rejection, "")
+        self.assertIsNone(self.config.polling_until)
+
+    @patch("caidapp.services.email_import.poll_mailbox")
+    def test_manual_import_retries_timeouts_and_returns_a_useful_error(self, poll):
+        """Retry transient IMAP timeouts twice and report the last diagnostic."""
+        poll.return_value = {"status": "timeout", "error": "Gmail IMAP timed out while searching the inbox."}
+        with patch.object(import_older_emails, "retry", side_effect=Retry()) as retry:
+            with self.assertRaises(Retry):
+                import_older_emails.run(self.config.pk)
+            retry.assert_called_once_with(countdown=10)
+
+        with patch.object(import_older_emails.request, "retries", 2):
+            outcome = import_older_emails.run(self.config.pk)
+        self.assertEqual(outcome, {**poll.return_value, "status": "failed"})
 
     @patch("caidapp.services.email_import.imaplib.IMAP4_SSL")
     def test_reads_gmail_inbox_in_read_only_mode_from_saved_uid(self, connect):

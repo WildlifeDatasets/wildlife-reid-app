@@ -768,6 +768,11 @@ urlpatterns = [
         views_automation_rules.automation_rule_edit,
         name="automation_rule_edit",
     ),
+    path(
+        "workgroups/automation-rules/<int:rule_id>/test/",
+        views_automation_rules.automation_rule_test,
+        name="automation_rule_test",
+    ),
     # notifications
     path("notifications/create/", views.NotificationCreateView.as_view(), name="notification-create"),
     path("notifications/", views.NotificationListView.as_view(), name="notifications"),

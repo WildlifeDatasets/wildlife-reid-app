@@ -132,6 +132,11 @@
                 <i class="bi bi-distribute-horizontal"></i> Dissolve to single-media sequences
               </button>
             </li>
+            <li>
+              <button class="dropdown-item text-danger js-requires-selection" name="btnDeleteMediafiles" type="submit" data-require-explicit-selection="true" data-confirm-message="Permanently delete the selected media files and their observations?" data-confirm-filtered-message="Permanently delete all editable media files in the current filter and their observations?">
+                <i class="bi bi-trash"></i> Delete selected media files
+              </button>
+            </li>
           </ul>
         </div>
       </div>
@@ -212,9 +217,10 @@
     {% if view_mode == "list" %}
     <div class="table-responsive">
       <table class="table table-sm align-middle table-hover table-striped">
-        <thead><tr><th style="width:40px;"></th><th style="width:96px;"></th><th>Sequence</th><th>Locality</th><th>Captured at</th><th>Taxon</th><th>Identity</th><th style="width:72px;"></th></tr></thead>
+        <thead><tr><th style="width:40px;"></th><th style="width:96px;"></th><th>Sequence / Media file</th><th>Locality</th><th>Captured at</th><th>Taxon</th><th>Identity</th><th style="width:72px;"></th></tr></thead>
         <tbody>
-          {% for sequence in sequence_objects %}
+          {% for entry in displayed_entries %}
+          {% if entry.sequence %}{% with sequence=entry.sequence %}
           {% cycle '' 'table-light' as sequence_row_class silent %}
           <tr class="sequence-list-row {{ sequence_row_class }}" id="sequence-card-{{ sequence.id }}">
             <td><div class="form-check m-0"><input class="form-check-input js-sequence-checkbox sequence-checkbox-prominent" type="checkbox" name="selected_sequence_ids" value="{{ sequence.id }}" id="sequence-checkbox-list-{{ sequence.id }}"></div></td>
@@ -289,16 +295,20 @@
               </div>
             </td>
           </tr>
-          <tr class="collapse sequence-mediafiles sequence-detail-row {{ sequence_row_class }}" id="sequence-mediafiles-{{ sequence.id }}"><td colspan="8"><div class="sequence-list-details"><table class="table table-sm align-middle mb-0 sequence-detail-table"><tbody>{% for mediafile in sequence.mediafile_set.all %}<tr><td style="width:40px;">{% if sequence.mediafile_count > 1 %}<div class="form-check m-0"><input class="form-check-input js-mediafile-checkbox" type="checkbox" name="selected_mediafile_ids" value="{{ mediafile.id }}" data-sequence-id="{{ sequence.id }}" id="mediafile-checkbox-list-{{ mediafile.id }}"></div>{% endif %}<input type="hidden" name="deselected_mediafile_ids" value="{{ mediafile.id }}" class="js-deselected-mediafile-marker" data-sequence-id="{{ sequence.id }}" data-mediafile-id="{{ mediafile.id }}" disabled></td><td style="width:88px;">{% if mediafile.card_image %}<a href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}" class="bbox-preview-frame sequence-table-thumb-frame rounded"><img class="sequence-table-thumb rounded {% if mediafile.motion_thumbnail %}js-motion-preview{% endif %}" src="{{ mediafile.card_image.url }}"{% if mediafile.motion_thumbnail %} data-motion-src="{{ mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" alt="Media file thumbnail"><div class="bbox-image-area">{% for obs in mediafile.observations.all %}{% if obs.bbox_x_center %}<div class="bbox-overlay" style="left:calc(({{ obs.bbox_x_center }} - {{ obs.bbox_width }}/2) * 100%);top:calc(({{ obs.bbox_y_center }} - {{ obs.bbox_height }}/2) * 100%);width:calc({{ obs.bbox_width }} * 100%);height:calc({{ obs.bbox_height }} * 100%);"></div>{% endif %}{% endfor %}</div>{% if mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}</a>{% else %}<div class="sequence-table-thumb-placeholder rounded"></div>{% endif %}</td><td class="small"><span class="text-muted">File</span></td><td class="small">{% if mediafile.locality %}<a class="link-secondary" href="{% url 'caidapp:media_files_locality' mediafile.locality.hash %}">{% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}</a>{% else %}<span class="text-muted">-</span>{% endif %}</td><td class="small">{% if mediafile.captured_at %}{{ mediafile.captured_at|date:'Y-m-d H:i' }}{% else %}<span class="text-muted">-</span>{% endif %}</td><td class="small">{% if mediafile.taxons %}{% for taxon in mediafile.taxons %}<div><a class="link-secondary" href="{% url 'caidapp:media_files' %}?taxon={{ taxon.id }}">{{ taxon }}</a></div>{% endfor %}{% else %}<span class="text-muted">-</span>{% endif %}</td><td class="small">{% if mediafile.identities %}{% for identity in mediafile.identities %}<div><a class="link-secondary" href="{% url 'caidapp:individual_identity_mediafiles' identity.id %}">{{ identity }}</a></div>{% endfor %}{% else %}<span class="text-muted">-</span>{% endif %}</td><td style="width:72px;"><div class="d-flex align-items-center gap-2"><a class="btn btn-sm btn-outline-secondary sequence-mini-icon sequence-table-action" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-pencil"></i></a>{% mediafile_info mediafile request %}</div></td></tr>{% endfor %}</tbody></table></div></td></tr>
+          <tr class="collapse sequence-mediafiles sequence-detail-row {{ sequence_row_class }}" id="sequence-mediafiles-{{ sequence.id }}"><td colspan="8"><div class="sequence-list-details"><table class="table table-sm align-middle mb-0 sequence-detail-table"><tbody>{% for mediafile in sequence.mediafile_set.all %}{% include "caidapp/includes/sequence_mediafile_row.html" with mediafile=mediafile sequence=sequence request=request only %}{% endfor %}</tbody></table></div></td></tr>
+          {% endwith %}{% else %}
+            {% include "caidapp/includes/sequence_mediafile_row.html" with mediafile=entry.mediafile request=request only %}
+          {% endif %}
           {% empty %}
-          <tr><td colspan="8"><div class="alert alert-secondary mb-0">No sequences matched the current filter.{% if show_overview_button %}<div class="mt-2"><a class="btn btn-primary" href="{% url 'caidapp:home' %}"><i class="bi bi-house"></i> Go home</a></div>{% endif %}</div></td></tr>
+          <tr><td colspan="8"><div class="alert alert-secondary mb-0">{% if show_overview_button %}No sequences matched the current filter.{% else %}No media files matched the current filter.{% endif %}{% if show_overview_button %}<div class="mt-2"><a class="btn btn-primary" href="{% url 'caidapp:home' %}"><i class="bi bi-house"></i> Go home</a></div>{% endif %}</div></td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
     <div class="sequence-grid" id="sequence-card-grid">
-      {% for sequence in sequence_objects %}
+      {% for entry in displayed_entries %}
+      {% if entry.sequence %}{% with sequence=entry.sequence %}
         {% if show_overview_button and sequence.starts_verification_taxon_group %}
           <div class="verification-taxon-heading">{{ sequence.verification_taxon_group_label }}</div>
         {% endif %}
@@ -330,8 +340,11 @@
           {% endif %}
         {% endfor %}
         <span class="sequence-grid-sequence-break" aria-hidden="true"></span>
+      {% endwith %}{% else %}
+        {% include "caidapp/includes/mediafile_card.html" with mediafile=entry.mediafile selectable=True show_locality=True request=request only %}
+      {% endif %}
       {% empty %}
-      <div class="alert alert-secondary">No sequences matched the current filter.{% if show_overview_button %}<div class="mt-2"><a class="btn btn-primary" href="{% url 'caidapp:home' %}"><i class="bi bi-house"></i> Go home</a></div>{% endif %}</div>
+      <div class="alert alert-secondary">{% if show_overview_button %}No sequences matched the current filter.{% else %}No media files matched the current filter.{% endif %}{% if show_overview_button %}<div class="mt-2"><a class="btn btn-primary" href="{% url 'caidapp:home' %}"><i class="bi bi-house"></i> Go home</a></div>{% endif %}</div>
       {% endfor %}
     </div>
     {% endif %}
@@ -575,7 +588,7 @@ document.addEventListener("DOMContentLoaded", function() {
     document.getElementById("select-all-filtered").checked=false;
     const matchingSequenceIds=new Set();
     document.querySelectorAll('.js-mediafile-checkbox[data-matches-filter="true"]').forEach(function(checkbox){
-      matchingSequenceIds.add(checkbox.dataset.sequenceId);
+      if(checkbox.dataset.sequenceId){ matchingSequenceIds.add(checkbox.dataset.sequenceId); }
     });
     document.querySelectorAll('.js-sequence-checkbox[data-has-matching-mediafile="true"]').forEach(function(checkbox){
       matchingSequenceIds.add(checkbox.value);
@@ -602,12 +615,12 @@ document.addEventListener("DOMContentLoaded", function() {
     document.getElementById("select-all-filtered").checked=true;
   }
   function selectAllMediafilesOnPage(){
-    document.querySelectorAll(".js-sequence-checkbox").forEach(function(checkbox){
+    document.querySelectorAll(".js-sequence-checkbox, .js-mediafile-checkbox:not([data-sequence-id])").forEach(function(checkbox){
       setCheckboxState(checkbox, true);
     });
   }
   function confirmActionIfNeeded(button){
-    const message=button.dataset.confirmMessage;
+    const message=(document.getElementById("select-all-filtered").checked && button.dataset.confirmFilteredMessage) || button.dataset.confirmMessage;
     return !message || window.confirm(message);
   }
   function guardActionWithSelection(event){
@@ -617,6 +630,10 @@ document.addEventListener("DOMContentLoaded", function() {
       return;
     }
     event.preventDefault();
+    if(button.dataset.requireExplicitSelection){
+      window.alert("Select at least one media file to delete.");
+      return;
+    }
     const selectAllAndContinue=window.confirm("No media files are selected. Select all media files on this page and continue?");
     if(!selectAllAndContinue){ return; }
     selectAllMediafilesOnPage();

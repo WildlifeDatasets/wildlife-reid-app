@@ -662,6 +662,7 @@ class EmailImport(models.Model):
     last_checked_at = models.DateTimeField(null=True, editable=False)
     last_error = models.TextField(blank=True, editable=False)
     last_rejection = models.TextField(blank=True, editable=False)
+    last_rejection_at = models.DateTimeField(null=True, editable=False)
 
 
 class AutomationRule(models.Model):
@@ -2209,6 +2210,9 @@ class ObservationEmbedding(models.Model):
         ]
 
 
+_UNCHANGED_TAXON_CONFIDENCE = object()
+
+
 class AnimalObservation(models.Model):
     uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     mediafile = models.ForeignKey(
@@ -2218,6 +2222,7 @@ class AnimalObservation(models.Model):
         # null=True, blank=True
     )
     taxon = models.ForeignKey(Taxon, on_delete=models.SET_NULL, null=True, blank=True)
+    taxon_confidence = models.FloatField(null=True, editable=False)
     taxon_verified = models.BooleanField("Taxon verified", default=False)
     taxon_verified_at = models.DateTimeField("Taxon verified at", blank=True, null=True)
     predicted_taxon = models.ForeignKey(
@@ -2279,22 +2284,36 @@ class AnimalObservation(models.Model):
             or self.orientation != "N"
         )
 
-    def save(self, *args, **kwargs):
+    def save(self, *args, taxon_confidence=_UNCHANGED_TAXON_CONFIDENCE, **kwargs):
         """Save the observation and schedule ReID initialization after representative changes."""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+        if taxon_confidence is not _UNCHANGED_TAXON_CONFIDENCE:
+            self.taxon_confidence = taxon_confidence if self.taxon_id is not None else None
+            if update_fields is not None:
+                update_fields.add("taxon_confidence")
         if self.is_no_detection_placeholder and self.has_object_data:
             self.is_no_detection_placeholder = False
-            update_fields = kwargs.get("update_fields")
             if update_fields is not None:
-                kwargs["update_fields"] = set(update_fields) | {"is_no_detection_placeholder"}
+                update_fields.add("is_no_detection_placeholder")
 
         representative_changed = False
         if self.pk:
-            old_value = (
+            previous = (
                 AnimalObservation.objects.filter(pk=self.pk)
-                .values_list("identity_is_representative", flat=True)
+                .values_list("identity_is_representative", "taxon_id")
                 .first()
             )
-            representative_changed = old_value is not None and old_value != self.identity_is_representative
+            if previous is not None:
+                representative_changed = previous[0] != self.identity_is_representative
+                writes_taxon = update_fields is None or bool({"taxon", "taxon_id"} & update_fields)
+                if writes_taxon and previous[1] != self.taxon_id and taxon_confidence is _UNCHANGED_TAXON_CONFIDENCE:
+                    self.taxon_confidence = None
+                    if update_fields is not None:
+                        update_fields.add("taxon_confidence")
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
         super().save(*args, **kwargs)
         if representative_changed:
             from .tasks import schedule_init_identification_for_workgroup

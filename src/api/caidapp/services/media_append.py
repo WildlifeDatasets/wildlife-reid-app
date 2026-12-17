@@ -10,6 +10,15 @@ from django.db import transaction
 from django.utils import timezone
 from PIL import Image
 
+IMAGE_FORMAT_EXTENSIONS = {
+    "JPEG": (".jpg", ".jpeg"),
+    "PNG": (".png",),
+    "TIFF": (".tif", ".tiff"),
+    "BMP": (".bmp",),
+    "WEBP": (".webp",),
+}
+IMAGE_EXTENSIONS = frozenset(extension for extensions in IMAGE_FORMAT_EXTENSIONS.values() for extension in extensions)
+
 
 def append_image(
     upload_id,
@@ -43,7 +52,7 @@ def append_image(
 
             filename = PureWindowsPath(image_file.name).name
             extension = PurePosixPath(filename).suffix.lower()
-            if extension not in {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}:
+            if extension not in IMAGE_EXTENSIONS:
                 raise ValidationError("Unsupported image extension.")
             try:
                 with Image.open(image_file) as image:

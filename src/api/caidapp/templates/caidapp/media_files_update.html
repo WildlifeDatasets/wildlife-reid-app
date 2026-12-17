@@ -361,8 +361,13 @@
                                             Set bbox to full image
                                         </button>
                                     </li>
-
-
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <button class="dropdown-item text-danger js-delete-mediafiles"
+                                                name="btnDeleteMediafiles" type="submit">
+                                            <i class="bi bi-trash"></i> Delete selected media files
+                                        </button>
+                                    </li>
                                 </ul>
                             </div>
                         </div>
@@ -785,6 +790,24 @@
             const selectAllButton = document.querySelector(".js-select-all-mediafiles");
             const selectPageButton = document.querySelector(".js-select-page-mediafiles");
             const clearSelectionButton = document.querySelector(".js-clear-mediafile-selection");
+            const deleteButton = document.querySelector(".js-delete-mediafiles");
+
+            if (deleteButton) {
+                deleteButton.addEventListener("click", function (event) {
+                    const allFiltered = selectAllInput.checked;
+                    if (!allFiltered && !mediafileCheckboxes.some(checkbox => checkbox.checked)) {
+                        event.preventDefault();
+                        window.alert("Select at least one media file to delete.");
+                        return;
+                    }
+                    const message = allFiltered
+                        ? "Permanently delete all editable media files in the current filter and their observations?"
+                        : "Permanently delete the selected media files and their observations?";
+                    if (!window.confirm(message)) {
+                        event.preventDefault();
+                    }
+                });
+            }
 
             function setPageSelection(checked) {
                 mediafileCheckboxes.forEach(function (checkbox) {

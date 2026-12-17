@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block body %}
+<div class="pagetitle">
+    <h1>Test saved rule</h1>
+    <a href="{% url 'caidapp:automation_rule_edit' rule.pk %}">{{ rule.name }}</a>
+</div>
+<p>Preview of up to ten recent photos imported from email.</p>
+<div class="table-responsive">
+    <table class="table align-middle">
+        <thead>
+            <tr>
+                <th scope="col">Photo</th>
+                <th scope="col">Observation taxon and confidence</th>
+                <th scope="col">Rule outcome</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for preview in previews %}
+                <tr>
+                    <td><a href="{% url 'caidapp:media_file_update' preview.photo.pk %}">{{ preview.photo.original_filename }}</a></td>
+                    <td>{{ preview.taxa|default:"—" }}</td>
+                    <td>
+                        <strong>{% if preview.matches %}Would notify{% else %}Would skip{% endif %}</strong>
+                        <div>{{ preview.reason }}</div>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="3">No email photos to test yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

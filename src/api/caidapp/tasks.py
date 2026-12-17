@@ -69,6 +69,27 @@ def check_email_import(config_id):
     poll_mailbox(config_id)
 
 
+@shared_task(bind=True, queue="celery", max_retries=8, soft_time_limit=45, time_limit=60)
+def import_older_emails(self, config_id, target_uid=None, since=None, before=None):
+    """Run a bounded mailbox import without advancing the scheduled poll."""
+    from .services.email_import import poll_mailbox
+
+    outcome = poll_mailbox(
+        config_id,
+        older=True,
+        target_uid=target_uid,
+        since=datetime.date.fromisoformat(since) if since else None,
+        before=datetime.date.fromisoformat(before) if before else None,
+    )
+    if outcome["status"] == "busy" and self.request.retries < self.max_retries:
+        raise self.retry(countdown=10)
+    if outcome["status"] == "timeout":
+        if self.request.retries < 2:
+            raise self.retry(countdown=10)
+        return {**outcome, "status": "failed"}
+    return outcome
+
+
 @shared_task(name="caidapp.tasks.scan_note_mentions", queue="celery")
 def scan_note_mentions(run_id):
     """Build a review preview for existing media file notes."""
@@ -1311,26 +1332,21 @@ def apply_added_image_inference(results, media_id):
         return
     result = results[0]
     archive = media.parent
-    taxon = (
-        archive.taxon_for_identification
-        if archive.contains_single_taxon and archive.taxon_for_identification_id
-        else get_taxon(result["predicted_category"])
-    )
-    predicted_taxon = get_taxon(result["predicted_category_raw"])
-    has_detections = _sync_observations_from_detection_results_atomic(
+    fixed_taxon = archive.taxon_for_identification if archive.contains_single_taxon else None
+    taxon = fixed_taxon or get_taxon(result["predicted_category"])
+    _sync_observations_from_detection_results_atomic(
         media,
         result["detection_results"],
         taxon=taxon,
-        predicted_taxon=predicted_taxon,
+        predicted_taxon=get_taxon(result["predicted_category_raw"]),
         predicted_taxon_confidence=result["predicted_prob_raw"],
+        taxon_confidence=None if fixed_taxon else _classification_confidence(result.get("predicted_prob")),
         identity=None,
         identity_is_representative=False,
     )
     media.metadata_json = {**metadata, **result, "taxon_inference_complete": True}
     media.save(update_fields=["metadata_json"])
-    notify_for_email_image(
-        media, predicted_taxon if has_detections else None, result["predicted_prob_raw"] if has_detections else None
-    )
+    notify_for_email_image(media)
 
 
 def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):
@@ -1658,6 +1674,14 @@ def _sync_observations_from_detection_results(mediafile, detection_results, **kw
         )
 
 
+def _classification_confidence(value):
+    try:
+        score = float(value)
+    except (TypeError, ValueError):
+        return None
+    return score if 0 <= score <= 1 else None
+
+
 def _sync_observations_from_detection_results_atomic(
     mediafile,
     detection_results,
@@ -1667,6 +1691,7 @@ def _sync_observations_from_detection_results_atomic(
     predicted_taxon_confidence,
     identity,
     identity_is_representative,
+    taxon_confidence=None,
     orientation_score_threshold=0.5,
 ):
     """Replace automated observations, reusing the first row for the first detection."""
@@ -1689,7 +1714,7 @@ def _sync_observations_from_detection_results_atomic(
         first_observation.orientation = "N"
         first_observation.metadata_json = None
         first_observation.is_no_detection_placeholder = True
-        first_observation.save()
+        first_observation.save(taxon_confidence=None)
         return False
 
     orientation_codes = {"back": "B", "front": "F", "left": "L", "right": "R", "unknown": "U"}
@@ -1717,7 +1742,7 @@ def _sync_observations_from_detection_results_atomic(
             observation.orientation = orientation_codes[orientation]
         else:
             logger.warning("Unknown orientation: %s in %s", orientation, mediafile.mediafile)
-        observation.save()
+        observation.save(taxon_confidence=taxon_confidence)
     return True
 
 
@@ -1915,6 +1940,7 @@ def _update_database_by_one_row_of_metadata(
         # logger.debug(f"{row['predicted_category']=}")
         predicted_taxon = None
         predicted_taxon_confidence = None
+        taxon_confidence = None
 
         # if archive is uploaded with known taxon, then do not use the predicted taxon.
         if uploaded_archive.contains_single_taxon and uploaded_archive.taxon_for_identification:
@@ -1922,6 +1948,7 @@ def _update_database_by_one_row_of_metadata(
             taxon = uploaded_archive.taxon_for_identification
         else:
             taxon = get_taxon(row["predicted_category"])  # remove this
+            taxon_confidence = _classification_confidence(row.get("predicted_prob"))
             # mf.first_observation.taxon = get_taxon(row["predicted_category"])  # remove this
         if captured_at is not None:
             mf.captured_at = captured_at
@@ -1958,6 +1985,7 @@ def _update_database_by_one_row_of_metadata(
                     taxon=taxon,
                     predicted_taxon=predicted_taxon,
                     predicted_taxon_confidence=predicted_taxon_confidence,
+                    taxon_confidence=taxon_confidence,
                     identity=identity,
                     identity_is_representative=identity_is_representative,
                     orientation_score_threshold=orientation_score_threshold,
@@ -1986,7 +2014,7 @@ def _update_database_by_one_row_of_metadata(
                 observation.taxon = taxon
                 observation.predicted_taxon = predicted_taxon
                 observation.predicted_taxon_confidence = predicted_taxon_confidence
-                observation.save()
+                observation.save(taxon_confidence=taxon_confidence)
 
         mf.save()
     return status

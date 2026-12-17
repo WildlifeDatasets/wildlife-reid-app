@@ -4840,6 +4840,30 @@ def _append_mediafile_notes(request, selected_mediafile_ids):
     return redirect(request.get_full_path())
 
 
+def _delete_selected_mediafiles(request, selected_mediafile_ids):
+    """Delete selected writable media files and invalidate the affected upload outputs."""
+    with transaction.atomic():
+        writable_mediafiles = MediaFile.objects.for_user(request.user.caiduser)
+        selected_mediafiles = list(
+            writable_mediafiles.filter(pk__in=selected_mediafile_ids)
+            .order_by("pk")
+            .select_for_update(of=("self",))
+            .values_list("pk", "parent_id")
+        )
+        deleted_count = 0
+        if selected_mediafiles:
+            mediafile_ids, archive_ids = zip(*selected_mediafiles)
+            _, deleted_by_model = writable_mediafiles.filter(pk__in=mediafile_ids).delete()
+            deleted_count = deleted_by_model.get(MediaFile._meta.label, 0)
+            UploadedArchive.objects.filter(pk__in=set(archive_ids)).update(output_updated_at=None)
+
+    if deleted_count:
+        messages.success(request, f"Deleted {deleted_count} media files.")
+    else:
+        messages.warning(request, "Select at least one editable media file.")
+    return redirect(request.get_full_path())
+
+
 def _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles: QuerySet) -> List[int]:
     """Resolve selected mediafile ids from the media files formset selection."""
     if form.data.get("select_all") == "on":
@@ -5375,7 +5399,7 @@ def sequences(
     taxon_verified: Optional[bool] = None,
     **filter_kwargs,
 ) -> HttpResponse:
-    """List sequences with inline mediafile expansion."""
+    """List media files grouped into expandable sequences where applicable."""
     logger.debug("Starting Sequence view")
     if not show_overview_button:
         show_overview_button = bool(_parse_bool_query_param(request.GET.get("show_overview_button")))
@@ -5406,6 +5430,9 @@ def sequences(
         taxon_verified=taxon_verified,
         extra_filter_kwargs=filter_kwargs,
     )
+    if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
+        return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
+
     active_uploadedarchive = _get_active_uploadedarchive_from_request(request, uploadedarchive_id)
     active_taxon = _get_active_taxon_from_request(request)
     active_album = _get_active_album_from_request(request, album_hash)
@@ -5430,18 +5457,48 @@ def sequences(
                 Value("zzzzzz_no_taxon", output_field=CharField()),
             )
         ).order_by("verification_taxon_sort", "first_captured_at", "first_mediafile_id", "pk")
+        page_queryset = sequence_queryset.annotate(is_standalone=Value(False)).values_list("is_standalone", "pk")
     else:
-        sequence_queryset = sequence_queryset.order_by(*SEQUENCE_SORT_OPTIONS[sort_key]["order_by"])
-    paginator = Paginator(sequence_queryset, per_page=records_per_page)
-    page_with_sequences, _, page_context = _prepare_page(
-        paginator,
-        request=request,
-    )
-
-    page_sequence_ids = [obj.id for obj in page_with_sequences.object_list]
-    sequence_mediafiles = (
-        MediaFile.objects.filter(sequence_id__in=page_sequence_ids)
-        .annotate(
+        # Paginate lightweight rows before fetching cards, keeping each real sequence intact.
+        page_fields = (
+            "is_standalone",
+            "item_id",
+            "first_captured_at",
+            "first_mediafile_id",
+            "mediafile_count",
+            "local_id",
+        )
+        sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
+        standalone_entries = (
+            full_mediafiles.filter(sequence__isnull=True)
+            .order_by()
+            .annotate(
+                is_standalone=Value(True),
+                item_id=F("pk"),
+                first_captured_at=F("captured_at"),
+                first_mediafile_id=F("pk"),
+                mediafile_count=Value(1),
+                # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
+                local_id=Cast(Value(None), output_field=IntegerField()),
+            )
+        )
+        order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
+        order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
+        if sort_key.startswith("sequence_"):
+            order_by = ("is_standalone", *order_by)
+        else:
+            order_by = (*order_by, "is_standalone")
+        page_queryset = (
+            sequence_entries.values_list(*page_fields)
+            .union(standalone_entries.values_list(*page_fields), all=True)
+            .order_by(*order_by)
+        )
+    page, _, page_context = _prepare_page(Paginator(page_queryset, per_page=records_per_page), request=request)
+    page_entries = list(page.object_list)
+    page_sequence_ids = [item_id for is_standalone, item_id, *_ in page_entries if not is_standalone]
+    standalone_ids = [item_id for is_standalone, item_id, *_ in page_entries if is_standalone]
+    card_mediafiles = (
+        MediaFile.objects.annotate(
             _is_preidentified=Exists(
                 MediafilesForIdentification.objects.filter(observation__mediafile_id=OuterRef("pk"))
             )
@@ -5450,6 +5507,12 @@ def sequences(
         .prefetch_related("observations__taxon", "observations__identity")
         .order_by("captured_at", "id")
     )
+    sequence_mediafiles = card_mediafiles.filter(sequence_id__in=page_sequence_ids)
+    standalone_by_id = {
+        mediafile.id: mediafile for mediafile in card_mediafiles.filter(id__in=standalone_ids, sequence__isnull=True)
+    }
+    for mediafile in standalone_by_id.values():
+        mediafile.matches_current_filter = True
     page_sequences = (
         models.Sequence.objects.filter(id__in=page_sequence_ids)
         .annotate(
@@ -5474,7 +5537,7 @@ def sequences(
     ordered_sequences = [
         sequence_by_id[sequence_id] for sequence_id in page_sequence_ids if sequence_id in sequence_by_id
     ]
-    matching_mediafile_ids_on_page = set(
+    matching_mediafile_ids_on_page = set(standalone_by_id).union(
         full_mediafiles.filter(sequence_id__in=page_sequence_ids).values_list("id", flat=True)
     )
 
@@ -5526,7 +5589,16 @@ def sequences(
 
         return prepare_fill_missing(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
-    page_mediafile_ids = [mediafile.id for sequence in ordered_sequences for mediafile in sequence.mediafile_set.all()]
+    displayed_entries = []
+    page_mediafile_ids = []
+    for is_standalone, item_id, *_ in page_entries:
+        if is_standalone and item_id in standalone_by_id:
+            displayed_entries.append({"mediafile": standalone_by_id[item_id]})
+            page_mediafile_ids.append(item_id)
+        elif not is_standalone and item_id in sequence_by_id:
+            sequence = sequence_by_id[item_id]
+            displayed_entries.append({"sequence": sequence})
+            page_mediafile_ids.extend(mediafile.id for mediafile in sequence.mediafile_set.all())
     request.session["mediafile_ids_page"] = page_mediafile_ids
 
     form_bulk_processing = MediaFileBulkForm(request.POST or None, workgroup=request.user.caiduser.workgroup)
@@ -5643,6 +5715,7 @@ def sequences(
         "sequence_sort_options": SEQUENCE_SORT_OPTIONS,
         "sequence_per_page_options": SEQUENCE_PER_PAGE_OPTIONS,
         "sequence_objects": ordered_sequences,
+        "displayed_entries": displayed_entries,
         "sequence_lookup": sequence_lookup,
         "active_uploadedarchive": active_uploadedarchive,
         "active_taxon": active_taxon,
@@ -5796,6 +5869,11 @@ def media_files_update(
 
     MediaFileFormSet = modelformset_factory(MediaFile, form=MediaFileSelectionForm, extra=0)
     logger.debug("Processing POST or GET request")
+    if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
+        page_query = full_mediafiles.filter(pk__in=page_ids)
+        form = MediaFileFormSet(request.POST, queryset=page_query)
+        return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles))
+
     if request.method == "POST" and "btnAppendNote" in request.POST:
         page_query = full_mediafiles.filter(pk__in=page_ids)
         form = MediaFileFormSet(request.POST, queryset=page_query)

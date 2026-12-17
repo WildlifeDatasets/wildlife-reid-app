@@ -7,7 +7,7 @@ from string import Formatter
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-DEFAULT_EMAIL_SUBJECT_TEMPLATE = "{datetime:MMM D YYYY HH:mm:ss}, {locality}"
+DEFAULT_EMAIL_SUBJECT_TEMPLATE = "{datetime:MMM D YYYY H:mm:ss}, {locality}"
 MAX_SUBJECT_LENGTH = 1000
 TEXT_FIELDS = {"locality", "taxon", "identity"}
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -19,10 +19,11 @@ DATE_MARKERS = {
     "DD": ("day", r"[0-9]{2}"),
     "D": ("day", r"[0-9]{1,2}"),
     "HH": ("hour", r"[0-9]{2}"),
+    "H": ("hour", r"[0-9]{1,2}"),
     "mm": ("minute", r"[0-9]{2}"),
     "ss": ("second", r"[0-9]{2}"),
 }
-FORMAT_TOKENS = re.compile(r"YYYY|MMM|MM|DD|HH|mm|ss|M|D|.")
+FORMAT_TOKENS = re.compile(r"YYYY|MMM|MM|DD|HH|mm|ss|M|D|H|[ \t]+|.")
 FORWARD_PREFIX = re.compile(r"^(?:(?:fwd?|přep(?:\.|osláno)?)\s*:\s*)+", re.IGNORECASE)
 
 
@@ -48,6 +49,8 @@ def _datetime_pattern(date_format):
                 raise ValidationError("Each component of the date and time can appear only once.")
             seen.add(component)
             parts.append(f"(?P<{component}>{pattern})")
+        elif token.isspace():
+            parts.append(r"[ \t]+")
         elif token.isalpha() and token != "T":
             raise ValidationError("Unknown date formatting marker. Use the markers listed in the template help.")
         else:
@@ -55,7 +58,7 @@ def _datetime_pattern(date_format):
     if not {"year", "month", "day"} <= seen:
         raise ValidationError("The datetime format must include a year, month and day.")
     if seen & {"hour", "minute", "second"} and not {"hour", "minute"} <= seen:
-        raise ValidationError("Include both hours (HH) and minutes (mm) when specifying a time.")
+        raise ValidationError("Include both hours (H or HH) and minutes (mm) when specifying a time.")
     return "".join(parts)
 
 

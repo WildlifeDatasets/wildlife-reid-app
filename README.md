@@ -130,7 +130,7 @@ In **Workgroup Settings → Email photo import**, a workgroup administrator can 
 mailbox and enter its app password. Enter a sender's full address to filter incoming messages or leave it blank
 to accept any sender. For example,
 `Dec 11 2026 10:05:11, podyji1` matches the default subject template
-`{datetime:MMM D YYYY HH:mm:ss}, {locality}` and uses the application time zone. Use the template test in email
+`{datetime:MMM D YYYY H:mm:ss}, {locality}` and uses the application time zone. Use the template test in email
 import settings to preview sample subjects. Values captured as `{taxon}` or `{identity}` are stored as source metadata.
 A new locality name creates a workgroup locality without coordinates. An ambiguous name leaves the photo's
 locality empty so it can be assigned later.
