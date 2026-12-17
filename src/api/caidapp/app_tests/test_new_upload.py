@@ -172,6 +172,24 @@ class NewUploadViewTest(TestCase):
         self.assertContains(response, 'id="new-upload-metadata-content"')
         self.assertNotContains(response, 'id="new-upload-metadata-content" class="d-none"')
 
+    @override_settings(DATA_UPLOAD_MAX_NUMBER_FILES=250)
+    def test_upload_steps_share_the_dashboard_and_show_the_file_limit(self):
+        """Use the configured limit for both the upload guide and browser validation."""
+        response = self.client.get(reverse("caidapp:new_upload"))
+        self.assertTemplateUsed(response, "caidapp/dashboard_base.html")
+        self.assertContains(response, 'data-max-files="250"')
+        self.assertContains(response, "Select up to 250 files")
+        self.assertContains(response, "Choose folder")
+        self.assertContains(response, "Review and consent")
+        self.assertContains(response, 'name="ml_consent"')
+
+    def test_identification_only_history_links_to_identification_uploads(self):
+        """Keep the upload history shortcut in the member's enabled workflow."""
+        self._set_capabilities(show_taxon_classification=False, show_reid=True, workgroup_admin=False)
+        response = self.client.get(reverse("caidapp:new_upload"))
+        history = reverse("caidapp:uploads_identities")
+        self.assertContains(response, f'class="upload-history" href="{history}"')
+
     @patch("caidapp.views.run_species_prediction_async")
     def test_multiple_media_files_are_packed_into_zip(self, run_processing):
         """Bundle two images into a timestamp-named ZIP and dispatch processing once."""
