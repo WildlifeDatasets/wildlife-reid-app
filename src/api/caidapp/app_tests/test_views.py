@@ -4619,6 +4619,57 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertContains(response, "Send to identification")
         self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
 
+    def test_confirm_identification_queue_names_observations_and_links_back(self):
+        """Show separate review cards for observations in the same file and retain the queue page."""
+        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
+        first, second = AnimalObservationFactory.create_batch(2, mediafile=mediafile)
+        foreign = AnimalObservationFactory(
+            mediafile=MediaFileFactory(parent=UploadedArchiveFactory(owner=CaidUserFactory()))
+        )
+        item = models.MediafilesForIdentification.objects.create(observation=first)
+        models.MediafilesForIdentification.objects.create(observation=second)
+        models.MediafilesForIdentification.objects.create(observation=foreign)
+
+        queue_url = reverse("caidapp:not_identified_mediafiles")
+        response = self.client.get(queue_url, {"page": "invalid"})
+        self.assertContains(response, f"Observation #{first.pk}")
+        self.assertContains(response, f"Observation #{second.pk}")
+        self.assertNotContains(response, f"Observation #{foreign.pk}</h3>")
+        review = self.client.get(reverse("caidapp:get_individual_identity", args=[item.pk]), {"queue_page": "2"})
+        self.assertContains(review, f'href="{queue_url}?page=2"')
+
+    def test_removing_a_review_requires_post_and_preserves_observations(self):
+        """Remove only the selected review, leaving the media file and its observations intact."""
+        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
+        first, second = AnimalObservationFactory.create_batch(2, mediafile=mediafile)
+        item = models.MediafilesForIdentification.objects.create(observation=first)
+        other = models.MediafilesForIdentification.objects.create(observation=second)
+        url = reverse("caidapp:remove_foridentification", args=[item.pk])
+
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertRedirects(self.client.post(url), reverse("caidapp:get_individual_identity"))
+        self.assertFalse(models.MediafilesForIdentification.objects.filter(pk=item.pk).exists())
+        self.assertTrue(models.MediafilesForIdentification.objects.filter(pk=other.pk).exists())
+        self.assertEqual(mediafile.observations.count(), 2)
+
+    def test_observer_can_view_review_without_confirmation_controls(self):
+        """Allow read-only comparison and keep the existing write checks for review actions."""
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        reference, target = MediaFileFactory.create_batch(2, parent=archive)
+        item = models.MediafilesForIdentification.objects.create(observation=AnimalObservationFactory(mediafile=target))
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        suggestion = models.MediafileIdentificationSuggestion.objects.create(
+            for_identification=item, identity=identity, mediafile=reference, score=0.8
+        )
+        page = self.client.get(reverse("caidapp:get_individual_identity", args=[item.pk]))
+        self.assertContains(page, reverse("caidapp:get_individual_identity_zoomed", args=[item.pk, suggestion.pk]))
+        confirmation = reverse("caidapp:set_individual_identity", args=[item.pk, identity.pk])
+        self.assertNotContains(page, confirmation)
+        self.assertEqual(self.client.post(confirmation, {"review": page.context["review_token"]}).status_code, 403)
+
     def test_manual_identification_links_unknown_media_to_its_detail(self):
         """Link an unknown manual-identification item to its media-file detail with return navigation."""
         archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
@@ -4770,6 +4821,9 @@ class IdentificationUploadsViewTest(TestCase):
             list(views._identification_queue(self.caiduser.workgroup)),
             [pending[2], pending[3], pending[4], pending[1], pending[0]],
         )
+        tied_review = self.client.get(reverse("caidapp:get_individual_identity", args=[pending[3].id]))
+        self.assertEqual(tied_review.context["next_foridentification"], pending[4])
+
         for representative in (False, True):
             with self.subTest(representative=representative):
                 mediafile = MediaFileFactory(parent=archive, metadata_json={})

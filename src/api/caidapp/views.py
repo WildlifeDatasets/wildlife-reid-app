@@ -1605,31 +1605,22 @@ def get_individual_identity_zoomed_by_identity(request, foridentification_id: in
         )
         .first()
     )
-    top_name = identity.name
-
-    btn_link = reverse_lazy(
-        "caidapp:get_individual_identity_zoomed_by_identity",
-        kwargs={"foridentification_id": foridentification_id, "identity_id": identity_id},
+    reference = (
+        top_mediafile.observations.filter(identity=identity, identity_is_representative=True).order_by("pk").first()
+        if top_mediafile
+        else None
     )
-    btn_icon_style = "fa-solid fa-arrows-to-dot"
-
-    template = "caidapp/get_individual_identity_zoomed.html"
     return render(
         request,
-        template,
+        "caidapp/get_individual_identity_zoomed.html",
         {
             "foridentification": foridentification,
             **review_context,
-            "foridentifications": foridentifications,
-            # "reid_suggestion_id": reid_suggestion_id,
-            # reid_sugestion_index: None,
             "top_mediafile": top_mediafile,
             "top_identity": identity,
-            # "top_score": top_score,
-            "top_name": top_name,
-            # "html_img_src": html_img_src,
-            "btn_link": btn_link,
-            "btn_icon_style": btn_icon_style,
+            "top_name": identity.name,
+            "top_score": None,
+            "reference_bbox": _identification_bbox(reference, top_mediafile),
         },
     )
 
@@ -1660,18 +1651,11 @@ def get_individual_identity_zoomed(request, foridentification_id: int, reid_sugg
     top_name = reid_suggestion.name
     top_score = reid_suggestion.score
     paired_points = reid_suggestion.paired_points
-    # ) = _select_pair_for_detail_identification(foridentification, reid_suggestion_id)
-
+    html_img_src = None
     if points and paired_points:
-        from . import gui_tools
-
-        logger.debug(f"{top_mediafile.mediafile.name}")
-        # read image with PIL
-        import numpy as np
         from PIL import Image
 
-        paired_pts0 = np.asarray(paired_points[0])
-        paired_pts1 = np.asarray(paired_points[1])
+        from . import gui_tools
 
         pth0 = Path(settings.MEDIA_ROOT) / str(foridentification.mediafile.mediafile.name).replace(
             "/images/", "/masked_images/"
@@ -1684,79 +1668,48 @@ def get_individual_identity_zoomed(request, foridentification_id: int, reid_sugg
         if len(reid_suggestion.feature_images) == 2:
             pth0, pth1 = (Path(settings.MEDIA_ROOT) / image for image in reid_suggestion.feature_images)
         try:
-            pil_img0 = Image.open(pth0)
-            pil_img1 = Image.open(pth1)
-        except OSError as exc:
-            raise Http404("The images used for paired points are unavailable.") from exc
-        img0 = np.array(pil_img0)
-        img1 = np.array(pil_img1)
+            with Image.open(pth0) as query_image, Image.open(pth1) as reference_image:
+                # Match the coordinate system used by the saved paired points.
+                query_resized = query_image.resize((512, int(query_image.width * 512.0 / query_image.height)))
+                reference_resized = reference_image.resize(
+                    (512, int(reference_image.width * 512.0 / reference_image.height))
+                )
+                html_img_src = gui_tools.create_match_img_src(
+                    paired_points[0],
+                    paired_points[1],
+                    np.array(query_resized),
+                    np.array(reference_resized),
+                    top_name,
+                    top_name,
+                ).strip("'")
+        except OSError:
+            logger.info("Paired point imagery unavailable for suggestion %s", reid_suggestion_id)
 
-        # Compensate points coordinates because points are calculated on resized images 512x512
-        #    We have two options resize the images, or recalculate the points coordinates
-
-        # Option 1) Resize images with PIL
-        scale0 = 512.0 / img0.shape[0]
-        scale1 = 512.0 / img1.shape[0]
-        pil_img0 = pil_img0.resize((512, int(img0.shape[1] * scale0)))
-        pil_img1 = pil_img1.resize((512, int(img1.shape[1] * scale1)))
-        img0 = np.array(pil_img0)
-        img1 = np.array(pil_img1)
-
-        # Option 2) Compensate points coordinates because points are calculated on resized
-        #    images 512x512
-        # logger.debug(f"{foridentification.paired_points=}")
-        # logger.debug(f"{paired_points=}")
-        # paired_pts0 = (paired_pts0 / 512.0) * img0.shape[:2]
-        # paired_pts1 = (paired_pts1 / 512.0) * img1.shape[:2]
-
-        html_img_src = gui_tools.create_match_img_src(
-            paired_pts0.tolist(), paired_pts1.tolist(), img0, img1, top_name, top_name
-        )
+    template = "caidapp/get_individual_identity_zoomed.html"
+    comparison_link = None
+    if html_img_src:
         template = "caidapp/get_individual_identity_zoomed_paired_points.html"
-        btn_link = reverse_lazy(
-            "caidapp:get_individual_identity_zoomed",
-            kwargs={
-                "foridentification_id": foridentification_id,
-                "reid_suggestion_id": reid_suggestion_id,
-            },
+        comparison_link = reverse(
+            "caidapp:get_individual_identity_zoomed", args=[foridentification_id, reid_suggestion_id]
         )
-        btn_icon_style = "fa fa-eye"
-    else:
-        template = "caidapp/get_individual_identity_zoomed.html"
-        html_img_src = None
-        btn_link = reverse_lazy(
-            "caidapp:get_individual_identity_zoomed_paired_points",
-            kwargs={
-                "foridentification_id": foridentification_id,
-                "reid_suggestion_id": reid_suggestion_id,
-            },
+    elif paired_points and not points:
+        comparison_link = reverse(
+            "caidapp:get_individual_identity_zoomed_paired_points", args=[foridentification_id, reid_suggestion_id]
         )
-        btn_icon_style = "fa-solid fa-arrows-to-dot"
-    # get order number of reid_suggestion
-    reid_suggestions = list(foridentification.top_mediafiles.all())
-    # which is the actual reid_suggestion
-    try:
-        reid_suggestion_index = reid_suggestions.index(reid_suggestion)
-    except ValueError:
-        reid_suggestion_index = None
-
     return render(
         request,
         template,
         {
             "foridentification": foridentification,
             **review_context,
-            "foridentifications": foridentifications,
-            "reid_suggestion_id": reid_suggestion_id,
-            "reid_suggestion_index": reid_suggestion_index,
             "top_mediafile": top_mediafile,
             "top_identity": reid_suggestion.identity,
             "reference_bbox": _identification_bbox(reid_suggestion.reference_observation, top_mediafile),
             "top_score": top_score,
             "top_name": top_name,
             "html_img_src": html_img_src,
-            "btn_link": btn_link,
-            "btn_icon_style": btn_icon_style,
+            "matched_points_unavailable": points and html_img_src is None,
+            "comparison_link": comparison_link,
         },
     )
 
@@ -1772,27 +1725,23 @@ def _identification_queue(workgroup):
 
 @login_required
 def not_identified_mediafiles(request):
-    """View for mediafiles with individualities that are not identified."""
-    foridentification_set = _identification_queue(request.user.caiduser.workgroup).select_related(
+    """List pending observation reviews in match-score order."""
+    member = request.user.caiduser
+    reviews = _identification_queue(member.workgroup).select_related(
         "observation__mediafile__parent", "observation__mediafile__locality", "observation__taxon"
     )
-
-    # sort by highest score
-    # for foridentification in foridentification_set:
-    #     reid_suggestion = models.MediafileIdentificationSuggestion.objects.get(id=reid_suggestion_id)
-    #     suggestions = MediafilesIdentificationSuggestion
-    # foridentification_set.annotate(
-    #
-    # )
-
-    records_per_page = 80
-    paginator = Paginator(foridentification_set, per_page=records_per_page)
-    _, _, page_context = _prepare_page(paginator, request=request)
-
+    page = Paginator(reviews, 24).get_page(request.GET.get("page"))
+    for item in page:
+        item.preview_bbox = _identification_bbox(item.observation, item.mediafile)
     return render(
         request,
         "caidapp/not_identified_mediafiles.html",
-        {**page_context, "page_title": "Not Identified"},
+        {
+            "page_obj": page,
+            "workgroup": member.workgroup,
+            "can_confirm": member.can_edit("identity"),
+            "can_edit_media": member.can_edit("other"),
+        },
     )
 
 
@@ -1879,13 +1828,21 @@ def _review_context(request, item, observation=None, return_url=""):
             {"state": _review_state(item, observation, workgroup), "workgroup_id": workgroup.pk, "next": return_url},
             salt="identification-review",
         )
+    queue_url = reverse("caidapp:not_identified_mediafiles")
+    queue_page = request.GET.get("queue_page", "")
+    query_params = {"review": token} if token else {}
+    if queue_page.isascii() and queue_page.isdecimal():
+        query_params["queue_page"] = queue_page
+        queue_url += "?" + urllib.parse.urlencode({"page": queue_page})
     return {
         "target_observation": observation,
         "review_bbox": _identification_bbox(observation, item.mediafile),
         "review_is_current": current,
         "review_token": token,
         "review_return_url": return_url,
-        "review_query": "?" + urllib.parse.urlencode({"review": token}) if token else "",
+        "review_query": "?" + urllib.parse.urlencode(query_params) if query_params else "",
+        "queue_url": queue_url,
+        "can_confirm": request.user.caiduser.can_edit("identity"),
     }
 
 
@@ -1965,7 +1922,9 @@ def get_individual_identity_from_foridentification(
         item = _identification_queue(member.workgroup).first()
 
     if item is None:
-        return message_view(request, "No media files for identification.")
+        return render(
+            request, "caidapp/get_individual_identity.html", {"queue_url": reverse("caidapp:not_identified_mediafiles")}
+        )
 
     context = _review_context(request, item, observation, return_url)
     observation = context["target_observation"]
@@ -1996,14 +1955,13 @@ def get_individual_identity_from_foridentification(
         )
         queue = _identification_queue(member.workgroup)
         queue_count = queue.count()
-        current_score = item.top_mediafiles.aggregate(max_score=Max("score"))["max_score"] or 0.0
-        next_item = (
-            queue.exclude(pk=item.pk)
-            .annotate(max_score=Coalesce(Max("top_mediafiles__score"), 0.0))
-            .filter(max_score__lte=current_score)
-            .order_by("-max_score", "pk")
-            .first()
-        )
+        current_score = item.top_mediafiles.aggregate(max_score=Max("score"))["max_score"]
+        if current_score is None:
+            following = Q(max_score__isnull=True, pk__gt=item.pk)
+        else:
+            following = Q(max_score__lt=current_score) | Q(max_score=current_score, pk__gt=item.pk)
+            following |= Q(max_score__isnull=True)
+        next_item = queue.filter(following).first()
 
     return render(
         request,
@@ -2123,14 +2081,11 @@ def is_candidate_for_representative_mediafile(
 
 
 @login_required
+@require_POST
 def remove_foridentification(request, foridentification_id: int):
-    """Remove mediafile from list for identification."""
-    foridentification = get_object_or_404(
-        MediafilesForIdentification,
-        id=foridentification_id,
-        observation__mediafile__parent__owner__workgroup=request.user.caiduser.workgroup,
-    )
-    foridentification.delete()
+    """Remove only the pending review for the selected observation."""
+    item = get_object_or_404(_review_items(request), pk=foridentification_id)
+    item.delete()
     return redirect("caidapp:get_individual_identity")
 
 

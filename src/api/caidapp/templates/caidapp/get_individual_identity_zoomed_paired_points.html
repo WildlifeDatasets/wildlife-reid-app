@@ -1,45 +1,23 @@
 {% extends "caidapp/get_individual_identity_zoomed_base.html" %}
+{% load custom_filters %}
+
+{% block comparison_title %}Matched points{% endblock %}
+{% block comparison_link_label %}<i class="bi bi-image" aria-hidden="true"></i> Compare previews{% endblock %}
 {% block inner_block %}
-
-                        <div class="row" id="row-of-cards">
-
-{#                       Unknown image#}
-{#                            <div class="{{ col_style }} me-5" id="card{{ mediafile.id }}">#}
-{#                                <div class="card">#}
-{#                                    <img class="card-img-top" src="{{ foridentification.mediafile.mediafile.url }}"#}
-{#                                         alt="Camera trap">#}
-{#                                </div>#}
-{#                            </div>#}
-
-{#                    Top N #}
-                            <div class="{{ col_style }}" id="card{{ mediafile.id }}">
-                                <div class="card">
-                                    <img class="card-img-top"
-                                         alt="Camera trap"
-                                         src=
-                                    {% if html_img_src %}
-
-                                                    {% autoescape off %}
-                                                        {{ html_img_src }}
-                                                    {% endautoescape %}
-                                    {% endif %}
-                                    >
-                                    <div class="card-body">
-                                        <div class="card-title">
-                                            Top-{{ reid_suggestion_index|add:1 }}: {{ top_name }}
-                                        </div>
-                                        <p class="card-text">
-                                            {{ top_score|floatformat:2 }}
-                                        </p>
-                                        <div class="card-text">
-                                            {% if top_identity %}
-                                                {% include "caidapp/includes/confirm_identification.html" with candidate_identity=top_identity %}
-                                            {% else %}
-                                                Identity does not exist
-                                            {% endif %}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+<section class="confirmation-panel" aria-labelledby="matched-reference-title">
+    {% if html_img_src %}
+        <div class="confirmation-paired">
+            <img src="{{ html_img_src }}" alt="Matching points marked in the observation and reference" decoding="async">
+        </div>
+    {% endif %}
+    <div class="confirmation-card-body">
+        <div class="confirmation-card-heading">
+            <h2 id="matched-reference-title">{{ top_name }}</h2>
+            {% if top_score != None %}<span class="confirmation-score">Score {{ top_score|mul:100|floatformat:0 }}%</span>{% endif %}
+        </div>
+        {% if top_identity %}
+            {% include "caidapp/includes/confirm_identification.html" with candidate_identity=top_identity %}
+        {% endif %}
+    </div>
+</section>
 {% endblock %}

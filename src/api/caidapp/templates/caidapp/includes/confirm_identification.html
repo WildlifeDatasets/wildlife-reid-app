@@ -1,12 +1,16 @@
-{% if review_token %}
-<form method="post" action="{% url 'caidapp:set_individual_identity' foridentification.id candidate_identity.id %}" class="d-inline">
-    {% csrf_token %}
-    <input type="hidden" name="review" value="{{ review_token }}">
-    <button type="submit" class="btn {% if representative_candidate %}btn-secondary{% else %}btn-primary{% endif %}">Select</button>
-    {% if show_representative %}
-        <button type="submit" name="representative" value="1" class="btn {% if representative_candidate %}btn-primary{% else %}btn-secondary{% endif %}">
-            Select as <i class="bi bi-star-fill" aria-label="representative"></i>
+{% if review_token and can_confirm %}
+    <form method="post" action="{% url 'caidapp:set_individual_identity' foridentification.id candidate_identity.id %}" class="confirmation-actions confirmation-select">
+        {% csrf_token %}
+        <input type="hidden" name="review" value="{{ review_token }}">
+        <button type="submit" class="confirmation-button is-primary" aria-label="Confirm identity {{ candidate_identity.name }}">
+            <i class="bi bi-check2" aria-hidden="true"></i> Confirm identity
         </button>
-    {% endif %}
-</form>
+        {% if show_representative %}
+            <button type="submit" name="representative" value="1" class="confirmation-button"
+                    aria-label="Confirm as reference for {{ candidate_identity.name }}"
+                    {% if representative_candidate %}title="Suggested as a representative observation"{% endif %}>
+                <i class="bi bi-star" aria-hidden="true"></i> Confirm as reference
+            </button>
+        {% endif %}
+    </form>
 {% endif %}

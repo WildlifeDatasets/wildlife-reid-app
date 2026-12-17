@@ -1,53 +1,43 @@
 {% load custom_filters %}
-{% with id_prefix="suggestion" carousel_id=reid_suggestion.id representative_mediafiles=reid_suggestion.representative_mediafiles %}
-    {#                                                        {% with individual_identity=reid_suggestion id_prefix="reid_suggestion" %}#}
-    {% include "caidapp/get_individual_identity_img_card_top.html" %}
-{% endwith %}
-<div class="card-body">
-    <div class="card-title d-flex align-items-start justify-content-between gap-2">
-        <span>
+{% include 'caidapp/get_individual_identity_img_card_top.html' with representative_mediafiles=reid_suggestion.representative_mediafiles %}
+<div class="confirmation-card-body">
+    <div class="confirmation-card-heading">
+        <h3 id="suggestion-{{ reid_suggestion.pk }}">
             {% if reid_suggestion.identity %}
-                <a href="{% url 'caidapp:individual_identity_update' reid_suggestion.identity.id %}">
-                    {{ reid_suggestion.name }}
-                </a>
+                <a href="{% url 'caidapp:individual_identity_update' reid_suggestion.identity.id %}">{{ reid_suggestion.identity.name }}</a>
             {% else %}
                 {{ reid_suggestion.name }}
             {% endif %}
-        </span>
-        {% if reid_suggestion.mediafile %}
-            <span class="dropdown">
-                <button class="btn btn-sm btn-link link-secondary p-0"
-                        type="button"
-                        data-bs-toggle="dropdown"
-                        aria-expanded="false"
-                        aria-label="Suggestion actions"
-                        title="Suggestion actions">
-                    <i class="bi bi-three-dots"></i>
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                    <li>
-                        <a class="dropdown-item"
-                           href="{% url 'caidapp:media_file_update' reid_suggestion.mediafile.id %}?next={{ request.get_full_path|urlencode }}{% if reid_suggestion.reference_observation_id %}#observation-{{ reid_suggestion.reference_observation_id }}{% endif %}">
-                            <i class="bi bi-box-arrow-up-right me-2"></i>Open media detail
-                        </a>
-                    </li>
-                </ul>
-            </span>
+        </h3>
+        {% if reid_suggestion.score != None %}
+            <span class="confirmation-score" title="Match score">Score {{ reid_suggestion.score|mul:100|floatformat:0 }}%</span>
         {% endif %}
     </div>
-    <p class="card-text">
-        {{ reid_suggestion.score|mul:100|floatformat:2 }}%
-    </p>
-    <div class="card-text">
-        {% if reid_suggestion.identity %}
-            {% include "caidapp/includes/confirm_identification.html" with candidate_identity=reid_suggestion.identity representative_candidate=reid_suggestion.is_representative_dict.is_candidate show_representative=True %}
 
+    {% if reid_suggestion.identity %}
+        <div class="confirmation-actions confirmation-card-actions">
             <a href="{% url 'caidapp:get_individual_identity_zoomed' foridentification.id reid_suggestion.id %}{{ review_query }}"
-               class="btn btn-secondary"><i class="bi bi-search"></i></a>
-            <a href="{% url 'caidapp:get_individual_identity_zoomed_paired_points' foridentification.id reid_suggestion.id %}{{ review_query }}"
-               class="btn btn-secondary"><i class="fa-solid fa-arrows-to-dot"></i></a>
-        {% else %}
-            Identity does not exist
-        {% endif %}
-    </div>
+               class="confirmation-button"><i class="bi bi-search" aria-hidden="true"></i> Compare</a>
+            {% if reid_suggestion.paired_points %}
+                <a href="{% url 'caidapp:get_individual_identity_zoomed_paired_points' foridentification.id reid_suggestion.id %}{{ review_query }}"
+                   class="confirmation-button"><i class="bi bi-bounding-box" aria-hidden="true"></i> Matched points</a>
+            {% endif %}
+            {% if reid_suggestion.mediafile %}
+                <div class="dropdown">
+                    <button class="confirmation-button confirmation-icon-button" type="button" data-bs-toggle="dropdown"
+                            aria-expanded="false" aria-label="Suggestion actions">
+                        <i class="bi bi-three-dots" aria-hidden="true"></i>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li>
+                            <a class="dropdown-item" href="{% url 'caidapp:media_file_update' reid_suggestion.mediafile.id %}?next={{ request.get_full_path|urlencode }}{% if reid_suggestion.reference_observation_id %}#observation-{{ reid_suggestion.reference_observation_id }}{% endif %}">
+                                Open media detail
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            {% endif %}
+        </div>
+        {% include "caidapp/includes/confirm_identification.html" with candidate_identity=reid_suggestion.identity representative_candidate=reid_suggestion.is_representative_dict.is_candidate show_representative=True %}
+    {% endif %}
 </div>

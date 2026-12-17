@@ -1,455 +1,133 @@
-{% extends 'base.html' %}
-{% load custom_filters %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
 
+{% block title %}Confirm identification · Wildlife ReID{% endblock %}
 {% block head %}
-    <style>
-        .custom-carousel .carousel-control-prev,
-.custom-carousel .carousel-control-next {
-  top: 50%;
-  transform: translateY(-50%);
-  width: 5%; /* Adjust width as needed */
-}
-
-.custom-carousel .carousel-control-prev {
-  left: -5%; /* Position to the left outside the image */
-}
-
-.custom-carousel .carousel-control-next {
-  right: -5%; /* Position to the right outside the image */
-}
-
-
-.custom-carousel .carousel-control-prev-icon,
-.custom-carousel .carousel-control-next-icon {
-  background-color: rgba(0, 0, 0, 0.5); /* Semi-transparent background */
-  border-radius: 10px; /* Circular shape */
-  {#width: 50px; /* Adjust size */#}
-  height: 100%; /* Adjust size */
-}
-
-.custom-carousel .carousel-control-prev,
-.custom-carousel .carousel-control-next {
-  opacity: 1; /* Ensure controls are fully visible */
-}
-
-.custom-carousel .carousel-control-prev:hover .carousel-control-prev-icon,
-.custom-carousel .carousel-control-next:hover .carousel-control-next-icon {
-  background-color: rgba(0, 0, 0, 0.7); /* Darker on hover */
-}
-
-.carousel-container {
-  position: relative;
-  {#width: 80%; /* Adjust as needed */#}
-  {#margin: auto;#}
-    margin-left: 30px;
-    margin-right: 30px;
-}
-
-.image-carousel {
-    position: relative;
-    width: 100%;
-    max-width: 600px; /* Adjust as needed */
-    margin: auto;
-    overflow: hidden;
-}
-
-.carousel-image {
-    display: none;
-    width: 100%;
-    object-fit: contain;
-    aspect-ratio: 4/4;
-}
-
-.carousel-image.active {
-    display: block;
-}
-
-{#.carousel-control {#}
-{#    position: absolute;#}
-{#    top: 50%;#}
-{#    transform: translateY(-50%);#}
-{#    background-color: rgba(0, 0, 0, 0.5);#}
-{#    color: white;#}
-{#    border: none;#}
-{#    padding: 10px;#}
-{#    cursor: pointer;#}
-{# }#}
-{##}
-{#.carousel-control.prev {#}
-{#    left: 10px;#}
-{# }#}
-{##}
-{#.carousel-control.next {#}
-{#    right: 10px;#}
-{# }#}
-
-
-
-
-.carousel-control {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 50px; /* Adjust width as needed */
-    background-color: rgba(0, 0, 0, .1);
-    color: white;
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transition: opacity 0.3s;
-}
-
-.carousel-control.prev {
-    left: 0;
-}
-
-.carousel-control.next {
-    right: 0;
-}
-
-.image-carousel:hover .carousel-control {
-    opacity: 1;
-}
-
-
-
-
-
-        </style>
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/confirm_identification.css' %}">
 {% endblock %}
 
 {% block body %}
-    {% with col_style="col-md" %}
-        {#<div class="container">#}
-        {% if user.is_authenticated %}
-            <div class="pagetitle">
-                <h1>{{ headline }}</h1>
-                <nav>
-                    <ol class="breadcrumb">
-                        {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-                        {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded#}
-                        {#                        Archive: {{ mediafile.parent }}</a></li>#}
-                    </ol>
-                </nav>
-            </div><!-- End Page Title -->
+<div class="confirmation-page">
+    <a class="confirmation-back" href="{{ review_return_url|default:queue_url }}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+        {% if review_return_url %}Back to observation{% else %}Review queue{% endif %}
+    </a>
+    <header class="dashboard-title">
+        <div>
+            <h1>Confirm identification</h1>
+            {% if foridentification_count %}
+                <p>{{ foridentification_count }} observation{{ foridentification_count|pluralize }} left in the queue</p>
+            {% endif %}
+        </div>
+        {% if foridentification and not review_return_url %}
+            <div class="confirmation-actions">
+                {% if can_confirm %}
+                    <a class="confirmation-button" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i> Create identity
+                    </a>
+                {% endif %}
+                {% if next_foridentification %}
+                    <a class="confirmation-button" href="{% url 'caidapp:get_individual_identity' next_foridentification.id %}{% querystring request.GET review=None %}">
+                        Next observation <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
+                {% endif %}
+            </div>
+        {% endif %}
+    </header>
 
-            <div class="section">
-                {% if foridentification %}
-                    {% if review_return_url %}
-                        <a href="{{ review_return_url }}" class="btn btn-outline-secondary mb-3">Back</a>
-                        <p class="text-body-secondary">Saved identification suggestions for this observation.</p>
-                    {% endif %}
-                    {% if not review_is_current %}
-                        <p class="text-warning-emphasis">This identification result is outdated. Run identification again for this observation.</p>
-                    {% endif %}
-                    <div class="section-title">
-                        <h2> Unknown identity
-                        </h2>
-                    </div>
-                    <div class="row">
-                        <div
-                                class="col-md-3"
-                        >
-                            <p>
-                                from <a
-                                    href="{% url 'caidapp:uploadedarchive_mediafiles' foridentification.mediafile.parent.id %}"
-                                    class="link-secondary"> {{ foridentification.mediafile.parent }}</a>
+    {% if not foridentification %}
+        {% include 'caidapp/includes/confirmation_empty.html' %}
+    {% else %}
+        {% if not review_is_current %}
+            <p class="confirmation-notice" role="status">This identification result is outdated. Run identification again for this observation.</p>
+        {% elif not can_confirm %}
+            <p class="confirmation-notice">You can browse this observation and its references. Confirming an identity requires identity edit access.</p>
+        {% endif %}
+        <div class="confirmation-workspace">
+            <aside class="confirmation-panel confirmation-target" aria-labelledby="confirmation-target-title">
+                {% with mediafile=foridentification.mediafile observation=target_observation %}
+                    {% include 'caidapp/includes/confirmation_preview.html' with preview=mediafile.card_image preview_label='Media file containing the observation under review' %}
+                    <div class="confirmation-card-body">
+                        <p class="confirmation-muted">Observation under review</p>
+                        <h2 id="confirmation-target-title">Observation #{{ observation.pk }}</h2>
+                        <p>{{ observation.taxon|default:"No taxon recorded" }}</p>
+                        {% if mediafile.captured_at %}
+                            <p class="confirmation-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>
+                        {% endif %}
+                        {% if mediafile.parent %}
+                            <p class="confirmation-muted"><i class="bi bi-archive" aria-hidden="true"></i>
+                                <a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}">{{ mediafile.parent }}</a>
                             </p>
-                            <p>
-                                {% if foridentification_count %}{{ foridentification_count }} observations left to identify.{% endif %}
-                            </p>
-                        </div>
-                        <div class="col-md-4">
-                            <div
-                                    class="d-flex align-items-center gap-2"
-                            >
-
-
-                          <button id="goToFirstSlide" class="btn btn-secondary mt-3 mb-3" data-bs-toggle="tooltip" title="Go to first identity suggestions" >
-                            <i class="bi bi-skip-backward"></i>
-                          </button>
-                           <!-- Search Bar -->
-                              <input type="text" id="carouselSearch" class="form-control mt-3 mb-3 gap-4" placeholder="Search by identity">
-
-                            </div>
-                        </div>
-                        <div class="col-md-5">
-                                <div
-                                        class="d-flex align-items-center gap-2 mt-3 mb-3"
-                                >
-                            <a href="{% url 'caidapp:not_identified_mediafiles' %}" class="btn btn-secondary"><i class="bi bi-list"></i>All for confirmation</a>
-                            <a class="btn btn-secondary " href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}"
-                               data-bs-toggle="tooltip" title="This is a new identity. Create a new identity for this media file."
-                            >
-                                <i class="bi bi-plus-lg"></i>
-                                This is new identity</a>
-                                    {% if not review_return_url %}
-                                    {% if next_foridentification %}
-                                        <a href="{% url 'caidapp:get_individual_identity' next_foridentification.id %}" class="btn btn-primary">
-                                              <i class="bi bi-chevron-right"></i>
-                                                Next (Score: {{ next_foridentification.max_score|mul:100|floatformat:0 }}%)
-                                        </a>
-                                            {% else %}
-
-                                        <a href="#" class="btn btn-secondary disabled">
-                                            <i class="bi bi-chevron-right"></i>
-                                            Next
-                                        </a>
-{% endif %}
-                            <a href="{% url 'caidapp:remove_foridentification' foridentification.id %}"
-                               class="btn btn-danger"
-                               onclick="return confirm('Remove mediafile from list for identification?')"><i
-                                    class="fa fa-trash"></i></a>
+                        {% endif %}
+                        <div class="confirmation-actions confirmation-card-actions">
+                            <a class="confirmation-button" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}#observation-{{ observation.pk }}">
+                                Open media detail <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+                            </a>
+                            {% if can_confirm and not review_return_url %}
+                                <div class="dropdown">
+                                    <button class="confirmation-button confirmation-icon-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Observation actions">
+                                        <i class="bi bi-three-dots" aria-hidden="true"></i>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li>
+                                            <form method="post" action="{% url 'caidapp:remove_foridentification' foridentification.id %}" onsubmit="return confirm('Remove this observation from the review queue?')">
+                                                {% csrf_token %}
+                                                <button class="dropdown-item confirmation-danger" type="submit">Remove from review queue</button>
+                                            </form>
+                                        </li>
+                                    </ul>
+                                </div>
                             {% endif %}
-                            </div>
                         </div>
                     </div>
+                {% endwith %}
+            </aside>
 
-
-                    {#                    </div>#}
-                    <div class="row" id="row-of-cards">
-
-                        {#                   Unknown image#}
-                        <div class="col-md-3 me-5" id="unknown-card-{{ foridentification.mediafile.id }}">
-{#                            <div class="{{ col_style }} me-5" id="card{{ mediafile.id }}">#}
-                            <div class="card">
-                                {% if foridentification.mediafile.card_image %}<div class="position-relative"><img class="card-img-top"
-                                        src="{{ foridentification.mediafile.card_image.url }}"
-                                        loading="lazy"
-{#                                        {% if foridentification.mediafile.media_type == 'video' %}#}
-{#                                        src="{{  foridentification.mediafile.thumbnail.url }}"#}
-{#                                        alt="Camera trap GIF thumbnail image"#}
-{#                                        {% else %}#}
-{#                                        src="{{ foridentification.mediafile.mediafile.url }}"#}
-{#                                        alt="Camera trap image"#}
-{#                                        {% endif %}#}
-                                        alt="Camera trap image with unknown identity"
-                                >
-                                {% include "caidapp/includes/identification_bbox_overlay.html" %}
-                                </div>{% endif %}
-                                <div class="card-body">
-                                    <div class="card-title">
-                                        {% if target_observation %}Observation #{{ target_observation.pk }}{% else %}Unknown{% endif %}
-                                    </div>
-                                    <p class="card-text">
-                                        File: <a class="link-secondary" href="{% url 'caidapp:media_file_update' foridentification.mediafile.id %}"
-                                        >{{ foridentification.mediafile }}</a>
-                                    </p>
-                                    <a class="btn btn-outline-secondary btn-sm"
-                                       href="{% url 'caidapp:media_file_update' foridentification.mediafile.id %}?next={{ request.get_full_path|urlencode }}">
-                                        <i class="bi bi-box-arrow-up-right"></i>
-                                        Open media detail
-                                    </a>
-                                    <p class="card-text">
-                                    </p>
-                                    <p class="card-text">
-                                        from <a
-                                            href="{% url 'caidapp:uploadedarchive_mediafiles' foridentification.mediafile.parent.id %}"
-                                            class="link-secondary"> {{ foridentification.mediafile.parent }}</a>
-                                    </p>
-
-                                    <p class="card-text">
-                                        {% if foridentification_count %}{{ foridentification_count }} observations left to identify.{% endif %}
-                                    </p>
-
-                                </div>
-                            </div>
-                        </div> {# end of unknown image #}
-
-{#                      <div class="col-md carousel-container custom-carousel">#}
-                        <div class="col-md carousel-container ">
-                            <div id="carouselIdSuggestion" class="carousel slide"
-{#                                 data-bs-ride="carousel" #}
-                                 data-bs-interval="false"
-                            >
-                                <div class="carousel-inner">
-                                    {% if reid_suggestions|length > 0 %}
-                                    <div class="carousel-item active">
-                                        <div class="row">
-
-{#                                            {% for reid_suggestion in foridentification.top_mediafiles.all %}#}
-                                            {% for reid_suggestion in reid_suggestions  %}
-
-                                                <div class="{{ col_style }}" id="card-reid-{{ reid_suggestion.mediafile.id }}" >
-                                                    <div class="card" data-name="{{ reid_suggestion.name }}">
-                                                        {% include "caidapp/get_individual_identity_suggestion_card_content.html" %}
-                                                    </div>
-                                                </div>
-                                            {% endfor %}
-                                        </div>
-                                    </div>
-                                        {% endif %}
-
-
-                                            {% for individual_identity in remaining_identities %}
-                                                {% if forloop.counter0|divisibleby:3 %}
-                                                    <div class="carousel-item {% if reid_suggestions|length == 0  and forloop.counter0 == 0 %}active{% endif%}">
-                                                        <div class="row">
-                                                {% endif %}
-                                                                                            <div class="col-4" id="card-remaining-identity-{{ individual_identity.id }}">
-                                                                                                <div class="card" data-name="{{ individual_identity.name }}">
-                                                                                                    <div
-                                                                                                            class="remaining-card-placeholder"
-{#                                                                                                            id="card-remaining-identity-{{ individual_identity.id }}"#}
-                                                                                                            data-identity-id="{{ individual_identity.id }}"
-                                                                                                            data-foridentification-id="{{ foridentification.id }}"
-                                                                                                    >
-
-                                                                                                        <div class="card-body">
-                                                                                                            <h3 class="">{{ individual_identity.name }}</h3>
-                                                                                                            <div class="spinner-border text-primary" role="status">
-                                                                                                                <span class="visually-hidden">Loading...</span>
-                                                                                                            </div>
-                                                                                                        </div>
-                                                                                                    </div>
-                                                                                                </div>
-                                                                                            </div>
-{#                                                new lazy way #}
-{#                                                <div class="col-4 remaining-card-placeholder"#}
-{#         id="card-remaining-identity-{{ individual_identity.id }}"#}
-{#         data-identity-id="{{ individual_identity.id }}"#}
-{#         data-foridentification-id="{{ foridentification.id }}">#}
-{#                                                <h2>{{ individual_identity }}</h2>#}
-{#         <div class="spinner-border text-primary" role="status">#}
-{#             <span class="visually-hidden">Loading...</span>#}
-{#         </div>#}
-{#    </div>#}
-
-{#                                                --------------- old not lazy way --------------#}
-{#                                                <div class="col-4" id="card-remaining-identity-{{ individual_identity.id }}">#}
-{#                                                    <div class="card" data-name="{{ individual_identity.name }}">#}
-{#                                                         {% include "caidapp/get_individual_identity_remaining_card_content.html" %}#}
-{#                                                    </div>#}
-{#                                                </div>#}
-                                                {% if forloop.counter0|add:1|divisibleby:3 or forloop.last %}
-                                                    </div>
-                                                    </div>
-                                                {% endif %}
-                                            {% endfor %}
-
-                                </div>
-
-                                <!-- Controls placed outside the .carousel-inner -->
-                                <div class="custom-carousel">
-                                    <button class="carousel-control-prev custom-carousel" type="button" data-bs-target="#carouselIdSuggestion" data-bs-slide="prev">
-                                        <span class="carousel-control-prev-icon custom-carousel" aria-hidden="true"></span>
-                                        <span class="visually-hidden">Previous</span>
-                                    </button>
-                                    <button class="carousel-control-next custom-carousel" type="button" data-bs-target="#carouselIdSuggestion" data-bs-slide="next">
-                                        <span class="carousel-control-next-icon custom-carousel" aria-hidden="true"></span>
-                                        <span class="visually-hidden">Next</span>
-                                    </button>
-
-                                </div>
-                            </div>
-                        </div>
-
-
-
+            <section class="confirmation-suggestions" aria-labelledby="confirmation-suggestions-title">
+                <div class="confirmation-section-heading">
+                    <div>
+                        <h2 id="confirmation-suggestions-title">Suggested identities</h2>
+                        <p>Compare the marked observation with the reference before confirming a match.</p>
+                    </div>
+                </div>
+                {% if reid_suggestions %}
+                    <div class="confirmation-candidates">
+                        {% for reid_suggestion in reid_suggestions %}
+                            <article class="confirmation-panel" aria-labelledby="suggestion-{{ reid_suggestion.pk }}">
+                                {% include "caidapp/get_individual_identity_suggestion_card_content.html" %}
+                            </article>
+                        {% endfor %}
                     </div>
                 {% else %}
-                    <p>No observations left to identify.</p>
+                    <p class="confirmation-panel confirmation-empty">No saved matches are available for this observation.</p>
                 {% endif %}
+                {% if review_is_current and remaining_identities %}
+                    <details class="confirmation-panel confirmation-manual">
+                        <summary>Find another identity</summary>
+                        <div class="confirmation-search">
+                            <label for="confirmation-search">Filter by identity name</label>
+                            <input id="confirmation-search" class="form-control" type="search" autocomplete="off" placeholder="Search identities">
+                            <label for="confirmation-identity">Identity</label>
+                            <select class="form-select" id="confirmation-identity">
+                                <option value="">Choose an identity</option>
+                                {% for identity in remaining_identities %}
+                                    <option value="{% url 'caidapp:ajax_identity_card' foridentification.pk identity.pk %}{{ review_query }}">{{ identity.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <p id="confirmation-search-status" class="confirmation-muted" role="status"></p>
+                        </div>
+                        <div id="confirmation-manual-card"></div>
+                    </details>
+                {% endif %}
+            </section>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
 
-
-
-
-
-
-
-
-            </div> {# End section #}
-        {% endif %}
-        {#</div>#}
-    {% endwith %}
-
-    <script>
-        document.getElementById('goToFirstSlide')?.addEventListener('click', function () {
-          const carousel = new bootstrap.Carousel(document.getElementById('carouselIdSuggestion'), {
-            interval: false
-          });
-          carousel.to(0); // Move to the first slide (index 0)
-        });
-
-
-
-        // Search functionality
-        document.getElementById('carouselSearch')?.addEventListener('input', function () {
-  const searchQuery = document.getElementById('carouselSearch').value.trim().toLowerCase();
-  const cards = document.querySelectorAll('#carouselIdSuggestion .card');
-  const carouselItems = document.querySelectorAll('#carouselIdSuggestion .carousel-item');
-  let found = false;
-
-  // Remove "active" class from all carousel items initially
-  carouselItems.forEach(item => item.classList.remove('active'));
-
-  cards.forEach(card => {
-    const cardName = card.getAttribute('data-name').toLowerCase();
-    if (cardName.includes(searchQuery)) {
-      const carousel = new bootstrap.Carousel(document.getElementById('carouselIdSuggestion'));
-      const item = card.closest('.carousel-item');
-      const index = Array.from(item.parentElement.children).indexOf(item);
-
-      // Activate only the matching item
-      carouselItems.forEach(item => item.classList.remove('active')); // Ensure only one item is active
-      item.classList.add('active'); // Add "active" to the matching carousel-item
-
-      carousel.to(index); // Navigate to the matching carousel item
-      found = true;
-    }
-   });
-
-  if (!found && searchQuery) {
-    alert('No matches found!');
-   }
-   });
-
-function changeImage(carouselId, direction) {
-    const carousel = document.getElementById(`image-carousel-${carouselId}`);
-    const images = carousel.getElementsByClassName('carousel-image');
-    let currentIndex = Array.from(images).findIndex(image => image.classList.contains('active'));
-
-    images[currentIndex].classList.remove('active');
-    currentIndex = (currentIndex + direction + images.length) % images.length;
-    images[currentIndex].classList.add('active');
-}
-
-
-
-// Lazy loading of remaining identity cards
-document.addEventListener("DOMContentLoaded", function () {
-    const observer = new IntersectionObserver((entries, obs) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                const el = entry.target;
-                const identityId = el.dataset.identityId;
-                const foridentificationId = el.dataset.foridentificationId;
-
-                fetch(`/caidapp/ajax/identity-card/${foridentificationId}/${identityId}/{{ review_query|escapejs }}`)
-                    .then(response => response.text())
-                    .then(html => {
-                        el.innerHTML = html;
-                        obs.unobserve(el);  // přestaň sledovat
-                    })
-                    .catch(error => {
-                        el.innerHTML = `<div class="text-danger">Chyba načítání.</div>`;
-                        console.error("Error loading card:", error);
-                    });
-            }
-        });
-    });
-
-    document.querySelectorAll(".remaining-card-placeholder").forEach(el => {
-        observer.observe(el);
-    });
-});
-
-
-
-
-    </script>
-
+{% block script %}
+    {% if foridentification %}
+        <script src="{% static 'caidapp/js/confirm_identification.js' %}" defer></script>
+    {% endif %}
 {% endblock %}

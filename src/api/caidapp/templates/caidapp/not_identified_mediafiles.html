@@ -1,104 +1,106 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load custom_filters %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static custom_filters %}
+
+{% block title %}Confirm identification · Wildlife ReID{% endblock %}
 {% block head %}
-    <!--refresh every 120 s-->
-    {#<meta http-equiv="refresh" content="120">#}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/confirm_identification.css' %}">
 {% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>{{ page_title }}</h1>
-            <nav>
-                <ol class="breadcrumb">
+<div class="confirmation-page">
+    <a class="confirmation-back" href="{% url 'caidapp:dash_identities' %}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Individual identification
+    </a>
+    <header class="dashboard-title">
+        <div>
+            <h1>Confirm identification</h1>
+            {% if workgroup %}<p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p>{% endif %}
+        </div>
+        {% if page_obj and page_obj.number == 1 and can_confirm %}
+            <a class="confirmation-button is-primary" href="{% url 'caidapp:get_individual_identity' page_obj.0.pk %}">
+                Start review <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        {% endif %}
+    </header>
 
-{#                    {% if page_title.contains_single_taxon %}#}
-{#                        <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities Uploads </a></li>#}
-{#                    {% else %}#}
-{#                        <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Taxon Uploads</a></li>#}
-{#                    {%  endif %}#}
-                </ol>
-            </nav>
-        </div><!-- End Page Title -->
-        <section class="section">
-            <div class="row">
-                {% if page_obj %}
-                    {% for mediafileforidentification in page_obj %}
-                        {% with mediafile=mediafileforidentification.mediafile %}
-                        <div class="col-lg-3">
-                            <div class="card">
-                                {% if mediafile.card_image %}<img class="card-img-top" src="{{ mediafile.card_image.url }}" alt="Media file under review">{% endif %}
-                                <div class="card-body">
-                                    {#                                <h5 class="card-title">{{ mediafile }}</h5>#}
-                                    <p class="card-text">
-                                        Top score: {{ mediafileforidentification.max_score|mul:100|floatformat:0 }} %<br>
-                                        Observation #{{ mediafileforidentification.observation_id }}<br>
-                                        {% if mediafileforidentification.observation.taxon %}
-                                            {{ mediafileforidentification.observation.taxon }}<br>
+    {% if page_obj %}
+        <div class="confirmation-section-heading">
+            <h2>{{ page_obj.paginator.count }} observation{{ page_obj.paginator.count|pluralize }} to review</h2>
+            <p>Highest match score first</p>
+        </div>
+        <ol class="confirmation-grid" aria-label="Observations to review">
+            {% for item in page_obj %}
+                {% with observation=item.observation mediafile=item.mediafile %}
+                    <li class="confirmation-panel">
+                        {% include 'caidapp/includes/confirmation_preview.html' with preview=mediafile.card_image review_bbox=item.preview_bbox preview_label='Media file for observation under review' %}
+                        <div class="confirmation-card-body">
+                            <div class="confirmation-card-heading">
+                                <h3>Observation #{{ observation.pk }}</h3>
+                                {% if item.max_score != None %}
+                                    <span class="confirmation-score" title="Top match score">Score {{ item.max_score|mul:100|floatformat:0 }}%</span>
+                                {% endif %}
+                            </div>
+                            <p>{{ observation.taxon|default:"No taxon recorded" }}</p>
+                            {% if mediafile.captured_at %}
+                                <p class="confirmation-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>
+                            {% endif %}
+                            {% if mediafile.locality %}
+                                <p class="confirmation-muted">
+                                    <i class="bi bi-geo-alt" aria-hidden="true"></i>
+                                    <a href="{% url 'caidapp:media_files_locality' mediafile.locality.id %}">{% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}</a>
+                                </p>
+                            {% endif %}
+                            {% if mediafile.parent %}
+                                <p class="confirmation-muted"><i class="bi bi-archive" aria-hidden="true"></i>
+                                    <a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}">{{ mediafile.parent }}</a>
+                                </p>
+                            {% endif %}
+                            <div class="confirmation-actions confirmation-card-actions">
+                                <a class="confirmation-button" href="{% url 'caidapp:get_individual_identity' item.id %}?queue_page={{ page_obj.number }}"
+                                   aria-label="{% if can_confirm %}Review{% else %}View{% endif %} observation #{{ observation.pk }}">
+                                    {% if can_confirm %}Review{% else %}View{% endif %} observation <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                                </a>
+                                <div class="dropdown">
+                                    <button class="confirmation-button confirmation-icon-button" type="button" data-bs-toggle="dropdown"
+                                            aria-expanded="false" aria-label="Actions for observation #{{ observation.pk }}">
+                                        <i class="bi bi-three-dots" aria-hidden="true"></i>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li><a class="dropdown-item" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}#observation-{{ observation.pk }}">Open media detail</a></li>
+                                        {% if request.user.is_staff %}
+                                            <li><a class="dropdown-item" href="{% url 'admin:caidapp_mediafilesforidentification_change' item.id %}">Edit in admin</a></li>
                                         {% endif %}
-                                        {% if mediafile.locality %}
-                                        Locality: <a class="link-secondary" href="{%  url 'caidapp:media_files_locality' mediafile.locality.id %}">{{ mediafile.locality }}</a><br>
-                                        {% endif %}
-                                        {% if mediafile.captured_at %}
-                                        Captured at: {{ mediafile.captured_at|date:'Y-m-d H:i' }}<br>
-                                        {% endif %}
-                                        {% if mediafile.parent %}
-                                        Camera Trap Check: <a href="{%  url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}" class="link-secondary">{{ mediafile.parent }}</a><br>
-                                        {% endif %}
-                                    </p>
-
-                                    <a class="btn btn-primary"
-                                       href="{% url 'caidapp:get_individual_identity' mediafileforidentification.id %}">
-                                       Identify
-                                    </a>
-
-                                    <div class="dropdown d-inline-block">
-                                        <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                                           data-bs-toggle="dropdown" aria-expanded="false">
-                                            <i class="bi bi-three-dots"></i>
-                                        </a>
-
-                                        <ul class="dropdown-menu">
-                                            {% if request.user.is_staff %}
-
-                                                <li>
-                                                    <a class="dropdown-item"
-                                                       href="{% url 'admin:caidapp_mediafilesforidentification_change' mediafileforidentification.id %}">
-                                                        <i class="bi bi-lock"></i>
-                                                        Edit in admin
-                                                    </a>
-                                                </li>
-                                                <li>
-                                                    <hr class="dropdown-divider">
-                                                </li>
-                                            {% endif %}
+                                        {% if can_edit_media %}
+                                            <li><hr class="dropdown-divider"></li>
                                             <li>
-                                                <a class="dropdown-item text-danger"
-                                                   href="{% url 'caidapp:delete_mediafile' mediafile.id %}?next={{ request.path }}"
-                                                   onclick="return confirm('Delete file {{ mediafile }}?')">
-                                                    <i class="bi bi-trash"></i> Delete
-                                                </a>
-                                            </a>
-
+                                                <form method="post" action="{% url 'caidapp:delete_mediafile' mediafile.id %}" onsubmit="return confirm('Delete this media file and all its observations?')">
+                                                    {% csrf_token %}
+                                                    <button class="dropdown-item confirmation-danger" type="submit">Delete media file</button>
+                                                </form>
                                             </li>
-                                        </ul>
-                                    </div>
+                                        {% endif %}
+                                    </ul>
                                 </div>
                             </div>
                         </div>
-                        {% endwith %}
-
-                    {% endfor %}
-                    {#                    Pagination       #}
-                    <div class="mt-2">
-                        {% include "caidapp/pagination_a.html" %}
-                    </div>
-
-                {% else %}
-                    <p>No data available.</p>
+                    </li>
+                {% endwith %}
+            {% endfor %}
+        </ol>
+        {% if page_obj.has_other_pages %}
+            <nav class="confirmation-pagination" aria-label="Review queue pages">
+                {% if page_obj.has_previous %}
+                    <a class="confirmation-button" href="{% querystring request.GET page=page_obj.previous_page_number %}" rel="prev"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</a>
                 {% endif %}
-            </div>
-            </div>
-        </section>
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}
+                    <a class="confirmation-button" href="{% querystring request.GET page=page_obj.next_page_number %}" rel="next">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        {% include 'caidapp/includes/confirmation_empty.html' %}
     {% endif %}
+</div>
 {% endblock %}
