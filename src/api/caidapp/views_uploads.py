@@ -3,7 +3,8 @@ from collections import defaultdict
 from typing import Optional
 
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, F, Q, Window
+from django.core.paginator import Paginator
+from django.db.models import Case, Count, F, Q, Value, When, Window
 from django.db.models.functions import RowNumber
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -93,17 +94,6 @@ def paginate_camera_checks(queryset, request):
     return page_context
 
 
-def _uploadedarchive_taxons_display(uploadedarchive: UploadedArchive) -> str:
-    taxons = {
-        observation.taxon
-        for mediafile in uploadedarchive.mediafile_set.all()
-        for observation in mediafile.observations.all()
-        if observation.taxon is not None
-    }
-    taxon_names = sorted(str(taxon) for taxon in taxons)
-    return ", ".join(taxon_names) if taxon_names else "-"
-
-
 @login_required
 def taxon_processing(request):
     """Show the same collection and task priorities as the signed-in dashboard."""
@@ -162,31 +152,52 @@ def taxon_processing(request):
 @login_required
 def uploads_ready_for_identification(request):
     """List taxon uploads that can be sent to the identification workflow."""
-    workgroup = request.user.caiduser.workgroup
-    uploadedarchives = (
-        UploadedArchive.objects.filter(
-            **models.user_has_access_filter_params(request.user.caiduser, "owner"),
-            contains_single_taxon=False,
-            is_for_identification=False,
-            taxon_status__in=["TV", "TKN"],
-        )
-        .prefetch_related("mediafile_set__observations__taxon")
-        .order_by("-uploaded_at")
+    profile = request.user.caiduser
+    workgroup = profile.workgroup
+    archives = UploadedArchive.objects.filter(
+        **models.user_has_access_filter_params(profile, "owner"),
+        contains_single_taxon=False,
+        is_for_identification=False,
+        taxon_status__in=["TV", "TKN"],
+    ).order_by(Case(When(taxon_status="TV", then=Value(0)), default=Value(1)), "-uploaded_at", "-pk")
+    page = Paginator(archives, 25).get_page(request.GET.get("page"))
+    archives_on_page = list(page)
+    archive_ids = [archive.pk for archive in archives_on_page]
+    mediafiles = models.MediaFile.objects.filter(parent_id__in=archive_ids)
+    counts = dict(
+        mediafiles.order_by().values("parent_id").annotate(total=Count("pk")).values_list("parent_id", "total")
     )
-
-    uploadedarchives = list(uploadedarchives)
-    uploadedarchives.sort(key=lambda upload: 0 if upload.taxon_status == "TV" else 1)
-    for uploadedarchive in uploadedarchives:
-        uploadedarchive.identification_taxons_display = _uploadedarchive_taxons_display(uploadedarchive)
-        uploadedarchive.identification_action_class = "primary" if uploadedarchive.taxon_status == "TV" else "secondary"
+    taxa = defaultdict(list)
+    for archive_id, name in (
+        models.AnimalObservation.objects.filter(
+            mediafile__parent_id__in=archive_ids, is_no_detection_placeholder=False, taxon__isnull=False
+        )
+        .exclude(taxon__name__in=[models.TAXON_NOT_CLASSIFIED, "Nothing"])
+        .values_list("mediafile__parent_id", "taxon__name")
+        .order_by("mediafile__parent_id", "taxon__name")
+        .distinct()
+    ):
+        taxa[archive_id].append(name)
+    for archive in archives_on_page:
+        archive.identification_media_count = counts.get(archive.pk, 0)
+        archive.identification_taxa = taxa[archive.pk]
 
     return render(
         request,
         "caidapp/uploads_ready_for_identification.html",
         {
-            "uploadedarchives": uploadedarchives,
+            "uploadedarchives": archives_on_page,
+            "page_obj": page,
             "default_taxon": workgroup.default_taxon_for_identification if workgroup else None,
             "workgroup": workgroup,
+            "can_send": (
+                workgroup is not None
+                and profile.show_taxon_classification
+                and profile.show_reid
+                and profile.can_edit("taxon")
+                and profile.can_edit("identity")
+                and profile.can_edit("other")
+            ),
         },
     )
 

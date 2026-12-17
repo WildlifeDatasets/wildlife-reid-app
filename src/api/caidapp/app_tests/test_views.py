@@ -4914,6 +4914,65 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertNotContains(response, "Already sent archive")
         self.assertLess(content.index("Verified archive"), content.index("Known archive"))
 
+    def test_identification_queue_summarizes_media_and_taxa_without_duplicate_observations(self):
+        """Show each real taxon once and count a media file independently of its observations."""
+        archive = UploadedArchiveFactory(
+            owner=self.caiduser, taxon_status="TV", is_for_identification=False, contains_single_taxon=False
+        )
+        mediafile = MediaFileFactory(parent=archive)
+        wolf = TaxonFactory(name="Canis lupus")
+        AnimalObservationFactory.create_batch(2, mediafile=mediafile, taxon=wolf)
+        AnimalObservationFactory(mediafile=mediafile, taxon=TaxonFactory(name="Lynx lynx"))
+        MediaFileFactory(parent=archive)
+        UploadedArchiveFactory(
+            owner=CaidUserFactory(), taxon_status="TV", is_for_identification=False, contains_single_taxon=False
+        )
+
+        response = self.client.get(reverse("caidapp:uploads_ready_for_identification"))
+
+        (row,) = response.context["uploadedarchives"]
+        self.assertEqual(row.id, archive.id)
+        self.assertEqual(row.identification_media_count, 2)
+        self.assertEqual(row.identification_taxa, ["Canis lupus", "Lynx lynx"])
+
+    def test_identification_queue_paginates_and_retains_the_return_path(self):
+        """Keep verified archives on the first page and return from the second page's action."""
+        older = UploadedArchiveFactory(
+            owner=self.caiduser, taxon_status="TKN", is_for_identification=False, contains_single_taxon=False
+        )
+        models.UploadedArchive.objects.bulk_create(
+            [
+                models.UploadedArchive(
+                    owner=self.caiduser,
+                    name=f"Verified archive {index}",
+                    taxon_status="TV",
+                    uploaded_at=timezone.now(),
+                )
+                for index in range(25)
+            ]
+        )
+        url = reverse("caidapp:uploads_ready_for_identification")
+        first = self.client.get(url)
+        self.assertEqual(len(first.context["uploadedarchives"]), 25)
+        self.assertContains(first, 'href="?page=2"')
+        second = self.client.get(url, {"page": 2})
+        self.assertEqual([archive.id for archive in second.context["uploadedarchives"]], [older.id])
+        self.assertContains(second, "%3Fpage%3D2")
+
+    def test_identification_queue_hides_send_action_for_observers(self):
+        """Keep archive details available while hiding the workflow action for observers."""
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        archive = UploadedArchiveFactory(
+            owner=self.caiduser, taxon_status="TV", is_for_identification=False, contains_single_taxon=False
+        )
+
+        response = self.client.get(reverse("caidapp:uploads_ready_for_identification"))
+
+        self.assertContains(response, reverse("caidapp:uploadedarchive_detail", args=[archive.id]))
+        self.assertNotContains(response, reverse("caidapp:select_taxon_for_identification", args=[archive.id]))
+
     def test_uploads_ready_for_identification_empty_state_links_to_taxon_dashboard(self):
         """Offer a route back to taxon processing when no uploads are ready for identification."""
         response = self.client.get(reverse("caidapp:uploads_ready_for_identification"))

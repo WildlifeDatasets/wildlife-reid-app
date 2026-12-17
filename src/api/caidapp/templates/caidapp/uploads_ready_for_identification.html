@@ -1,79 +1,108 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+
+{% block title %}Send to identification · Wildlife ReID{% endblock %}
+
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identification_queue.css' %}">
+{% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
+<div class="identification-queue">
+    <a class="queue-back" href="{% url 'caidapp:taxon_processing' %}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Taxon classification
+    </a>
+    <header class="dashboard-title">
+        <div>
             <h1>Send to identification</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{% url 'caidapp:taxon_processing' %}">Taxon classification</a></li>
-                    <li class="breadcrumb-item active">Send to identification</li>
-                </ol>
-            </nav>
+            {% if workgroup %}
+                <p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p>
+            {% endif %}
+        </div>
+    </header>
+
+    <div class="queue-default">
+        <i class="bi bi-fingerprint queue-symbol" aria-hidden="true"></i>
+        <div>
+            <p><strong>Default identification taxon:</strong>
+                {% if default_taxon %}{{ default_taxon }}{% else %}Not set{% endif %}
+            </p>
+            <p>The taxon selected for an archive determines which observations are eligible for identification.</p>
+        </div>
+        {% if workgroup and user.caiduser.workgroup_admin %}
+            <a href="{% url 'caidapp:workgroup-update' workgroup.id %}">Workgroup settings <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        {% endif %}
+    </div>
+
+    <section aria-labelledby="archive-queue-title">
+        <div class="queue-heading">
+            <h2 id="archive-queue-title">Eligible archives</h2>
+            <p>{{ page_obj.paginator.count }} archive{{ page_obj.paginator.count|pluralize }} · Verified taxa first</p>
         </div>
 
-        <section class="section">
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <div>
-                    <span class="text-muted">Default identification taxon:</span>
-                    {% if workgroup %}
-                        <a href="{% url 'caidapp:workgroup-update' workgroup.id %}">
-                            {% if default_taxon %}{{ default_taxon }}{% else %}not set{% endif %}
+        {% if uploadedarchives %}
+            <ul class="queue-archives">
+                {% for archive in uploadedarchives %}
+                    <li>
+                        <article class="queue-archive" aria-labelledby="archive-title-{{ archive.pk }}">
+                            <div class="queue-record">
+                                <div class="queue-mark"><i class="bi bi-archive" aria-hidden="true"></i></div>
+                                <div>
+                                    <h3 id="archive-title-{{ archive.pk }}">
+                                        <a href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">{{ archive }}</a>
+                                    </h3>
+                                    <a class="queue-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}">
+                                        {{ archive.identification_media_count }} media file{{ archive.identification_media_count|pluralize }}
+                                    </a>
+                                </div>
+                            </div>
+                            <div class="queue-taxa">
+                                <p class="queue-label">Recorded taxa</p>
+                                <p>{{ archive.identification_taxa|join:", "|default:"No taxa recorded" }}</p>
+                            </div>
+                            <div class="queue-state">
+                                <span class="queue-badge{% if archive.taxon_status == 'TV' %} is-verified{% endif %}">
+                                    <i class="bi {% if archive.taxon_status == 'TV' %}bi-check2-circle{% else %}bi-tags{% endif %}" aria-hidden="true"></i>
+                                    {{ archive.get_taxon_status_display }}
+                                </span>
+                            </div>
+                            {% if can_send %}
+                                <div class="queue-action">
+                                    <a class="queue-button{% if archive.taxon_status == 'TV' %} is-primary{% endif %}"
+                                       href="{% url 'caidapp:select_taxon_for_identification' archive.pk %}?next={{ request.get_full_path|urlencode }}"
+                                       aria-label="Choose taxon for {{ archive }}">
+                                        Choose taxon <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                                    </a>
+                                </div>
+                            {% endif %}
+                        </article>
+                    </li>
+                {% endfor %}
+            </ul>
+            {% if page_obj.has_other_pages %}
+                <nav class="queue-pages" aria-label="Eligible archive pages">
+                    {% if page_obj.has_previous %}
+                        <a class="queue-button" href="{% querystring page=page_obj.previous_page_number %}" rel="prev">
+                            <i class="bi bi-arrow-left" aria-hidden="true"></i> Previous
                         </a>
-                    {% else %}
-                        <span class="text-muted">not set</span>
                     {% endif %}
-                </div>
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:taxon_processing' %}">
-                    <i class="bi bi-arrow-left"></i> Taxon dashboard
-                </a>
-            </div>
-
-            {% if uploadedarchives %}
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle">
-                        <thead>
-                            <tr>
-                                <th>Upload</th>
-                                <th class="text-end">Files</th>
-                                <th>Taxa</th>
-                                <th>Status</th>
-                                <th class="text-end"></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for uploadedarchive in uploadedarchives %}
-                                <tr>
-                                    <td>
-                                        <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
-                                            {{ uploadedarchive }}
-                                        </a>
-                                    </td>
-                                    <td class="text-end">{{ uploadedarchive.count_of_mediafiles }}</td>
-                                    <td>{{ uploadedarchive.identification_taxons_display }}</td>
-                                    <td>
-                                        <span class="badge text-bg-{% if uploadedarchive.taxon_status == 'TV' %}primary{% else %}secondary{% endif %}">
-                                            {{ uploadedarchive.get_taxon_status_display }}
-                                        </span>
-                                    </td>
-                                    <td class="text-end">
-                                        <a class="btn btn-sm btn-{{ uploadedarchive.identification_action_class }}"
-                                           href="{% url 'caidapp:select_taxon_for_identification' uploadedarchive.id %}?next={{ request.get_full_path|urlencode }}"
-                                           title="Send to identification"
-                                           aria-label="Send {{ uploadedarchive }} to identification">
-                                            <i class="bi bi-arrow-right"></i>
-                                        </a>
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            {% else %}
-                <div class="alert alert-secondary">
-                    There are no taxon uploads ready to send to identification.
-                    <a href="{% url 'caidapp:taxon_processing' %}">Go to taxon dashboard</a>.
-                </div>
+                    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                    {% if page_obj.has_next %}
+                        <a class="queue-button" href="{% querystring page=page_obj.next_page_number %}" rel="next">
+                            Next <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                        </a>
+                    {% endif %}
+                </nav>
             {% endif %}
-        </section>
-    {% endif %}
+        {% else %}
+            <div class="queue-empty">
+                <i class="bi bi-inboxes queue-mark" aria-hidden="true"></i>
+                <h3>No eligible archives</h3>
+                <p>There are no taxon uploads ready to send to identification.</p>
+                <a class="queue-button" href="{% url 'caidapp:uploads' %}">Browse Camera Trap Checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
+        {% endif %}
+    </section>
+</div>
 {% endblock %}
