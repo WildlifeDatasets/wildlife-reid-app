@@ -1884,8 +1884,8 @@ class SequenceViewTest(TestCase):
 
         response = self.client.get(url, filters)
 
-        self.assertContains(response, "0 sequences, 13 media files in current filter.")
-        self.assertContains(response, "Found 13 records.")
+        self.assertContains(response, "13 matching media files · 0 sequences")
+        self.assertContains(response, "Page 1 of 2")
         self.assertContains(response, f'id="mediafile-checkbox-{mediafiles[-1].id}"')
         self.assertNotContains(response, "email-0.jpg")
         self.assertNotContains(response, "outside-upload.jpg")
@@ -1928,7 +1928,7 @@ class SequenceViewTest(TestCase):
             with self.subTest(sort=sort):
                 response = self.client.get(url, {**filters, "sort": sort})
 
-                self.assertContains(response, "1 sequences, 2 media files in current filter.")
+                self.assertContains(response, "2 matching media files · 1 sequence")
                 self.assertContains(response, standalone.original_filename)
                 self.assertContains(response, sibling.original_filename)
                 self.assertNotContains(response, "unrelated.jpg")
@@ -2117,8 +2117,8 @@ class SequenceViewTest(TestCase):
         self.assertContains(response, matching_mediafile.original_filename)
         self.assertContains(response, sibling_mediafile.original_filename)
         self.assertContains(response, "sequence-nonmatching-mediafile")
-        self.assertContains(response, "Select matching mediafiles on page")
-        self.assertContains(response, "Select sequences with matching mediafile on page")
+        self.assertContains(response, "Select matching media files on this page")
+        self.assertContains(response, "Select whole sequences on this page")
         self.assertNotContains(response, "Brdy/unrelated.jpg")
 
     def test_sequence_view_shows_primary_locality_and_expandable_extra_count(self):
@@ -2166,24 +2166,12 @@ class SequenceViewTest(TestCase):
         self.assertContains(response, 'button.closest("form").requestSubmit(button)')
         self.assertContains(response, "Select whole sequence")
         self.assertNotContains(response, "Select all media files in sequence")
-        self.assertContains(response, 'aria-label="Select"')
+        self.assertContains(response, "No media files selected")
         self.assertLess(content.index("js-select-matching-mediafiles"), content.index('name="btnDownloadSequences"'))
-        self.assertContains(response, "bg-body-tertiary p-3")
+        self.assertContains(response, 'aria-label="Filter media files"')
         self.assertContains(response, "Apply filters")
-        self.assertContains(response, "border-top-left-radius:var(--bs-card-inner-border-radius)")
-        self.assertContains(response, "background:var(--wrid-media-card-bg)")
-        self.assertContains(response, "border-color:var(--wrid-media-card-border-color)")
-        self.assertContains(response, ".sequence-grid{display:flex;flex-wrap:wrap")
-        self.assertContains(response, ".sequence-grid .sequence-lead-card")
-        self.assertContains(response, ".sequence-grid .sequence-extra-card{display:none}")
-        self.assertContains(response, ".sequence-grid .sequence-extra-card.sequence-expanded-visible{display:flex}")
-        self.assertContains(response, ".sequence-grid{column-gap:.25rem}")
-        self.assertContains(response, ".sequence-grid-sequence-break{flex-basis:.45rem;width:.45rem}")
-        self.assertContains(response, ".sequence-checkbox-prominent{width:1.3rem;height:1.3rem")
+        self.assertContains(response, "caidapp/css/sequences.css")
         self.assertContains(response, "js-sequence-checkbox sequence-checkbox-prominent")
-        self.assertContains(
-            response, ".sequence-grid .sequence-collapsed-card .sequence-mediafile-checkbox-overlay{display:none}"
-        )
         self.assertContains(response, "sequence-mediafile-checkbox-overlay")
         self.assertContains(response, 'js-sequence-checkbox[data-has-matching-mediafile="true"]')
         self.assertContains(response, "if(!hasIndividualMediafileCheckbox){ setCheckboxState(checkbox, true); }")
@@ -2194,12 +2182,28 @@ class SequenceViewTest(TestCase):
         self.assertContains(response, f'data-sequence-id="{two_file_sequence.id}"')
         self.assertContains(response, "sequence-lead-card")
         self.assertContains(response, "sequence-extra-card")
-        self.assertContains(response, "sequence-end-card")
         self.assertContains(response, f'data-sequence-id="{three_file_sequence.id}"')
 
         list_response = self.client.get(reverse("caidapp:sequences"), {"view": "list"})
         self.assertContains(list_response, f'id="sequence-checkbox-list-{one_file_sequence.id}"')
+        self.assertContains(list_response, 'data-mediafile-count="1"')
+        self.assertContains(list_response, 'data-has-matching-mediafile="true"')
         self.assertNotContains(list_response, f'id="mediafile-checkbox-list-{one_mediafile.id}"')
+
+    def test_observer_can_browse_without_media_bulk_controls(self):
+        """Keep sequence previews and comparison available to a read-only observer."""
+        self.caiduser.is_observer = True
+        self.caiduser.workgroup_admin = False
+        self.caiduser.save(update_fields=["is_observer", "workgroup_admin"])
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        MediaFileFactory(parent=archive, original_filename="forest.jpg")
+
+        response = self.client.get(reverse("caidapp:sequences"))
+
+        self.assertContains(response, "forest.jpg")
+        self.assertContains(response, reverse("caidapp:comparison"))
+        self.assertNotContains(response, 'name="btnDownloadSequences"')
+        self.assertNotContains(response, 'name="selected_mediafile_ids"')
 
     def test_sequence_bulk_verify_taxon_skips_no_detection_placeholder_without_taxon(self):
         """Leave an empty no-detection placeholder unverified during bulk taxon verification."""

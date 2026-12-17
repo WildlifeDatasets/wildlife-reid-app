@@ -103,7 +103,10 @@ class SequenceSizeViewTest(TestCase):
     def test_list_displays_complete_sequence_summary(self):
         """Show the same summary in tabular and card views."""
         response = self.client.get(reverse("caidapp:sequences"), {"view": "list"})
-        self.assertContains(response, "Sequence summary", count=2)
+        self.assertContains(response, "<strong>Sequence 10</strong>", html=True)
+        self.assertContains(response, "<strong>Sequence 20</strong>", html=True)
+        self.assertContains(response, "2 media files")
+        self.assertContains(response, "at least 2 individuals")
         self.assertNotContains(response, "ID within upload: 10")
         self.assertContains(response, "Media files in sequence: minimum")
         self.assertContains(response, "<h1>Media files and sequences</h1>")

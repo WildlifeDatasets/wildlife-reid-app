@@ -1,9 +1,10 @@
 {% load mediafile_info %}
-<div class="card sequence-mediafile-card {% if not mediafile.matches_current_filter %}sequence-nonmatching-mediafile{% endif %} {{ extra_card_class|default:'' }}"{% if sequence %} data-sequence-id="{{ sequence.id }}"{% endif %} data-matches-filter="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}">
+{% with profile=request.user.caiduser %}
+<div class="card sequence-mediafile-card {% if not mediafile.matches_current_filter %}sequence-nonmatching-mediafile{% endif %} {% if sequence %}sequence-member-card{% endif %}{% if sequence_lead_card %} sequence-lead-card{% if sequence.mediafile_count > 1 and not sequence_expanded %} sequence-collapsed-card{% endif %}{% elif sequence %} sequence-extra-card{% if sequence_expanded %} sequence-expanded-visible{% endif %}{% endif %}"{% if sequence %} data-sequence-id="{{ sequence.id }}"{% endif %} data-matches-filter="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}">
     <div class="position-relative">
         {% if mediafile.card_image %}
             <a class="bbox-preview-frame" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
-                <img class="{% if mediafile.motion_thumbnail %}js-motion-preview{% endif %}" src="{{ mediafile.card_image.url }}"{% if mediafile.motion_thumbnail %} data-motion-src="{{ mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" alt="Media file thumbnail">
+                <img class="{% if mediafile.motion_thumbnail %}js-motion-preview{% endif %}" src="{{ mediafile.card_image.url }}"{% if mediafile.motion_thumbnail %} data-motion-src="{{ mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" alt="{{ mediafile.original_filename|default:'Media file preview' }}">
                 <div class="bbox-image-area">
                     {% for obs in mediafile.observations.all %}
                         {% if obs.bbox_x_center %}
@@ -21,28 +22,34 @@
                 {% if mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}
             </a>
         {% else %}
-            <div class="sequence-mediafile-image-placeholder"></div>
+            <div class="sequence-mediafile-image-placeholder"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</div>
         {% endif %}
 
         {% if sequence_lead_card %}
             <div class="position-absolute top-0 start-0 p-2 d-flex align-items-center gap-1">
+                {% if sequence.mediafile_count > 1 %}
                 <button type="button"
                         class="sequence-overlay-badge sequence-toggle-icon js-toggle-sequence d-inline-flex align-items-center gap-1"
                         data-sequence-id="{{ sequence.id }}"
                         data-bs-toggle-tooltip="true"
                         data-bs-title="{{ sequence.mediafile_count }} media files in sequence"
                         aria-expanded="{{ sequence_expanded|yesno:'true,false' }}"
+                        aria-label="{{ sequence.mediafile_count }} media files in sequence {{ sequence.local_id|default:sequence.id }}"
                         title="{{ sequence.mediafile_count }} media files in sequence">
-                    <i class="bi bi-images"></i>
+                    <i class="bi bi-images" aria-hidden="true"></i>
                     <span>{{ sequence.mediafile_count }}</span>
                 </button>
-                {% if selectable %}
+                {% else %}
+                <span class="sequence-overlay-badge">Sequence {{ sequence.local_id|default:sequence.id }}</span>
+                {% endif %}
+                {% if not profile.is_observer or profile.workgroup_admin %}
                     <input
                         class="form-check-input js-sequence-checkbox sequence-checkbox-prominent m-0"
                         type="checkbox"
                         name="selected_sequence_ids"
                         value="{{ sequence.id }}"
                         data-sequence-id="{{ sequence.id }}"
+                        data-mediafile-count="{{ sequence.mediafile_count }}"
                         data-has-matching-mediafile="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}"
                         id="sequence-checkbox-{{ sequence.id }}"
                         title="Select whole sequence"
@@ -52,7 +59,8 @@
             </div>
         {% endif %}
 
-        {% if selectable and not sequence_lead_card or selectable and sequence.mediafile_count > 1 %}
+        {% if not profile.is_observer or profile.workgroup_admin %}
+        {% if not sequence_lead_card or sequence.mediafile_count > 1 %}
             <div class="position-absolute top-0 end-0 p-2 sequence-mediafile-checkbox-overlay">
                 <div class="form-check m-0">
                     <input
@@ -63,22 +71,25 @@
                         {% if sequence %}data-sequence-id="{{ sequence.id }}"{% endif %}
                         data-matches-filter="{% if mediafile.matches_current_filter %}true{% else %}false{% endif %}"
                         id="mediafile-checkbox-{{ mediafile.id }}"
+                        aria-label="Select {{ mediafile.original_filename|default:'media file' }}"
                     >
                 </div>
             </div>
         {% endif %}
+        {% endif %}
     </div>
     <div class="card-body">
-        {% if sequence_lead_card %}
+        {% if sequence_lead_card and sequence.mediafile_count > 1 %}
             <details class="sequence-disclosure js-sequence-summary"{% if not sequence_expanded %} open{% endif %}>
-                <summary><i class="bi bi-chevron-right" aria-hidden="true"></i> Sequence summary</summary>
+                <summary><i class="bi bi-chevron-right" aria-hidden="true"></i> Sequence {{ sequence.local_id|default:sequence.id }} summary</summary>
                 {% include "caidapp/includes/sequence_summary.html" with sequence=sequence request=request hide_heading=True only %}
             </details>
             <details class="sequence-disclosure js-first-mediafile-details"{% if sequence_expanded %} open{% endif %}>
                 <summary><i class="bi bi-chevron-right" aria-hidden="true"></i> First media file details</summary>
                 <div class="pt-2">
         {% endif %}
-        {% if selectable %}
+        {% if not mediafile.matches_current_filter %}<p class="media-context-label">Outside current filter</p>{% endif %}
+        {% if not profile.is_observer or profile.workgroup_admin %}
             <label class="form-label media-metadata-field small fw-semibold mb-2" for="{% if sequence_lead_card and sequence.mediafile_count == 1 %}sequence-checkbox-{{ sequence.id }}{% else %}mediafile-checkbox-{{ mediafile.id }}{% endif %}">
                 <i class="bi bi-image" role="img" aria-label="Media file" title="Media file"></i><span>{{ mediafile.original_filename|default:mediafile.id }}</span>
             </label>
@@ -101,17 +112,25 @@
             {% include "caidapp/includes/mediafile_card_meta.html" with mediafile=mediafile show_locality=show_locality request=request only %}
         {% endif %}
 
+        {% if sequence_lead_card and sequence.mediafile_count == 1 %}
+            <details class="sequence-disclosure mt-2">
+                <summary><i class="bi bi-chevron-right" aria-hidden="true"></i> Sequence summary</summary>
+                {% include "caidapp/includes/sequence_summary.html" with sequence=sequence request=request hide_heading=True only %}
+            </details>
+        {% endif %}
+
         <div class="mt-3 d-flex justify-content-start align-items-center gap-2">
             <a class="btn btn-secondary btn-sm"
                href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
-                <i class="bi bi-pencil"></i> Detail
+                <i class="bi bi-pencil" aria-hidden="true"></i> Detail
             </a>
 
-            <div class="dropdown d-inline-block">
-                <a class="btn btn-secondary btn-sm dropdown-toggle" href="#" role="button"
-                   data-bs-toggle="dropdown" aria-expanded="false">
-                    <i class="bi bi-three-dots"></i>
-                </a>
+            {% if mediafile.is_preidentified or request.user.is_staff or request.session.impersonate_user_id or not profile.is_observer or profile.workgroup_admin %}
+            <div class="dropdown">
+                <button class="btn btn-secondary btn-sm" type="button" aria-label="More actions for {{ mediafile.original_filename|default:'media file' }}"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-three-dots" aria-hidden="true"></i>
+                </button>
                 <ul class="dropdown-menu dropdown-menu-end">
                     {% if mediafile.is_preidentified %}
                         <li>
@@ -129,30 +148,34 @@
                             <a class="dropdown-item"
                                href="{% url 'admin:caidapp_mediafile_change' mediafile.id %}"
                                target="_blank">
-                                <i class="bi bi-gear"></i>
+                                <i class="bi bi-gear" aria-hidden="true"></i>
                                 Edit in admin
                             </a>
                         </li>
                     {% endif %}
+                    {% if not profile.is_observer or profile.workgroup_admin %}
                     <li>
                         <a class="dropdown-item text-danger"
                            href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
                            onclick="return confirm('Delete file {{ mediafile }}?')">
-                            <i class="bi bi-trash"></i> Delete
+                            <i class="bi bi-trash" aria-hidden="true"></i> Delete
                         </a>
                     </li>
+                    {% endif %}
                 </ul>
             </div>
+            {% endif %}
         </div>
-        {% if sequence_lead_card %}
+        {% if sequence_lead_card and sequence.mediafile_count > 1 %}
                 <div class="text-end mt-2">{% mediafile_info mediafile request %}</div>
                 </div>
             </details>
         {% endif %}
     </div>
-    {% if not sequence_lead_card %}
-    <div class="position-absolute bottom-0 end-0 p-2">
+    {% if not sequence_lead_card or sequence.mediafile_count == 1 %}
+    <div class="media-card-info">
         {% mediafile_info mediafile request %}
     </div>
     {% endif %}
 </div>
+{% endwith %}

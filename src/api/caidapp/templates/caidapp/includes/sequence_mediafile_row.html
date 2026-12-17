@@ -1,10 +1,12 @@
 {% load mediafile_info %}
-<tr>
+{% with profile=request.user.caiduser %}
+<tr class="media-file-row{% if not mediafile.matches_current_filter %} media-file-row-context{% endif %}">
   <td style="width:40px;">
+    {% if not profile.is_observer or profile.workgroup_admin %}
     {% if not sequence or sequence.mediafile_count > 1 %}
       <div class="form-check m-0">
         <input class="form-check-input js-mediafile-checkbox" type="checkbox" name="selected_mediafile_ids"
-               value="{{ mediafile.id }}" id="mediafile-checkbox-list-{{ mediafile.id }}" aria-label="Select media file"
+               value="{{ mediafile.id }}" id="mediafile-checkbox-list-{{ mediafile.id }}" aria-label="Select {{ mediafile.original_filename|default:'media file' }}"
                {% if sequence %}data-sequence-id="{{ sequence.id }}"{% endif %}
                data-matches-filter="{{ mediafile.matches_current_filter|yesno:'true,false' }}">
       </div>
@@ -13,13 +15,14 @@
       <input type="hidden" name="deselected_mediafile_ids" value="{{ mediafile.id }}"
              class="js-deselected-mediafile-marker" data-sequence-id="{{ sequence.id }}" data-mediafile-id="{{ mediafile.id }}" disabled>
     {% endif %}
+    {% endif %}
   </td>
   <td style="width:88px;">
     {% if mediafile.card_image %}
       <a href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}" class="bbox-preview-frame sequence-table-thumb-frame rounded">
         <img class="sequence-table-thumb rounded {% if mediafile.motion_thumbnail %}js-motion-preview{% endif %}"
              src="{{ mediafile.card_image.url }}"{% if mediafile.motion_thumbnail %} data-motion-src="{{ mediafile.motion_thumbnail.url }}"{% endif %}
-             loading="lazy" alt="Media file thumbnail">
+             loading="lazy" alt="{{ mediafile.original_filename|default:'Media file preview' }}">
         <div class="bbox-image-area">
           {% for obs in mediafile.observations.all %}
             {% if obs.bbox_x_center %}
@@ -36,11 +39,8 @@
     {% endif %}
   </td>
   <td class="small">
-    {% if sequence %}
-      <span class="text-muted">File</span>
-    {% else %}
-      <a class="link-secondary" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}">{{ mediafile.original_filename|default:mediafile.id }}</a>
-    {% endif %}
+    <a class="link-secondary media-list-filename" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}">{{ mediafile.original_filename|default:mediafile.id }}</a>
+    {% if not mediafile.matches_current_filter %}<span class="media-context-label">Outside current filter</span>{% endif %}
   </td>
   <td class="small">
     {% if mediafile.locality %}
@@ -71,8 +71,9 @@
   <td style="width:72px;">
     <div class="d-flex align-items-center gap-2">
       <a class="btn btn-sm btn-outline-secondary sequence-mini-icon sequence-table-action"
-         href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}" aria-label="Open media file detail"><i class="bi bi-pencil"></i></a>
+         href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}" aria-label="Open media file detail"><i class="bi bi-pencil" aria-hidden="true"></i></a>
       {% mediafile_info mediafile request %}
     </div>
   </td>
 </tr>
+{% endwith %}
