@@ -3,9 +3,7 @@ import os
 import shutil
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
-from scipy.special import softmax
 
 try:
     from src.taxon_worker.taxon_utils import data_processing_pipeline
@@ -26,6 +24,7 @@ CI = os.getenv("CI", False)
 
 
 def test_keep_correctly_loaded_images_reports_missing_prepared_file(tmp_path):
+    """Exclude missing paths from prepared classifier inputs."""
     existing = tmp_path / "existing.webp"
     existing.write_bytes(b"image")
     missing = tmp_path / "missing.webp"
@@ -52,6 +51,7 @@ def test_keep_correctly_loaded_images_reports_missing_prepared_file(tmp_path):
 
 
 def test_make_previews_creates_media_variants_once_for_duplicate_media_rows(tmp_path, monkeypatch):
+    """Create each preview once for repeated rows from one media file."""
     output_dir = tmp_path / "output"
     image_dir = output_dir / "images"
     image_dir.mkdir(parents=True)
@@ -116,36 +116,3 @@ def test_data_processing():
     assert csv_path.exists()
     metadata = pd.read_csv(csv_path)
     assert metadata["sequence_number"][0] == 0
-
-
-def test_confidence_thresholding():
-    """Test confidence thresholding and creation of new class for unidentified samples.
-
-    There are generated artificial data. Few samples has low confidence.
-    """
-    n_classes = 4
-    n_samples = 10
-    n_uncertain_samples = 3
-    np.random.seed(42)
-
-    targs = np.random.random_integers(low=0, high=n_classes - 1, size=n_samples)
-    targs.sort()
-
-    uncertain_samples = np.random.random_integers(low=0, high=n_samples - 1, size=n_uncertain_samples)
-    uncertain_samples[0] = 0
-
-    _values = np.random.uniform(0.5, 1, size=[n_classes])
-    _keys = list(range(0, _values.shape[0]))
-    id2threshold = dict(zip(_keys, _values))
-
-    logits = np.random.normal(0, 1.0, size=[n_samples, n_classes])
-    for i in range(n_classes):
-        logits[targs == i, i] += 1
-
-    # make values in uncertain samples smaller
-    logits[uncertain_samples, :] *= 0.1
-    probs = softmax(logits, 1)
-
-    class_ids, top_probs = data_processing_pipeline.do_thresholding_on_probs(probs, id2threshold)
-
-    assert class_ids[uncertain_samples[0]] == n_classes, "The 0th prediction should be uncertain."

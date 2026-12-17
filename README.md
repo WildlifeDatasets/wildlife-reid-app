@@ -5,12 +5,31 @@ The application is orchestrated using `docker-compose` - a tool for defining and
 
 Before starting the application create `.env` file with secret variables.
 ```bash
-echo "WANDB_API_KEY=..." >> .env
 echo "HF_TOKEN=..." >> .env  # Hugging Face token for SAM3
 echo "ALLAUTH_GOOGLE_CLIENT_ID=..." >> .env
 echo "ALLAUTH_GOOGLE_CLIENT_SECRET=..." >> .env
 echo "CAID_HOST=147.228..." >> .env
 ```
+
+The taxon worker uses the public [SpeciesNet crop classifier](https://github.com/google/cameratrapai)
+(v4.0.3a). Rebuild the worker and deploy the API worker with it. The model
+download task or first classification populates `/shared_data/models/weights/kagglehub`
+from Kaggle and GitHub. No W&B account or private classifier artifact is required.
+The existing MegaDetector and SAM3 pipeline still supplies the bounding boxes.
+
+Each detection is classified separately on the prepared image or video frame.
+The worker keeps the raw top prediction and score. For an animal prediction
+below 65%, it sums probabilities across all related labels, checking genus,
+family and order in that order. The first rank to reach 65% supplies the final
+taxon and its combined confidence. For example, 40% for *Lynx lynx* and 30%
+for *Lynx rufus* give 70% for *Lynx* if no other labels support that genus.
+A family label contributes to its family and order only. Blank, vehicle and
+human scores stay outside these sums, and remaining scores are not rescaled.
+
+If no rank qualifies, the worker uses the detector category and confidence
+(e.g. Animalia). Blank or unknown top predictions also use the detector.
+Empty detections leave the no-detection placeholder untouched. The legacy
+media CSV and categorized ZIP use the first detection as the media file summary.
 
 SAM3 requires access to the gated model [facebook/sam3](https://huggingface.co/facebook/sam3):
 

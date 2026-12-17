@@ -13,6 +13,7 @@ import torchvision.transforms as T
 from PIL import Image
 from torch.nn import functional as F
 from tqdm import tqdm
+
 from wildlife_model_cache import download_sam3_checkpoint_if_missing, log_model_operation
 
 from .errors import DetectorUnavailableError
@@ -25,7 +26,6 @@ except ImportError:
 
 # import infrastructure_utils from local directory
 
-# from fgvc.taxon_utils.taxon_utils import set_cuda_device
 # DEVICE = torch.device(0 if torch.cuda.is_available() else "cpu")
 DEVICE = mem.get_torch_cuda_device_if_available(0)
 

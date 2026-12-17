@@ -26,26 +26,51 @@ class MediaAppendTest(TestCase):
                 media = append_image(upload.pk, image)
 
             self.assertEqual(send.call_args.args, ("predict_prepared_media",))
-            self.assertEqual(send.call_args.kwargs["kwargs"]["files"], [{
-                "media_id": media.pk, "media_type": "image", "image_path": media.image_file.name,
-            }])
-            placeholder_id = media.observations.get().pk
-            result = [{
-                "media_id": media.pk,
-                "detection_results": [
-                    {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
-                    {"bbox": [2, 2, 6, 6], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
+            self.assertEqual(
+                send.call_args.kwargs["kwargs"]["files"],
+                [
+                    {
+                        "media_id": media.pk,
+                        "media_type": "image",
+                        "image_path": media.image_file.name,
+                    }
                 ],
-                "predicted_category": "Canis lupus",
-                "predicted_category_raw": "Canis lupus",
-                "predicted_prob_raw": 0.95,
-            }]
+            )
+            placeholder_id = media.observations.get().pk
+            result = [
+                {
+                    "media_id": media.pk,
+                    "detection_results": [
+                        {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
+                        {
+                            "bbox": [2, 2, 6, 6],
+                            "size": [8, 8],
+                            "orientation": "unknown",
+                            "orientation_score": 0,
+                            "classification": {
+                                "predicted_category": "Lynx",
+                                "predicted_prob": 0.92,
+                                "predicted_category_raw": "Lynx lynx",
+                                "predicted_prob_raw": 0.48,
+                            },
+                        },
+                    ],
+                    "predicted_category": "Canis lupus",
+                    "predicted_category_raw": "Canis lupus",
+                    "predicted_prob_raw": 0.95,
+                }
+            ]
             apply_added_image_inference(result, media.pk)
             apply_added_image_inference(result, media.pk)
             self.assertEqual(media.observations.count(), 2)
             first = media.observations.get(pk=placeholder_id)
             self.assertFalse(first.is_no_detection_placeholder)
             self.assertEqual(first.predicted_taxon.name, "Canis lupus")
+            second = media.observations.exclude(pk=placeholder_id).get()
+            self.assertEqual(second.taxon.name, "Lynx")
+            self.assertEqual(second.predicted_taxon.name, "Lynx lynx")
+            self.assertAlmostEqual(second.predicted_taxon_confidence, 0.48)
+            self.assertAlmostEqual(second.taxon_confidence, 0.92)
 
     def test_collision_and_retry_keep_distinct_images_and_reconstructable_names(self):
         """Retry on a directory collision and reuse an existing addition without overwriting either file."""
@@ -59,9 +84,7 @@ class MediaAppendTest(TestCase):
                 patch(f"{service}.timezone.now", return_value=datetime(2026, 11, 19, 14, 32, 8, tzinfo=timezone.utc)),
                 patch(f"{service}.random_string", side_effect=["k7m2qx", "k7m2qx", "y83zz6"]) as random_code,
             ):
-                first = append_image(
-                    upload.pk, ContentFile(original_bytes, name=original.name), addition_key="first"
-                )
+                first = append_image(upload.pk, ContentFile(original_bytes, name=original.name), addition_key="first")
                 second_bytes = BytesIO()
                 Image.new("RGB", (8, 8), "blue").save(second_bytes, format="JPEG")
                 image = ContentFile(second_bytes.getvalue(), name="IMG_0001.JPG")

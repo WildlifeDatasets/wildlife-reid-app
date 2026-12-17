@@ -1,7 +1,4 @@
-import hashlib
-import json
 import logging
-import tempfile
 import traceback
 from pathlib import Path
 from typing import Optional, Tuple, Union
@@ -9,248 +6,21 @@ from typing import Optional, Tuple, Union
 import cv2
 import numpy as np
 import pandas as pd
-import requests.exceptions
 import skimage.io
-import wandb
-import yaml
 from PIL import Image
-from scipy.special import softmax
 from tqdm import tqdm
-from wildlife_model_cache import WEIGHTS_DIR, log_model_operation
 
-from .config import WANDB_API_KEY, WANDB_ARTIFACT_PATH, WANDB_ARTIFACT_PATH_CROPPED
 from .dataset_tools import data_preprocessing
+from .speciesnet_classifier import run_taxon_classification_inference
 
-# from fgvc.core.training import predict
-# from fgvc.datasets import get_dataloaders
-# from fgvc.utils.experiment import load_model
-from .fgvc_core_training_subset import predict
-from .fgvc_datasets_subset import get_dataloaders
-from .fgvc_utils_experiment_subset import load_model
-from .prediction_dataset import PredictionDataset
-
-# from taxon_worker.infrastructure_utils import mem
 try:
-    from ..infrastructure_utils import log_tools, mem
+    from ..infrastructure_utils import log_tools
 except ImportError:
-    from infrastructure_utils import log_tools, mem
+    from infrastructure_utils import log_tools
 
 
 logger = logging.getLogger("app")
 logger.setLevel(logging.DEBUG)
-MEDIA_DIR_PATH = Path("/shared_data/media")
-TAXON_CLASSIFICATION_MODEL_DICT = None
-
-
-def get_model_config(is_cropped: bool = False) -> Tuple[dict, Path, dict]:
-    """Load the W&B artifact and its configuration from a complete cached revision."""
-    artifact_ref = WANDB_ARTIFACT_PATH_CROPPED if is_cropped else WANDB_ARTIFACT_PATH
-    ref_key = hashlib.sha256(artifact_ref.encode()).hexdigest()
-    cache_dir = WEIGHTS_DIR / "wandb" / ref_key
-    try:
-        with log_model_operation("W&B artifact lookup", artifact_ref):
-            artifact = wandb.Api(api_key=WANDB_API_KEY).artifact(artifact_ref)
-        digest = hashlib.sha256(artifact.digest.encode()).hexdigest()
-        model_dir = cache_dir / digest
-        if not model_dir.is_dir():
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=cache_dir) as staging:
-                download_dir = Path(staging) / "artifact"
-                with log_model_operation("W&B artifact download", artifact_ref):
-                    artifact.download(root=str(download_dir))
-                with (download_dir / "config.yaml").open() as config_file:
-                    artifact_config = yaml.safe_load(config_file)
-                try:
-                    with log_model_operation("W&B run configuration lookup", artifact_ref):
-                        config = artifact.logged_by().config
-                except Exception as exc:
-                    logger.warning("Failed to get run config from W&B artifact: %s", exc)
-                    config = {
-                        "number_of_classes": len(artifact_config["id2label"]),
-                        "architecture": "swin_small_patch4_window7_224",
-                        "augmentations": "vit_heavy",
-                        "image_size": [224, 224],
-                        "batch_size": 64,
-                    }
-                checkpoints = [entry.name for entry in artifact.files() if Path(entry.name).suffix.lower() == ".pth"]
-                if len(checkpoints) != 1:
-                    raise ValueError("Expected exactly one .pth file in the W&B artifact")
-                if not (download_dir / checkpoints[0]).is_file():
-                    raise FileNotFoundError(download_dir / checkpoints[0])
-                with (download_dir / "model_config.json").open("w") as config_file:
-                    json.dump({"config": config, "checkpoint": checkpoints[0]}, config_file)
-                try:
-                    download_dir.rename(model_dir)
-                except OSError:
-                    if not model_dir.is_dir():
-                        raise
-    except (wandb.CommError, requests.exceptions.ConnectionError):
-        cached = [path.parent for path in cache_dir.glob("*/model_config.json")]
-        if not cached:
-            raise
-        model_dir = max(cached, key=lambda path: (path / "model_config.json").stat().st_mtime)
-        logger.warning("W&B is unavailable. Using a cached model for %s.", artifact_ref)
-
-    with (model_dir / "model_config.json").open() as config_file:
-        model_config = json.load(config_file)
-    with (model_dir / "config.yaml").open() as config_file:
-        artifact_config = yaml.safe_load(config_file)
-    return model_config["config"], model_dir / model_config["checkpoint"], artifact_config
-
-
-def load_model_and_predict_and_add_not_classified(
-    image_paths: list,
-) -> Tuple[np.ndarray, np.ndarray, dict, np.ndarray, np.ndarray]:
-    """Load model, create dataloaders, and run inference.
-
-    Function returns thresholded predictions and raw predictions
-    """
-    # from .data_preprocessing import detect_animal, pad_image, detect_animals
-    # is_detected = detect_animals(image_paths)
-
-    taxon_classification_model_dict = get_taxon_classification_model()
-    artifact_config = taxon_classification_model_dict["artifact_config"]
-    config = taxon_classification_model_dict["config"]
-    model = taxon_classification_model_dict["model"]
-    model_mean = taxon_classification_model_dict["model_mean"]
-    model_std = taxon_classification_model_dict["model_std"]
-
-    # artifact_config, config, model, model_mean, model_std
-
-    logger.info("Classification stage: creating dataloaders for %s images.", len(image_paths))
-    _, testloader, _, _ = get_dataloaders(
-        None,
-        image_paths,
-        augmentations=config["augmentations"],
-        image_size=config["image_size"],
-        model_mean=model_mean,
-        model_std=model_std,
-        batch_size=config["batch_size"],
-        num_workers=0,
-        dataset_cls=PredictionDataset,
-    )
-    # do_confidence_thresholding: Do not label uncertain data.
-    if "do_confidence_thresholding" in artifact_config:
-        do_confidence_thresholding = artifact_config["do_confidence_thresholding"]
-    else:
-        do_confidence_thresholding = True
-
-    logger.info("Classification stage: running inference for %s images.", len(image_paths))
-    predict_output = predict(model, testloader)
-    logger.info("Classification stage: inference done.")
-    release_taxon_classification_model()
-    logits = predict_output.preds
-    if "temperature" in artifact_config:
-        logits = logits / artifact_config["temperature"]
-    else:
-        logger.warning("Artifact config from W&B is missing 'temperature' parameter.")
-    probs = softmax(logits, 1)
-
-    id2thresholds = artifact_config.get("id2th")
-
-    assert list(id2thresholds.keys()) == sorted(
-        list(id2thresholds.keys())
-    ), "Artifact id2th does not contain sorted list of thresholds for every class."
-
-    id2label = artifact_config.get("id2label")
-    # # print all items in id2label
-    # logger.debug("id2label")
-    # for k, v in id2label.items():
-    #     logger.debug(f"{k=}, {v=}")
-
-    assert np.max(list(id2label.keys())) == (len(id2label) - 1), "Some of the labels is missing in id2label."
-
-    # Get values with no thresholding
-    class_ids_raw, probs_top_raw = get_top_predictions(probs)
-
-    # add inference results to the metadata dataframe
-    if do_confidence_thresholding:
-        class_ids, probs_top = do_thresholding_on_probs(probs, id2thresholds)
-        # extend labels and add there new label "Not Classified"
-        id2label[len(id2label)] = "Not Classified"
-    else:
-        class_ids = np.argmax(probs, 1)
-        probs_top = np.max(probs, 1)
-
-    return class_ids, probs_top, id2label, class_ids_raw, probs_top_raw
-
-
-def get_taxon_classification_model():
-    """Load model and return the model and its configuration."""
-    logger.debug(f"Before taxon classification model: {mem.get_vram()}     {mem.get_ram()}")
-    global TAXON_CLASSIFICATION_MODEL_DICT
-
-    if TAXON_CLASSIFICATION_MODEL_DICT is None:
-        mem.wait_for_gpu_memory(0.5)
-        try:
-            config, checkpoint_path, artifact_config = get_model_config(
-                # is_cropped=False
-            )
-        except Exception as e:
-            logger.error("Error loading model configuration from W&B.")
-            logger.debug(f"{WANDB_API_KEY[:4]}...")  # log only part of the API key
-            logger.debug("W&B model cache: %s", WEIGHTS_DIR / "wandb")
-            raise e
-
-        logger.info("Creating model and loading fine-tuned checkpoint.")
-
-        model, model_mean, model_std = load_model(config, checkpoint_path)
-        TAXON_CLASSIFICATION_MODEL_DICT = {
-            "model": model,
-            "model_mean": model_mean,
-            "model_std": model_std,
-            # "checkpoint_path": checkpoint_path,
-            "artifact_config": artifact_config,
-            "config": config,
-        }
-        logger.debug(
-            f"model_mean={model_mean}, model_std={model_std}, " + f"checkpoint_path={checkpoint_path}, config={config}"
-        )
-    logger.debug(f"After taxon classification model load: {mem.get_vram()}     {mem.get_ram()}")
-    return TAXON_CLASSIFICATION_MODEL_DICT
-
-
-def release_taxon_classification_model():
-    """Release the taxon classification model."""
-    global TAXON_CLASSIFICATION_MODEL_DICT
-    TAXON_CLASSIFICATION_MODEL_DICT = None
-
-
-def get_top_predictions(probs: np.array) -> Tuple[np.array, np.array]:
-    """Get the top predictions from the softmaxed logits."""
-    top_probs = np.max(probs, 1)
-    class_ids = np.argmax(probs, 1)
-    return class_ids, top_probs
-
-
-def do_thresholding_on_probs(probs: np.array, id2threshold: dict) -> Tuple[np.array, np.array]:
-    """Use the thresholds to do the classification and add class "Not Classified".
-
-    The images with all softmax values under the classification threshold are marked
-    as not-classified.
-
-    Args:
-        probs (numpy.array): softmax of logits with shape = [n_samples, n_classes].
-        id2threshold (dict): Thresholds in dictionary. Key is the class id, value is the threshold.
-
-    Returns:
-        class_ids: Ids of classes. The highest class id represent the not classified category.
-        top_probs: Softmaxed probability. The not-classified is calculated as 1 - top_prob.
-
-    """
-    assert probs.shape[1] == len(id2threshold), "There should be the same number of columns as the number of classes."
-
-    top_probs = np.max(probs, 1)
-    class_ids = np.argmax(probs, 1)
-    thresholds = np.array(list(id2threshold.values()))
-    thresholds_per_sample = thresholds[class_ids]
-
-    is_classified = top_probs > thresholds_per_sample
-    # add new label with id = maximum_id + 1
-    class_ids[~is_classified] = len(id2threshold)
-    top_probs[~is_classified] = 1 - top_probs[~is_classified]
-
-    return class_ids, top_probs
 
 
 def data_processing(
@@ -289,6 +59,18 @@ def data_processing(
     metadata, df_failing = keep_correctly_loaded_images(metadata)
     df_failing.to_csv(csv_path.with_suffix(".failed.csv"), encoding="utf-8-sig")
 
+    # This standalone entry point needs the same prepared frames and boxes as the worker.
+    try:
+        from ..detection_utils.inference_detection import detect_animal_on_metadata
+        from ..detection_utils.inference_video import create_image_from_video
+    except ImportError:
+        from detection_utils.inference_detection import detect_animal_on_metadata
+        from detection_utils.inference_video import create_image_from_video
+
+    metadata["full_image_path"] = metadata["image_path"].map(lambda path: str(media_dir_path / path))
+    metadata["absolute_media_path"] = metadata["full_image_path"]
+    metadata["detection_results"] = None
+    metadata = detect_animal_on_metadata(create_image_from_video(metadata))
     run_taxon_classification_inference(metadata)
 
     # move_files_from_temp(media_dir_path, metadata)
@@ -296,69 +78,6 @@ def data_processing(
     # save metadata file
     metadata.to_csv(csv_path, encoding="utf-8-sig")
     return metadata
-
-
-def run_taxon_classification_inference(metadata):
-    """Use full_image_path for taxon prediction."""
-    image_path = metadata["full_image_path"]
-    logger.info("Classification stage: starting for %s media files.", len(metadata))
-    logger.debug(f"image path    {image_path=}")
-    (
-        class_ids,
-        probs_top,
-        id2label,
-        class_ids_raw,
-        probs_top_raw,
-    ) = load_model_and_predict_and_add_not_classified(image_path)
-
-    # Add class Animalia
-    id2label[len(id2label)] = "Animalia"
-
-    use_detector_class_if_classification_fails(id2label, metadata, class_ids, probs_top)
-
-    # add inference results to the metadata dataframe
-    metadata["predicted_class_id"] = class_ids
-    metadata["predicted_prob"] = probs_top
-    metadata["predicted_class_id_raw"] = class_ids_raw
-    metadata["predicted_prob_raw"] = probs_top_raw
-    metadata["predicted_category"] = np.nan
-    metadata["predicted_category_raw"] = np.nan
-    if id2label is not None:
-        metadata["predicted_category"] = metadata["predicted_class_id"].apply(lambda x: id2label.get(x, np.nan))
-        metadata["predicted_category_raw"] = metadata["predicted_class_id_raw"].apply(lambda x: id2label.get(x, np.nan))
-    logger.info("Classification stage: finished for %s media files.", len(metadata))
-
-
-def use_detector_class_if_classification_fails(
-    id2label: dict, metadata: pd.DataFrame, class_ids: np.ndarray, probs_top: np.ndarray
-) -> Tuple[pd.DataFrame, np.array, np.array]:
-    """Use the detection results if the classification fails.
-
-    If the record is Not Classified then we use the output class of the detector.
-    """
-    # invert dict id2label
-    label2id = {v: k for k, v in id2label.items()}
-    id_not_classified = label2id["Not Classified"]
-    for i, predicted_class_id in enumerate(class_ids):
-        if predicted_class_id == id_not_classified:
-            detection_results = metadata["detection_results"][i]
-            if (detection_results is not None) and (len(detection_results) > 0):
-                detection_result = detection_results[0]
-                # logger.debug(f"{detection_result['class']=}")
-                # logger.debug(f"{detection_result['confidence']=}")
-                if detection_result["class"] == "person":
-                    class_ids[i] = label2id["Homo sapiens"]
-                    probs_top[i] = detection_result["confidence"]
-
-                if detection_result["class"] == "vehicle":
-                    class_ids[i] = label2id["Vehicle"]
-                    probs_top[i] = detection_result["confidence"]
-
-                if detection_result["class"] == "animal":
-                    class_ids[i] = label2id["Animalia"]
-                    probs_top[i] = detection_result["confidence"]
-
-    return metadata, class_ids, probs_top
 
 
 def keep_correctly_loaded_images(metadata) -> Tuple[pd.DataFrame, pd.DataFrame]:

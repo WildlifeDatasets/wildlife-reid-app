@@ -113,6 +113,53 @@ class ObservationInvariantTest(TestCase):
         self.assertAlmostEqual(observations[0].bbox_x_center, 0.1)
         self.assertAlmostEqual(observations[1].bbox_x_center, 0.7)
 
+    def test_each_box_keeps_its_prediction_even_when_upload_taxon_is_fixed(self):
+        """Keep both raw scores, the detector fallback and any fixed upload taxon separate."""
+        mediafile = MediaFileFactory()
+        placeholder_id = mediafile.observations.get().pk
+        fixed = TaxonFactory()
+        detections = [
+            {
+                "bbox": [x, 0, x + 20, 40],
+                "size": [100, 100],
+                "orientation": "unknown",
+                "orientation_score": 0,
+                "classification": {
+                    "predicted_category": name,
+                    "predicted_prob": score,
+                    "predicted_category_raw": raw,
+                    "predicted_prob_raw": raw_score,
+                },
+            }
+            for x, name, score, raw, raw_score in [
+                (0, "Lynx lynx", 0.9, "Lynx lynx", 0.9),
+                (30, "Animalia", 0.85, "Canis lupus", 0.4),
+            ]
+        ]
+        for use_detection_taxa in (True, False):
+            tasks._sync_observations_from_detection_results(
+                mediafile,
+                detections,
+                taxon=fixed,
+                predicted_taxon=None,
+                predicted_taxon_confidence=None,
+                use_detection_taxa=use_detection_taxa,
+                identity=None,
+                identity_is_representative=False,
+            )
+            first, second = mediafile.observations.order_by("id")
+            self.assertEqual(first.pk, placeholder_id)
+            self.assertEqual(first.predicted_taxon.name, "Lynx lynx")
+            self.assertEqual(second.predicted_taxon.name, "Canis lupus")
+            self.assertAlmostEqual(second.predicted_taxon_confidence, 0.4)
+            if use_detection_taxa:
+                self.assertEqual(first.taxon.name, "Lynx lynx")
+                self.assertEqual(second.taxon.name, "Animalia")
+                self.assertAlmostEqual(second.taxon_confidence, 0.85)
+            else:
+                self.assertEqual((first.taxon, second.taxon), (fixed, fixed))
+                self.assertIsNone(second.taxon_confidence)
+
     def test_empty_detection_result_restores_single_placeholder(self):
         """Restore one empty placeholder when a detection result contains no objects."""
         mediafile = MediaFileFactory()
