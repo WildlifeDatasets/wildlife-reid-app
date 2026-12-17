@@ -2,12 +2,9 @@
 {% load static %}
 
 {% block title %}Dashboard · Wildlife ReID{% endblock %}
-{% block body_class %}dashboard{% endblock %}
-{% block page_libraries %}
-    <link rel="preload" href="{% static 'caidapp/public/dm-sans.woff2' %}" as="font" type="font/woff2" crossorigin>
-{% endblock %}
+{% block body_class %}dashboard-page{% endblock %}
+{% block page_libraries %}{% endblock %}
 {% block head %}
-    <link rel="icon" href="{% static 'caidapp/public/mark.svg' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/home.css' %}">
 {% endblock %}
 {% block scroll_top %}{% endblock %}

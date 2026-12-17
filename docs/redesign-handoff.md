@@ -34,7 +34,7 @@ The [Taxons catalog](../src/api/caidapp/templates/caidapp/show_taxons.html) prov
 
 ## Reuse the signed-in layout
 
-[dashboard_base.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/dashboard_base.html) extends [base.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/base.html). It supplies the dashboard body class, local DM Sans font, favicon and [home.css](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/static/caidapp/css/home.css). Keep the shared navigation, notifications, impersonation indicator, theme switch and workgroup controls. Use the existing Bootstrap icons.
+[base.html](../src/api/caidapp/templates/base.html) applies the signed-in navigation, local DM Sans font, theme, and [shell styles](../src/api/caidapp/static/caidapp/css/app-shell.css) to authenticated pages. [dashboard_base.html](../src/api/caidapp/templates/caidapp/dashboard_base.html) adds the redesigned content styles and skips legacy page libraries. Keep the shared navigation, notifications, impersonation indicator, theme switch and workgroup controls. Use the existing Bootstrap icons.
 
 A minimal page looks like this. The stylesheet path and wrapper class are illustrative. Create the page stylesheet before using the example.
 

@@ -5,7 +5,10 @@ from tempfile import TemporaryDirectory
 from django.conf import settings
 from django.core.management import call_command
 from django.template import Context, Template
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+
+from .factories import CaidUserFactory
 
 
 class BaseTemplateStaticAssetsTest(SimpleTestCase):
@@ -29,3 +32,30 @@ class BaseTemplateStaticAssetsTest(SimpleTestCase):
             rendered = Template("{% load static %}" + "\n".join(tags)).render(Context())
             self.assertNotIn("{%", rendered)
             self.assertTrue((Path(static_root) / "staticfiles.json").is_file())
+
+
+class SignedInLayoutTest(TestCase):
+    def test_existing_page_inherits_shared_shell_and_legacy_libraries(self):
+        """Apply the shared shell to signed-in pages that use the base template directly."""
+        self.client.force_login(CaidUserFactory().user)
+
+        response = self.client.get(reverse("caidapp:individual_identities"))
+
+        self.assertTemplateUsed(response, "base.html")
+        self.assertContains(response, 'class="dashboard ')
+        self.assertContains(response, "caidapp/css/app-shell.css", count=1)
+        self.assertContains(response, "caidapp/public/dm-sans.woff2", count=1)
+        self.assertContains(response, "jquery.min.js")
+        self.assertContains(response, "annotorious.js")
+        self.assertNotContains(response, "caidapp/css/home.css")
+
+    def test_redesigned_page_inherits_shared_shell_once(self):
+        """Keep redesigned pages on their lean dependency set and shared shell."""
+        self.client.force_login(CaidUserFactory().user)
+
+        response = self.client.get(reverse("caidapp:home"))
+
+        self.assertContains(response, 'class="dashboard dashboard-page"')
+        self.assertContains(response, "caidapp/css/app-shell.css", count=1)
+        self.assertContains(response, "caidapp/css/home.css", count=1)
+        self.assertNotContains(response, "annotorious.js")

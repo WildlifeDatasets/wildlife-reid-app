@@ -1,115 +1,5 @@
-@font-face {
-    font-family: "DM Sans";
-    src: url("../public/dm-sans.woff2") format("woff2");
-    font-weight: 100 900;
-    font-display: swap;
-}
-
-.dashboard {
-    --navbar-height: 68px;
-    --sidebar-width: 236px;
-    --sidebar-collapsed-width: 74px;
-    --paper: #f6f8f4;
-    --surface: #fff;
-    --ink: #102a20;
-    --muted: #52665c;
-    --rule: #dce4dd;
-    --accent: #265b41;
-    --tint: #e7f2de;
-    --leaf: #d2f594;
-    --images: #266248;
-    --videos: #9dc963;
-    --gap: clamp(16px, 1.5vw, 24px);
-    background: var(--paper);
-    color: var(--ink);
-    font-family: "DM Sans", sans-serif;
-    -webkit-font-smoothing: antialiased;
-    font-variant-numeric: tabular-nums;
-}
-
-[data-bs-theme="dark"] .dashboard {
-    --paper: #101a16;
-    --surface: #192720;
-    --ink: #f1f7ed;
-    --muted: #b7c8be;
-    --rule: #35473d;
-    --accent: #c3ec9f;
-    --tint: #293e30;
-    --images: #70bea0;
-    --videos: #d2f594;
-}
-
-.dashboard :focus-visible { outline: 3px solid #2691d7; outline-offset: 3px }
-.dashboard .navbar {
-    background: #10241c !important;
-    padding-inline: 1.25rem !important;
-    border: 0 !important;
-    flex-wrap: nowrap;
-}
-.navbar-brand, .navbar .nav-link, .navbar .btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 40px;
-}
-.navbar-brand { gap: .6rem; letter-spacing: -.04em; font-size: 1.35rem }
-.navbar-brand::before {
-    content: "";
-    background: url("../public/mark.svg") center / contain no-repeat;
-    width: 34px;
-    height: 34px;
-}
-.navbar .btn, .navbar .nav-link {
-    --bs-btn-color: white;
-    color: white;
-    background: transparent;
-    border: 0;
-    border-radius: 8px;
-    padding: 0 .6rem;
-}
-.navbar .btn:hover, .navbar .nav-link:hover { background: #ffffff21 }
-.navbar .nav-link i, .navbar .btn i { margin: 0; font-size: 1.15rem }
-.navbar .ms-auto { gap: .25rem !important }
-.navbar .dropdown-toggle { gap: .4rem; font-size: .93rem }
-.navbar .dropdown-toggle > .d-md-inline { max-width: 16vw; overflow: hidden; text-overflow: ellipsis }
-.navbar .dropdown-menu { max-width: calc(100vw - 1rem); max-height: 80svh; overflow: auto }
-.navbar .dropdown-header, .navbar .dropdown-item { white-space: normal; overflow-wrap: anywhere }
-.navbar .notification-unread-indicator { margin: .55rem 0 0 -.5rem }
-
-.dashboard .app-layout { margin-top: var(--navbar-height); min-height: calc(100svh - var(--navbar-height)) }
-.dashboard #sidebar {
-    background: var(--surface);
-    color: var(--ink);
-    border-right: 1px solid var(--rule);
-}
-#sidebar .sidebar-nav > ul { padding: 1.65rem .95rem !important }
-#sidebar .nav-link {
-    color: var(--muted);
-    padding: .76rem .9rem;
-    border-radius: 8px;
-    font-size: .955rem;
-}
-#sidebar .nav-link i { margin-right: .7rem; font-size: 1.08rem }
-#sidebar .nav-link .bi-chevron-down { font-size: .78rem; margin-right: 0 }
-#sidebar .nav-link[aria-expanded="true"] .bi-chevron-down { transform: rotate(180deg) }
-#sidebar .nav-link:hover { color: var(--ink); background: var(--paper) }
-#sidebar .nav-link.active { background: var(--tint); color: var(--accent); font-weight: 650 }
-#sidebar .collapse .nav-link { font-size: .9rem; padding-block: .55rem }
-#sidebar .sidebar-footer { background: white; border-color: var(--rule) !important }
-@media (min-width: 992px) {
-    .dashboard #sidebar {
-        position: sticky !important;
-        top: var(--navbar-height);
-        height: calc(100svh - var(--navbar-height));
-        z-index: 1000;
-    }
-    .sidebar-collapsed #sidebar .sidebar-nav > ul { padding-inline: .75rem !important }
-}
-
-.dashboard .content-wrapper { padding: clamp(24px, 2.1vw, 38px) clamp(24px, 3.1vw, 58px) !important }
-#appbody { max-width: 1380px; margin: auto }
-#appbody :is(h1,h2,h3,p,dl,dd) { margin: 0 }
-#appbody :is(h1,h2,h3) { font-weight: 600; letter-spacing: -.045em }
+:where(.dashboard-page) #appbody :is(h1,h2,h3,p,dl,dd) { margin: 0 }
+:where(.dashboard-page) #appbody :is(h1,h2,h3) { font-weight: 600; letter-spacing: -.045em }
 .dashboard-title, .overview-heading {
     display: flex;
     align-items: center;
@@ -261,22 +151,7 @@
 .empty-chart { text-align: center; color: var(--muted); padding: 2.5rem 1rem 2rem; font-size: .95rem }
 .empty-chart i { display: block; color: var(--accent); font-size: 2rem; margin-bottom: .75rem }
 
-@media (max-width: 1150px) {
-    .dashboard { --sidebar-width: 210px }
-    #sidebar .sidebar-nav > ul { padding-inline: .65rem !important }
-    #sidebar .nav-link { font-size: .91rem; padding-inline: .75rem }
-}
 @media (max-width: 767.98px) {
-    .dashboard { --navbar-height: 60px }
-    .dashboard .navbar { padding-inline: .5rem !important }
-    .navbar-brand { gap: .35rem; font-size: 1rem; margin: 0 }
-    .navbar-brand::before { width: 26px; height: 26px }
-    .navbar .btn, .navbar .nav-link { padding-inline: .45rem }
-    .navbar .ms-auto { gap: 0 !important }
-    .navbar .dropdown-toggle::after { display: none }
-    .navbar .dropdown-toggle { gap: 0 }
-    .navbar .btn i, .navbar .nav-link i { font-size: 1.05rem }
-    .dashboard .content-wrapper { padding: 22px 1rem !important }
     .dashboard-title { margin-bottom: 1.15rem }
     .dashboard-title p { font-size: .85rem }
     .dashboard-title h1 { font-size: 1.8rem }
@@ -305,17 +180,9 @@
     .workflows { gap: .75rem }
 }
 @media (max-width: 375px) {
-    .navbar-brand { font-size: 0 }
-    .navbar-brand::before { width: 30px; height: 30px }
-    .navbar .btn, .navbar .nav-link { padding-inline: .5rem }
     .upload-link { padding-inline: .8rem }
 }
-
-@media (max-width: 450px) {
-    .navbar:has([aria-label="Admin tools"]) .navbar-brand { font-size: 0 }
-}
 @media (max-width: 360px) {
-    .dashboard .content-wrapper { padding-inline: .75rem !important }
     .dashboard-title { gap: .45rem }
     .dashboard-title h1 { font-size: 1.55rem }
     .workflow { --subject: 78%; padding: 1rem }

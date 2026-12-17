@@ -24,13 +24,18 @@
     </script>
 
 
-    <title>{% block title %}Wildelife ReID{% endblock %}</title>
+    <title>{% block title %}Wildlife ReID{% endblock %}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta content="" name="description">
     <meta content="" name="keywords">
 
     <!-- Favicons -->
-    <link href="{% static 'caidapp/anwa.png' %}" rel="icon">
+    {% if user.is_authenticated %}
+        <link href="{% static 'caidapp/public/mark.svg' %}" rel="icon">
+        <link rel="preload" href="{% static 'caidapp/public/dm-sans.woff2' %}" as="font" type="font/woff2" crossorigin>
+    {% else %}
+        <link href="{% static 'caidapp/anwa.png' %}" rel="icon">
+    {% endif %}
     <link href="{% static 'caidapp/anwa.png' %}" rel="apple-touch-icon">
 
     {% block page_libraries %}
@@ -63,10 +68,13 @@
         <link href="{% static 'caidapp/style.css' %}" rel="stylesheet">
     {% endcompress %}
 
+    {% if user.is_authenticated %}
+        <link href="{% static 'caidapp/css/app-shell.css' %}" rel="stylesheet">
+    {% endif %}
     {% block head %}{% endblock %}
 </head>
 
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% if user.is_authenticated %}dashboard {% endif %}{% block body_class %}{% endblock %}">
 
 <!-- ===================== -->
 <!-- NAVBAR               -->
@@ -325,7 +333,7 @@
 
 {% block scroll_top %}
 <!-- Scroll to Top -->
-<a href="#" class="btn btn-primary rounded-circle position-fixed bottom-0 end-0 m-4 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; z-index: 1050;" onclick="window.scrollTo({top: 0, behavior: 'smooth'}); return false;">
+<a href="#" aria-label="Scroll to top" class="btn btn-primary rounded-circle position-fixed bottom-0 end-0 m-4 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; z-index: 1050;" onclick="window.scrollTo({top: 0, behavior: 'smooth'}); return false;">
     <i class="bi bi-arrow-up-short text-white"></i>
 </a>
 
