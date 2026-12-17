@@ -10,18 +10,19 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Case, F, FloatField, Q, When
 from django.db.models.query import QuerySet
+from django.forms import inlineformset_factory
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
 from django.urls import Resolver404, get_script_prefix, resolve, reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.generic import DeleteView
+from django.views.generic import DeleteView, DetailView
 from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
 from . import forms, model_extra, models
 from .forms import MediaFileForm
 from .models import Album, AnimalObservation, MediaFile
-from .views import _review_items, sequences
+from .views import _identification_bbox, _review_items, sequences
 
 logger = logging.getLogger(__name__)
 
@@ -383,52 +384,97 @@ def _manual_identification_next_url(mediafiles, current_mediafile=None):
     return reverse("caidapp:manual_identification_mediafile", args=[next_id])
 
 
-class MediaFileManualIdentificationView(MediaFileUpdateView):
+ManualIdentityAssignmentFormSet = inlineformset_factory(
+    MediaFile,
+    AnimalObservation,
+    form=forms.ManualIdentityAssignmentForm,
+    extra=0,
+    can_delete=False,
+    edit_only=True,
+)
+
+
+class MediaFileManualIdentificationView(LoginRequiredMixin, DetailView):
     """Assign identities while walking through identification media files."""
+
+    template_name = "caidapp/manual_identification.html"
+    context_object_name = "mediafile"
 
     def get_queryset(self):
         """Return accessible media files that still need an identity assigned."""
         return models.get_mediafiles_with_missing_identity(self.request.user.caiduser)
 
-    def get_success_url(self):
-        """Provide the initial redirect before django-extra-views saves the observation inlines."""
-        return reverse("caidapp:dash_identities")
+    def get_assignment_formset(self, data=None, *, lock=False):
+        """Bind one identity form to each existing observation on this media file."""
+        member = self.request.user.caiduser
+        observations = self.object.observations.order_by("pk")
+        eligible_ids = set(
+            models.filter_observations_for_identification(
+                observations, workgroup=member.workgroup, require_identity=False
+            ).values_list("pk", flat=True)
+        )
+        identities = models.IndividualIdentity.objects.filter(owner_workgroup=member.workgroup).order_by("name", "pk")
+
+        # Keep accepting submissions from media editors opened before this page changed.
+        prefix = "observations" if data is not None and "observations-TOTAL_FORMS" in data else "assignments"
+        formset = ManualIdentityAssignmentFormSet(
+            data,
+            instance=self.object,
+            prefix=prefix,
+            queryset=observations.select_for_update() if lock else observations.select_related("taxon", "identity"),
+            form_kwargs={
+                "identities": identities,
+                "eligible_ids": eligible_ids,
+                "can_edit": member.can_edit("identity"),
+            },
+        )
+        return formset, eligible_ids
 
     @transaction.atomic
-    def forms_valid(self, form, inlines):
-        """Save the observation edits and advance once the current media file is complete."""
-        pending_observations = models.filter_observations_for_identification(
-            self.object.observations.all(), workgroup=self.request.user.caiduser.workgroup, require_identity=False
-        )
-        previous_count = pending_observations.count()
-        response = super().forms_valid(form, inlines)
-        mediafiles = self.get_queryset()
-        remaining_count = pending_observations.count()
-        if 0 < remaining_count < previous_count and mediafiles.filter(pk=self.object.pk).exists():
+    def post(self, request, *args, **kwargs):
+        """Save identity edits and keep the current file when an eligible sibling is still unassigned."""
+        self.object = self.get_object(self.get_queryset().select_for_update(of=("self",)))
+        formset, eligible_ids = self.get_assignment_formset(request.POST, lock=True)
+        if not formset.is_valid():
+            return self.render_to_response(self.get_context_data(assignment_formset=formset))
+
+        member = request.user.caiduser
+        now = timezone.now()
+        assigned = 0
+        for observation in formset.save(commit=False):
+            observation.updated_by = member
+            observation.updated_at = now
+            observation.save(update_fields=["identity", "identity_is_representative", "updated_by", "updated_at"])
+            if observation.identity_id:
+                assigned += 1
+
+        if 0 < assigned < len(eligible_ids):
             return redirect("caidapp:manual_identification_mediafile", pk=self.object.pk)
+        mediafiles = self.get_queryset()
         next_url = _manual_identification_next_url(mediafiles, self.object)
         if next_url is not None:
             return redirect(next_url)
         if mediafiles.exists():
-            messages.info(
-                self.request, "Some observations still need an identity. Start manual identification to resume."
-            )
+            messages.info(request, "Some observations still need an identity. Start manual identification to resume.")
         else:
-            messages.success(self.request, "Manual identification is complete.")
-        return response
+            messages.success(request, "Manual identification is complete.")
+        return redirect("caidapp:dash_identities")
 
     def get_context_data(self, **kwargs):
-        """Add manual identification controls and next-item navigation to the edit form."""
+        """Show the media file, numbered observations and remaining navigation."""
         context = super().get_context_data(**kwargs)
+        formset = kwargs.get("assignment_formset")
+        if formset is None:
+            formset, _ = self.get_assignment_formset()
+        rows = [
+            {"form": form, "bbox": _identification_bbox(form.instance, self.object)} for form in formset.initial_forms
+        ]
         context.update(
-            {
-                "headline": "Manual identification",
-                "manual_identification_mode": True,
-                "button": "Save and continue",
-                "skip_url": _manual_identification_next_url(self.get_queryset(), self.object),
-                "cancel_url": reverse("caidapp:dash_identities"),
-                "cancel_label": "Identification dashboard",
-            }
+            assignment_formset=formset,
+            observation_rows=rows,
+            pending_observation_count=sum(row["form"].needs_assignment for row in rows),
+            can_assign=self.request.user.caiduser.can_edit("identity"),
+            skip_url=_manual_identification_next_url(self.get_queryset(), self.object),
         )
         return context
 

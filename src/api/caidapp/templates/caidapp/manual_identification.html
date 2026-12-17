@@ -1,0 +1,158 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static custom_filters %}
+
+{% block title %}Manual identification · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/manual_identification.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="manual-identification">
+    <a class="manual-back" href="{% url 'caidapp:dash_identities' %}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Individual identification
+    </a>
+    <header class="dashboard-title">
+        <div>
+            <h1>Manual identification</h1>
+            <p><i class="bi bi-archive" aria-hidden="true"></i>
+                <a href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.pk %}">{{ mediafile.parent }}</a>
+            </p>
+        </div>
+        <div class="manual-actions">
+            <a class="manual-button" href="{% url 'caidapp:individual_identities' %}" target="_blank" rel="noopener">
+                Browse identities <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span class="visually-hidden"> (opens in a new tab)</span>
+            </a>
+            {% if skip_url %}
+                <a class="manual-button" href="{{ skip_url }}">Skip file <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            {% endif %}
+        </div>
+    </header>
+
+    <div class="manual-workspace">
+        <section class="manual-panel manual-media" aria-labelledby="manual-media-title">
+            {% if mediafile.media_type == 'video' %}
+                <video class="manual-video" controls preload="metadata"
+                       src="{% url 'caidapp:stream_video' mediafile.pk %}"
+                       {% if mediafile.card_image %}poster="{{ mediafile.card_image.url }}"{% endif %}
+                       aria-label="Video under review"></video>
+            {% else %}
+                <div class="manual-preview bbox-preview-frame">
+                    {% with preview=mediafile.image_file|default:mediafile.card_image %}
+                        {% if preview %}
+                            <img src="{{ preview.url }}" alt="Media file under review" decoding="async">
+                            <div class="manual-overlay">
+                                {% for row in observation_rows %}
+                                    {% if row.bbox %}
+                                        <a class="manual-box{% if not row.form.needs_assignment %} is-assigned{% endif %}"
+                                           href="#assignment-{{ row.form.instance.pk }}" data-observation="{{ row.form.instance.pk }}"
+                                           aria-label="Go to observation {{ forloop.counter }}"
+                                           style="--box-x:{{ row.bbox.0|mul:100|floatformat:'3u' }}%; --box-y:{{ row.bbox.1|mul:100|floatformat:'3u' }}%; --box-width:{{ row.bbox.2|mul:100|floatformat:'3u' }}%; --box-height:{{ row.bbox.3|mul:100|floatformat:'3u' }}%;">
+                                            <span aria-hidden="true">{{ forloop.counter }}</span>
+                                        </a>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <span class="manual-image-empty"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>
+                        {% endif %}
+                    {% endwith %}
+                </div>
+            {% endif %}
+            <div class="manual-card-body">
+                <h2 id="manual-media-title">{{ mediafile.original_filename|default:mediafile }}</h2>
+                {% if mediafile.captured_at %}
+                    <p class="manual-muted"><i class="bi bi-calendar3" aria-hidden="true"></i>
+                        <time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time>
+                    </p>
+                {% endif %}
+                {% if mediafile.locality %}
+                    <p class="manual-muted"><i class="bi bi-geo-alt" aria-hidden="true"></i>
+                        {% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}
+                    </p>
+                {% endif %}
+                <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.path|urlencode }}">
+                    Open full media editor <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+                </a>
+            </div>
+        </section>
+
+        <section aria-labelledby="manual-observations-title">
+            <div class="manual-section-title">
+                <h2 id="manual-observations-title">Observations</h2>
+                <p>{{ pending_observation_count }} to assign on this file</p>
+            </div>
+            {% if not can_assign %}
+                <p class="manual-notice">Assigning identities requires identity edit access.</p>
+            {% endif %}
+            <form method="post" id="manual-assignment-form" action="{{ request.path }}">
+                {% csrf_token %}
+                {{ assignment_formset.management_form }}
+                {% if assignment_formset.non_form_errors %}
+                    <div class="manual-notice manual-error" role="alert">{{ assignment_formset.non_form_errors }}</div>
+                {% endif %}
+
+                <div class="manual-observations">
+                    {% for row in observation_rows %}
+                        {% with form=row.form observation=row.form.instance %}
+                            <article id="assignment-{{ observation.pk }}" class="manual-panel manual-observation" data-observation="{{ observation.pk }}"
+                                     data-pending="{{ form.needs_assignment|yesno:'true,false' }}" aria-labelledby="assignment-title-{{ observation.pk }}" tabindex="-1">
+                                {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+                                {{ form.non_field_errors }}
+                                <div class="manual-observation-heading">
+                                    <span class="manual-number" aria-hidden="true">{{ forloop.counter }}</span>
+                                    <div>
+                                        <h3 id="assignment-title-{{ observation.pk }}">Observation {{ forloop.counter }}</h3>
+                                        <p>{{ observation.taxon|default:"No taxon recorded" }} <span class="manual-muted">· #{{ observation.pk }}</span></p>
+                                    </div>
+                                    {% if not form.needs_assignment %}
+                                        <span class="manual-status">{% if observation.identity %}Assigned{% else %}Outside this queue{% endif %}</span>
+                                    {% endif %}
+                                </div>
+                                {% if form.can_assign %}
+                                    <div class="manual-field">
+                                        {{ form.identity.label_tag }}
+                                        <input type="search" class="form-control manual-identity-filter" data-select="{{ form.identity.id_for_label }}"
+                                               aria-label="Filter identities for observation {{ forloop.counter }}" placeholder="Filter by name or code"
+                                               autocomplete="off" hidden>
+                                        {{ form.identity }}
+                                        {{ form.identity.errors }}
+                                        <p class="manual-filter-status manual-muted" role="status"></p>
+                                    </div>
+                                    <div class="manual-actions manual-identity-tools">
+                                        <label class="manual-reference">
+                                            {{ form.identity_is_representative }} Use as a reference
+                                        </label>
+                                        <a class="manual-button" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.path|urlencode }}%23assignment-{{ observation.pk }}&amp;select_observation_prefix={{ form.prefix|urlencode }}">
+                                            <i class="bi bi-plus-lg" aria-hidden="true"></i> Create identity
+                                        </a>
+                                    </div>
+                                    {{ form.identity_is_representative.errors }}
+                                {% elif observation.identity %}
+                                    <p class="manual-assigned">
+                                        <a href="{% url 'caidapp:individual_identity_mediafiles' observation.identity_id %}">{{ observation.identity.name }}</a>
+                                        {% if observation.identity_is_representative %}<span><i class="bi bi-star" aria-hidden="true"></i> Reference</span>{% endif %}
+                                    </p>
+                                {% endif %}
+                            </article>
+                        {% endwith %}
+                    {% endfor %}
+                </div>
+
+                {% if can_assign %}
+                    <footer class="manual-save-bar">
+                        <p class="manual-muted" id="manual-assignment-status" role="status">Save to apply identities to the selected observations.</p>
+                        <button class="manual-button is-primary" type="submit">
+                            Save and continue <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                        </button>
+                    </footer>
+                {% endif %}
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block script %}
+    <script defer src="{% static 'caidapp/js/manual_identification.js' %}"></script>
+{% endblock %}

@@ -1035,6 +1035,35 @@ class AnimalObservationForm(forms.ModelForm):
         ).strip()
 
 
+class ManualIdentityAssignmentForm(forms.ModelForm):
+    """Edit the identity and reference status of one eligible observation."""
+
+    class Meta:
+        model = AnimalObservation
+        fields = ("identity", "identity_is_representative")
+        widgets = {
+            "identity": forms.Select(attrs={"class": "form-select"}),
+            "identity_is_representative": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+    def __init__(self, *args, identities, eligible_ids, can_edit, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.needs_assignment = self.instance.pk in eligible_ids
+        self.can_assign = can_edit and self.needs_assignment
+        self.fields["identity"].queryset = identities
+        self.fields["identity"].label_from_instance = format_identity_choice_label
+        self.fields["identity"].empty_label = "Choose an identity"
+        for field in self.fields.values():
+            field.disabled = not self.can_assign
+
+    def clean(self):
+        """Require an assigned identity before marking an observation as a reference."""
+        cleaned_data = super().clean()
+        if self.can_assign and cleaned_data.get("identity_is_representative") and not cleaned_data.get("identity"):
+            self.add_error("identity_is_representative", "Choose an identity before marking a reference.")
+        return cleaned_data
+
+
 # class AnimalObservationForm(forms.ModelForm):
 #     class Meta:
 #         model = AnimalObservation

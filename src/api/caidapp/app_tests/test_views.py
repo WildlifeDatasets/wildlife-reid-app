@@ -1581,6 +1581,75 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
             fetch_redirect_response=False,
         )
 
+    def test_manual_assignment_preserves_media_and_already_assigned_observations(self):
+        """Apply identity edits without changing the media file, albums, or other observations."""
+        profile = self.caiduser
+        profile.workgroup_admin = False
+        profile.can_edit_taxon_data = profile.can_edit_other_records = False
+        profile.save(update_fields=["workgroup_admin", "can_edit_taxon_data", "can_edit_other_records"])
+        mediafile = MediaFileFactory(
+            parent=UploadedArchiveFactory(owner=profile, is_for_identification=True), note="Keep this note"
+        )
+        album = AlbumFactory(owner=profile)
+        mediafile.album_set.add(album)
+        existing = IndividualIdentityFactory(owner_workgroup=profile.workgroup)
+        chosen = IndividualIdentityFactory(owner_workgroup=profile.workgroup)
+        target = AnimalObservationFactory(mediafile=mediafile, bbox_width=0.4)
+        assigned = AnimalObservationFactory(mediafile=mediafile, identity=existing)
+        url = reverse("caidapp:manual_identification_mediafile", args=[mediafile.pk])
+        response = self.client.get(url)
+        self.assertTemplateUsed(response, "caidapp/manual_identification.html")
+        self.assertEqual(response.context["pending_observation_count"], 1)
+        self.assertContains(response, reverse("caidapp:media_file_update", args=[mediafile.pk]))
+
+        response = self.client.post(
+            url,
+            {
+                "assignments-TOTAL_FORMS": "2",
+                "assignments-INITIAL_FORMS": "2",
+                "assignments-0-id": target.pk,
+                "assignments-0-identity": chosen.pk,
+                "assignments-0-identity_is_representative": "on",
+                "assignments-0-bbox_width": "0.9",
+                "assignments-0-taxon": "",
+                "assignments-1-id": assigned.pk,
+                "assignments-1-identity": chosen.pk,
+                "assignments-1-DELETE": "on",
+                "note": "Ignored",
+            },
+        )
+
+        self.assertRedirects(response, reverse("caidapp:dash_identities"), fetch_redirect_response=False)
+        target.refresh_from_db()
+        assigned.refresh_from_db()
+        mediafile.refresh_from_db()
+        self.assertEqual(target.identity, chosen)
+        self.assertEqual(target.updated_by, profile)
+        self.assertTrue(target.identity_is_representative)
+        self.assertEqual(target.bbox_width, 0.4)
+        self.assertIsNotNone(target.taxon_id)
+        self.assertEqual(assigned.identity, existing)
+        self.assertEqual(mediafile.note, "Keep this note")
+        self.assertEqual(list(mediafile.album_set.all()), [album])
+
+    def test_manual_identification_rejects_reference_without_identity(self):
+        """Keep the observation pending when reference status is selected without an identity."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
+        observation = AnimalObservationFactory(mediafile__parent=archive)
+        response = self.client.post(
+            reverse("caidapp:manual_identification_mediafile", args=[observation.mediafile_id]),
+            {
+                "assignments-TOTAL_FORMS": "1",
+                "assignments-INITIAL_FORMS": "1",
+                "assignments-0-id": observation.pk,
+                "assignments-0-identity_is_representative": "on",
+            },
+        )
+        self.assertContains(response, "Choose an identity before marking a reference.")
+        observation.refresh_from_db()
+        self.assertIsNone(observation.identity_id)
+        self.assertFalse(observation.identity_is_representative)
+
 
 class IdentityListBulkActionsTest(TestCase):
     def setUp(self):
