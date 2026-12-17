@@ -12,6 +12,11 @@ from PIL import Image
 from taxon_utils import speciesnet_classifier as sn
 
 LYNX = "id;mammalia;carnivora;felidae;lynx;lynx;eurasian lynx"
+BOBCAT = "id;mammalia;carnivora;felidae;lynx;rufus;bobcat"
+GENUS = "id;mammalia;carnivora;felidae;lynx;;lynx species"
+CAT = "id;mammalia;carnivora;felidae;felis;catus;domestic cat"
+FAMILY = "id;mammalia;carnivora;felidae;;;cats"
+DEER = "id;mammalia;artiodactyla;cervidae;cervus;elaphus;red deer"
 WOLF = "id;mammalia;carnivora;canidae;canis;lupus;grey wolf"
 HUMAN = "id;mammalia;primates;hominidae;homo;sapiens;human"
 VEHICLE = "id;;;;;;vehicle"
@@ -46,6 +51,52 @@ def test_taxon_name(label, expected):
     assert sn.taxon_name(label) == expected
 
 
+@pytest.mark.parametrize(
+    "scores, expected, confidence",
+    [
+        ({LYNX: 0.68, BOBCAT: 0.32}, "Lynx lynx", 0.68),
+        ({LYNX: 0.40, BOBCAT: 0.25, CAT: 0.20, WOLF: 0.15}, "Lynx", 0.65),
+        ({LYNX: 0.38, GENUS: 0.30, CAT: 0.20, BLANK: 0.12}, "Lynx", 0.68),
+        ({LYNX: 0.40, CAT: 0.25, FAMILY: 0.20, WOLF: 0.15}, "Felidae", 0.85),
+        ({LYNX: 0.39, WOLF: 0.31, DEER: 0.30}, "Carnivora", 0.70),
+        ({DEER: 0.34, LYNX: 0.33, BOBCAT: 0.33}, "Lynx", 0.66),
+        ({LYNX: 0.35, DEER: 0.30, WOLF: 0.25, HUMAN: 0.10}, "Animalia", 0.81),
+        ({LYNX: 0.40, BOBCAT: 0.24, VEHICLE: 0.20, BLANK: 0.16}, "Animalia", 0.81),
+    ],
+)
+def test_most_specific_supported_taxon(scores, expected, confidence):
+    """Use absolute support at each rank and preserve the original top prediction."""
+    taxonomy = sn._Taxonomy(dict(enumerate(scores)))
+    result = {"classes": list(scores), "scores": list(scores.values())}
+    value = taxonomy.prediction(result, detection())
+    assert value["predicted_category"] == expected
+    assert value["predicted_prob"] == pytest.approx(confidence)
+    assert value["predicted_category_raw"] == sn.taxon_name(result["classes"][0])
+    assert value["predicted_prob_raw"] == result["scores"][0]
+    assert value["predicted_class_id_raw"] == 0
+    assert value["predicted_class_id"] == taxonomy.taxon_ids[expected]
+
+
+def test_ancestor_ids_reuse_direct_labels_and_are_stable_for_missing_classes():
+    """Give an inferred ancestor its own ID even if the classifier lacks a direct label."""
+    labels = [LYNX, BOBCAT, CAT, GENUS]
+    forward = sn._Taxonomy(dict(enumerate(labels)))
+    reverse = sn._Taxonomy(dict(enumerate(reversed(labels))))
+    assert forward.taxon_ids["Lynx"] == 3
+    for name in ("Felidae", "Carnivora"):
+        assert forward.taxon_ids[name] == reverse.taxon_ids[name] < min(sn.EXTRA_IDS.values())
+    assert forward.taxon_ids["Felidae"] != forward.taxon_ids["Carnivora"]
+
+
+@pytest.mark.parametrize("kind, expected", [("person", "Homo sapiens"), ("vehicle", "Vehicle")])
+def test_uncertain_non_animal_boxes_keep_detector_fallback(kind, expected):
+    """Do not aggregate wildlife scores for a non-animal detection."""
+    taxonomy = sn._Taxonomy(dict(enumerate([LYNX, BOBCAT, HUMAN, VEHICLE])))
+    value = taxonomy.prediction({"classes": [LYNX, BOBCAT], "scores": [0.55, 0.45]}, detection(kind))
+    assert value["predicted_category"] == expected
+    assert value["predicted_prob"] == 0.81
+
+
 def test_per_box_results_survive_csv_and_json_and_keep_media_order(tmp_path, monkeypatch):
     """Repeated paths, video frames and empty results must not shift later predictions."""
     path = tmp_path / "frame.png"
@@ -63,10 +114,15 @@ def test_per_box_results_survive_csv_and_json_and_keep_media_order(tmp_path, mon
         },
         index=[1, 4, 8, 11],
     )
-    classifier = Mock(labels=dict(enumerate([LYNX, WOLF, HUMAN, VEHICLE, BLANK])))
+    classifier = Mock(labels=dict(enumerate([LYNX, WOLF, HUMAN, VEHICLE, BLANK, BOBCAT, GENUS])))
     classifier.batch_predict.side_effect = [
         [
-            {"classifications_list": [prediction(LYNX, 0.95), prediction(WOLF, 0.22)]},
+            {
+                "classifications_list": [
+                    {"classes": [LYNX, BOBCAT, WOLF], "scores": [0.48, 0.32, 0.20]},
+                    prediction(WOLF, 0.22),
+                ]
+            },
             {"classifications_list": [prediction(BLANK, 0.99), prediction(LYNX, 0.12)]},
         ],
         [{"classifications_list": [prediction(WOLF, 0.9)]}],
@@ -77,20 +133,25 @@ def test_per_box_results_survive_csv_and_json_and_keep_media_order(tmp_path, mon
         sn.run_taxon_classification_inference(metadata, progress)
     load.assert_called_once()
     assert progress.call_args_list == [call(3, 4), call(4, 4)]
+    assert classifier.batch_predict.call_args_list[0].kwargs["num_classes"] is None
     assert classifier.batch_predict.call_args_list[0].args[0] == ["0", "1"]
     image, boxes = classifier.preprocess.call_args_list[0].args
     assert image.mode == "RGB"
     assert (boxes[0].xmin, boxes[0].ymin, boxes[0].width, boxes[0].height) == (0.2, 0.1, 0.6, 0.8)
-    assert metadata.predicted_category.tolist() == ["Lynx lynx", "Nothing", "Homo sapiens", "Canis lupus"]
+    assert metadata.predicted_category.tolist() == ["Lynx", "Nothing", "Homo sapiens", "Canis lupus"]
     assert metadata.predicted_category_raw.tolist() == ["Lynx lynx", "Nothing", "Nothing", "Canis lupus"]
-    assert metadata.predicted_class_id.tolist() == [0, -1, 2, 1]
+    assert metadata.predicted_class_id.tolist() == [6, -1, 2, 1]
     csv_rows = pd.read_csv(StringIO(metadata.to_csv()))
     json_rows = json.loads(metadata.drop(columns="full_image_path").to_json(orient="records"))
     assert json_rows[1]["detection_results"] == []
     assert json_rows[1]["predicted_prob_raw"] is None
     assert json_rows[2]["detection_results"][1]["classification"]["predicted_category"] == "Vehicle"
     for detections in (ast.literal_eval(csv_rows.iloc[0].detection_results), json_rows[0]["detection_results"]):
-        assert detections[0]["classification"]["predicted_category"] == "Lynx lynx"
+        first = detections[0]["classification"]
+        assert first["predicted_category"] == "Lynx"
+        assert first["predicted_prob"] == pytest.approx(0.80)
+        assert first["predicted_category_raw"] == "Lynx lynx"
+        assert first["predicted_prob_raw"] == 0.48
         second = detections[1]["classification"]
         assert second["predicted_category"] == "Animalia"
         assert second["predicted_prob"] == 0.81

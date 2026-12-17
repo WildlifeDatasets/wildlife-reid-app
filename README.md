@@ -18,10 +18,18 @@ from Kaggle and GitHub. No W&B account or private classifier artifact is require
 The existing MegaDetector and SAM3 pipeline still supplies the bounding boxes.
 
 Each detection is classified separately on the prepared image or video frame.
-The raw top prediction is retained. For scores below 0.65 or a blank or unknown
-prediction, the worker uses the detector’s category and confidence. Empty
-detections leave the no-detection placeholder untouched. The legacy media CSV
-and categorized ZIP use the first detection as the media file summary.
+The worker keeps the raw top prediction and score. For an animal prediction
+below 65%, it sums probabilities across all related labels, checking genus,
+family and order in that order. The first rank to reach 65% supplies the final
+taxon and its combined confidence. For example, 40% for *Lynx lynx* and 30%
+for *Lynx rufus* give 70% for *Lynx* if no other labels support that genus.
+A family label contributes to its family and order only. Blank, vehicle and
+human scores stay outside these sums, and remaining scores are not rescaled.
+
+If no rank qualifies, the worker uses the detector category and confidence
+(e.g. Animalia). Blank or unknown top predictions also use the detector.
+Empty detections leave the no-detection placeholder untouched. The legacy
+media CSV and categorized ZIP use the first detection as the media file summary.
 
 SAM3 requires access to the gated model [facebook/sam3](https://huggingface.co/facebook/sam3):
 

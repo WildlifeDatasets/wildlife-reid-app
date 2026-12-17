@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections import defaultdict
 
 from PIL import Image, ImageOps
 
@@ -49,25 +50,73 @@ def taxon_name(label):
     return {"blank": "Nothing", "vehicle": "Vehicle", "animal": "Animalia"}.get(common, "Not classified")
 
 
-def _prediction(result, detection, label_ids, taxon_ids):
-    label = result["classes"][0]
-    score = float(result["scores"][0])
-    if not 0 <= score <= 1:
-        raise ValueError("Invalid SpeciesNet confidence")
-    raw = taxon_name(label)
-    name, confidence, class_id = raw, score, label_ids[label]
-    if score < MIN_CONFIDENCE or raw in {"Nothing", "Not classified"}:
-        name = DETECTOR_TAXA.get(detection["class"], "Not classified")
-        confidence = float(detection["confidence"])
-        class_id = taxon_ids[name]
-    return {
-        "predicted_class_id": class_id,
-        "predicted_category": name,
-        "predicted_prob": confidence,
-        "predicted_class_id_raw": label_ids[label],
-        "predicted_category_raw": raw,
-        "predicted_prob_raw": score,
-    }
+class _Taxonomy:
+    """Index the model vocabulary once for all crops in an inference job."""
+
+    def __init__(self, labels):
+        self.label_ids = {label: idx for idx, label in labels.items()}
+        self.taxon_ids = dict(EXTRA_IDS)
+        self.ranks = {}
+        for idx, label in labels.items():
+            name = taxon_name(label)
+            self.taxon_ids[name] = idx
+            if name in {"Homo sapiens", "Vehicle", "Nothing", "Not classified", "Animalia"}:
+                continue
+            _, _, order, family, genus, _, _ = label.split(";")
+            self.ranks[label] = (genus.capitalize(), family.capitalize(), order.capitalize())
+
+        # Many ancestors have no standalone output class. Give them distinct negative
+        # IDs, stable for this vocabulary regardless of input order or batch contents.
+        ancestors = {name for ranks in self.ranks.values() for name in ranks if name}
+        for offset, name in enumerate(sorted(ancestors - self.taxon_ids.keys()), start=1):
+            self.taxon_ids[name] = min(EXTRA_IDS.values()) - offset
+
+    def roll_up(self, result):
+        """Sum absolute probability at each rank, most specific first."""
+        totals = (defaultdict(float), defaultdict(float), defaultdict(float))
+        for label, score in zip(result["classes"], result["scores"], strict=True):
+            if not 0 <= score <= 1:
+                raise ValueError("Invalid SpeciesNet confidence")
+            if label not in self.ranks:
+                continue
+            # A family prediction contributes to its family and order, never to a genus.
+            for level, name in zip(totals, self.ranks[label], strict=True):
+                if name:
+                    level[name] += score
+
+        for level in totals:
+            if level:
+                name = max(level, key=level.get)
+                if level[name] >= MIN_CONFIDENCE:
+                    # Softmax rounding can put the sum slightly above one.
+                    return name, min(1.0, level[name])
+        return None
+
+    def prediction(self, result, detection):
+        """Keep the original top class alongside the accepted or aggregated taxon."""
+        label = result["classes"][0]
+        score = float(result["scores"][0])
+        if not 0 <= score <= 1:
+            raise ValueError("Invalid SpeciesNet confidence")
+        raw = taxon_name(label)
+        name, confidence, class_id = raw, score, self.label_ids[label]
+        if score < MIN_CONFIDENCE or raw in {"Nothing", "Not classified"}:
+            kind = detection["class"]
+            aggregate = self.roll_up(result) if kind == "animal" and label in self.ranks else None
+            if aggregate is not None:
+                name, confidence = aggregate
+            else:
+                name = DETECTOR_TAXA.get(kind, "Not classified")
+                confidence = float(detection["confidence"])
+            class_id = self.taxon_ids[name]
+        return {
+            "predicted_class_id": class_id,
+            "predicted_category": name,
+            "predicted_prob": confidence,
+            "predicted_class_id_raw": self.label_ids[label],
+            "predicted_category_raw": raw,
+            "predicted_prob_raw": score,
+        }
 
 
 def _preprocess(classifier, path, detections):
@@ -105,15 +154,15 @@ def run_taxon_classification_inference(metadata, progress_callback=None):
         if rows:
             if classifier is None:
                 classifier = _load_classifier()
-                label_ids = {label: idx for idx, label in classifier.labels.items()}
-                taxon_ids = {**EXTRA_IDS, **{taxon_name(label): idx for label, idx in label_ids.items()}}
+                taxonomy = _Taxonomy(classifier.labels)
             # SpeciesNet keys results by filepath. Use unique keys even for repeated input paths.
             keys = [str(i) for i in range(len(rows))]
             crops = [_preprocess(classifier, path, detections) for path, detections in rows]
-            results = classifier.batch_predict(keys, crops, num_classes=1)
+            # A top-k cutoff would discard support from less likely related species.
+            results = classifier.batch_predict(keys, crops, num_classes=None)
             for (_, detections), result in zip(rows, results, strict=True):
                 for detection, prediction in zip(detections, result["classifications_list"], strict=True):
-                    detection["classification"] = _prediction(prediction, detection, label_ids, taxon_ids)
+                    detection["classification"] = taxonomy.prediction(prediction, detection)
         summaries.extend(
             detections[0]["classification"] if detections else empty for detections in batch.detection_results
         )

@@ -48,10 +48,10 @@ class MediaAppendTest(TestCase):
                             "orientation": "unknown",
                             "orientation_score": 0,
                             "classification": {
-                                "predicted_category": "Lynx lynx",
+                                "predicted_category": "Lynx",
                                 "predicted_prob": 0.92,
                                 "predicted_category_raw": "Lynx lynx",
-                                "predicted_prob_raw": 0.92,
+                                "predicted_prob_raw": 0.48,
                             },
                         },
                     ],
@@ -67,7 +67,9 @@ class MediaAppendTest(TestCase):
             self.assertFalse(first.is_no_detection_placeholder)
             self.assertEqual(first.predicted_taxon.name, "Canis lupus")
             second = media.observations.exclude(pk=placeholder_id).get()
-            self.assertEqual(second.taxon.name, "Lynx lynx")
+            self.assertEqual(second.taxon.name, "Lynx")
+            self.assertEqual(second.predicted_taxon.name, "Lynx lynx")
+            self.assertAlmostEqual(second.predicted_taxon_confidence, 0.48)
             self.assertAlmostEqual(second.taxon_confidence, 0.92)
 
     def test_collision_and_retry_keep_distinct_images_and_reconstructable_names(self):
