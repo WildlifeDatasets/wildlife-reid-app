@@ -370,17 +370,14 @@ def staff_or_impersonated_staff_required(view_func):
     return _wrapped_view
 
 
+@login_required
 def home_view(request):
-    """Render the home view."""
-    context = {}
-    if request.user.is_authenticated:
-        context = render_home_dashboard_context(request.user.caiduser)
-        context["home_next_step"] = _home_next_step(request.user.caiduser)
-    return render(
-        request,
-        "caidapp/home.html",
-        context,
-    )
+    """Show the active workflows and the selected collection's statistics."""
+    profile = request.user.caiduser
+    context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
+    context["can_upload"] = user_can_use_new_upload(request.user) and profile.can_edit("other")
+    context["home_next_step"] = _home_next_step(profile)
+    return render(request, "caidapp/home.html", context)
 
 
 def landing(request):
@@ -583,22 +580,13 @@ class WellcomeView(View):
     """Wellcome view for the CAID application."""
 
     template_name = "caidapp/wellcome.html"
-    # template_name = "caidapp/update_form.html"
 
     def get(self, request):
-        """Render the user settings page."""
-        instance = request.user.caiduser
-        instance.show_wellcome_message_on_next_login = False
-        form = forms.WellcomeForm(instance=instance)
-        return render(
-            request,
-            self.template_name,
-            {
-                "form": form,
-                "headline": "User settings",
-                "button": "Save",
-            },
+        """Show the optional sign-in preferences once unless the user opts in again."""
+        form = forms.WellcomeForm(
+            instance=request.user.caiduser, initial={"show_wellcome_message_on_next_login": False}
         )
+        return render(request, self.template_name, {"form": form})
 
     def post(self, request):
         """Handle the form submission for user settings."""
@@ -1218,30 +1206,35 @@ def _taxon_workflow_state(caiduser) -> dict:
     }
 
 
-def _home_next_step(caiduser) -> dict:
-    taxon_state = _taxon_workflow_state(caiduser)
-    taxon_actions = {
-        "annotate_missing_taxa": {
-            "label": "Annotate missing taxa",
-            "url": reverse("caidapp:missing_taxon_annotation"),
-            "section": "taxon",
-        },
-        "verify_taxa": {
-            "label": "Verify taxa",
-            "url": reverse("caidapp:sequences") + "?show_overview_button=true&taxon_verified=false",
-            "section": "taxon",
-        },
-        "send_to_identification": {
-            "label": "Send to identification",
-            "url": reverse("caidapp:uploads_ready_for_identification"),
-            "section": "taxon",
-        },
-    }
-    if taxon_state["next_action"] in taxon_actions:
-        return taxon_actions[taxon_state["next_action"]]
-
+def _home_next_step(caiduser) -> dict | None:
+    """Suggest a task only when the corresponding workflow and edit rights are enabled."""
     workgroup = caiduser.workgroup
-    if workgroup:
+    can_identify = workgroup and caiduser.show_reid and caiduser.can_edit("identity")
+    if caiduser.show_taxon_classification and caiduser.can_edit("taxon"):
+        state = _taxon_workflow_state(caiduser)
+        if state["next_action"] == "annotate_missing_taxa":
+            return {
+                "label": "Annotate missing taxa",
+                "url": reverse("caidapp:missing_taxon_annotation"),
+                "count": state["missing_taxa_count"],
+                "unit": "media file",
+            }
+        if state["next_action"] == "verify_taxa":
+            return {
+                "label": "Verify taxa",
+                "url": reverse("caidapp:sequences") + "?show_overview_button=true&taxon_verified=false",
+                "count": state["missing_verification_count"],
+                "unit": "media file",
+            }
+        if state["next_action"] == "send_to_identification" and can_identify and caiduser.can_edit("other"):
+            return {
+                "label": "Send to identification",
+                "url": reverse("caidapp:uploads_ready_for_identification"),
+                "count": state["ready_for_identification_count"],
+                "unit": "archive",
+            }
+
+    if can_identify:
         identification_mediafiles = MediaFile.objects.filter(
             parent__owner__workgroup=workgroup,
             parent__is_for_identification=True,
@@ -1255,7 +1248,6 @@ def _home_next_step(caiduser) -> dict:
             return {
                 "label": "Manual identification",
                 "url": reverse("caidapp:manual_identification"),
-                "section": "identification",
             }
 
         confirmation_count = MediafilesForIdentification.objects.filter(
@@ -1264,10 +1256,12 @@ def _home_next_step(caiduser) -> dict:
         if confirmation_count > 0:
             return {
                 "label": "Confirm identification",
+                "count": confirmation_count,
+                "unit": "observation",
                 "url": reverse("caidapp:get_individual_identity"),
-                "section": "identification",
             }
 
+    if can_identify and user_can_manage_identification(caiduser.user):
         pending_identification_count = tasks.get_uploaded_archives_pending_identification(workgroup).count()
         identification_is_initiated = workgroup.identification_init_at is not None
         representative_count = (
@@ -1284,26 +1278,19 @@ def _home_next_step(caiduser) -> dict:
             return {
                 "label": "Run identification",
                 "url": reverse("caidapp:pre_identify"),
-                "section": "identification",
             }
         if pending_identification_count > 0 and representative_count > 0:
             return {
                 "label": "Init identification",
                 "url": reverse("caidapp:dash_identities"),
-                "section": "identification",
             }
         if pending_identification_count > 0:
             return {
                 "label": "Set up identification",
                 "url": reverse("caidapp:dash_identities"),
-                "section": "identification",
             }
 
-    return {
-        "label": "Upload media",
-        "url": reverse("caidapp:new_upload"),
-        "section": "upload",
-    }
+    return None
 
 
 def sample_data(request):

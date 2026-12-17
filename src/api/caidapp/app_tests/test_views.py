@@ -97,13 +97,64 @@ class HomeDashboardSnapshotTest(TestCase):
         mediafile = MediaFileFactory(parent=archive, media_type="image")
         AnimalObservationFactory(mediafile=mediafile, taxon=wolf, taxon_verified=True)
         call_command("refresh_home_dashboard_stats", workgroup_id=self.caiduser.workgroup.id)
+        MediaFileFactory(parent=archive, media_type="video")
 
         response = self.client.get(reverse("caidapp:home"))
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["media_totals"]["videos_count"], 1)
+        self.assertEqual(response.context["monthly_uploads"][0]["video"], 0)
         self.assertContains(response, "daily snapshot")
         self.assertContains(response, "Top Taxa by Media Files")
         self.assertContains(response, "Monthly Images vs Videos")
+
+    def test_personal_statistics_exclude_other_members_and_ignore_group_snapshot(self):
+        """Count each personal media file once per taxon even with multiple observations."""
+        colleague = CaidUserFactory()
+        colleague.workgroup = self.caiduser.workgroup
+        colleague.save(update_fields=["workgroup"])
+        own = MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
+        wolf = TaxonFactory(name="Wolf")
+        AnimalObservationFactory.create_batch(2, mediafile=own, taxon=wolf)
+        other = MediaFileFactory(parent=UploadedArchiveFactory(owner=colleague), media_type="video")
+        AnimalObservationFactory(mediafile=other, taxon=TaxonFactory(name="Bear"))
+        MediaFileFactory(parent=UploadedArchiveFactory(owner=CaidUserFactory()))
+        call_command("refresh_home_dashboard_stats", workgroup_id=self.caiduser.workgroup.id)
+
+        group = self.client.get(reverse("caidapp:home"))
+        self.assertEqual(group.context["archive_count"], 2)
+        self.assertEqual(group.context["media_totals"]["total_mediafiles"], 2)
+        self.assertContains(group, "Bear")
+
+        personal = self.client.get(reverse("caidapp:home"), {"scope": "personal"})
+        self.assertEqual(personal.context["archive_count"], 1)
+        self.assertEqual(personal.context["media_totals"]["total_mediafiles"], 1)
+        self.assertEqual(personal.context["monthly_uploads"][0]["video"], 0)
+        self.assertEqual(personal.context["top_taxa"], [{"taxon__name": "Wolf", "count": 1}])
+        self.assertNotContains(personal, "Bear")
+        self.assertNotContains(personal, "daily snapshot")
+
+    def test_observer_has_no_edit_or_upload_prompt(self):
+        """Show observers the collection without suggesting changes."""
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
+        response = self.client.get(reverse("caidapp:home"))
+        self.assertIsNone(response.context["home_next_step"])
+        self.assertNotContains(response, reverse("caidapp:new_upload"))
+        self.assertContains(response, "Collection overview")
+
+    def test_no_workgroup_shows_personal_totals_without_a_scope_switch(self):
+        """Limit users without a workgroup to their own collection."""
+        self.caiduser.workgroup = None
+        self.caiduser.save(update_fields=["workgroup"])
+        MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
+        response = self.client.get(reverse("caidapp:home"))
+        self.assertTrue(response.context["personal_scope"])
+        self.assertEqual(response.context["media_totals"]["total_mediafiles"], 1)
+        self.assertNotContains(response, "?scope=personal")
+        self.assertNotContains(response, reverse("caidapp:dash_identities"))
 
     def test_home_suggests_send_to_identification_before_general_upload(self):
         """Prioritize sending ready uploads to identification over suggesting a general upload."""

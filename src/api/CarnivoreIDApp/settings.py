@@ -290,7 +290,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 CREDS_JSON_FILE = Path(PRIVATE_DATA_PATH) / "piglegsurgery-creds.json"
 
-LOGIN_REDIRECT_URL = "/caidapp/uploads"
+LOGIN_REDIRECT_URL = "caidapp:home"
 
 SOCIALACCOUNT_LOGIN_ON_GET = True
 SOCIALACCOUNT_PROVIDERS = {

@@ -2,7 +2,7 @@
     {% if request.user.is_superuser %}
         <div class="dropdown">
             <a class="nav-link dropdown-toggle text-light"
-               href="#"
+               href="#" aria-label="Admin tools"
                data-bs-toggle="dropdown">
                 <i class="bi bi-tools"></i>
                 <span class="d-none d-md-inline ms-1">Admin Tools</span>
@@ -21,7 +21,7 @@
            href="#"
            data-bs-toggle="dropdown"
            title="Username: {{ user.username }}{% if user.email %}&#10;Email: {{ user.email }}{% endif %}"
-           aria-label="User menu for {{ user.username }}">
+           aria-label="User menu for {{ user.get_full_name|default:user.username }}{% if request.session.impersonate_user_id %}, impersonating{% endif %}">
             <i class="bi bi-person-circle"></i>
             {% if request.session.impersonate_user_id %}
                 <span class="badge text-bg-warning" title="Impersonation active — signed in as {{ request.impersonation_return_label }}">
