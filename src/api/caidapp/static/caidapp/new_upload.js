@@ -10,7 +10,6 @@
     const fileSummary = document.getElementById("new-upload-file-summary");
     const selectedFilesButton = document.getElementById("new-upload-selected-files-button");
     const selectedFilesBadge = document.getElementById("new-upload-selected-files-badge");
-    const selectedFilesPanel = document.getElementById("new-upload-selected-files-panel");
     const selectedFilesContainer = document.getElementById("new-upload-selected-files");
     const wizardSteps = Array.from(document.querySelectorAll(".upload-wizard-step"));
     const prevStepButton = document.getElementById("new-upload-prev");
@@ -19,9 +18,12 @@
     const stepLabel = document.getElementById("new-upload-step-label");
     const pathSummary = document.getElementById("new-upload-path-summary");
     const spreadsheetSummary = document.getElementById("new-upload-spreadsheet-summary");
-    const metadataCard = document.getElementById("new-upload-metadata-card");
-    const metadataEmptyState = document.getElementById("new-upload-metadata-empty-state");
-    const metadataContent = document.getElementById("new-upload-metadata-content");
+    const folderInput = document.getElementById("upload-folder");
+    const errorBox = document.getElementById("upload-error");
+    const selection = document.getElementById("upload-selection");
+    const editFiles = document.getElementById("edit-files");
+    const clearFiles = document.getElementById("clear-files");
+    const steps = form.querySelectorAll(".upload-steps li");
     const spreadsheetColumns = document.getElementById("new-upload-spreadsheet-columns");
     const spreadsheetPathCheck = document.getElementById("new-upload-spreadsheet-path-check");
     const spreadsheetButton = document.getElementById("new-upload-spreadsheet-button");
@@ -37,7 +39,6 @@
     const pathHintSuggestion = document.getElementById("new-upload-path-hint-suggestion");
     const applyPathAdjustmentButton = document.getElementById("new-upload-apply-path-adjustment");
     const clearPathAdjustmentButton = document.getElementById("new-upload-clear-path-adjustment");
-    const directoryButton = document.getElementById("new-upload-directory-button");
     const directoryBadge = document.getElementById("new-upload-directory-badge");
     const directoryStructure = document.getElementById("id_directory_structure");
     const directoryMappingInput = document.getElementById("id_directory_mapping");
@@ -59,9 +60,6 @@
     const containsIdentitiesInput = document.getElementById("id_contains_identities");
     const identifiedDatasetOption = document.getElementById("new-upload-identified-dataset-option");
     const localityWarning = document.getElementById("new-upload-locality-warning");
-    const placeBadge = document.getElementById("new-upload-place-badge");
-    const dateBadge = document.getElementById("new-upload-date-badge");
-    const targetBadge = document.getElementById("new-upload-target-badge");
     const localities = JSON.parse(form.dataset.localities || "[]");
     const maxUploadFiles = Number.parseInt(form.dataset.maxFiles || "", 10);
     let isUploading = false;
@@ -69,7 +67,9 @@
     let selectedEntries = [];
     let currentMediaPaths = [];
     let currentSpreadsheetPreview = null;
-    let fileLimitWarningVisible = false;
+    let readingFiles = false;
+    let readFailed = false;
+    let zipDefaults = null;
     let pathAdjustmentConfig = {remove_prefix: "", add_prefix: ""};
     let pendingPathAdjustmentConfig = {remove_prefix: "", add_prefix: ""};
     const pathRoles = [
@@ -133,33 +133,94 @@
         return Number.isFinite(maxUploadFiles) && maxUploadFiles > 0 && selectedEntries.length > maxUploadFiles;
     }
 
-    function updateFileLimitState() {
-        return isFileLimitExceeded();
+    function selectionIssue() {
+        if (isFileLimitExceeded()) {
+            return `The limit is ${maxUploadFiles.toLocaleString()} files. Use a ZIP archive or split the selection into smaller batches.`;
+        }
+        const spreadsheets = selectedEntries.filter(entry => isSpreadsheet(entry.file));
+        if (spreadsheets.length > 1) return "Keep one CSV or XLSX spreadsheet per upload.";
+        if (spreadsheets.length && selectedEntries.length === spreadsheets.length) {
+            return "Add media files or a ZIP archive to go with your spreadsheet.";
+        }
+        return "";
+    }
+
+    function formatSize(bytes) {
+        const unit = Math.min(4, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
+        const amount = (bytes / (1024 ** unit)).toLocaleString(undefined, {maximumFractionDigits: 1});
+        return amount + " " + ["B", "KiB", "MiB", "GiB", "TiB"][unit];
+    }
+
+    function summarizeFiles(files) {
+        const details = document.getElementById("selection-details");
+        details.replaceChildren();
+        const addRow = (label, value) => {
+            const row = document.createElement("div");
+            const name = document.createElement("dt");
+            const count = document.createElement("dd");
+            name.textContent = label;
+            count.textContent = value;
+            row.append(name, count);
+            details.appendChild(row);
+        };
+        const sheets = files.filter(isSpreadsheet);
+        const archives = files.filter(isZip);
+        const other = files.length - archives.length - sheets.length;
+        if (other) addRow("Individual files", other.toLocaleString());
+        if (archives.length) addRow("ZIP archives", archives.length);
+        if (sheets.length) addRow("Spreadsheets", sheets.length);
+        addRow("Total size", formatSize(files.reduce((sum, file) => sum + file.size, 0)));
     }
 
     function updateWizardUi() {
         wizardSteps.forEach((step, index) => {
             step.classList.toggle("is-active", index === currentStep);
+            const marker = steps[index];
+            marker.classList.toggle("complete", index < currentStep);
+            marker.querySelector("span").textContent = index < currentStep ? "✓" : index + 1;
+            if (index === currentStep) marker.setAttribute("aria-current", "step");
+            else marker.removeAttribute("aria-current");
         });
-        if (prevStepButton) {
-            prevStepButton.disabled = currentStep === 0;
+        const review = currentStep === wizardSteps.length - 1;
+        const hasFiles = selectedEntries.length > 0;
+        dropzone.classList.toggle("has-files", hasFiles);
+        document.getElementById("upload-guide").hidden = hasFiles;
+        selection.hidden = !hasFiles;
+        editFiles.hidden = currentStep === 0;
+        clearFiles.hidden = currentStep !== 0;
+        clearFiles.disabled = folderInput.disabled = fileInput.disabled = readingFiles;
+        prevStepButton.hidden = currentStep === 0;
+        prevStepButton.disabled = editFiles.disabled = isUploading;
+        nextStepButton.classList.toggle("d-none", review);
+        nextStepButton.disabled = !hasFiles || readingFiles || readFailed || Boolean(selectionIssue());
+        nextStepButton.querySelector("span").textContent = readingFiles ? "Reading files…" : "Continue";
+        submitButton.classList.toggle("d-none", !review);
+        submitButton.disabled = !review || isUploading;
+        submitButton.querySelector("span").textContent = isUploading ? "Uploading…" : "Upload media";
+        stepLabel.textContent = `Step ${currentStep + 1} of ${wizardSteps.length}`;
+        if (review) {
+            const identify = getSelectedUploadTarget() === "identification";
+            let target = identify ? "Individual identification" : "Taxon classification";
+            if (identify && containsIdentitiesInput.checked) target += " · Representative media files";
+            document.getElementById("review-target").textContent = target;
+            document.getElementById("review-locality").textContent = localityInput.value.trim() || "Not set";
+            document.getElementById("review-date").textContent = checkedAtInput.value || "Not set";
         }
-        if (nextStepButton) {
-            nextStepButton.classList.toggle("d-none", currentStep === wizardSteps.length - 1);
-        }
-        if (submitButton) {
-            submitButton.classList.toggle("d-none", currentStep !== wizardSteps.length - 1);
-        }
-        if (stepLabel) {
-            stepLabel.textContent = `Step ${currentStep + 1} of ${wizardSteps.length}`;
-        }
-        updateFileLimitState();
-        window.scrollTo({top: 0, behavior: "smooth"});
     }
 
-    function goToStep(stepIndex) {
-        currentStep = Math.max(0, Math.min(stepIndex, wizardSteps.length - 1));
+    function goToStep(index) {
+        if (isUploading) return;
+        errorBox.hidden = true;
+        currentStep = index;
         updateWizardUi();
+        wizardSteps[index].querySelector("h2").focus({preventScroll: true});
+        window.scrollTo({top: 0, behavior: "instant"});
+    }
+
+    function showError(message) {
+        errorBox.textContent = message;
+        errorBox.hidden = false;
+        errorBox.focus();
     }
 
     function buildSelectedEntryKey(file, relativePath) {
@@ -190,64 +251,69 @@
     }
 
     function renderSelectedFiles() {
-        if (!selectedFilesContainer) {
-            return;
-        }
         selectedFilesContainer.replaceChildren();
-        if (selectedFilesButton) {
-            selectedFilesButton.classList.toggle("d-none", selectedEntries.length === 0);
-            selectedFilesButton.setAttribute("aria-expanded", "false");
-        }
-        if (selectedFilesBadge) {
-            selectedFilesBadge.textContent = String(selectedEntries.length);
-        }
-        selectedFilesContainer.classList.toggle("d-none", selectedEntries.length === 0);
-        if (!selectedEntries.length) {
-            if (selectedFilesPanel && window.bootstrap) {
-                bootstrap.Collapse.getOrCreateInstance(selectedFilesPanel, {toggle: false}).hide();
-            } else if (selectedFilesPanel) {
-                selectedFilesPanel.classList.remove("show");
-            }
-            return;
-        }
+        selectedFilesButton.classList.toggle("d-none", !selectedEntries.length);
+        selectedFilesBadge.textContent = selectedEntries.length.toLocaleString();
+        if (!selectedEntries.length) return;
 
         const list = document.createElement("div");
         list.className = "d-flex flex-column gap-2";
-        for (const entry of selectedEntries) {
-            const row = document.createElement("div");
-            row.className = "d-flex align-items-start justify-content-between gap-2 border rounded p-2 bg-body-tertiary";
-
-            const info = document.createElement("div");
-            info.className = "small";
-
-            const title = document.createElement("div");
-            title.className = "fw-semibold";
-            title.textContent = entry.filename;
-            info.appendChild(title);
-
-            if (entry.relative_path && entry.relative_path !== entry.filename) {
-                const detail = document.createElement("div");
-                detail.className = "text-muted";
-                detail.textContent = entry.relative_path;
-                info.appendChild(detail);
-            }
-
-            const removeButton = document.createElement("button");
-            removeButton.type = "button";
-            removeButton.className = "btn-close";
-            removeButton.setAttribute("aria-label", `Remove ${entry.filename}`);
-            removeButton.addEventListener("click", async function () {
-                selectedEntries = selectedEntries.filter((item) => item.key !== entry.key);
-                syncSelectedEntriesToInput();
-                renderSelectedFiles();
-                await updateFileSummary();
-            });
-
-            row.appendChild(info);
-            row.appendChild(removeButton);
-            list.appendChild(row);
-        }
         selectedFilesContainer.appendChild(list);
+        // Keep large camera-trap batches from creating thousands of controls at once.
+        const more = document.createElement("button");
+        more.className = "edit-files";
+        more.type = "button";
+        more.textContent = "Show more files";
+        more.addEventListener("click", appendRows);
+        selectedFilesContainer.appendChild(more);
+        function appendRows() {
+            const start = list.childElementCount;
+            for (const entry of selectedEntries.slice(start, start + 50)) {
+                list.appendChild(fileRow(entry));
+            }
+            more.hidden = list.childElementCount >= selectedEntries.length;
+        }
+        appendRows();
+    }
+
+    function fileRow(entry) {
+        const row = document.createElement("div");
+        row.className = "d-flex align-items-start justify-content-between gap-2 border rounded p-2 bg-body-tertiary";
+
+        const info = document.createElement("div");
+        info.className = "small";
+
+        const title = document.createElement("div");
+        title.className = "fw-semibold";
+        title.textContent = entry.filename;
+        const size = document.createElement("span");
+        size.className = "text-muted fw-normal ms-2";
+        size.textContent = formatSize(entry.file.size);
+        title.appendChild(size);
+        info.appendChild(title);
+
+        if (entry.relative_path && entry.relative_path !== entry.filename) {
+            const detail = document.createElement("div");
+            detail.className = "text-muted";
+            detail.textContent = entry.relative_path;
+            info.appendChild(detail);
+        }
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "btn-close";
+        removeButton.setAttribute("aria-label", `Remove ${entry.filename}`);
+        removeButton.addEventListener("click", async function () {
+            if (readingFiles) return;
+            selectedEntries = selectedEntries.filter((item) => item.key !== entry.key);
+            syncSelectedEntriesToInput();
+            renderSelectedFiles();
+            await updateFileSummary();
+        });
+
+        row.appendChild(info);
+        row.appendChild(removeButton);
+        return row;
     }
 
     function mergeSelectedEntries(entries) {
@@ -261,16 +327,6 @@
         }
         syncSelectedEntriesToInput();
         renderSelectedFiles();
-    }
-
-    function updateMetadataAvailability(hasFiles) {
-        if (!metadataCard || !metadataEmptyState || !metadataContent) {
-            return;
-        }
-        metadataCard.classList.toggle("upload-metadata-card-muted", !hasFiles);
-        metadataCard.classList.toggle("upload-metadata-card-active", hasFiles);
-        metadataEmptyState.classList.toggle("d-none", hasFiles);
-        metadataContent.classList.remove("d-none");
     }
 
     function setInfoText(element, text, className) {
@@ -701,7 +757,9 @@
             label.className = "small text-muted mb-1";
             label.textContent = column;
             item.appendChild(label);
-            item.appendChild(createColumnRoleSelect(column));
+            const select = createColumnRoleSelect(column);
+            select.setAttribute("aria-label", `Map column ${column}`);
+            item.appendChild(select);
             wrapper.appendChild(item);
         }
         columnMapper.appendChild(wrapper);
@@ -1056,12 +1114,11 @@
             button.type = "button";
             button.className = "list-group-item list-group-item-action py-2";
             button.textContent = suggestion.name;
-            button.addEventListener("mousedown", function (event) {
-                event.preventDefault();
+            button.addEventListener("click", function () {
                 localityInput.value = suggestion.name;
-                hideLocalitySuggestions();
                 updateLocalityWarning();
-                updateBadges();
+                localityInput.focus();
+                hideLocalitySuggestions();
             });
             localitySuggestions.appendChild(button);
         }
@@ -1069,35 +1126,7 @@
 
     function updateLocalityWarning() {
         const value = localityInput.value.trim();
-        if (value && !localities.includes(value)) {
-            localityWarning.textContent = "Unknown locality. A new locality will be created.";
-            placeBadge.classList.remove("d-none");
-        } else {
-            localityWarning.textContent = "";
-            placeBadge.classList.add("d-none");
-        }
-    }
-
-    function updateBadges() {
-        if (checkedAtInput.value) {
-            dateBadge.classList.remove("d-none");
-        } else {
-            dateBadge.classList.add("d-none");
-        }
-
-        if (targetBadge && uploadTargetInputs.length) {
-            const selectedTarget = getSelectedUploadTarget();
-            if (selectedTarget === "identification") {
-                targetBadge.textContent = "re-id";
-                targetBadge.className = "badge text-bg-success";
-            } else if (selectedTarget) {
-                targetBadge.textContent = "taxa";
-                targetBadge.className = "badge text-bg-primary";
-            } else {
-                targetBadge.textContent = "required";
-                targetBadge.className = "badge text-bg-primary";
-            }
-        }
+        localityWarning.textContent = value && !localities.includes(value) ? "A new locality will be created." : "";
     }
 
     function updateUploadTargetUi() {
@@ -1109,7 +1138,6 @@
                 containsIdentitiesInput.checked = false;
             }
         }
-        updateBadges();
     }
 
     function pathWithoutFilename(path) {
@@ -1161,20 +1189,22 @@
             label.className = "small text-muted mb-1";
             label.textContent = `/${part}`;
             item.appendChild(label);
-            item.appendChild(createRoleSelect(index, guessRole(part)));
+            const select = createRoleSelect(index, guessRole(part));
+            select.setAttribute("aria-label", `Map folder ${part}`);
+            item.appendChild(select);
             wrapper.appendChild(item);
         });
 
         const filename = examplePath.split("/").filter(Boolean).at(-1);
         const fileItem = document.createElement("div");
         fileItem.className = "border rounded p-2";
-        fileItem.innerHTML = `<div class="small text-muted mb-1">/${filename}</div><span class="badge text-bg-secondary">filename</span>`;
+        fileItem.textContent = "/" + filename;
         wrapper.appendChild(fileItem);
 
         pathMapper.appendChild(wrapper);
         const hint = document.createElement("div");
         hint.className = "form-text mt-2";
-        hint.textContent = "If metadata is inside filename, use Advanced regex for now.";
+        hint.textContent = "Use Advanced regex to extract metadata from filenames.";
         pathMapper.appendChild(hint);
         updateDirectoryMappingFromUi();
         updateRegexChatGptLink(examplePath);
@@ -1263,9 +1293,29 @@
     }
 
     async function updateFileSummary() {
-        const files = selectedEntries.map((entry) => entry.file);
-        updateMetadataAvailability(files.length > 0);
-        const manifest = selectedEntries.map((entry, index) => ({
+        errorBox.hidden = true;
+        const files = selectedEntries.map(entry => entry.file);
+        summarizeFiles(files);
+        readFailed = false;
+        const issue = selectionIssue();
+        setSummaryText(fileSummary, issue);
+        readingFiles = true;
+        updateWizardUi();
+        try {
+            if (!issue) await readMetadata(files);
+        } catch (error) {
+            readFailed = true;
+            showError("Could not read the file details. Check your selection and try again.");
+        } finally {
+            readingFiles = false;
+            updateWizardUi();
+        }
+    }
+
+    async function readMetadata(files) {
+        // The server separates the spreadsheet before looking up media paths by index.
+        const mediaEntries = selectedEntries.filter(entry => !isSpreadsheet(entry.file));
+        const manifest = mediaEntries.map((entry, index) => ({
             index: index,
             filename: entry.filename,
             relative_path: entry.relative_path,
@@ -1274,24 +1324,6 @@
 
         const spreadsheetFiles = files.filter(isSpreadsheet);
         const zipFiles = files.filter(isZip);
-        const uploadFiles = files.filter((file) => !isSpreadsheet(file));
-        const fileLimitExceeded = isFileLimitExceeded();
-        if (fileLimitExceeded && fileLimitWarningVisible) {
-            setSummaryText(
-                fileSummary,
-                `You selected ${files.length} individual files. The limit is ${maxUploadFiles}; upload a ZIP archive instead, or split the upload into smaller batches.`
-            );
-            fileSummary.classList.remove("text-muted");
-            fileSummary.classList.add("text-danger", "fw-semibold");
-        } else {
-            setSummaryText(fileSummary, files.length
-                ? `${uploadFiles.length} upload file(s), ${spreadsheetFiles.length} spreadsheet(s).`
-                : "");
-            fileSummary.classList.remove("text-danger", "fw-semibold");
-            fileSummary.classList.add("text-muted");
-        }
-        updateFileLimitState();
-
         const relativePaths = manifest.map((item) => item.relative_path);
         const zipMediaPaths = await listZipMediaPaths(zipFiles);
         currentMediaPaths = [
@@ -1303,67 +1335,68 @@
             ...zipMediaPaths.filter((path) => path.includes("/")),
         ];
         setSummaryText(pathSummary, pathsForMapping.length
-            ? `${pathsForMapping.length} media path(s) include directories.`
+            ? `Folder paths found for ${pathsForMapping.length} ${pathsForMapping.length === 1 ? "file" : "files"}.`
             : "");
 
         if (pathsForMapping.length) {
-            directoryButton.classList.add("text-primary");
             directoryBadge.classList.remove("d-none");
             renderPathMapper(pathsForMapping[0]);
             applyIdentifiedDatasetPathPreset();
         } else {
-            directoryButton.classList.remove("text-primary");
             directoryBadge.classList.add("d-none");
-            directoryStructure.value = "";
-            directoryMappingInput.value = "";
             renderPathMapper("");
+            if (!advancedDirectoryPanel.classList.contains("show")) {
+                pathRegexInput.value = advancedRegexInput.value = "";
+            }
         }
 
         await updateSpreadsheetPreview(spreadsheetFiles, zipFiles);
 
-        const zipMetadata = files.length === 1 ? parseZipMetadata(files[0].name) : null;
-        if (zipMetadata) {
-            localityInput.value = zipMetadata.locality;
-            checkedAtInput.value = zipMetadata.date;
-            showPanel("upload-location-panel");
-            showPanel("upload-date-panel");
-            updateLocalityWarning();
-            updateBadges();
+        // Update inferred values without overwriting manual edits when the selection changes.
+        const inferred = mediaEntries.length === 1 ? parseZipMetadata(mediaEntries[0].filename) : null;
+        if (!localityInput.value || localityInput.value === zipDefaults?.locality) {
+            localityInput.value = inferred?.locality || "";
         }
+        if (!checkedAtInput.value || checkedAtInput.value === zipDefaults?.date) {
+            checkedAtInput.value = inferred?.date || "";
+        }
+        zipDefaults = inferred;
+        updateLocalityWarning();
     }
 
-    fileInput.addEventListener("change", async function () {
-        const addedEntries = Array.from(fileInput.files || []).map((file) => createSelectedEntry(file));
-        mergeSelectedEntries(addedEntries);
+    clearFiles.addEventListener("click", async () => {
+        selectedEntries = [];
+        syncSelectedEntriesToInput();
+        renderSelectedFiles();
+        pathAdjustmentConfig = {remove_prefix: "", add_prefix: ""};
+        syncSpreadsheetPathAdjustmentInput();
+        pathRegexInput.value = advancedRegexInput.value = "";
         await updateFileSummary();
+        fileInput.focus();
     });
-    if (prevStepButton) {
-        prevStepButton.addEventListener("click", function () {
-            goToStep(currentStep - 1);
+    document.getElementById("folder-picker").hidden = !("webkitdirectory" in folderInput);
+    for (const picker of [fileInput, folderInput]) {
+        picker.addEventListener("change", async () => {
+            mergeSelectedEntries(Array.from(picker.files, file => createSelectedEntry(file)));
+            if (picker === folderInput) folderInput.value = "";
+            await updateFileSummary();
         });
     }
-    if (nextStepButton) {
-        nextStepButton.addEventListener("click", async function () {
-            if (currentStep === 0 && isFileLimitExceeded()) {
-                fileLimitWarningVisible = true;
-                await updateFileSummary();
-                fileSummary.scrollIntoView({behavior: "smooth", block: "center"});
-                return;
-            }
-            fileLimitWarningVisible = false;
-            goToStep(currentStep + 1);
-        });
-    }
-    localityInput.addEventListener("blur", function () {
-        updateLocalityWarning();
-        window.setTimeout(hideLocalitySuggestions, 120);
+    fileInput.addEventListener("cancel", syncSelectedEntriesToInput);
+    editFiles.addEventListener("click", () => goToStep(0));
+    prevStepButton.addEventListener("click", () => goToStep(currentStep - 1));
+    nextStepButton.addEventListener("click", () => {
+        if (currentStep === 1 && !checkedAtInput.reportValidity()) return;
+        goToStep(currentStep + 1);
+    });
+    localityInput.parentElement.addEventListener("focusout", event => {
+        if (!localityInput.parentElement.contains(event.relatedTarget)) hideLocalitySuggestions();
     });
     localityInput.addEventListener("focus", renderLocalitySuggestions);
     localityInput.addEventListener("input", function () {
         updateLocalityWarning();
         renderLocalitySuggestions();
     });
-    checkedAtInput.addEventListener("input", updateBadges);
     uploadTargetInputs.forEach((input) => input.addEventListener("change", updateUploadTargetUi));
     if (containsIdentitiesInput) {
         containsIdentitiesInput.addEventListener("change", function () {
@@ -1402,8 +1435,6 @@
     if (spreadsheetPathAdjustmentInput) {
         spreadsheetPathAdjustmentInput.value = JSON.stringify(pathAdjustmentConfig);
     }
-    updateMetadataAvailability((fileInput.files || []).length > 0);
-    updateWizardUi();
 
     window.addEventListener("dragover", preventBrowserDropNavigation);
     window.addEventListener("drop", preventBrowserDropNavigation);
@@ -1426,7 +1457,14 @@
     dropzone.addEventListener("drop", function (event) {
         preventBrowserDropNavigation(event);
         dropzone.classList.remove("border-primary");
-        handleDroppedItems(event.dataTransfer);
+        if (readingFiles) return;
+        readingFiles = true;
+        updateWizardUi();
+        handleDroppedItems(event.dataTransfer).catch(() => {
+            readingFiles = false;
+            updateWizardUi();
+            showError("Could not read this folder. Try choosing files instead.");
+        });
     });
 
     function readEntryFile(entry) {
@@ -1500,50 +1538,58 @@
         await updateFileSummary();
     }
 
+    function setProgress(percent) {
+        progressBar.style.width = `${percent}%`;
+        progressBar.textContent = `${percent}%`;
+        progressBar.setAttribute("aria-valuenow", percent);
+    }
+
+    function uploadFailed(message) {
+        isUploading = false;
+        progress.classList.add("d-none");
+        updateWizardUi();
+        showError(message);
+    }
+
     form.addEventListener("submit", function (event) {
         event.preventDefault();
-        if (isFileLimitExceeded()) {
-            fileLimitWarningVisible = true;
-            updateFileSummary();
-            updateFileLimitState();
-            fileSummary.scrollIntoView({behavior: "smooth", block: "center"});
-            return;
-        }
+        if (isUploading || currentStep !== 2 || !selectedEntries.length || selectionIssue()) return;
+        syncSelectedEntriesToInput();
         const formData = new FormData(form);
+        errorBox.hidden = true;
         progress.classList.remove("d-none");
-        progressBar.style.width = "0%";
-        progressBar.textContent = "0%";
+        setProgress(0);
         isUploading = true;
+        updateWizardUi();
 
         const xhr = new XMLHttpRequest();
         xhr.open("POST", window.location.href);
-        xhr.upload.addEventListener("progress", function (progressEvent) {
-            if (!progressEvent.lengthComputable) {
+        xhr.responseType = "json";
+        xhr.upload.addEventListener("progress", event => {
+            if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 99));
+        });
+        xhr.addEventListener("load", () => {
+            const response = xhr.response;
+            if (!response?.ok || !response.html) {
+                const errors = Object.values(response?.errors || {}).flat().map(error => error.message);
+                if (!errors.length && response?.html) {
+                    const page = new DOMParser().parseFromString(response.html, "text/html");
+                    errors.push(page.querySelector("p")?.textContent.trim());
+                }
+                uploadFailed(errors.join("\n") || "Upload failed. Check your files and connection, then try again.");
                 return;
             }
-            const percent = Math.round((progressEvent.loaded / progressEvent.total) * 99);
-            progressBar.style.width = `${percent}%`;
-            progressBar.textContent = `${percent}%`;
-        });
-        xhr.addEventListener("load", function () {
             isUploading = false;
-            progressBar.style.width = "100%";
-            progressBar.textContent = "100%";
-            let response = {};
-            try {
-                response = JSON.parse(xhr.responseText || "{}");
-            } catch (error) {
-                progress.classList.add("d-none");
-                return;
-            }
-            if (response.html) {
-                document.getElementById("appbody").innerHTML = response.html;
-            }
+            setProgress(100);
+            const result = document.createElement("section");
+            result.className = "upload-result";
+            result.tabIndex = -1;
+            result.innerHTML = '<i class="bi bi-check-circle" aria-hidden="true"></i>' + response.html;
+            result.querySelector("a")?.setAttribute("class", "upload-link");
+            form.replaceWith(result);
+            result.focus();
         });
-        xhr.addEventListener("error", function () {
-            isUploading = false;
-            progress.classList.add("d-none");
-        });
+        xhr.addEventListener("error", () => uploadFailed("Connection lost. Check your uploads before trying again."));
         xhr.send(formData);
     });
 
@@ -1557,6 +1603,5 @@
 
     updateFileSummary();
     updateUploadTargetUi();
-    updateBadges();
     updateRegexChatGptLink("");
 })();

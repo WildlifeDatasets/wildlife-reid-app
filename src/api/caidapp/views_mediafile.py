@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
-from django.db.models import Case, F, FloatField, When
+from django.db.models import Case, F, FloatField, Q, When
 from django.db.models.query import QuerySet
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
@@ -255,9 +255,7 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
         except Resolver404:
             return response
         if match.view_name == "caidapp:get_individual_identity" and "foridentification_id" in match.kwargs:
-            if not _review_items(self.request).filter(
-                pk=match.kwargs["foridentification_id"], observation__identity__isnull=True
-            ).exists():
+            if not _review_items(self.request).filter(pk=match.kwargs["foridentification_id"]).exists():
                 return redirect("caidapp:get_individual_identity")
         return response
 
@@ -372,15 +370,17 @@ class ObservationDeleteView(LoginRequiredMixin, DeleteView):
         return reverse("caidapp:media_file_update", args=[mediafile.id])
 
 
-def _manual_identification_next_url(request, current_mediafile=None):
-    """Return the next unidentified identification media file URL."""
-    mediafiles = models.get_mediafiles_with_missing_identity(request.user.caiduser)
+def _manual_identification_next_url(mediafiles, current_mediafile=None):
+    """Walk forward through the queue in upload and media-file order."""
     if current_mediafile is not None:
-        mediafiles = mediafiles.exclude(pk=current_mediafile.pk)
-    next_mediafile = mediafiles.first()
-    if next_mediafile is None:
+        uploaded_at = current_mediafile.parent.uploaded_at
+        mediafiles = mediafiles.filter(
+            Q(parent__uploaded_at__gt=uploaded_at) | Q(parent__uploaded_at=uploaded_at, pk__gt=current_mediafile.pk)
+        )
+    next_id = mediafiles.values_list("pk", flat=True).first()
+    if next_id is None:
         return None
-    return reverse("caidapp:manual_identification_mediafile", args=[next_mediafile.pk])
+    return reverse("caidapp:manual_identification_mediafile", args=[next_id])
 
 
 class MediaFileManualIdentificationView(MediaFileUpdateView):
@@ -391,12 +391,30 @@ class MediaFileManualIdentificationView(MediaFileUpdateView):
         return models.get_mediafiles_with_missing_identity(self.request.user.caiduser)
 
     def get_success_url(self):
-        """Continue to the next manual identification item or return to the completed dashboard."""
-        next_url = _manual_identification_next_url(self.request, self.object)
-        if next_url is not None:
-            return next_url
-        messages.success(self.request, "Manual identification is complete.")
+        """Provide the initial redirect before django-extra-views saves the observation inlines."""
         return reverse("caidapp:dash_identities")
+
+    @transaction.atomic
+    def forms_valid(self, form, inlines):
+        pending_observations = models.filter_observations_for_identification(
+            self.object.observations.all(), workgroup=self.request.user.caiduser.workgroup, require_identity=False
+        )
+        previous_count = pending_observations.count()
+        response = super().forms_valid(form, inlines)
+        mediafiles = self.get_queryset()
+        remaining_count = pending_observations.count()
+        if 0 < remaining_count < previous_count and mediafiles.filter(pk=self.object.pk).exists():
+            return redirect("caidapp:manual_identification_mediafile", pk=self.object.pk)
+        next_url = _manual_identification_next_url(mediafiles, self.object)
+        if next_url is not None:
+            return redirect(next_url)
+        if mediafiles.exists():
+            messages.info(
+                self.request, "Some observations still need an identity. Start manual identification to resume."
+            )
+        else:
+            messages.success(self.request, "Manual identification is complete.")
+        return response
 
     def get_context_data(self, **kwargs):
         """Add manual identification controls and next-item navigation to the edit form."""
@@ -406,7 +424,7 @@ class MediaFileManualIdentificationView(MediaFileUpdateView):
                 "headline": "Manual identification",
                 "manual_identification_mode": True,
                 "button": "Save and continue",
-                "skip_url": _manual_identification_next_url(self.request, self.object),
+                "skip_url": _manual_identification_next_url(self.get_queryset(), self.object),
                 "cancel_url": reverse("caidapp:dash_identities"),
                 "cancel_label": "Identification dashboard",
             }
@@ -416,10 +434,10 @@ class MediaFileManualIdentificationView(MediaFileUpdateView):
 
 @login_required
 def start_manual_identification(request):
-    """Open the first accessible identification media file without identity."""
-    next_url = _manual_identification_next_url(request)
+    """Open the first accessible media file with an eligible unidentified observation."""
+    next_url = _manual_identification_next_url(models.get_mediafiles_with_missing_identity(request.user.caiduser))
     if next_url is None:
-        messages.info(request, "All identification media files already have an identity.")
+        messages.info(request, "No observations are awaiting manual identification.")
         return redirect("caidapp:dash_identities")
     return redirect(next_url)
 

@@ -4,10 +4,10 @@
 {% block login %}
 <h1>Sign in</h1>
 {% if user.is_authenticated %}
-    <a class="button" href="{% url 'caidapp:uploads' %}">Open application</a>
+    <a class="button" href="{% url 'caidapp:home' %}">Open application</a>
 {% else %}
-    {% url 'caidapp:uploads' as uploads %}
-    <a class="button" href="{% provider_login_url 'google' next=uploads %}">Continue with Google</a>
+    {% url 'caidapp:home' as home %}
+    <a class="button" href="{% provider_login_url 'google' next=home %}">Continue with Google</a>
     <a class="button outline" href="{% url 'caidapp:djangologin' %}">Sign in with password</a>
     <a href="{% url 'landing' %}#access">Need access?</a>
 {% endif %}

@@ -75,7 +75,15 @@ class IdentificationDashboardTest(TestCase):
                 response = self.client.get(reverse("caidapp:dash_identities"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Statistics updated at")
-        self.assertContains(response, "fa-spinner fa-spin")
+        self.assertContains(
+            response,
+            '<span id="identification-init-status" class="small text-body-secondary" role="status">'
+            '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Initializing identification database</span>',
+            html=True,
+        )
+        self.assertContains(
+            response, 'id="identification-run-status" class="small text-body-secondary" role="status" hidden'
+        )
 
     def test_refresh_replaces_snapshot_after_changes(self):
         """Replace cached identity counts when an explicit snapshot refresh runs."""

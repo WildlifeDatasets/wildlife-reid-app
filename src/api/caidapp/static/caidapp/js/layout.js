@@ -38,6 +38,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Restore expanded sidebar submenus.
     document.querySelectorAll('#sidebar .collapse[id]').forEach(collapseElement => {
+        function revealSubmenu(event) {
+            if (document.body.classList.contains('sidebar-collapsed') && window.matchMedia('(min-width: 992px)').matches) {
+                // A previously expanded submenu is already open but hidden by the narrow sidebar.
+                if (event.type === 'hide.bs.collapse') event.preventDefault();
+                sidebarToggle.click();
+            }
+        }
+        collapseElement.addEventListener('show.bs.collapse', revealSubmenu);
+        collapseElement.addEventListener('hide.bs.collapse', revealSubmenu);
+
         if (localStorage.getItem(`sidebar-menu-${collapseElement.id}`) === 'true') {
             setSidebarMenuExpanded(collapseElement, true, false);
         }
@@ -55,9 +65,16 @@ document.addEventListener('DOMContentLoaded', function() {
     const menuLinks = document.querySelectorAll('#sidebar .nav-link, #sidebar .list-group-item');
 
     menuLinks.forEach(link => {
+        // Keep the link name available when only its icon is visible.
+        const label = link.querySelector('span')?.textContent.trim();
+        if (label) {
+            link.setAttribute('aria-label', label);
+            link.title = label;
+        }
         // Simple exact match
         if (link.getAttribute('href') === currentPath) {
             link.classList.add('active');
+            link.setAttribute('aria-current', 'page');
             
             // If inside a submenu (collapse), open it
             const parentCollapse = link.closest('.collapse');

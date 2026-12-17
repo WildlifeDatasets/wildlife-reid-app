@@ -5,7 +5,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from .. import models
-from ..models import IndividualIdentity, MediafilesForIdentification, UploadedArchive
+from ..models import IndividualIdentity
 from .workgroup_next_steps import NextStepCandidate, build_next_steps
 
 REFRESH_INTERVAL = timedelta(hours=3)
@@ -14,34 +14,17 @@ REFRESH_INTERVAL = timedelta(hours=3)
 def refresh_identification_dashboard_snapshot(workgroup):
     """Recompute and persist identification statistics for one workgroup."""
     caiduser = models.CaIDUser(workgroup=workgroup)
-    identity_queue_count = MediafilesForIdentification.objects.filter(
-        observation__mediafile__parent__owner__workgroup=workgroup
-    ).count()
-
-    finished_archives = list(
-        UploadedArchive.objects.filter(
-            owner__workgroup=workgroup, import_finished=True, contains_identities=False
-        ).select_related("taxon_for_identification")
+    identity_queue_count = models.get_pending_identification_reviews(workgroup).count()
+    manual_mediafiles = models.get_mediafiles_with_missing_identity(caiduser)
+    image = Q(media_type="image")
+    candidate_counts = manual_mediafiles.aggregate(
+        manual=Count("pk"),
+        suggestion_mediafiles=Count("pk", filter=image),
+        suggestion_archives=Count("parent_id", filter=image, distinct=True),
     )
-    suggestion_candidate_mediafile_count = 0
-    suggestion_candidate_archive_count = 0
-    suggestion_observation_taxon = None
-    if workgroup.check_taxon_before_identification and workgroup.default_taxon_for_identification:
-        suggestion_observation_taxon = workgroup.default_taxon_for_identification
-
-    for uploaded_archive in finished_archives:
-        observation_taxon = uploaded_archive.taxon_for_identification or suggestion_observation_taxon
-        require_observations = observation_taxon is not None
-        candidate_count = workgroup.mediafiles_for_identification(
-            uploaded_archive_ids=[uploaded_archive.id],
-            require_import_finished=True,
-            require_identity=False,
-            observation_taxon=observation_taxon,
-            require_observations=require_observations,
-        ).count()
-        if candidate_count > 0:
-            suggestion_candidate_archive_count += 1
-            suggestion_candidate_mediafile_count += candidate_count
+    manual_identification_count = candidate_counts["manual"]
+    suggestion_candidate_mediafile_count = candidate_counts["suggestion_mediafiles"]
+    suggestion_candidate_archive_count = candidate_counts["suggestion_archives"]
 
     if suggestion_candidate_mediafile_count > 0:
         suggestion_run_info = (
@@ -72,8 +55,9 @@ def refresh_identification_dashboard_snapshot(workgroup):
         .filter(non_representative_mediafile_count__gt=0)
         .order_by("representative_mediafile_count", "-non_representative_mediafile_count")
     )
-    manual_identification_count = models.get_mediafiles_with_missing_identity(caiduser).count()
-    next_step_candidates = build_next_steps(workgroup)
+    next_step_candidates = build_next_steps(
+        workgroup, has_pending_manual_identification=bool(manual_identification_count)
+    )
 
     first_identity = identities.values("id", "name", "representative_mediafile_count").first()
     steps = []
@@ -95,7 +79,7 @@ def refresh_identification_dashboard_snapshot(workgroup):
             "identities": caiduser.number_of_identities(),
             "mediafiles": caiduser.number_of_media_files_for_identification(),
             "known_identity": caiduser.number_of_media_files_with_known_identity(),
-            "missing_identity": caiduser.number_of_media_files_with_missing_identity(),
+            "missing_identity": manual_identification_count,
             "representative": workgroup.number_of_representative_media_files(),
         },
     }

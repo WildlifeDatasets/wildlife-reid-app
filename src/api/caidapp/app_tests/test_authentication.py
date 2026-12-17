@@ -16,6 +16,11 @@ from django.urls import reverse
     },
 )
 class AuthenticationTest(TestCase):
+    def test_dashboard_requires_login(self):
+        """Send anonymous visitors to sign-in with a return path to the dashboard."""
+        response = self.client.get(reverse("caidapp:home"))
+        self.assertRedirects(response, f'{reverse("account_login")}?next={reverse("caidapp:home")}')
+
     def test_public_landing_page(self):
         """Anonymous visitors can learn about the app before signing in."""
         response = self.client.get("/")
@@ -35,7 +40,7 @@ class AuthenticationTest(TestCase):
         response = self.client.get(reverse("account_login"))
 
         self.assertEqual(response.status_code, 200)
-        query = urlencode({"next": reverse("caidapp:uploads")})
+        query = urlencode({"next": reverse("caidapp:home")})
         self.assertContains(response, f'{reverse("google_login")}?{query}')
         self.assertNotContains(response, "SS05010008-V9")
         self.assertContains(response, reverse("caidapp:djangologin"))
@@ -61,11 +66,29 @@ class AuthenticationTest(TestCase):
             {"username": user.username, "password": "test-password-52"},
         )
 
-        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse("caidapp:home"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
         response = self.client.post(reverse("caidapp:logout_view"))
         self.assertEqual(response.status_code, 302)
         self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_optional_welcome_preferences_lead_to_dashboard(self):
+        """Apply the workflow selection and clear the optional welcome prompt on save."""
+        user = get_user_model().objects.create_user(username="welcome", password="test-password-52")
+        user.caiduser.show_wellcome_message_on_next_login = True
+        user.caiduser.save(update_fields=["show_wellcome_message_on_next_login"])
+        response = self.client.post(
+            reverse("caidapp:djangologin"),
+            {"username": user.username, "password": "test-password-52"},
+            follow=True,
+        )
+        self.assertTemplateUsed(response, "caidapp/wellcome.html")
+        self.assertFalse(response.context["form"]["show_wellcome_message_on_next_login"].value())
+        response = self.client.post(reverse("caidapp:wellcome"), {}, follow=True)
+        self.assertTemplateUsed(response, "caidapp/home.html")
+        self.assertNotContains(response, reverse("caidapp:taxon_processing"))
+        user.caiduser.refresh_from_db()
+        self.assertFalse(user.caiduser.show_wellcome_message_on_next_login)
 
     def test_invalid_password_does_not_create_authenticated_session(self):
         """Keep the session anonymous when password authentication fails."""

@@ -85,6 +85,37 @@ class IdentificationProgressApiTest(TestCase):
         self.assertContains(response, "Step 1 of 6")
         self.assertContains(response, reverse("caidapp:task_detail", args=[run.uuid]))
 
+    @patch("caidapp.views.AsyncResult")
+    def test_dashboard_poll_tracks_individual_identification_tasks(self, async_result):
+        """Report running tasks and clear the spinner state when the worker finishes."""
+        self.workgroup.identification_init_status = "Scheduled"
+        self.workgroup.identification_reid_status = "Processing"
+        self.workgroup.identification_scheduled_run_task_id = "identify-task-1"
+        self.workgroup.save()
+        async_result.return_value = Mock(state="PROGRESS")
+
+        dashboard_url = reverse("caidapp:dash_identities")
+        dashboard = self.client.get(dashboard_url)
+        self.assertContains(
+            dashboard,
+            '<span id="identification-run-status" class="small text-body-secondary" role="status">'
+            '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Generating identification suggestions</span>',
+            html=True,
+        )
+        self.assertContains(
+            dashboard, 'id="identification-init-status" class="small text-body-secondary" role="status" hidden'
+        )
+        status = self.client.get(self.url, {"scope": "refresh"}).json()["identification_tasks"]
+        self.assertEqual(status, {"init": "Scheduled", "run": "Processing"})
+
+        async_result.return_value = Mock(state="SUCCESS", info={"status": "DONE"})
+        status = self.client.get(self.url, {"scope": "refresh"}).json()["identification_tasks"]
+        self.assertEqual(status, {"init": "Scheduled", "run": "Finished"})
+        self.assertContains(
+            self.client.get(dashboard_url),
+            'id="identification-run-status" class="small text-body-secondary" role="status" hidden',
+        )
+
     @patch("caidapp.identification_refresh.AsyncResult")
     def test_refresh_reads_the_worker_for_each_analysis_step(self, async_result):
         """Use the child task ID and expose real counts in the step table and dashboard feed."""

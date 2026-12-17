@@ -1,247 +1,135 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load widget_tweaks %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static widget_tweaks %}
 
+{% block title %}Upload media · Wildlife ReID{% endblock %}
 {% block head %}
-    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/upload.css' %}">
 {% endblock %}
 
 {% block body %}
-    <style>
-        .upload-meta-icon {
-            min-width: 4.5rem;
-        }
-        .upload-meta-icon .bi,
-        .upload-meta-icon .fa-solid {
-            font-size: 1.4rem;
-        }
-        .border-dashed {
-            border-style: dashed !important;
-        }
-        .upload-section-toggle {
-            width: 100%;
-            border: 0;
-            border-top: 1px solid var(--bs-border-color);
-            background: transparent;
-            padding: 1rem 0;
-            text-align: left;
-        }
-        .upload-section-toggle:first-of-type {
-            border-top: 0;
-        }
-        .upload-section-toggle .bi,
-        .upload-section-toggle .fa-solid {
-            width: 1.6rem;
-        }
-        .upload-section-chevron {
-            transition: transform 0.15s ease-in-out;
-        }
-        .upload-section-toggle[aria-expanded="true"] .upload-section-chevron {
-            transform: rotate(180deg);
-        }
-        .upload-metadata-card-muted {
-            opacity: 0.72;
-            transition: opacity 0.2s ease-in-out;
-        }
-        .upload-metadata-card-active {
-            opacity: 1;
-        }
-        .upload-pathcheck-success {
-            color: #146c43;
-        }
-        .upload-pathcheck-warning {
-            color: #9a4d00;
-        }
-        .upload-pathcheck-danger {
-            color: #b02a37;
-        }
-        .upload-wizard-step {
-            display: none;
-        }
-        .upload-wizard-step.is-active {
-            display: block;
-        }
-        .upload-inline-toggle {
-            width: 100%;
-            border: 1px solid var(--bs-border-color);
-            border-radius: var(--bs-border-radius);
-            background: var(--bs-tertiary-bg);
-            padding: 0.65rem 0.85rem;
-            text-align: left;
-        }
-        .upload-inline-toggle[aria-expanded="true"] .upload-section-chevron {
-            transform: rotate(180deg);
-        }
-    </style>
-
-    <div class="container-xl px-0">
-    <div class="pagetitle">
-        <h1>{{ headline }}</h1>
-        <nav>
-            <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>
-                <li class="breadcrumb-item active">Upload</li>
-            </ol>
-        </nav>
-    </div>
-
-    <section class="section">
-        <form method="post" enctype="multipart/form-data" id="new-upload-form" data-localities='[
-            {% for locality in localities %}
-                "{{ locality.name|escapejs }}"{% if not forloop.last %},{% endif %}
-            {% endfor %}
-        ]' data-max-files="{{ max_upload_files }}">
-            {% csrf_token %}
-            {{ form.upload_relative_paths }}
-            {{ form.directory_structure }}
-            {{ form.directory_mapping }}
-            {{ form.path_regex }}
-            {{ form.spreadsheet_column_mapping }}
-            {{ form.spreadsheet_path_adjustment }}
-            {% if not form.show_upload_target_choice %}
-                {{ form.upload_target }}
+<div class="upload-page">
+    <header class="dashboard-title">
+        <div>
+            <h1>Upload media</h1>
+            {% if user.caiduser.workgroup %}
+                <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
             {% endif %}
-            {{ form.taxon_mode }}
-            {{ form.taxon_for_identification }}
-            {{ form.is_for_identification }}
+        </div>
+        <a class="upload-history" href="{% if form.can_use_reid and not form.can_use_taxon_classification %}{% url 'caidapp:uploads_identities' %}{% else %}{% url 'caidapp:uploads' %}{% endif %}">
+            <i class="bi bi-clock-history" aria-hidden="true"></i> View uploads
+        </a>
+    </header>
+    <noscript>Enable JavaScript to select files and upload them.</noscript>
+    <form method="post" enctype="multipart/form-data" id="new-upload-form" data-localities='[
+        {% for locality in localities %}
+            "{{ locality.name|escapejs }}"{% if not forloop.last %},{% endif %}
+        {% endfor %}
+    ]' data-max-files="{{ max_upload_files }}">
+        {% csrf_token %}
+        {{ form.upload_relative_paths }}
+        {{ form.directory_structure }}
+        {{ form.directory_mapping }}
+        {{ form.path_regex }}
+        {{ form.spreadsheet_column_mapping }}
+        {{ form.spreadsheet_path_adjustment }}
+        {% if not form.show_upload_target_choice %}
+            {{ form.upload_target }}
+        {% endif %}
+        {{ form.taxon_mode }}
+        {{ form.taxon_for_identification }}
+        {{ form.is_for_identification }}
 
-            <div class="upload-wizard-step is-active" data-step="0">
-            <div class="card mb-3">
-                <div class="card-body">
-                    <h5 class="card-title">Files</h5>
-                    <div id="new-upload-dropzone" class="border border-2 border-dashed rounded p-4 text-center bg-body-tertiary">
-                        <p class="mb-2">Drag files, a directory, or a ZIP here.</p>
-                        <p class="text-muted small mb-3">Spreadsheet files in CSV or XLSX can be selected together with media files.</p>
-                        {{ form.upload_files|add_class:"form-control" }}
+        <ol class="upload-steps" aria-label="Upload steps">
+            <li aria-current="step"><span>1</span>Files</li>
+            <li><span>2</span>Metadata</li>
+            <li><span>3</span>Review</li>
+        </ol>
+        <div class="upload-grid">
+            <section class="upload-wizard-step is-active" data-step="0">
+                <h2 class="visually-hidden" tabindex="-1">Select files</h2>
+                <div id="new-upload-dropzone">
+                    <div class="photo-stack" aria-hidden="true">
+                        <img src="{% static 'caidapp/public/bear.webp' %}" alt="">
+                        <img src="{% static 'caidapp/public/salamander.webp' %}" alt="">
+                        <img src="{% static 'caidapp/public/lynx-small.webp' %}" alt="">
                     </div>
-                    <div class="form-text">{{ form.upload_files.help_text }}</div>
-                    <div class="text-danger">{{ form.upload_files.errors }}</div>
-                    <div class="mt-2 small d-none" id="new-upload-file-summary"></div>
-                    <button class="upload-inline-toggle d-none" type="button" data-bs-toggle="collapse" data-bs-target="#new-upload-selected-files-panel" id="new-upload-selected-files-button" aria-expanded="false">
-                        <span class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="small fw-semibold"><i class="bi bi-files me-2"></i>Show selected files</span>
-                            <span class="d-flex align-items-center gap-2">
-                                <span class="badge text-bg-secondary" id="new-upload-selected-files-badge">0</span>
-                                <i class="bi bi-chevron-down upload-section-chevron"></i>
-                            </span>
-                        </span>
-                    </button>
-                    <div class="collapse mt-2" id="new-upload-selected-files-panel">
-                        <div class="d-none" id="new-upload-selected-files"></div>
+                    <h3>Drop files or a folder here</h3>
+                    <p>Images, videos or a ZIP archive</p>
+                    <div class="file-actions">
+                        <label class="upload-link" for="{{ form.upload_files.id_for_label }}">
+                            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Choose files
+                            {{ form.upload_files|add_class:"visually-hidden" }}
+                        </label>
+                        <label class="secondary-action" id="folder-picker">
+                            <i class="bi bi-folder2-open" aria-hidden="true"></i> Choose folder
+                            <input class="visually-hidden" type="file" id="upload-folder" webkitdirectory multiple>
+                        </label>
                     </div>
-                    <div class="mt-1 small text-muted d-none" id="new-upload-path-summary"></div>
-                    <div class="mt-1 small text-muted d-none" id="new-upload-spreadsheet-summary"></div>
                 </div>
-            </div>
-            </div>
+                <div id="new-upload-file-summary" class="upload-pathcheck-warning" role="status"></div>
+                <button class="upload-section-toggle d-none" type="button" data-bs-toggle="collapse" data-bs-target="#new-upload-selected-files-panel" id="new-upload-selected-files-button" aria-expanded="true">
+                    <span class="d-flex align-items-center gap-2">
+                        Selected files <span class="badge" id="new-upload-selected-files-badge">0</span>
+                        <i class="bi bi-chevron-down upload-section-chevron ms-auto"></i>
+                    </span>
+                </button>
+                <div class="collapse show" id="new-upload-selected-files-panel">
+                    <div id="new-upload-selected-files"></div>
+                </div>
+                <div id="new-upload-path-summary" class="small text-muted d-none"></div>
+                <div id="new-upload-spreadsheet-summary" class="small text-muted d-none"></div>
+            </section>
 
-            <div class="upload-wizard-step" data-step="1">
-            <div class="card mb-3 upload-metadata-card-muted" id="new-upload-metadata-card">
-                <div class="card-body">
-                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-                        <h5 class="card-title mb-0">Metadata</h5>
-                        <span class="text-muted small">Click a row to open details.</span>
-                    </div>
-                    <div class="small text-muted mb-3" id="new-upload-metadata-empty-state">
-                        Metadata will become available after files are selected.
-                    </div>
-                    <div class="d-none" id="new-upload-metadata-content">
-
-                    {% if form.show_upload_target_choice or form.show_reid_options %}
-                    <button class="upload-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#upload-target-panel" aria-expanded="true">
-                        <span class="d-flex align-items-center justify-content-between gap-2">
-                            <span><i class="bi bi-signpost-split me-2"></i>Processing</span>
-                            <span class="d-flex align-items-center gap-2">
-                                <span class="badge text-bg-primary" id="new-upload-target-badge">required</span>
-                                <i class="bi bi-chevron-down upload-section-chevron"></i>
-                            </span>
-                        </span>
-                    </button>
-                    <div class="collapse show" id="upload-target-panel">
-                        <div class="border rounded p-3 mb-2">
-                            {% if form.show_upload_target_choice %}
-                                <label class="form-label d-block mb-2">{{ form.upload_target.label }}</label>
-                                <div class="d-flex flex-column gap-2">
-                                    {% for radio in form.upload_target %}
-                                        <label class="border rounded p-3 d-flex align-items-start gap-2">
-                                            {{ radio.tag }}
-                                            <span>
-                                                <strong>{{ radio.choice_label }}</strong>
-                                                {% if radio.data.value == "taxon_processing" %}
-                                                    <span class="d-block small text-muted">Use this when the upload should go through taxon classification first.</span>
-                                                {% else %}
-                                                    <span class="d-block small text-muted">Use this when taxa are not the goal and the upload belongs directly to re-identification.</span>
-                                                {% endif %}
-                                            </span>
-                                        </label>
-                                    {% endfor %}
-                                </div>
-                                <div class="text-danger mt-2">{{ form.upload_target.errors }}</div>
-                            {% endif %}
-                            {% if form.can_choose_identified_dataset %}
-                                <div class="{% if form.show_upload_target_choice %}mt-3 {% endif %}d-none" id="new-upload-identified-dataset-option">
-                                    <div class="form-check">
-                                        {{ form.contains_identities|add_class:"form-check-input" }}
-                                        <label for="{{ form.contains_identities.id_for_label }}" class="form-check-label"
-                                               title="Select this when the upload contains identified individuals and the images are representative, so the upload should become part of the base dataset.">
-                                            Identified individuals with high-quality, representative media files
-                                        </label>
-                                    </div>
-                                </div>
-                            {% else %}
-                                {{ form.contains_identities }}
-                            {% endif %}
+            <section class="upload-wizard-step" data-step="1">
+                <h2 tabindex="-1">Metadata</h2>
+                <div id="new-upload-metadata-content">
+                    {% if form.show_upload_target_choice %}
+                    <fieldset class="processing">
+                        <legend>{{ form.upload_target.label }}</legend>
+                        <div class="processing-choices">
+                            {% for radio in form.upload_target %}
+                                <label>
+                                    {{ radio.tag }}
+                                    {% if radio.data.value == "taxon_processing" %}
+                                        <span>Taxon classification<small>Determine which taxa are present first.</small></span>
+                                    {% else %}
+                                        <span>Individual identification<small>Identify individuals of a single taxon.</small></span>
+                                    {% endif %}
+                                </label>
+                            {% endfor %}
                         </div>
-                    </div>
+                    </fieldset>
+                    {% endif %}
+                    {% if form.can_choose_identified_dataset %}
+                        <div class="{% if form.show_upload_target_choice %}mt-3 {% endif %}d-none" id="new-upload-identified-dataset-option">
+                            <div class="form-check">
+                                {{ form.contains_identities|add_class:"form-check-input" }}
+                                <label for="{{ form.contains_identities.id_for_label }}" class="form-check-label"
+                                       title="Select this when the upload contains identified individuals and the images are representative, so the upload should become part of the base dataset.">
+                                    Identified individuals with high-quality, representative media files
+                                </label>
+                            </div>
+                        </div>
                     {% else %}
                         {{ form.contains_identities }}
                     {% endif %}
 
-                    <button class="upload-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#upload-location-panel" aria-expanded="false">
-                        <span class="d-flex align-items-center justify-content-between gap-2">
-                            <span><i class="bi bi-geo-alt me-2"></i>Place</span>
-                            <span class="d-flex align-items-center gap-2">
-                                <span class="badge text-bg-warning d-none" id="new-upload-place-badge">new locality</span>
-                                <i class="bi bi-chevron-down upload-section-chevron"></i>
-                            </span>
-                        </span>
-                    </button>
-                    <div class="collapse mt-3" id="upload-location-panel">
-                        <div class="border rounded p-3 mb-2">
-                            <label for="{{ form.locality_at_upload.id_for_label }}" class="form-label">
-                                <i class="bi bi-pin-map"></i>
-                                Locality name
-                            </label>
-                            {{ form.locality_at_upload|add_class:"form-control" }}
+                    <div class="capture-details">
+                        <div>
+                            <label for="{{ form.locality_at_upload.id_for_label }}">Locality</label>
+                            {{ form.locality_at_upload|add_class:"form-control"|attr:"placeholder:Search or enter a locality"|attr:"autocomplete:off" }}
                             <div class="list-group mt-1 d-none" id="new-upload-locality-suggestions"></div>
-                            <div class="text-warning small" id="new-upload-locality-warning"></div>
-                            <div class="form-text">GPS locality editing can be added here later.</div>
+                            <div class="small" role="status" id="new-upload-locality-warning"></div>
                         </div>
-                    </div>
-
-                    <button class="upload-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#upload-date-panel" aria-expanded="false">
-                        <span class="d-flex align-items-center justify-content-between gap-2">
-                            <span><i class="bi bi-calendar-event me-2"></i>Checked at</span>
-                            <span class="d-flex align-items-center gap-2">
-                                <span class="badge text-bg-success d-none" id="new-upload-date-badge">set</span>
-                                <i class="bi bi-chevron-down upload-section-chevron"></i>
-                            </span>
-                        </span>
-                    </button>
-                    <div class="collapse" id="upload-date-panel">
-                        <div class="border rounded p-3 mb-2">
-                            <label for="{{ form.locality_check_at.id_for_label }}" class="form-label">
-                                <i class="bi bi-calendar-event"></i>
-                                Checked at
-                            </label>
+                        <div>
+                            <label for="{{ form.locality_check_at.id_for_label }}">Check date</label>
                             {{ form.locality_check_at|add_class:"form-control" }}
                         </div>
                     </div>
-
                     <button class="upload-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#upload-directory-panel" id="new-upload-directory-button" aria-expanded="false">
                         <span class="d-flex align-items-center justify-content-between gap-2">
-                            <span><i class="bi bi-folder-symlink me-2"></i>Paths</span>
+                            <span><i class="bi bi-folder-symlink me-2"></i>Folder paths</span>
                             <span class="d-flex align-items-center gap-2">
                                 <span class="badge text-bg-info d-none" id="new-upload-directory-badge">relative path</span>
                                 <i class="bi bi-chevron-down upload-section-chevron"></i>
@@ -249,10 +137,10 @@
                         </span>
                     </button>
                     <div class="collapse" id="upload-directory-panel">
-                        <div class="border rounded p-3 mb-2">
+                        <div class="pb-3">
                             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                                 <div>
-                                    <h6 class="mb-1">Path structure</h6>
+                                    <h3 class="mb-1">Path structure</h3>
                                     <div class="form-text">Assign meanings only to path parts that carry metadata.</div>
                                 </div>
                                 <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#upload-directory-advanced">
@@ -280,10 +168,10 @@
                         </span>
                     </button>
                     <div class="collapse" id="upload-spreadsheet-panel">
-                        <div class="border rounded p-3">
-                            <h6>Spreadsheet columns</h6>
+                        <div class="pb-3">
+                            <h3>Spreadsheet columns</h3>
                             <div class="small text-muted" id="new-upload-spreadsheet-columns">
-                                Upload a CSV or XLSX, or include one in ZIP, to preview columns and map them to expected fields.
+                                Add a CSV or XLSX to match its columns to metadata fields.
                             </div>
                             <div class="small mt-2 d-none" id="new-upload-spreadsheet-path-check"></div>
                             <button class="upload-section-toggle mt-3" type="button" data-bs-toggle="collapse" data-bs-target="#new-upload-column-mapper-panel" id="new-upload-column-mapper-button" aria-expanded="false">
@@ -327,7 +215,7 @@
                                     <div>
                                         <div class="fw-semibold small">Suggested adjustment</div>
                                         <div class="small mt-1" id="new-upload-path-hint-suggestion"></div>
-                                        <div class="mt-3 d-flex gap-2">
+                                        <div class="mt-3 d-flex flex-wrap gap-2">
                                             <button type="button" class="btn btn-sm btn-primary" id="new-upload-apply-path-adjustment">
                                                 Apply suggested adjustment
                                             </button>
@@ -340,55 +228,65 @@
                             </div>
                         </div>
                     </div>
-                    </div>
                 </div>
-            </div>
-            </div>
+            </section>
 
-            <div class="upload-wizard-step" data-step="2">
-            <div class="card mb-3">
-                <div class="card-body">
-                    <h5 class="card-title">Consent</h5>
-                    <p class="small text-muted">
-                        By uploading files to this platform, you confirm that you have the right to share the uploaded content and grant permission for research and development use, including machine-learning model training.
-                    </p>
-                    <div class="form-check">
-                        {{ form.ml_consent|add_class:"form-check-input" }}
-                        <label for="{{ form.ml_consent.id_for_label }}" class="form-check-label">{{ form.ml_consent.label }}</label>
-                    </div>
-                    <div class="text-danger">{{ form.ml_consent.errors }}</div>
+            <section class="upload-wizard-step" data-step="2">
+                <h2 tabindex="-1">Review and consent</h2>
+                <dl class="review-details">
+                    <div><dt>Processing</dt><dd id="review-target"></dd></div>
+                    <div><dt>Locality</dt><dd id="review-locality"></dd></div>
+                    <div><dt>Check date</dt><dd id="review-date"></dd></div>
+                </dl>
+                <p class="small text-muted">
+                    By uploading files to this platform, you confirm that you have the right to share the uploaded content and grant permission for research and development use, including machine-learning model training.
+                </p>
+                <div class="form-check">
+                    {{ form.ml_consent|add_class:"form-check-input" }}
+                    <label for="{{ form.ml_consent.id_for_label }}" class="form-check-label">{{ form.ml_consent.label }}</label>
                 </div>
-            </div>
+                <div class="text-danger">{{ form.ml_consent.errors }}</div>
+            </section>
 
-            <div class="progress d-none mb-3" id="new-upload-progress">
-                <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%">0%</div>
-            </div>
-            </div>
-
-            <div class="card mb-3">
-                <div class="card-body d-flex align-items-center justify-content-between flex-wrap gap-2">
-                    <button class="btn btn-outline-secondary" type="button" id="new-upload-prev">
-                        <i class="bi bi-arrow-left"></i>
-                        Previous
-                    </button>
-                    <div class="small text-muted" id="new-upload-step-label">Step 1 of 3</div>
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-primary" type="button" id="new-upload-next">
-                            Next
-                            <i class="bi bi-arrow-right"></i>
-                        </button>
-                        <button class="btn btn-primary d-none" type="submit" id="new-upload-submit">
-                            <i class="bi bi-cloud-arrow-up"></i>
-                            Upload
-                        </button>
-                    </div>
+            <aside class="upload-aside">
+                <div id="upload-guide">
+                    <h2>Upload guide</h2>
+                    <ul>
+                        <li><i class="bi bi-collection-play"></i><div><strong>Media files</strong><p>{% if max_upload_files %}Select up to {{ max_upload_files }} files at once, or use a ZIP for larger batches.{% else %}Choose images and videos or a ZIP archive.{% endif %}</p></div></li>
+                        <li><i class="bi bi-folder2"></i><div><strong>Folders</strong><p>Keep your folder structure to use names as localities, taxa or identities.</p></div></li>
+                        <li><i class="bi bi-table"></i><div><strong>Optional spreadsheet</strong><p>Add one CSV or XLSX alongside your media files or inside the ZIP.</p></div></li>
+                    </ul>
                 </div>
-            </div>
-        </form>
-    </section>
-    </div>
+                <div id="upload-selection" hidden>
+                    <h2>Your selection</h2>
+                    <dl id="selection-details"></dl>
+                    <button id="edit-files" class="edit-files" type="button"><i class="bi bi-pencil"></i> Edit files</button>
+                    <button class="edit-files" id="clear-files" type="button"><i class="bi bi-x-circle"></i> Clear selection</button>
+                </div>
+            </aside>
+        </div>
+        <div id="upload-error" role="alert" tabindex="-1" hidden></div>
+        <div id="new-upload-progress" class="progress d-none">
+            <div class="progress-bar" role="progressbar" aria-label="Upload progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+        <footer class="upload-controls">
+            <button class="secondary-action" type="button" id="new-upload-prev" hidden>
+                <i class="bi bi-arrow-left"></i> Back
+            </button>
+            <span id="new-upload-step-label" aria-live="polite">Step 1 of 3</span>
+            <button class="upload-link" type="button" id="new-upload-next" disabled>
+                <span>Continue</span> <i class="bi bi-arrow-right"></i>
+            </button>
+            <button class="upload-link d-none" type="submit" id="new-upload-submit">
+                <i class="bi bi-cloud-arrow-up"></i> <span>Upload media</span>
+            </button>
+        </footer>
+    </form>
+</div>
 {% endblock %}
 
 {% block script %}
-    <script src="{% static 'caidapp/new_upload.js' %}"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script defer src="{% static 'caidapp/new_upload.js' %}"></script>
 {% endblock %}
