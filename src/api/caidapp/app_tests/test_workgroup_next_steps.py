@@ -32,7 +32,7 @@ class WorkgroupNextStepsServiceTest(TestCase):
             owner=self.caiduser,
             is_for_identification=True,
         )
-        MediaFileFactory(parent=archive, identity=None)
+        AnimalObservationFactory(mediafile__parent=archive)
 
         steps = build_next_steps(self.workgroup)
 
@@ -110,7 +110,7 @@ class DashIdentitiesNextStepViewTest(TestCase):
             owner=self.caiduser,
             is_for_identification=True,
         )
-        MediaFileFactory(parent=archive, identity=None)
+        AnimalObservationFactory(mediafile__parent=archive)
 
         response = self.client.get(reverse("caidapp:dash_identities"))
 

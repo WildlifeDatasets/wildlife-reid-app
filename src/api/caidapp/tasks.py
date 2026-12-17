@@ -25,7 +25,7 @@ from celery import chain, current_app, shared_task, signature
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
 from PIL import Image
 
@@ -359,7 +359,7 @@ def resolve_identification_selection(
     uploaded_archive: UploadedArchive | None = None,
     selection: dict | None = None,
 ):
-    """Return the queryset and resolved taxon settings for one identification run."""
+    """Return eligible media files and the explicit taxon override, if one was requested."""
     selection = selection or {}
 
     selection_uploaded_archive_ids = selection.get("uploaded_archive_ids")
@@ -367,18 +367,7 @@ def resolve_identification_selection(
         selection_uploaded_archive_ids = [uploaded_archive.id]
 
     observation_taxon = selection.get("observation_taxon")
-    if observation_taxon is None and uploaded_archive is not None:
-        observation_taxon = uploaded_archive.taxon_for_identification
-    if (
-        observation_taxon is None
-        and workgroup.default_taxon_for_identification
-        and workgroup.check_taxon_before_identification
-    ):
-        observation_taxon = workgroup.default_taxon_for_identification
-
-    require_observations = selection.get("require_observations")
-    if require_observations is None:
-        require_observations = observation_taxon is not None
+    require_observations = selection.get("require_observations", True)
 
     mediafiles = workgroup.mediafiles_for_identification(
         uploaded_archive_ids=selection_uploaded_archive_ids,
@@ -388,25 +377,22 @@ def resolve_identification_selection(
         observation_taxon=observation_taxon,
         require_identity=selection.get("require_identity", False),
         require_observations=require_observations,
+        use_configured_taxon=True,
     )
     return mediafiles, observation_taxon, require_observations
 
 
 def get_uploaded_archives_pending_identification(workgroup: WorkGroup):
     """Return identification uploads that still have at least one eligible unidentified media file."""
-    candidate_archives = UploadedArchive.objects.filter(
+    eligible_mediafiles = models.filter_mediafiles_with_missing_identity(
+        MediaFile.objects.filter(parent_id=OuterRef("pk")), workgroup
+    )
+    return UploadedArchive.objects.filter(
+        Exists(eligible_mediafiles),
         owner__workgroup=workgroup,
         is_for_identification=True,
         import_finished=True,
     ).order_by("uploaded_at", "id")
-
-    eligible_archive_ids = []
-    for uploaded_archive in candidate_archives:
-        mediafiles, _, _ = resolve_identification_selection(workgroup, uploaded_archive=uploaded_archive)
-        if mediafiles.exists():
-            eligible_archive_ids.append(uploaded_archive.id)
-
-    return candidate_archives.filter(id__in=eligible_archive_ids)
 
 
 def _task_log_context(task_name: str, task_id: str | None = None, extra: dict | None = None) -> str:
@@ -723,6 +709,7 @@ def _prepare_dataframe_for_identification(
     require_identity: bool = False,
     observation_taxon=None,
     unidentified_only=False,
+    workgroup=None,
 ) -> dict:
     media_root = Path(settings.MEDIA_ROOT)
     csv_data = {
@@ -745,6 +732,10 @@ def _prepare_dataframe_for_identification(
         "detection_results": [],
         "sequence_number": [],
     }
+    if require_identity and unidentified_only:
+        return csv_data
+    identity_requirement = require_identity if require_identity or unidentified_only else None
+
     logger.debug(f"number of records={len(mediafiles)}")
     skipped_mediafile_ids = []
     for mediafile in mediafiles:
@@ -755,14 +746,13 @@ def _prepare_dataframe_for_identification(
             logger.warning("Skipping mediafile %s for identification metadata: %s", mediafile.id, exc)
             continue
 
-        observations = _identification_observations_for_mediafile(
-            mediafile,
+        observations = models.filter_observations_for_identification(
+            mediafile.observations.all(),
+            workgroup=workgroup,
+            require_identity=identity_requirement,
             representative_only=representative_only,
-            require_identity=require_identity,
             observation_taxon=observation_taxon,
-        )
-        if unidentified_only:
-            observations = [observation for observation in observations if observation.identity_id is None]
+        ).order_by("pk")
         if observations:
             for observation in observations:
                 _append_identification_csv_row(csv_data, mediafile, image_path, observation=observation)
@@ -777,24 +767,6 @@ def _prepare_dataframe_for_identification(
         )
 
     return csv_data
-
-
-def _identification_observations_for_mediafile(
-    mediafile: MediaFile,
-    *,
-    representative_only: bool = False,
-    require_identity: bool = False,
-    observation_taxon=None,
-) -> list:
-    observations = list(mediafile.observations.filter(is_no_detection_placeholder=False).order_by("id"))
-    observation_taxon_id = getattr(observation_taxon, "id", observation_taxon)
-    if representative_only:
-        observations = [observation for observation in observations if observation.identity_is_representative]
-    if require_identity:
-        observations = [observation for observation in observations if observation.identity_id is not None]
-    if observation_taxon_id is not None:
-        observations = [observation for observation in observations if observation.taxon_id == observation_taxon_id]
-    return observations
 
 
 def _append_identification_csv_row(csv_data: dict, mediafile: MediaFile, image_path: str, observation=None) -> None:
@@ -2979,8 +2951,8 @@ def run_identification_on_unidentified_for_workgroup(workgroup_id: int, request=
 
             messages.error(request, "Identification is waiting for initialization of the selected model.")
         return False
-    uploaded_archives = get_uploaded_archives_pending_identification(workgroup)
-    upload_count = uploaded_archives.count()
+    uploaded_archives = list(get_uploaded_archives_pending_identification(workgroup))
+    upload_count = len(uploaded_archives)
 
     workgroup.identification_reid_status = "Processing"
     workgroup.identification_reid_at = now()
@@ -3189,22 +3161,19 @@ def assign_unidentified_to_identification(caiduser: CaIDUser):
     workgroup = caiduser.workgroup
     if workgroup is None:
         return
-    observations = models.AnimalObservation.objects.filter(
-        mediafile__parent__owner__workgroup=workgroup,
-        identity__isnull=True,
-        is_no_detection_placeholder=False,
-        identity_review__isnull=True,
+    observations = models.filter_observations_for_identification(
+        models.AnimalObservation.objects.filter(
+            mediafile__parent__owner__workgroup=workgroup, identity_review__isnull=True
+        ),
+        workgroup=workgroup,
+        require_identity=False,
     ).select_related("mediafile")
-    if workgroup.default_taxon_for_identification_id:
-        observations = observations.filter(taxon=workgroup.default_taxon_for_identification)
     identities = list(IndividualIdentity.objects.filter(owner_workgroup=workgroup).exclude(name=""))
 
     for observation in observations.iterator():
         with transaction.atomic():
             mediafile = MediaFile.objects.select_for_update().get(pk=observation.mediafile_id)
-            target = mediafile.observations.filter(
-                pk=observation.pk, identity__isnull=True, is_no_detection_placeholder=False
-            ).first()
+            target = observations.filter(pk=observation.pk).first()
             if target is None:
                 continue
             item, created = MediafilesForIdentification.objects.get_or_create(

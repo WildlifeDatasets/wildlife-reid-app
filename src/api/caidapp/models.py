@@ -518,20 +518,10 @@ class WorkGroup(models.Model):
         return UploadedArchive.objects.filter(owner__workgroup=self, taxon_for_identification__isnull=False).count()
 
     def number_of_media_files_with_missing_identity(self) -> int:
-        """Return number of uploaded files with missing identity."""
-        identity_observation = AnimalObservation.objects.filter(
-            mediafile=OuterRef("pk"),
-            identity__isnull=False,
-        )
-        return (
-            MediaFile.objects.filter(
-                parent__owner__workgroup=self,
-                parent__taxon_for_identification__isnull=False,
-            )
-            .annotate(has_identity_observation=Exists(identity_observation))
-            .filter(has_identity_observation=False)
-            .count()
-        )
+        """Count media files with at least one observation awaiting identification."""
+        return filter_mediafiles_with_missing_identity(
+            MediaFile.objects.filter(parent__owner__workgroup=self), self
+        ).count()
 
     def number_of_representative_media_files(self):
         """Return number of representative media files."""
@@ -560,25 +550,19 @@ class WorkGroup(models.Model):
         # workgroup, taxon=None, identity_is_representative=True
     ):
         """Get mediafiles for training or initialization of identification."""
-        observation_taxon = None
-        if self.check_taxon_before_identification and self.default_taxon_for_identification:
-            observation_taxon = self.default_taxon_for_identification
-        elif self.check_taxon_before_identification:
+        observation_taxon_id = (
+            self.default_taxon_for_identification_id if self.check_taxon_before_identification else None
+        )
+        if self.check_taxon_before_identification and observation_taxon_id is None:
             logger.warning(
                 f"No default taxon for identification set in {self=}. Filtering only by representative mediafiles."
             )
 
-        mediafiles_qs = self.mediafiles_for_identification(
+        return self.mediafiles_for_identification(
             representative_only=True,
             require_identity=True,
-            observation_taxon=observation_taxon,
+            observation_taxon=observation_taxon_id,
         )
-
-        logger.debug(f"Found {mediafiles_qs.count()} mediafiles for identification init.")
-        if mediafiles_qs.count() == 0:
-            logger.error("No mediafiles found for identification init.")
-
-        return mediafiles_qs
 
     def mediafiles_for_identification(
         self,
@@ -589,8 +573,9 @@ class WorkGroup(models.Model):
         require_import_finished: bool = True,
         representative_only: bool = False,
         require_identity: bool | None = None,
-        observation_taxon: Taxon | None = None,
+        observation_taxon: Taxon | int | None = None,
         require_observations: bool = False,
+        use_configured_taxon: bool = False,
     ):
         """Return mediafiles that match a reusable identification selection spec."""
         qs = MediaFile.objects.filter(parent__owner__workgroup=self)
@@ -615,20 +600,23 @@ class WorkGroup(models.Model):
         if require_import_finished:
             qs = qs.filter(parent__import_finished=True)
 
-        observation_filters = {}
-        if representative_only:
-            observation_filters["identity_is_representative"] = True
-        if observation_taxon is not None:
-            observation_filters["taxon"] = observation_taxon
-        if require_identity is not None:
-            observation_filters["identity__isnull"] = not require_identity
-        if observation_filters or require_observations:
-            matching = AnimalObservation.objects.filter(
-                mediafile=OuterRef("pk"), is_no_detection_placeholder=False, **observation_filters
+        if (
+            representative_only
+            or require_identity is not None
+            or observation_taxon is not None
+            or require_observations
+            or (use_configured_taxon and self.check_taxon_before_identification)
+        ):
+            matching = filter_observations_for_identification(
+                AnimalObservation.objects.filter(mediafile=OuterRef("pk")),
+                workgroup=self if use_configured_taxon else None,
+                require_identity=require_identity,
+                representative_only=representative_only,
+                observation_taxon=observation_taxon,
             )
             qs = qs.filter(Exists(matching))
 
-        return qs.distinct()
+        return qs
 
     def file_path(self, filename: str):
         """Build a media-root path namespaced by the workgroup's slug and hash."""
@@ -832,20 +820,8 @@ class CaIDUser(models.Model):
         return IndividualIdentity.objects.filter(owner_workgroup=self.workgroup).count()
 
     def number_of_media_files_with_missing_identity(self) -> int:
-        """Return number of uploaded files with missing identity."""
-        identity_observation = AnimalObservation.objects.filter(
-            mediafile=OuterRef("pk"),
-            identity__isnull=False,
-        )
-        return (
-            MediaFile.objects.filter(
-                parent__owner__workgroup=self.workgroup,
-                parent__taxon_for_identification__isnull=False,
-            )
-            .annotate(has_identity_observation=Exists(identity_observation))
-            .filter(has_identity_observation=False)
-            .count()
-        )
+        """Count accessible media files with an eligible unidentified observation."""
+        return get_mediafiles_with_missing_identity(self).count()
 
     def number_of_media_files_with_known_identity(self) -> int:
         """Return number of uploaded files with at least one identified observation."""
@@ -1863,10 +1839,14 @@ class MediaFile(models.Model):
         return None
 
     def is_preidentified(self):
-        """Return True if mediafile is preidentified."""
+        """Return whether the media file has an observation awaiting identity review."""
         if hasattr(self, "_is_preidentified"):
             return self._is_preidentified
-        return MediafilesForIdentification.objects.filter(observation__mediafile=self).exists()
+        if self.parent_id is None:
+            return False
+        return (
+            get_pending_identification_reviews(self.parent.owner.workgroup).filter(observation__mediafile=self).exists()
+        )
 
     @property
     def taxons(self):
@@ -2676,50 +2656,74 @@ def get_mediafiles_with_missing_taxon(
     return mediafiles
 
 
-def filter_mediafiles_by_identification_taxon(queryset: QuerySet, workgroup: Optional[WorkGroup]) -> QuerySet:
-    """Apply the configured per-upload identification taxon restriction."""
+def filter_observations_for_identification(
+    queryset: QuerySet[AnimalObservation],
+    *,
+    workgroup: WorkGroup | None = None,
+    require_identity: bool | None = None,
+    representative_only: bool = False,
+    observation_taxon: Taxon | int | None = None,
+) -> QuerySet[AnimalObservation]:
+    """Apply object, identity and taxon criteria to an already access-scoped observation queryset."""
+    queryset = queryset.filter(is_no_detection_placeholder=False).exclude(taxon__name="Nothing")
+    if require_identity is not None:
+        queryset = queryset.filter(identity__isnull=not require_identity)
+    if representative_only:
+        queryset = queryset.filter(identity_is_representative=True)
+    if observation_taxon is not None:
+        return queryset.filter(taxon=observation_taxon)
     if workgroup is None or not workgroup.check_taxon_before_identification:
         return queryset
 
-    taxon_filter = Q(
-        parent__taxon_for_identification__isnull=False,
-        observations__taxon_id=F("parent__taxon_for_identification_id"),
-    )
+    archive_taxon = "mediafile__parent__taxon_for_identification"
+    without_override = Q(**{f"{archive_taxon}__isnull": True})
     if workgroup.default_taxon_for_identification_id is not None:
-        taxon_filter |= Q(
-            parent__taxon_for_identification__isnull=True,
-            observations__taxon_id=workgroup.default_taxon_for_identification_id,
-        )
-    return queryset.filter(taxon_filter).distinct()
+        without_override &= Q(taxon_id=workgroup.default_taxon_for_identification_id)
+    return queryset.filter(Q(taxon_id=F(archive_taxon)) | without_override)
+
+
+def filter_mediafiles_by_identification_taxon(queryset: QuerySet, workgroup: WorkGroup | None) -> QuerySet:
+    """Apply configured identification taxon restrictions to a media-file queryset."""
+    if workgroup is None or not workgroup.check_taxon_before_identification:
+        return queryset
+    matching = filter_observations_for_identification(
+        AnimalObservation.objects.filter(mediafile=OuterRef("pk")), workgroup=workgroup
+    )
+    return queryset.filter(Exists(matching))
+
+
+def filter_mediafiles_with_missing_identity(
+    queryset: QuerySet[MediaFile], workgroup: WorkGroup | None
+) -> QuerySet[MediaFile]:
+    """Keep finished identification media with eligible unidentified observations in an access-scoped queryset."""
+    unidentified = filter_observations_for_identification(
+        AnimalObservation.objects.filter(mediafile=OuterRef("pk")), workgroup=workgroup, require_identity=False
+    )
+    return queryset.filter(Exists(unidentified), parent__is_for_identification=True, parent__import_finished=True)
 
 
 def get_mediafiles_with_missing_identity(
     caiduser: CaIDUser, uploadedarchive: Optional[UploadedArchive] = None
-) -> QuerySet:
-    """Return accessible identification media files without an assigned identity."""
-    access_filter = user_has_access_filter_params(caiduser, "parent__owner")
-    filters = {
-        "parent__is_for_identification": True,
-        "parent__import_finished": True,
-        **access_filter,
-    }
+) -> QuerySet[MediaFile]:
+    """Return the user's manual identification queue in upload and media-file order."""
+    mediafiles = MediaFile.objects.for_user(caiduser)
     if uploadedarchive is not None:
-        filters["parent"] = uploadedarchive
-
-    observation_with_identity = AnimalObservation.objects.filter(
-        mediafile=OuterRef("pk"),
-        identity__isnull=False,
-    )
-    mediafiles = (
-        MediaFile.objects.annotate(has_observation_identity=Exists(observation_with_identity))
-        .filter(
-            has_observation_identity=False,
-            **filters,
-        )
+        mediafiles = mediafiles.filter(parent=uploadedarchive)
+    return (
+        filter_mediafiles_with_missing_identity(mediafiles, caiduser.workgroup)
         .select_related("parent", "locality", "sequence")
+        .order_by("parent__uploaded_at", "pk")
     )
-    mediafiles = filter_mediafiles_by_identification_taxon(mediafiles, caiduser.workgroup)
-    return mediafiles.order_by("parent__uploaded_at", "id")
+
+
+def get_pending_identification_reviews(workgroup: WorkGroup | None) -> QuerySet[MediafilesForIdentification]:
+    """Return reviews of still-unidentified objects accessible in the current workgroup."""
+    if workgroup is None:
+        return MediafilesForIdentification.objects.none()
+    observations = filter_observations_for_identification(
+        AnimalObservation.objects.filter(mediafile__parent__owner__workgroup=workgroup), require_identity=False
+    )
+    return MediafilesForIdentification.objects.filter(observation__in=observations)
 
 
 def get_mediafiles_with_missing_verification(
@@ -2729,8 +2733,6 @@ def get_mediafiles_with_missing_verification(
     kwargs_filter = user_has_access_filter_params(caiduser, "parent__owner")
     if uploadedarchive is not None:
         kwargs["parent"] = uploadedarchive
-
-    logger.debug(f"{caiduser=}, {uploadedarchive=}, {kwargs=}, {kwargs_filter=}")
 
     # Poddotaz: existuje nějaká observace, která není verifikovaná?
     unverified_obs = AnimalObservation.objects.filter(mediafile=OuterRef("pk")).filter(
@@ -2755,7 +2757,6 @@ def get_mediafiles_with_missing_verification(
         .prefetch_related("observations__taxon", "observations__predicted_taxon", "observations__identity")
     )
 
-    logger.debug(f"{mediafiles.count()=}")
     return mediafiles
 
 

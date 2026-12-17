@@ -16,12 +16,8 @@ class Command(BaseCommand):
         if options["workgroup_id"] is not None:
             workgroups = workgroups.filter(id=options["workgroup_id"])
 
-        if not workgroups.exists():
-            self.stdout.write(self.style.WARNING("No workgroups found to refresh."))
-            return
-
         refreshed = 0
-        for workgroup in workgroups:
+        for workgroup in workgroups.iterator():
             snapshot = refresh_workgroup_home_dashboard_snapshot(workgroup)
             refreshed += 1
             total_mediafiles = snapshot.payload.get("summary", {}).get("total_mediafiles", 0)
@@ -29,4 +25,7 @@ class Command(BaseCommand):
                 f"Refreshed workgroup {workgroup.id} ({workgroup.name}) with {total_mediafiles} media files."
             )
 
-        self.stdout.write(self.style.SUCCESS(f"Refreshed {refreshed} home dashboard snapshot(s)."))
+        if refreshed:
+            self.stdout.write(self.style.SUCCESS(f"Refreshed {refreshed} home dashboard snapshot(s)."))
+        else:
+            self.stdout.write(self.style.WARNING("No workgroups found to refresh."))

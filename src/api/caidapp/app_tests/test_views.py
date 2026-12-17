@@ -184,7 +184,7 @@ class HomeDashboardSnapshotTest(TestCase):
             is_for_identification=True,
             contains_single_taxon=True,
         )
-        MediaFileFactory(parent=archive, identity=None)
+        AnimalObservationFactory(mediafile__parent=archive)
 
         response = self.client.get(reverse("caidapp:home"))
 
@@ -1427,20 +1427,23 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         AnimalObservationFactory(mediafile=matching, taxon=wolf)
         nonmatching = MediaFileFactory(parent=archive, identity=None)
         AnimalObservationFactory(mediafile=nonmatching, taxon=lynx)
-        without_observation = MediaFileFactory(parent=archive, identity=None)
+        placeholder_only = MediaFileFactory(parent=archive, identity=None)
 
         mediafile_ids = set(models.get_mediafiles_with_missing_identity(self.caiduser).values_list("id", flat=True))
 
-        self.assertEqual(mediafile_ids, {matching.id, nonmatching.id, without_observation.id})
+        self.assertEqual(mediafile_ids, {matching.id, nonmatching.id})
+        self.assertNotIn(placeholder_only.id, mediafile_ids)
 
     def test_manual_identification_starts_with_accessible_unidentified_mediafile(self):
         """Start manual identification with an accessible item and expose the next item in its form."""
         archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
         first_mediafile = MediaFileFactory(parent=archive, identity=None)
         second_mediafile = MediaFileFactory(parent=archive, identity=None)
+        AnimalObservationFactory(mediafile=first_mediafile)
+        AnimalObservationFactory(mediafile=second_mediafile)
         other_user = CaidUserFactory()
         other_archive = UploadedArchiveFactory(owner=other_user, is_for_identification=True)
-        MediaFileFactory(parent=other_archive, identity=None)
+        AnimalObservationFactory(mediafile=MediaFileFactory(parent=other_archive))
 
         response = self.client.get(reverse("caidapp:manual_identification"))
 
@@ -1457,13 +1460,14 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
             reverse("caidapp:manual_identification_mediafile", args=[second_mediafile.id]),
         )
 
-    def test_manual_identification_skips_mediafile_with_observation_identity(self):
-        """Skip media files whose observations already carry an identity."""
+    def test_manual_identification_skips_mediafile_when_all_observations_are_identified(self):
+        """Skip media files whose observations all carry an identity."""
         archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
         identified_mediafile = MediaFileFactory(parent=archive, identity=None)
         unidentified_mediafile = MediaFileFactory(parent=archive, identity=None)
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
         AnimalObservationFactory(mediafile=identified_mediafile, identity=identity)
+        AnimalObservationFactory(mediafile=unidentified_mediafile)
 
         response = self.client.get(reverse("caidapp:manual_identification"))
 
@@ -1479,6 +1483,7 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         current_mediafile = MediaFileFactory(parent=archive, identity=None)
         next_mediafile = MediaFileFactory(parent=archive, identity=None)
         observation = AnimalObservationFactory(mediafile=current_mediafile, identity=None)
+        AnimalObservationFactory(mediafile=next_mediafile)
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
 
         response = self.client.post(
@@ -1509,6 +1514,65 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         )
         observation.refresh_from_db()
         self.assertEqual(observation.identity, identity)
+
+    def test_manual_identification_keeps_eligible_sibling_and_skip_moves_forward(self):
+        archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
+        earlier = AnimalObservationFactory(mediafile__parent=archive)
+        first = AnimalObservationFactory(mediafile__parent=archive)
+        sibling = AnimalObservationFactory(mediafile=first.mediafile)
+        later = AnimalObservationFactory(mediafile__parent=archive)
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        url = reverse("caidapp:manual_identification_mediafile", args=[first.mediafile_id])
+        later_url = reverse("caidapp:manual_identification_mediafile", args=[later.mediafile_id])
+
+        data = self._base_mediafile_update_post_data(first.mediafile, total_forms=2, initial_forms=2)
+        for index, observation in enumerate((first, sibling)):
+            data.update(
+                {
+                    f"observations-{index}-id": str(observation.pk),
+                    f"observations-{index}-mediafile": str(first.mediafile_id),
+                    f"observations-{index}-taxon": str(observation.taxon_id),
+                    f"observations-{index}-taxon_verified": "on",
+                    f"observations-{index}-orientation": "N",
+                    f"observations-{index}-identity": str(identity.pk) if index == 0 else "",
+                }
+            )
+
+        self.assertRedirects(self.client.post(url, data), url, fetch_redirect_response=False)
+        first.refresh_from_db()
+        sibling.refresh_from_db()
+        self.assertEqual(first.identity, identity)
+        self.assertIsNone(sibling.identity_id)
+        self.assertEqual(self.client.get(url).context["skip_url"], later_url)
+        self.assertIsNone(self.client.get(later_url).context["skip_url"])
+
+        # A save without further progress advances rather than sending the user back to an earlier file.
+        self.assertRedirects(self.client.post(url, data), later_url, fetch_redirect_response=False)
+        self.assertIsNone(earlier.identity_id)
+
+        data["observations-1-identity"] = str(identity.pk)
+        self.assertRedirects(self.client.post(url, data), later_url, fetch_redirect_response=False)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        last_data = self._base_mediafile_update_post_data(later.mediafile, total_forms=1, initial_forms=1)
+        last_data.update(
+            {
+                "observations-0-id": str(later.pk),
+                "observations-0-mediafile": str(later.mediafile_id),
+                "observations-0-taxon": str(later.taxon_id),
+                "observations-0-taxon_verified": "on",
+                "observations-0-orientation": "N",
+                "observations-0-identity": str(identity.pk),
+            }
+        )
+        response = self.client.post(later_url, last_data)
+        self.assertRedirects(response, reverse("caidapp:dash_identities"), fetch_redirect_response=False)
+        self.assertContains(self.client.get(response.url), "Some observations still need an identity.")
+        self.assertRedirects(
+            self.client.get(reverse("caidapp:manual_identification")),
+            reverse("caidapp:manual_identification_mediafile", args=[earlier.mediafile_id]),
+            fetch_redirect_response=False,
+        )
 
 
 class IdentityListBulkActionsTest(TestCase):
@@ -4657,13 +4721,22 @@ class IdentificationUploadsViewTest(TestCase):
         target.orientation = "L"
         target.save(update_fields=["orientation"])
         confirmation = reverse("caidapp:set_individual_identity", args=[item.pk, identity.pk])
-        self.assertEqual(self.client.post(confirmation, {"review": token}).status_code, 409)
+        self.assertFalse(models.MediafilesForIdentification.objects.filter(pk=item.pk).exists())
+        self.assertContains(
+            self.client.post(confirmation, {"review": token}),
+            "The review changed. Reopen identification.",
+            status_code=409,
+        )
+        self.assertEqual(self.client.post(confirmation, {"review": "invalid"}).status_code, 404)
         self.assertFalse(mediafile.observations.filter(identity=identity).exists())
         self.assertContains(self.client.get(url), "No saved identity suggestions")
         sibling_url = reverse("caidapp:observation_identity_suggestions", args=[sibling.uuid])
-        self.assertEqual(self.client.get(sibling_url).context["foridentification"], sibling_item)
+        sibling_page = self.client.get(sibling_url)
+        self.assertEqual(sibling_page.context["foridentification"], sibling_item)
+        self.assertEqual(self.client.post(confirmation, {"review": sibling_page.context["review_token"]}).status_code, 404)
         self.client.force_login(CaidUserFactory().user)
         self.assertEqual(self.client.get(sibling_url).status_code, 404)
+        self.assertEqual(self.client.post(confirmation, {"review": token}).status_code, 404)
 
     def test_reid_confirmation_returns_to_highest_confidence(self):
         """Both Select variants resume at the highest score in the workgroup review list."""
@@ -5654,11 +5727,19 @@ class IdentificationRerunTest(TestCase):
             taxon=self.workgroup.default_taxon_for_identification,
             identity_is_representative=True,
         )
+        mixed = MediaFileFactory(parent=representative_archive, original_filename="mixed-taxa.jpg")
+        AnimalObservationFactory(
+            mediafile=mixed,
+            identity=representative_mediafile.identity_from_observations,
+            identity_is_representative=True,
+        )
+        AnimalObservationFactory(mediafile=mixed, taxon=self.workgroup.default_taxon_for_identification)
 
         response = self.client.get(reverse("caidapp:media_files"), {"identity_is_representative": "true"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "representative.jpg")
+        self.assertNotContains(response, "mixed-taxa.jpg")
 
     def test_representative_mediafiles_url_redirects_to_mediafiles_filter(self):
         """Redirect the legacy representative URL to the equivalent media-file filter."""

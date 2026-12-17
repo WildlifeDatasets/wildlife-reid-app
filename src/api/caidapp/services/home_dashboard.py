@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from django.db.models import Count, Q, QuerySet
@@ -61,38 +62,17 @@ def _chart_data(mediafiles: QuerySet[models.MediaFile]) -> dict[str, Any]:
 
 def build_home_dashboard_payload(mediafiles: QuerySet[models.MediaFile]) -> dict[str, Any]:
     """Build a serializable snapshot payload for the home dashboard."""
-    totals = _media_totals(mediafiles)
-    total_mediafiles = totals["total_mediafiles"]
-    verified_taxon_count = (
-        mediafiles.filter(
-            observations__isnull=False,
-        )
-        .exclude(
-            observations__taxon_verified=False,
-        )
-        .distinct()
-        .count()
-    )
-    identified_count = mediafiles.filter(observations__identity__isnull=False).distinct().count()
-
-    media_type_counts = list(mediafiles.values("media_type").annotate(count=Count("id")).order_by("media_type"))
-    monthly_uploads = list(
-        mediafiles.annotate(month=TruncMonth("parent__uploaded_at"))
-        .values("month")
-        .annotate(count=Count("id"))
-        .order_by("month")
-    )
+    charts = _chart_data(mediafiles)
+    counts = Counter()
+    for row in charts["monthly_by_type"]:
+        counts[row["media_type"]] += row["count"]
     return {
         "summary": {
-            **totals,
-            "verified_taxon_count": verified_taxon_count,
-            "unverified_taxon_count": max(total_mediafiles - verified_taxon_count, 0),
-            "identified_count": identified_count,
-            "unidentified_count": max(total_mediafiles - identified_count, 0),
+            "total_mediafiles": sum(counts.values()),
+            "images_count": counts["image"],
+            "videos_count": counts["video"],
         },
-        "media_type_counts": media_type_counts,
-        "monthly_uploads": _serialize_monthly_rows(monthly_uploads),
-        **_chart_data(mediafiles),
+        **charts,
     }
 
 
@@ -117,11 +97,17 @@ def render_home_dashboard_context(
     personal = personal or not caiduser.workgroup_id
     owner = caiduser if personal else caiduser.workgroup
     mediafiles = _scope_mediafiles_queryset(caiduser, personal)
+    media_totals = _media_totals(mediafiles)
     snapshot = None
     if prefer_snapshot and not personal:
         snapshot = models.HomeDashboardSnapshot.objects.filter(workgroup=caiduser.workgroup).first()
 
-    payload = snapshot.payload if snapshot else _chart_data(mediafiles)
+    if snapshot:
+        payload = snapshot.payload
+    elif media_totals["total_mediafiles"]:
+        payload = _chart_data(mediafiles)
+    else:
+        payload = {"monthly_by_type": [], "top_taxons": []}
 
     # A missing type for a given month means zero files of that type.
     months = {}
@@ -134,7 +120,7 @@ def render_home_dashboard_context(
     return {
         "personal_scope": personal,
         "archive_count": owner.number_of_uploaded_archives(),
-        "media_totals": _media_totals(mediafiles),
+        "media_totals": media_totals,
         "home_dashboard_updated_at": snapshot.updated_at if snapshot else timezone.now(),
         "home_dashboard_source": "daily snapshot" if snapshot else "live",
         "monthly_uploads": list(months.values()),

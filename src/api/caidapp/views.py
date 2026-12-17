@@ -757,13 +757,23 @@ def dash_identities(request) -> HttpResponse:
     #     taxon_for_identification__isnull=False,
     # )
     # page_context = paginate_queryset(queryset, request)
-    workgroup = request.user.caiduser.workgroup
+    member = request.user.caiduser
+    workgroup = member.workgroup
     _reconcile_identification_task_status(workgroup, "init")
     _reconcile_identification_task_status(workgroup, "run")
     if workgroup.identification_model is None:
         messages.error(request, "No identification model for workgroup. Please set it before running identification.")
 
     dashboard_context = identification_dashboard_context(workgroup)
+    can_upload = member.can_edit("other") and user_can_use_new_upload(request.user)
+    can_edit_identities = member.show_reid and member.can_edit("identity")
+    upload_steps = {"no_uploads": can_upload, "no_identities": can_upload and can_edit_identities}
+    next_steps = [
+        step
+        for step in dashboard_context["next_step_candidates"]
+        if upload_steps.get(step.code, can_edit_identities)
+    ]
+    dashboard_context.update(next_step_candidates=next_steps, primary_next_step=next_steps[0] if next_steps else None)
 
     return render(
         request,
@@ -834,9 +844,7 @@ def identification_information(request) -> HttpResponse:
             owner__workgroup=workgroup,
             is_for_identification=True,
         ).count(),
-        "queued_mediafiles": MediafilesForIdentification.objects.filter(
-            observation__mediafile__parent__owner__workgroup=workgroup
-        ).count(),
+        "queued_mediafiles": models.get_pending_identification_reviews(workgroup).count(),
     }
 
     return render(
@@ -1083,7 +1091,17 @@ def identification_progress_api(request):
     if workgroup is None:
         return JsonResponse({"error": "No workgroup assigned."}, status=400)
     if request.GET.get("scope") == "refresh":
-        return JsonResponse({"refresh": dashboard_progress(workgroup.pk)})
+        _reconcile_identification_task_status(workgroup, "init")
+        _reconcile_identification_task_status(workgroup, "run")
+        return JsonResponse(
+            {
+                "refresh": dashboard_progress(workgroup.pk),
+                "identification_tasks": {
+                    "init": workgroup.identification_init_status,
+                    "run": workgroup.identification_reid_status,
+                },
+            }
+        )
     return JsonResponse(
         {
             "init": _workgroup_identification_progress(workgroup, "init"),
@@ -1178,119 +1196,90 @@ def _multiple_species_button_style_and_tooltips(request) -> dict:
     return btn_styles, btn_tooltips
 
 
+def _taxon_workflow_queues(caiduser, *, include_send_to_identification=True):
+    """Return the taxon workflow queues in recommendation order."""
+    yield "annotate_missing_taxa", models.get_mediafiles_with_missing_taxon(caiduser)
+    yield "verify_taxa", models.get_mediafiles_with_missing_verification(caiduser)
+    if include_send_to_identification:
+        yield "send_to_identification", models.UploadedArchive.objects.filter(
+            **models.user_has_access_filter_params(caiduser, "owner"),
+            contains_single_taxon=False,
+            is_for_identification=False,
+            taxon_status__in=["TV", "TKN"],
+        )
+
+
 def _taxon_workflow_state(caiduser) -> dict:
-    access_filter = models.user_has_access_filter_params(caiduser, "owner")
-    missing_taxa_count = models.get_mediafiles_with_missing_taxon(caiduser).count()
-    missing_verification_count = models.get_mediafiles_with_missing_verification(caiduser).count()
-    ready_for_identification_count = models.UploadedArchive.objects.filter(
-        **access_filter,
-        contains_single_taxon=False,
-        is_for_identification=False,
-        taxon_status__in=["TV", "TKN"],
-    ).count()
-
-    if missing_taxa_count > 0:
-        next_action = "annotate_missing_taxa"
-    elif missing_verification_count > 0:
-        next_action = "verify_taxa"
-    elif ready_for_identification_count > 0:
-        next_action = "send_to_identification"
-    else:
-        next_action = "upload_species"
-
+    counts = {action: queue.count() for action, queue in _taxon_workflow_queues(caiduser)}
     return {
-        "missing_taxa_count": missing_taxa_count,
-        "missing_verification_count": missing_verification_count,
-        "ready_for_identification_count": ready_for_identification_count,
-        "next_action": next_action,
+        "missing_taxa_count": counts["annotate_missing_taxa"],
+        "missing_verification_count": counts["verify_taxa"],
+        "ready_for_identification_count": counts["send_to_identification"],
+        "next_action": next((action for action, count in counts.items() if count), "upload_species"),
     }
 
 
 def _home_next_step(caiduser) -> dict | None:
     """Suggest a task only when the corresponding workflow and edit rights are enabled."""
-    workgroup = caiduser.workgroup
-    can_identify = workgroup and caiduser.show_reid and caiduser.can_edit("identity")
+    can_identify = caiduser.workgroup_id and caiduser.show_reid and caiduser.can_edit("identity")
     if caiduser.show_taxon_classification and caiduser.can_edit("taxon"):
-        state = _taxon_workflow_state(caiduser)
-        if state["next_action"] == "annotate_missing_taxa":
-            return {
-                "label": "Annotate missing taxa",
-                "url": reverse("caidapp:missing_taxon_annotation"),
-                "count": state["missing_taxa_count"],
-                "unit": "media file",
-            }
-        if state["next_action"] == "verify_taxa":
-            return {
-                "label": "Verify taxa",
-                "url": reverse("caidapp:sequences") + "?show_overview_button=true&taxon_verified=false",
-                "count": state["missing_verification_count"],
-                "unit": "media file",
-            }
-        if state["next_action"] == "send_to_identification" and can_identify and caiduser.can_edit("other"):
-            return {
-                "label": "Send to identification",
-                "url": reverse("caidapp:uploads_ready_for_identification"),
-                "count": state["ready_for_identification_count"],
-                "unit": "archive",
-            }
+        actions = {
+            "annotate_missing_taxa": ("Annotate missing taxa", "missing_taxon_annotation", "", "media file"),
+            "verify_taxa": ("Verify taxa", "sequences", "?show_overview_button=true&taxon_verified=false", "media file"),
+            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "archive"),
+        }
+        for action, queue in _taxon_workflow_queues(
+            caiduser, include_send_to_identification=can_identify and caiduser.can_edit("other")
+        ):
+            count = queue.count()
+            if count:
+                label, route, query, unit = actions[action]
+                return {"label": label, "url": reverse(f"caidapp:{route}") + query, "count": count, "unit": unit}
 
-    if can_identify:
-        identification_mediafiles = MediaFile.objects.filter(
-            parent__owner__workgroup=workgroup,
-            parent__is_for_identification=True,
-            parent__import_finished=True,
+    if not can_identify:
+        return None
+
+    workgroup = caiduser.workgroup
+    pending_mediafiles = models.get_mediafiles_with_missing_identity(caiduser)
+    has_pending = pending_mediafiles.exists()
+    manual_identification = {"label": "Manual identification", "url": reverse("caidapp:manual_identification")}
+    if has_pending:
+        identified = models.filter_observations_for_identification(
+            AnimalObservation.objects.filter(
+                mediafile__parent__owner__workgroup=workgroup,
+                mediafile__parent__is_for_identification=True,
+                mediafile__parent__import_finished=True,
+            ),
+            workgroup=workgroup,
+            require_identity=True,
         )
-        identification_mediafiles = models.filter_mediafiles_by_identification_taxon(
-            identification_mediafiles, workgroup
-        )
-        has_assigned_identity = identification_mediafiles.filter(observations__identity__isnull=False).exists()
-        if identification_mediafiles.exists() and not has_assigned_identity:
-            return {
-                "label": "Manual identification",
-                "url": reverse("caidapp:manual_identification"),
-            }
+        if not identified.exists():
+            return manual_identification
 
-        confirmation_count = MediafilesForIdentification.objects.filter(
-            observation__mediafile__parent__owner__workgroup=workgroup
-        ).count()
-        if confirmation_count > 0:
-            return {
-                "label": "Confirm identification",
-                "count": confirmation_count,
-                "unit": "observation",
-                "url": reverse("caidapp:get_individual_identity"),
-            }
+    confirmation_count = models.get_pending_identification_reviews(workgroup).count()
+    if confirmation_count:
+        return {
+            "label": "Confirm identification",
+            "count": confirmation_count,
+            "unit": "observation",
+            "url": reverse("caidapp:get_individual_identity"),
+        }
 
-    if can_identify and user_can_manage_identification(caiduser.user):
-        pending_identification_count = tasks.get_uploaded_archives_pending_identification(workgroup).count()
-        identification_is_initiated = workgroup.identification_init_at is not None
-        representative_count = (
-            MediaFile.objects.filter(
-                parent__owner__workgroup=workgroup,
-                observations__identity_is_representative=True,
-                parent__taxon_for_identification__isnull=False,
-            )
-            .distinct()
-            .count()
-        )
+    if not has_pending:
+        return None
+    if not user_can_manage_identification(caiduser.user) or not pending_mediafiles.filter(media_type="image").exists():
+        return manual_identification
 
-        if pending_identification_count > 0 and identification_is_initiated:
-            return {
-                "label": "Run identification",
-                "url": reverse("caidapp:pre_identify"),
-            }
-        if pending_identification_count > 0 and representative_count > 0:
-            return {
-                "label": "Init identification",
-                "url": reverse("caidapp:dash_identities"),
-            }
-        if pending_identification_count > 0:
-            return {
-                "label": "Set up identification",
-                "url": reverse("caidapp:dash_identities"),
-            }
-
-    return None
+    if workgroup.identification_model_is_initialized():
+        return {"label": "Run identification", "url": reverse("caidapp:pre_identify")}
+    can_initialize = (
+        workgroup.identification_model_id
+        and workgroup.mediafiles_for_train_or_init_identification().filter(media_type="image").exists()
+    )
+    return {
+        "label": "Init identification" if can_initialize else "Set up identification",
+        "url": reverse("caidapp:dash_identities"),
+    }
 
 
 def sample_data(request):
@@ -1795,11 +1784,7 @@ def get_individual_identity_zoomed(request, foridentification_id: int, reid_sugg
 def _identification_queue(workgroup):
     """Order pending reviews by their strongest suggestion, with unscored items last."""
     return (
-        MediafilesForIdentification.objects.filter(
-            observation__mediafile__parent__owner__workgroup=workgroup,
-            observation__identity__isnull=True,
-            observation__is_no_detection_placeholder=False,
-        )
+        models.get_pending_identification_reviews(workgroup)
         .annotate(max_score=Max("top_mediafiles__score"))
         .order_by(F("max_score").desc(nulls_last=True), "pk")
     )
@@ -1847,16 +1832,8 @@ def get_best_representative_mediafiles(identity, orientation=None, max_count=5) 
 
 
 def _review_items(request):
-    """Scope review items to editable media files in the current workgroup."""
-    member = request.user.caiduser
-    if not member.workgroup_id:
-        return MediafilesForIdentification.objects.none()
-    return MediafilesForIdentification.objects.filter(
-        observation__is_no_detection_placeholder=False,
-        observation__mediafile__in=MediaFile.objects.for_user(member).filter(
-            parent__owner__workgroup_id=member.workgroup_id
-        ),
-    )
+    """Return pending reviews for the request's workgroup."""
+    return models.get_pending_identification_reviews(request.user.caiduser.workgroup)
 
 
 def _review_suggestions(request, item):
@@ -1907,18 +1884,19 @@ def _review_context(request, item, observation=None, return_url=""):
     """Keep the same confirmation state across cards and zoom links."""
     if observation is None:
         observation = item.observation
-    current = _review_is_current(item, observation, request.user.caiduser.workgroup)
+    workgroup = request.user.caiduser.workgroup
+    current = _review_is_current(item, observation, workgroup)
     token = request.GET.get("review")
     if not current:
         token = None
     if token:
-        review = _load_review(token)
-        if review is None or review["state"] != _review_state(item, observation, request.user.caiduser.workgroup):
+        review = _load_review(token, workgroup.pk)
+        if review is None or review["state"] != _review_state(item, observation, workgroup):
             raise Http404("This review changed. Reopen the saved suggestions.")
         return_url = _review_return_url(request, review["next"])
     elif current:
         token = signing.dumps(
-            {"state": _review_state(item, observation, request.user.caiduser.workgroup), "next": return_url},
+            {"state": _review_state(item, observation, workgroup), "workgroup_id": workgroup.pk, "next": return_url},
             salt="identification-review",
         )
     return {
@@ -1946,12 +1924,15 @@ def _identification_bbox(observation, mediafile):
     return [format(value, ".8f") for value in (x - width / 2, y - height / 2, width, height)]
 
 
-def _load_review(token):
+def _load_review(token, workgroup_id):
     """Read a confirmation token issued by a review page."""
     try:
-        return signing.loads(token, salt="identification-review", max_age=86400)
+        review = signing.loads(token, salt="identification-review", max_age=86400)
     except signing.BadSignature:
         return None
+    if review.get("workgroup_id", workgroup_id) != workgroup_id:
+        return None
+    return review
 
 
 @login_required
@@ -1964,9 +1945,7 @@ def get_individual_identity_from_foridentification(
 ):
     """Review saved identification suggestions for a queue item or a selected observation."""
     member = request.user.caiduser
-    items = _review_items(request).filter(observation__identity__isnull=True).select_related(
-        "observation__mediafile__parent"
-    )
+    items = _review_items(request).select_related("observation__mediafile__parent")
     direct = observation_uuid is not None
     observation = None
     return_url = ""
@@ -2001,10 +1980,9 @@ def get_individual_identity_from_foridentification(
     elif foridentification_id is not None:
         item = get_object_or_404(items, pk=foridentification_id)
     elif media_file_id is not None:
-        media_items = items.filter(observation__mediafile_id=media_file_id)
-        item = _identification_queue(member.workgroup).filter(pk__in=media_items.values("pk")).first()
+        item = _identification_queue(member.workgroup).filter(observation__mediafile_id=media_file_id).first()
     else:
-        item = _identification_queue(member.workgroup).filter(pk__in=items.values("pk")).first()
+        item = _identification_queue(member.workgroup).first()
 
     if item is None:
         return message_view(request, "No media files for identification.")
@@ -2036,7 +2014,7 @@ def get_individual_identity_from_foridentification(
             .exclude(Q(name="nan") | Q(pk__in=[suggestion.identity_id for suggestion in suggestions]))
             .order_by("name")
         )
-        queue = _identification_queue(member.workgroup).filter(pk__in=items.values("pk"))
+        queue = _identification_queue(member.workgroup)
         queue_count = queue.count()
         current_score = item.top_mediafiles.aggregate(max_score=Max("score"))["max_score"] or 0.0
         next_item = (
@@ -2181,24 +2159,30 @@ def remove_foridentification(request, foridentification_id: int):
 @transaction.atomic
 def set_individual_identity(request, mediafiles_for_identification_id: int, individual_identity_id: int):
     """Apply the selection to the same observation and result the reviewer saw."""
+    member = request.user.caiduser
+    review = _load_review(request.POST.get("review", ""), member.workgroup_id)
+    review_changed = "The review changed. Reopen identification."
     items = _review_items(request)
-    item = get_object_or_404(items, pk=mediafiles_for_identification_id)
+    item = items.select_related("observation").filter(pk=mediafiles_for_identification_id).first()
+    if item is None:
+        # A crop edit can delete the review before the confirmation request arrives.
+        if review and "workgroup_id" in review and review["state"][0] == mediafiles_for_identification_id:
+            return HttpResponse(review_changed, status=409)
+        raise Http404
     # Bbox edits lock the media file before changing observations or clearing results.
     mediafile = get_object_or_404(MediaFile.objects.select_for_update(), pk=item.observation.mediafile_id)
     item = items.select_for_update(of=("self",)).filter(pk=item.pk, observation__mediafile=mediafile).first()
     if item is None:
-        return HttpResponse("The review changed. Reopen identification.", status=409)
+        return HttpResponse(review_changed, status=409)
     observation = mediafile.observations.select_for_update().get(pk=item.observation_id)
     observation.mediafile = mediafile
     item.observation = observation
-    member = request.user.caiduser
-    review = _load_review(request.POST.get("review", ""))
     if (
         not review
         or not _review_is_current(item, observation, member.workgroup)
         or review["state"] != _review_state(item, observation, member.workgroup)
     ):
-        return HttpResponse("The review changed. Reopen identification.", status=409)
+        return HttpResponse(review_changed, status=409)
 
     identity = get_object_or_404(IndividualIdentity, pk=individual_identity_id, owner_workgroup=member.workgroup)
     observation.identity = identity
@@ -2568,7 +2552,7 @@ def stop_init_identification(request):
 def _single_species_button_style(request, dashboard_stats=None) -> dict:
     workgroup = request.user.caiduser.workgroup
 
-    is_initiated = request.user.caiduser.workgroup.identification_init_at is not None
+    is_initiated = workgroup.identification_model_is_initialized()
 
     n_representative = (
         dashboard_stats["representative"]
@@ -2579,28 +2563,15 @@ def _single_species_button_style(request, dashboard_stats=None) -> dict:
         exists_representative = n_representative > 0
     else:
         # Button availability must reflect current data, even with an older snapshot.
-        observation_taxon = (
-            workgroup.default_taxon_for_identification if workgroup.check_taxon_before_identification else None
-        )
-        exists_representative = workgroup.mediafiles_for_identification(
-            representative_only=True, require_identity=True, observation_taxon=observation_taxon
-        ).exists()
+        exists_representative = not is_initiated and workgroup.mediafiles_for_train_or_init_identification().exists()
 
-    n_unidentified = UploadedArchive.objects.filter(
-        # status="Species Finished",
-        Q(taxon_status="TKN") | Q(taxon_status="TV"),
-        owner__workgroup=request.user.caiduser.workgroup,
-        contains_identities=False,
-        # contains_single_taxon=True,
-        taxon_for_identification__isnull=False,
-    ).count()
-
-    exists_unidentified = n_unidentified > 0
-
-    n_for_confirmation = MediafilesForIdentification.objects.filter(
-        observation__mediafile__parent__owner__workgroup=workgroup
-    ).count()
+    n_for_confirmation = models.get_pending_identification_reviews(workgroup).count()
     exists_for_confirmation = n_for_confirmation > 0
+    suggest_upload = (
+        is_initiated
+        and not exists_for_confirmation
+        and not models.get_mediafiles_with_missing_identity(request.user.caiduser).filter(media_type="image").exists()
+    )
 
     # btn_tooltips = {}
     btn_styles = {}
@@ -2612,12 +2583,7 @@ def _single_species_button_style(request, dashboard_stats=None) -> dict:
         "class": "primary" if (not is_initiated) and exists_representative else "secondary"
     }
     btn_styles["upload_unidentified"] = {
-        "class": (
-            "primary" if is_initiated and (not exists_unidentified) and (not exists_for_confirmation) else "secondary"
-        )
-    }
-    btn_styles["run_identification"] = {
-        "class": ("primary" if is_initiated and exists_unidentified and (not exists_for_confirmation) else "secondary")
+        "class": "primary" if suggest_upload else "secondary",
     }
     btn_styles["confirm_identification"] = {"class": "primary" if exists_for_confirmation else "secondary"}
 
@@ -2637,27 +2603,8 @@ def _single_species_button_style(request, dashboard_stats=None) -> dict:
         "confirm"
     ] = f"Identification initialization with {n_representative} media files will take some time. Continue?"
 
-    btn_styles["run_identification"]["class"] += (
-        " disabled"
-        if (
-            (not is_initiated)
-            or (workgroup.identification_init_status in {"Processing", "Scheduled"})
-            or (not workgroup.identification_model_is_initialized())
-        )
-        else ""
-    )
-    if workgroup.identification_model_is_initialized():
-        btn_styles["run_identification"]["tooltip"] = f"Identification suggestion for {n_unidentified} archives."
-    else:
-        btn_styles["run_identification"][
-            "tooltip"
-        ] = "Identification is waiting for initialization of the selected model."
-    btn_styles["run_identification"][
-        "confirm"
-    ] = f"Identification of {n_unidentified} archives will take some time. Continue?"
     btn_styles["n_representative"] = n_representative
     btn_styles["n_for_confirmation"] = n_for_confirmation
-    btn_styles["n_unidentified"] = n_unidentified
 
     return btn_styles
 
@@ -2750,11 +2697,9 @@ def run_identification_bulk(
         workgroup,
         selection=bulk_selection,
     )
-    logger.debug(f"Generating CSV for bulk identification with {len(mediafiles)} records...")
-
     mediafiles = mediafiles.filter(media_type="image")
     csv_data = _prepare_dataframe_for_identification(
-        mediafiles, observation_taxon=observation_taxon, unidentified_only=True
+        mediafiles, observation_taxon=observation_taxon, unidentified_only=True, workgroup=workgroup
     )
     df = pd.DataFrame(csv_data)
     if "observation_ids" in selection:
@@ -2873,12 +2818,11 @@ def run_identification(
         uploaded_archive=uploaded_archive,
         selection=selection,
     )
-    logger.debug(f"Generating CSV for init_identification with {len(mediafiles)} records...")
     uploaded_archive.identification_status = "IAIP"
 
     mediafiles = mediafiles.filter(media_type="image")
     csv_data = _prepare_dataframe_for_identification(
-        mediafiles, observation_taxon=observation_taxon, unidentified_only=True
+        mediafiles, observation_taxon=observation_taxon, unidentified_only=True, workgroup=workgroup
     )
     media_root = Path(settings.MEDIA_ROOT)
 
@@ -3980,10 +3924,17 @@ def _get_filtered_mediafiles_queryset(
     mediafile_filter = filters.MediaFileFilter(mediafile_filter_data, queryset=mediafiles, request=request)
     full_mediafiles = mediafile_filter.qs.filter(sequence=sequence) if sequence else mediafile_filter.qs
     if identity_is_representative and not init_identification_candidates:
-        full_mediafiles = models.filter_mediafiles_by_identification_taxon(
-            full_mediafiles,
-            request.user.caiduser.workgroup,
+        observation_filters = {
+            key.removeprefix("observations__"): value
+            for key, value in filter_kwargs.items()
+            if key.startswith("observations__")
+        }
+        representatives = models.filter_observations_for_identification(
+            AnimalObservation.objects.filter(mediafile=OuterRef("pk"), **observation_filters),
+            workgroup=request.user.caiduser.workgroup,
+            representative_only=True,
         )
+        full_mediafiles = full_mediafiles.filter(Exists(representatives))
     full_mediafiles = full_mediafiles.distinct()
 
     return full_mediafiles, mediafile_filter, page_title, mediafiles_name_suggestion
@@ -5494,7 +5445,7 @@ def sequences(
     card_mediafiles = (
         MediaFile.objects.annotate(
             _is_preidentified=Exists(
-                MediafilesForIdentification.objects.filter(observation__mediafile_id=OuterRef("pk"))
+                _review_items(request).filter(observation__mediafile_id=OuterRef("pk"))
             )
         )
         .select_related("parent", "locality", "updated_by", "sequence")
@@ -5828,7 +5779,7 @@ def media_files_update(
         .values("count")[:1]
     )
     full_mediafiles = full_mediafiles.annotate(
-        _is_preidentified=Exists(MediafilesForIdentification.objects.filter(observation__mediafile_id=OuterRef("pk"))),
+        _is_preidentified=Exists(_review_items(request).filter(observation__mediafile_id=OuterRef("pk"))),
         containing_sequence_mediafile_count=Coalesce(
             Subquery(sequence_mediafile_count, output_field=IntegerField()), Value(0)
         ),

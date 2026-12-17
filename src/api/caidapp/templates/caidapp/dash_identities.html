@@ -247,6 +247,12 @@
                         </button>
                     </form>
                 {% endif %}
+                <span id="identification-init-status" class="small text-body-secondary" role="status"{% if user.caiduser.workgroup.identification_init_status != "Processing" %} hidden{% endif %}>
+                    <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Initializing identification database
+                </span>
+                <span id="identification-run-status" class="small text-body-secondary" role="status"{% if user.caiduser.workgroup.identification_reid_status != "Processing" %} hidden{% endif %}>
+                    <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Generating identification suggestions
+                </span>
                 {% with status=refresh_progress.status message=refresh_progress.message step=refresh_progress.step total=refresh_progress.total_steps %}
                     <a id="identification-refresh-progress"
                        class="identification-refresh-circle {% if not refresh_progress %}d-none{% endif %}"
@@ -618,7 +624,11 @@ Run ({{ user.caiduser.workgroup.identification_reid_status }} {{ user.caiduser.w
             try {
                 const response = await fetch(indicator.dataset.progressUrl, {cache: "no-store"});
                 if (!response.ok) throw new Error("Could not load identification progress");
-                const {refresh} = await response.json();
+                const {refresh, identification_tasks} = await response.json();
+                for (const [operation, status] of Object.entries(identification_tasks ?? {})) {
+                    const task = document.getElementById(`identification-${operation}-status`);
+                    if (task) task.hidden = status !== "Processing";
+                }
                 indicator.classList.toggle("d-none", !refresh);
 
                 const controls = document.getElementById("identification-refresh-controls");
