@@ -5299,6 +5299,10 @@ class IdentificationUploadsViewTest(TestCase):
 
     def test_dash_identities_upload_links_prefill_identification_modes(self):
         """Prefill ordinary and representative identification upload modes from dashboard links."""
+        self.caiduser.workgroup_admin = True
+        self.caiduser.show_base_dataset = True
+        self.caiduser.save(update_fields=["workgroup_admin", "show_base_dataset"])
+
         response = self.client.get(reverse("caidapp:dash_identities"))
 
         self.assertEqual(response.status_code, 200)
@@ -5310,6 +5314,28 @@ class IdentificationUploadsViewTest(TestCase):
             response,
             reverse("caidapp:new_upload") + "?upload_target=identification",
         )
+
+    def test_dash_identities_without_workgroup(self):
+        """Show the workgroup requirement without polling or rendering identification actions."""
+        self.caiduser.workgroup = None
+        self.caiduser.save(update_fields=["workgroup"])
+
+        response = self.client.get(reverse("caidapp:dash_identities"))
+
+        self.assertContains(response, "Join a workgroup to use identification")
+        self.assertNotContains(response, reverse("caidapp:identification_progress_api"))
+
+    def test_dash_identities_read_only_members_do_not_see_write_actions(self):
+        """Keep the collection visible to observers without upload and queue deletion controls."""
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+
+        response = self.client.get(reverse("caidapp:dash_identities"))
+
+        self.assertContains(response, "Identity collection")
+        self.assertNotContains(response, "?upload_target=identification")
+        self.assertNotContains(response, reverse("caidapp:clear_identity_suggestions"))
 
     def test_dash_identities_shows_init_identification_csv_download_only_for_admin(self):
         """Show initialization and run CSV downloads only to a workgroup admin."""

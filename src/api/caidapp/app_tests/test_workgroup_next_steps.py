@@ -118,7 +118,7 @@ class DashIdentitiesNextStepViewTest(TestCase):
         self.assertEqual(response.context["primary_next_step"].code, "manual_identification")
         self.assertEqual(response.context["manual_identification_count"], 1)
         self.assertContains(response, reverse("caidapp:manual_identification"))
-        self.assertContains(response, "Manual identification (1)")
+        self.assertContains(response, "<strong>1</strong> media file awaiting assignment")
 
     def test_dashboard_contains_primary_next_step(self):
         """Show the no-uploads recommendation as the primary dashboard next step for an empty workgroup."""

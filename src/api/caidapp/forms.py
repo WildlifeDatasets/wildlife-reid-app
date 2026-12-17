@@ -705,6 +705,16 @@ class NewUploadForm(forms.Form):
         required=True,
     )
 
+    @staticmethod
+    def user_can_choose_identified_dataset(user):
+        """Match the representative upload option to the user's workflow and role."""
+        return bool(
+            user
+            and user.caiduser.show_reid
+            and (user.caiduser.show_base_dataset or user.caiduser.show_base_between_regular_uploads)
+            and (user.is_staff or user.caiduser.workgroup_admin)
+        )
+
     def __init__(self, *args, **kwargs):
         user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
@@ -712,12 +722,7 @@ class NewUploadForm(forms.Form):
         self.can_use_taxon_classification = bool(user and user.caiduser.show_taxon_classification)
         self.can_use_reid = bool(user and user.caiduser.show_reid)
         self.show_upload_target_choice = self.can_use_taxon_classification and self.can_use_reid
-        self.can_choose_identified_dataset = bool(
-            user
-            and self.can_use_reid
-            and (user.caiduser.show_base_dataset or user.caiduser.show_base_between_regular_uploads)
-            and (user.is_staff or user.caiduser.workgroup_admin)
-        )
+        self.can_choose_identified_dataset = self.user_can_choose_identified_dataset(user)
         self.show_reid_options = self.can_use_reid and (
             self.show_upload_target_choice or not self.can_use_taxon_classification
         )

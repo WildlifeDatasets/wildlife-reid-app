@@ -99,7 +99,7 @@ class IdentificationProgressApiTest(TestCase):
         self.assertContains(
             dashboard,
             '<span id="identification-run-status" class="small text-body-secondary" role="status">'
-            '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Generating identification suggestions</span>',
+            '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Generating identification suggestions</span>',
             html=True,
         )
         self.assertContains(

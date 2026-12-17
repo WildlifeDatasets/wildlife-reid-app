@@ -745,25 +745,20 @@ def uploads_identities(request) -> HttpResponse:
 
 @login_required
 def dash_identities(request) -> HttpResponse:
-    """View for mediafiles not in other categories."""
+    """Show the review queues, reference collection and identification processing state."""
     from .identification_refresh import dashboard_progress
 
-    # queryset = get_filtered_mediafiles(
-    #     request.user,
-    #     # contains_single_taxon=True,
-    #     contains_identities=False,
-    #     taxon_for_identification__isnull=False,
-    # )
-    # page_context = paginate_queryset(queryset, request)
     member = request.user.caiduser
     workgroup = member.workgroup
+    if workgroup is None:
+        return render(request, "caidapp/dash_identities.html")
     _reconcile_identification_task_status(workgroup, "init")
     _reconcile_identification_task_status(workgroup, "run")
     if workgroup.identification_model is None:
         messages.error(request, "No identification model for workgroup. Please set it before running identification.")
 
     dashboard_context = identification_dashboard_context(workgroup)
-    can_upload = member.can_edit("other") and user_can_use_new_upload(request.user)
+    can_upload = member.show_reid and member.can_edit("other") and user_can_use_new_upload(request.user)
     can_edit_identities = member.show_reid and member.can_edit("identity")
     upload_steps = {"no_uploads": can_upload, "no_identities": can_upload and can_edit_identities}
     next_steps = [
@@ -771,13 +766,19 @@ def dash_identities(request) -> HttpResponse:
         for step in dashboard_context["next_step_candidates"]
         if upload_steps.get(step.code, can_edit_identities)
     ]
-    dashboard_context.update(next_step_candidates=next_steps, primary_next_step=next_steps[0] if next_steps else None)
+    dashboard_context.update(
+        workgroup=workgroup,
+        can_upload=can_upload,
+        can_upload_references=can_upload and forms.NewUploadForm.user_can_choose_identified_dataset(request.user),
+        can_edit_identities=can_edit_identities,
+        next_step_candidates=next_steps,
+        primary_next_step=next_steps[0] if next_steps else None,
+    )
 
     return render(
         request,
         "caidapp/dash_identities.html",
         dict(
-            # **page_context,
             btn_styles=_single_species_button_style(request, dashboard_context["identification_stats"]),
             refresh_progress=dashboard_progress(workgroup.pk),
             **dashboard_context,

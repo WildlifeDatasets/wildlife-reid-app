@@ -78,7 +78,7 @@ class IdentificationDashboardTest(TestCase):
         self.assertContains(
             response,
             '<span id="identification-init-status" class="small text-body-secondary" role="status">'
-            '<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Initializing identification database</span>',
+            '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Initializing identification database</span>',
             html=True,
         )
         self.assertContains(

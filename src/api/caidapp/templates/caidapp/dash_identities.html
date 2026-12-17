@@ -1,678 +1,213 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
+
+{% block title %}Individual identification · Wildlife ReID{% endblock %}
+
 {% block head %}
-    <style>
-        .card-btn {
-            background-repeat: no-repeat;
-            background-position-x: right;
-            background-position-y: center;
-            background-size: cover;
-        }
-
-
-
-        .reid-dash-upload-card {
-            background-image:
-                linear-gradient(
-                    to left,
-                    rgba(var(--bs-body-bg-rgb), 0.8),
-                    rgba(var(--bs-body-bg-rgb), 0.9)
-                ),
-                url('https://images.pexels.com/photos/2619707/pexels-photo-2619707.jpeg');
-
-            background-size: cover;
-            background-position: center;
-        }
-
-        .reid-dash-confirm-card {
-            background-image:
-                    linear-gradient(
-                            to left,
-                            rgba(var(--bs-body-bg-rgb), 0.8),
-                            rgba(var(--bs-body-bg-rgb), 0.9)
-                    ),
-                    url('https://cdn.pixabay.com/photo/2015/10/15/21/25/label-990091_960_720.jpg');
-
-            background-size: cover;
-            background-position: center;
-        }
-        .reid-dash-data-card {
-            background-image:
-                    linear-gradient(
-                            to left,
-                            rgba(var(--bs-body-bg-rgb), 0.93),
-                            rgba(var(--bs-body-bg-rgb), 0.93)
-                    ),
-                    url({% static 'caidapp/pexels-anna-nekrashevich-6801648.jpg' %});
-
-            background-size: cover;
-            background-position: center;
-        }
-        .reid-dash-representative-card {
-            background-image:
-                    linear-gradient(
-                            to left,
-                            rgba(var(--bs-body-bg-rgb), 0.93),
-                            rgba(var(--bs-body-bg-rgb), 0.93)
-                    ),
-                    url({% static 'caidapp/pexels-jessbaileydesign-735277.jpg' %});
-
-            background-size: cover;
-            background-position: center;
-        }
-        .reid-dash-suggestion-card {
-            background-image:
-                    linear-gradient(
-                            to left,
-                            rgba(var(--bs-body-bg-rgb), 0.96),
-                            rgba(var(--bs-body-bg-rgb), 0.90)
-                    ),
-                    url('https://images.pexels.com/photos/3785932/pexels-photo-3785932.jpeg');
-
-            background-size: cover;
-            background-position: center;
-        }
-        .identification-refresh-circle {
-            --refresh-angle: 0deg;
-            --refresh-section: 60deg;
-            display: inline-grid;
-            place-items: center;
-            width: 2.5rem;
-            height: 2.5rem;
-            flex: none;
-            border-radius: 50%;
-            color: var(--bs-emphasis-color);
-            background:
-                radial-gradient(circle, var(--bs-body-bg) 56%, transparent 58%),
-                repeating-conic-gradient(transparent 0 calc(var(--refresh-section) - 3deg),
-                    var(--bs-body-bg) calc(var(--refresh-section) - 3deg) var(--refresh-section)),
-                conic-gradient(var(--bs-primary) var(--refresh-angle), var(--bs-secondary-bg) 0);
-            font-size: .75rem;
-            font-weight: 600;
-            text-decoration: none;
-        }
-        .identification-refresh-circle:hover,
-        .identification-refresh-circle:focus-visible {
-            outline: 2px solid var(--bs-primary);
-            outline-offset: 2px;
-        }
-    </style>
-    <!--refresh every 120 s-->
-    {#<meta http-equiv="refresh" content="120">#}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identification_dashboard.css' %}">
 {% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>Identification dashboard</h1>
-        </div>
-        <div class="d-flex justify-content-between">
-
-            <div>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{% url 'caidapp:home' %}"><i class="fa fa-home"></i> Home</a>
-                    </li>
-                </ol>
-
-
-            </div>
-            <div class="d-flex align-items-center justify-content-end flex-wrap gap-2 mb-3">
-                <div class="dropdown">
-                    <button class="btn btn-secondary" type="button" data-bs-toggle="dropdown"
-                            data-bs-auto-close="outside" aria-expanded="false" aria-label="Identification actions">
-                        <i class="bi bi-three-dots" aria-hidden="true"></i>
-                    </button>
-
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        {% if user.caiduser.workgroup_admin %}
-                            <li>
-                                <form method="post" action="{% url 'caidapp:manage_workgroup_embeddings' %}">
-                                    {% csrf_token %}
-                                    <button class="dropdown-item fw-semibold" type="submit" name="action" value="refresh">
-                                        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh identification suggestions
-                                    </button>
-                                </form>
-                            </li>
-                        {% endif %}
-                        {% if user.caiduser.workgroup_admin or user.is_staff %}
-                            <li>
-                                <details>
-                                    <summary class="dropdown-item">Run individual steps</summary>
-                                    {% include 'caidapp/includes/identification_step_actions.html' %}
-                                </details>
-                            </li>
-                        {% endif %}
-                        <li>
-
-                            <a class="dropdown-item" href="{% url 'caidapp:media_files' %}?init_identification_candidates=true"><i
-                                    class="bi bi-eye"></i> Check representative images </a>
-                        </li>
-                        {% if user.caiduser.workgroup_admin or user.is_staff %}
-                            <li>
-                                <a class="dropdown-item" href="{% url 'caidapp:identification_information' %}">
-                                    <i class="bi bi-info-circle"></i>
-                                    Identification information
-                                </a>
-                            </li>
-                            <li>
-                                <a class="dropdown-item {{ btn_styles.init_identification.class }}"
-                                   href="{% url 'caidapp:train_identification' %}"
-                                   onclick="return confirm('Start training of the identification model?')"
-                                >
-                                    {#                            <i class="fas fa-fingerprint"></i>#}
-                                    <i class="bi bi-lightning"></i>
-                                    Train identification model
-                                    {% if user.caiduser.workgroup.identification_train_status == "Processing" %}
-                                        <i class="fa fa-spinner fa-spin"></i>
-                                    {% endif %}
-                                </a>
-
-                            </li>
-                        {% endif %}
-                        {% if user.is_staff %}
-                            <li>
-                                <a class="dropdown-item" href="{% url 'caidapp:identification_outlier_suggestions' %}">
-                                    <i class="bi bi-grid"></i> Show ID outliers
-                                </a>
-                            </li>
-                            <li>
-                                <a class="dropdown-item" href="{% url 'caidapp:similar_identity_pairs' %}">
-                                    <i class="bi bi-intersect"></i> Show similar identity pairs
-                                </a>
-                            </li>
-                        {% endif %}
-                        <li><hr class="dropdown-divider"></li>
-                        {% if user.caiduser.workgroup_admin %}
-                            <li>
-                                <form method="post" action="{% url 'caidapp:manage_workgroup_embeddings' %}">
-                                    {% csrf_token %}
-                                    <details>
-                                        <summary class="dropdown-item text-danger">Reset image features</summary>
-                                        <div class="px-3 pb-2">
-                                            <p class="small mb-2">Remove image features and pending identification suggestions for this workgroup.</p>
-                                            <label class="d-block mb-2">
-                                                <input type="checkbox" name="confirm_reset" value="yes" required>
-                                                Confirm reset
-                                            </label>
-                                            <button type="submit" name="action" value="reset" class="btn btn-sm btn-danger">
-                                                Reset
-                                            </button>
-                                        </div>
-                                    </details>
-                                </form>
-                            </li>
-                            <li>
-                                <a class="dropdown-item" href="{% url 'caidapp:download_init_identification_csv' %}">
-                                    <i class="bi bi-download"></i>
-                                    Download init identification CSV
-                                </a>
-                            </li>
-                            <li>
-                                <a class="dropdown-item" href="{% url 'caidapp:download_run_identification_csv' %}">
-                                    <i class="bi bi-download"></i>
-                                    Download unknown identification CSV
-                                </a>
-                            </li>
-                        {% endif %}
-                        <li>
-                            <form method="post" action="{% url 'caidapp:clear_identity_suggestions' %}" class="m-0">
-                                {% csrf_token %}
-                                <button
-                                        type="submit"
-                                        class="dropdown-item text-danger"
-                                        onclick="return confirm('Delete the entire identification queue for this workgroup? This cannot be undone.')"
-                                        {% if identity_queue_count == 0 %}disabled{% endif %}
-                                >
-                                    <i class="bi bi-trash"></i>
-                                    Delete identification queue
-                                    <span class="text-body-secondary">({{ identity_queue_count }})</span>
-                                </button>
-                            </form>
-                        </li>
-                    </ul>
-                </div>
-
-                {% if user.caiduser.workgroup_admin %}
-                    <form id="identification-refresh-controls" method="post"
-                          action="{% url 'caidapp:manage_workgroup_embeddings' %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="dashboard" value="yes">
-                        <input type="hidden" name="run_uuid" value="{{ refresh_progress.uuid|default:'' }}">
-                        <button class="btn btn-primary {% if refresh_progress.active %}d-none{% endif %}" type="submit"
-                                name="action" value="refresh" title="Refresh identification suggestions">
-                            <i class="bi bi-play-fill" aria-hidden="true"></i> Start
-                        </button>
-                        <button class="btn btn-danger {% if not refresh_progress.active %}d-none{% endif %}" type="submit"
-                                name="action" value="stop_refresh">
-                            <i class="bi bi-stop-fill" aria-hidden="true"></i> Stop
-                        </button>
-                    </form>
-                {% endif %}
-                <span id="identification-init-status" class="small text-body-secondary" role="status"{% if user.caiduser.workgroup.identification_init_status != "Processing" %} hidden{% endif %}>
-                    <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Initializing identification database
-                </span>
-                <span id="identification-run-status" class="small text-body-secondary" role="status"{% if user.caiduser.workgroup.identification_reid_status != "Processing" %} hidden{% endif %}>
-                    <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Generating identification suggestions
-                </span>
-                {% with status=refresh_progress.status message=refresh_progress.message step=refresh_progress.step total=refresh_progress.total_steps %}
-                    <a id="identification-refresh-progress"
-                       class="identification-refresh-circle {% if not refresh_progress %}d-none{% endif %}"
-                       data-progress-url="{% url 'caidapp:identification_progress_api' %}?scope=refresh"
-                       data-task-list-url="{% url 'caidapp:task_list' %}"
-                       href="{% if refresh_progress %}{% url 'caidapp:task_detail' refresh_progress.uuid %}{% else %}{% url 'caidapp:task_list' %}{% endif %}"
-                       title="{% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
-                       aria-label="Refresh task details. {% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
-                       style="--refresh-angle: {% if status == 'succeeded' or status == 'partial' %}360{% elif step %}{% widthratio step total 360 %}{% else %}0{% endif %}deg; --refresh-section: {% if total %}{% widthratio 1 total 360 %}{% else %}60{% endif %}deg">
-                        <span aria-hidden="true">{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }}{% elif status == "succeeded" %}✓{% elif status == "cancelled" %}■{% else %}!{% endif %}</span>
-                    </a>
-                {% endwith %}
-                {% if user.caiduser.workgroup_admin %}
-                    <a class="btn btn-secondary bs-1" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}"><i
-                            class="bi bi-gear"></i></a>
-                {% endif %}
-{#                <a class="btn btn-secondary bs-1" href="{% url 'caidapp:select_reid_model' %}"><i#}
-{#                        class="bi bi-gear"></i></a>#}
-            </div>
-        </div>
-        <div class="row">
-            <div class="col-md-4">
-                <div class="card card-btn text-reset shadow border-0 reid-dash-upload-card">
-                    <div class="card-body">
-                        <h3 class="card-title">
-                            Upload media files
-                        </h3>
-
-                        <div class="card-text">
-                            <p class="mt-1">
-                                If you have existing organized database it can be uploaded here. The uploaded archive
-                                must contain directories with the name of the identity.
-                            </p>
-
-                            <a href="{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1"
-                               class="btn btn-secondary"><i class="bi bi-upload"></i>
-                                Upload identified media files
-                            </a>
-                            <p class="mt-4">
-                                Upload media files and later identify them. You can upload media files with known
-                                identity or unidentified media files of a single species.
-                            </p>
-                            <a class="btn btn-{{ btn_styles.upload_unidentified.class }}"
-                               href="{% url 'caidapp:new_upload' %}?upload_target=identification"><i
-                                    class="bi bi-upload"></i>
-                                Upload</a>
-
-
-                            <div class="position-absolute top-0 end-0 p-3">
-                                <a href="https://mjirik.github.io/CarnivoreID-doc/identification_upload/"
-                                   title="Help: Upload media files" data-bs-toggle="tooltip" class="link-secondary"><i
-                                        class="bi bi-book"></i></a>
-                            </div>
-
-
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-
-            <div class="col-md-4">
-                <div class="card card-btn text-reset  border-0 shadow reid-dash-confirm-card" >
-                    <div class="card-body">
-                        <h3 class="card-title">
-                            Confirm identification
-                        </h3>
-                        <div class="card-text">
-                            <p>
-                                Confirm the identity of media files. Suggestions are generated automatically.
-                            </p>
-                            <a class="btn btn-{{ btn_styles.confirm_identification.class }} {% if btn_styles.n_for_confirmation == 0 %} disabled {% endif %}"
-                               href="{% url 'caidapp:not_identified_mediafiles' %}"><i
-                                    class="bi bi-question-circle"></i>
-                                Confirm identification</a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-4">
-                <div class="card card-btn text-reset border-0 shadow">
-                    <div class="card-body">
-                        <h3 class="card-title">Manual identification</h3>
-                        <div class="card-text">
-                            <p>Assign identities manually to media files from identification uploads.</p>
-                            <a class="btn btn-secondary {% if manual_identification_count == 0 %}disabled{% endif %}"
-                               href="{% url 'caidapp:manual_identification' %}">
-                                <i class="bi bi-person-check"></i>
-                                Manual identification ({{ manual_identification_count }})
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-
+<div class="identity-dashboard">
+    <header class="dashboard-title">
         <div>
-
+            <h1>Individual identification</h1>
+            {% if workgroup %}
+                <p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p>
+            {% endif %}
         </div>
-        {% if primary_next_step %}
-            <div class="card border-0 shadow mt-4">
-                <div class="card-body">
-                    <h3 class="card-title">Suggested next step</h3>
-                    <p class="mb-3">{{ primary_next_step.text }}</p>
-                    <a href="{{ primary_next_step.url }}" class="btn btn-primary">Open</a>
-                    {% if next_step_candidates|length > 1 %}
-                        <div class="mt-3">
-                            <small class="text-body-secondary">Other relevant suggestions:</small>
-                            <ul class="mb-0 mt-2">
-                                {% for step in next_step_candidates|slice:"1:4" %}
-                                    <li><a href="{{ step.url }}">{{ step.text }}</a></li>
-                                {% endfor %}
-                            </ul>
-                        </div>
-                    {% endif %}
-                </div>
+        {% if workgroup %}
+            <div class="identity-header-actions">
+                {% if can_upload %}
+                    <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=identification">
+                        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
+                    </a>
+                {% endif %}
+                {% if user.caiduser.workgroup_admin or user.is_staff %}
+                    {% include "caidapp/includes/identification_dashboard_actions.html" %}
+                {% endif %}
             </div>
         {% endif %}
-        <h1 class="mt-4">Additional information</h1>
-        <p class="text-body-secondary small">
-            Statistics updated at {{ identification_dashboard_updated_at|date:"Y-m-d H:i" }}.
-            Refreshed in the background every 3 hours.
-            {% if identification_dashboard_stale %}An updated snapshot is pending.{% endif %}
-        </p>
+    </header>
 
-        {#        <div  class="container-fluid">#}
-        <div class="row">
+    {% if workgroup %}
+        {% if primary_next_step %}
+            <section class="identity-recommendation" aria-labelledby="identity-recommendation-title">
+                <div>
+                    <h2 id="identity-recommendation-title">Suggested next step</h2>
+                    <p>{{ primary_next_step.text }}</p>
+                </div>
+                <a class="identity-button" href="{% if primary_next_step.code == 'no_uploads' %}{% url 'caidapp:new_upload' %}?upload_target=identification{% elif primary_next_step.code == 'no_identities' and can_upload_references %}{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1{% else %}{{ primary_next_step.url }}{% endif %}">
+                    {% if primary_next_step.code == "manual_identification" %}Assign identities{% elif primary_next_step.code == "no_uploads" or primary_next_step.code == "no_identities" %}Go to upload{% else %}Open task{% endif %}
+                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </a>
+            </section>
+            {% if next_step_candidates|length > 1 %}
+                <details class="identity-other-steps">
+                    <summary>Other suggested tasks</summary>
+                    <ul>
+                        {% for step in next_step_candidates|slice:"1:4" %}
+                            <li><a href="{% if step.code == 'no_identities' and can_upload_references %}{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1{% else %}{{ step.url }}{% endif %}">{{ step.text }}</a></li>
+                        {% endfor %}
+                    </ul>
+                </details>
+            {% endif %}
+        {% endif %}
 
-
-            <div class="col-md-4">
-
-                <div class="card card-btn  text-reset border-0 shadow reid-dash-data-card" >
-                    <div class="card-body">
-                        <h3 class="card-title">Identification data</h3>
-
-                        Number of identities: {{ identification_stats.identities }}<br>
-                        Number of media files in
-                        identification: {{ identification_stats.mediafiles }}<br>
-                        Number of media files with known
-                        identity: {{ identification_stats.known_identity }}<br>
-                        Number of representative media
-                        files: {{ identification_stats.representative }}<br>
-                        Number of media files with missing
-                        identity: {{ identification_stats.missing_identity }}<br>
-                        Number of media files for identification
-                        initialization: {{ identification_stats.representative }}<br>
-
-                        <br>
-                        {% if not user.caiduser.workgroup.default_taxon_for_identification %}
-                            <div class="alert alert-warning">
-                                No identification taxon selected.
-                                {% if user.caiduser.workgroup_admin %}
-                                    You might want to select the default taxon in
-                                    the
-                                    <a href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}"> WorkGroup
-                                        settings</a>
-                                    or <a href="{% url 'caidapp:add_taxon' %}"> Add taxon </a> if your taxon is missing.
-                                {% else %}
-                                    Ask the WorkGroup admin to set the identification taxon in WorkGroup settings.
-                                {% endif %}
-
-                            </div>
+        <section class="identity-section" aria-labelledby="identity-queues-title">
+            <div class="identity-section-heading">
+                <h2 id="identity-queues-title">Identification queues</h2>
+                <a href="{% url 'caidapp:uploads_identities' %}">View identification uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
+            <div class="identity-queues">
+                <article class="identity-panel identity-queue-card" aria-labelledby="identity-confirm-title">
+                    <i class="bi bi-check2-circle identity-icon" aria-hidden="true"></i>
+                    <div class="identity-queue-copy">
+                        <h3 id="identity-confirm-title">Confirm identification</h3>
+                        <p>Review suggested matches for individual observations.</p>
+                        {% if btn_styles.n_for_confirmation %}
+                            <p class="identity-queue-count"><strong>{{ btn_styles.n_for_confirmation }}</strong> observation{{ btn_styles.n_for_confirmation|pluralize }} to review</p>
                         {% else %}
-                            {% if identification_stats.mediafiles == 0 %}
-                                <p>You might want to <a href="{% url 'caidapp:new_upload' %}">upload
-                                    unidentified single species</a> or <a
-                                        href="{% url 'caidapp:new_upload' %}">upload
-                                    identified archive</a>.</p>
-                            {% else %}
-                                {% if identification_stats.representative == 0 %}
-                                    <p>
-                                        You might want to select representative images (marked with <i
-                                            class="bi bi-star-fill"></i>>) for the identification process.
-                                    </p>
-                                {% else %}
-                                    {% if  identification_stats.representative == 0 %}
-                                        {% if user.caiduser.workgroup.default_taxon_for_identification %}
+                            <p class="identity-queue-count">No suggestions to review</p>
+                        {% endif %}
+                    </div>
+                    {% if btn_styles.n_for_confirmation %}
+                        <a class="identity-button" href="{% url 'caidapp:not_identified_mediafiles' %}">
+                            {% if can_edit_identities %}Review suggestions{% else %}View suggestions{% endif %}
+                            <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                        </a>
+                    {% endif %}
+                </article>
+                <article class="identity-panel identity-queue-card" aria-labelledby="identity-manual-title">
+                    <i class="bi bi-person-check identity-icon" aria-hidden="true"></i>
+                    <div class="identity-queue-copy">
+                        <h3 id="identity-manual-title">Manual identification</h3>
+                        <p>Assign identities to observations in identification uploads.</p>
+                        {% if manual_identification_count %}
+                            <p class="identity-queue-count"><strong>{{ manual_identification_count }}</strong> media file{{ manual_identification_count|pluralize }} awaiting assignment</p>
+                        {% else %}
+                            <p class="identity-queue-count">No media files awaiting assignment</p>
+                        {% endif %}
+                    </div>
+                    {% if manual_identification_count and can_edit_identities %}
+                        <a class="identity-button" href="{% url 'caidapp:manual_identification' %}">
+                            Assign identities <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                        </a>
+                    {% endif %}
+                </article>
+            </div>
+        </section>
 
-                                            <div class="alert alert-warning">
-                                                Taxon of representative media files is
-                                                not {{ user.caiduser.workgroup.default_taxon_for_identification.name }}.
-                                                You might want to or set the correct taxon in
-                                                <a class="" href="{% url 'caidapp:media_files' %}?init_identification_candidates=true">representative
-                                                    media files</a>
-                                                {% if user.caiduser.workgroup_admin %}
-                                                    or  turn of the checking in the
-                                                    <a href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}">
-                                                        WorkGroup settings</a>
-                                                {% endif %}
-                                                .
-                                            </div>
-                                        {% else %}
-                                        {% endif %}
-                                    {% endif %}
-                                {% endif %}
+        <section class="identity-section" aria-labelledby="identity-reference-title">
+            <div class="identity-section-heading">
+                <h2 id="identity-reference-title">Identity collection</h2>
+                <a href="{% url 'caidapp:individual_identities' %}">View identities <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
+            <dl class="identity-panel identity-totals">
+                <div><dt>Individual identities</dt><dd>{{ identification_stats.identities }}</dd></div>
+                <div><dt>Media files in archives with a selected taxon</dt><dd>{{ identification_stats.mediafiles }}</dd></div>
+                <div><dt>Media files with known identity in those archives</dt><dd>{{ identification_stats.known_identity }}</dd></div>
+                <div><dt>Representative media files</dt><dd>{{ identification_stats.representative }}</dd></div>
+            </dl>
+            <p class="identity-snapshot">
+                Statistics updated at {{ identification_dashboard_updated_at|date:"j M Y, H:i T" }}.
+                {% if identification_dashboard_stale %}An updated snapshot is pending.{% endif %}
+            </p>
 
-
-                                {% if identification_stats.missing_identity > 0 %}
-                                    <p>
-                                        You might want to <a href="{% url 'caidapp:not_identified_mediafiles' %}">do the
-                                        identification on uploaded images</a>.
-                                    </p>
-                                {% endif %}
+            <div class="identity-collection-tools">
+                <article class="identity-panel">
+                    <h3>Representative media files</h3>
+                    <p>Use observations with known identities as references for matching.</p>
+                    {% with candidate=identities_by_representative_mediafiles.0 %}
+                        {% if candidate and candidate.representative_mediafile_count == 0 and can_edit_identities %}
+                            <a href="{% url 'caidapp:individual_identity_mediafiles' candidate.id %}">Select references for {{ candidate.name }}</a>
+                        {% endif %}
+                    {% endwith %}
+                    <div class="identity-inline-actions">
+                        <a class="identity-button" href="{% url 'caidapp:media_files' %}?init_identification_candidates=true">
+                            <i class="bi bi-star" aria-hidden="true"></i> View references
+                        </a>
+                        {% if can_upload_references %}
+                            <a class="identity-button" href="{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1">
+                                <i class="bi bi-upload" aria-hidden="true"></i> Upload identified media files
+                            </a>
+                        {% endif %}
+                    </div>
+                </article>
+                <article class="identity-panel">
+                    <h3>Processing</h3>
+                    <p>Suggestions refresh after imports and changes to observations or the selected model.</p>
+                    <dl class="identity-settings">
+                        <div><dt>Selected model</dt><dd>{{ workgroup.identification_model|default:"Not set" }}</dd></div>
+                        <div><dt>Default identification taxon</dt><dd>{{ workgroup.default_taxon_for_identification|default:"Not set" }}</dd></div>
+                    </dl>
+                    <div class="identity-inline-actions">
+                        <a class="identity-button" href="{% url 'caidapp:task_list' %}?state=active">
+                            <i class="bi bi-list-task" aria-hidden="true"></i> Active tasks
+                        </a>
+                        {% if user.caiduser.workgroup_admin %}
+                            <a class="identity-button" href="{% url 'caidapp:workgroup-update' workgroup.id %}">
+                                <i class="bi bi-gear" aria-hidden="true"></i> Workgroup settings
+                            </a>
+                            {% if not workgroup.default_taxon_for_identification %}
+                                <a href="{% url 'caidapp:add_taxon' %}">Add taxon</a>
                             {% endif %}
                         {% endif %}
-                        {#                Number of media files: {{ user.caiduser.number_of_media_files_general }}<br>#}
-                        {#                Number of media files with missing taxa: {{ user.caiduser.number_of_media_files_with_missing_taxa_general }}<br>#}
-                        {#                Number of media files with missing taxa verification: {{ user.caiduser.number_of_media_files_with_missing_taxa_verification_general }}<br>#}
-
-
                     </div>
-                </div>
-
-
-            </div>
-
-
-            <div class="col-md-4">
-                <div class="card card-btn text-reset shadow border-0 reid-dash-representative-card"
-                        {#                         href="{% url 'caidapp:representative_mediafiles' %}"#}
-
-{#                     style="#}
-{#                             background-image: linear-gradient(to left, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.96)),#}
-                             {#url('https://cdn.pixabay.com/photo/2020/10/22/10/28/cow-5675684_960_720.jpg');#}
-                             {#url('https://cdn.pixabay.com/photo/2015/10/15/21/25/label-990091_960_720.jpg');#}
-{#                             url({% static 'caidapp/pexels-jessbaileydesign-735277.jpg' %});#}
-{#                             "#}
-                >
-                    <div class="card-body">
-                        <h3 class="card-title">Representative images</h3>
-                        <div class="card-text">
-                            <p>
-
-                                Representative media files (marked with <i class="bi bi-star-fill"></i>) are used for
-                                the identification of the species. They are used in the identification process and in
-                                the identification results.
-                            </p>
-                            <p>
-                                {% if not identification_stats.representative or identification_stats.representative == 0 %}
-                                    No representative images found.
-                                {% else %}
-                                    Number of representative images:
-                                    {{ identification_stats.representative }}
-
-                                    ( <a
-                                        href="{% url 'caidapp:media_files' %}?init_identification_candidates=true"
-                                        class="">
-                                    check them
-                                </a> )
-                                {% endif %}
-                            </p>
-                        </div>
-
-                        <!-- Viditelné tlačítko (volitelné) -->
-
-
-                        {% if identities_by_representative_mediafiles %}
-                            {% if representative_identity_count == 0 %}
-                                <p>
-                                    There is nothing you can do here. All identities have representative media files.
-                                </p>
-                            {% else %}
-                                <p class="mt-2">
-                                    Number of identities without representative
-                                    mediafile: {{ representative_identity_count }}
-                                </p>
-                                <p>
-                                    Identity {{ identities_by_representative_mediafiles.0.name }}
-                                    has {{ identities_by_representative_mediafiles.0.representative_mediafile_count }}
-                                    representative media files.
-
-                                </p>
-                                <a
-                                        href="{% url 'caidapp:individual_identity_mediafiles' identities_by_representative_mediafiles.0.id %}"
-                                        class="btn btn-outline-secondary">
-
-                                    Select representative media files for
-                                    {{ identities_by_representative_mediafiles.0.name }}
-                                </a>
-
-                            {% endif %}
-                            {#                                    <a href="{% url 'caidapp:identity'  %}">Check them</a>.#}
-
+                    <div class="identity-live">
+                        {% if user.caiduser.workgroup_admin %}
+                            <form id="identification-refresh-controls" method="post"
+                                  action="{% url 'caidapp:manage_workgroup_embeddings' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="dashboard" value="yes">
+                                <input type="hidden" name="run_uuid" value="{{ refresh_progress.uuid|default:'' }}">
+                                <button class="identity-button is-primary {% if refresh_progress.active %}d-none{% endif %}" type="submit"
+                                        name="action" value="refresh" title="Refresh identification suggestions">
+                                    <i class="bi bi-play-fill" aria-hidden="true"></i> Refresh suggestions
+                                </button>
+                                <button class="identity-button is-danger {% if not refresh_progress.active %}d-none{% endif %}" type="submit"
+                                        name="action" value="stop_refresh">
+                                    <i class="bi bi-stop-fill" aria-hidden="true"></i> Stop refresh
+                                </button>
+                            </form>
                         {% endif %}
-
-                        <!-- Neviditelný klikací překryv celé karty -->
-                        {#                                <a#}
-                        {#                                        href="{% url 'caidapp:representative_mediafiles' %}"#}
-                        {#                                        class="stretched-link"#}
-                        {#                                        aria-label="Upload archive with known identities"></a>#}
-
-
+                        <span id="identification-init-status" class="small text-body-secondary" role="status"{% if workgroup.identification_init_status != "Processing" %} hidden{% endif %}>
+                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Initializing identification database
+                        </span>
+                        <span id="identification-run-status" class="small text-body-secondary" role="status"{% if workgroup.identification_reid_status != "Processing" %} hidden{% endif %}>
+                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Generating identification suggestions
+                        </span>
+                        {% with status=refresh_progress.status message=refresh_progress.message step=refresh_progress.step total=refresh_progress.total_steps %}
+                            <a id="identification-refresh-progress"
+                               class="identification-refresh-circle {% if not refresh_progress %}d-none{% endif %}"
+                               data-progress-url="{% url 'caidapp:identification_progress_api' %}?scope=refresh"
+                               data-task-list-url="{% url 'caidapp:task_list' %}"
+                               href="{% if refresh_progress %}{% url 'caidapp:task_detail' refresh_progress.uuid %}{% else %}{% url 'caidapp:task_list' %}{% endif %}"
+                               title="{% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
+                               aria-label="{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }} · {% endif %}Refresh task details. {% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
+                               style="--refresh-angle: {% if status == 'succeeded' or status == 'partial' %}360{% elif step %}{% widthratio step total 360 %}{% else %}0{% endif %}deg; --refresh-section: {% if total %}{% widthratio 1 total 360 %}{% else %}60{% endif %}deg">
+                                <span aria-hidden="true">{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }}{% elif status == "succeeded" %}✓{% elif status == "cancelled" %}■{% else %}!{% endif %}</span>
+                            </a>
+                        {% endwith %}
+                        <p id="identity-refresh-summary" class="small text-body-secondary" role="status">{{ refresh_progress.message }}</p>
                     </div>
-                </div>
+                </article>
             </div>
-
-
-            <div class="col-md-4">
-                <div class="card card-btn text-reset border-0 shadow reid-dash-suggestion-card"
-
-{#                     style="#}
-{#                             background-image: linear-gradient(to left, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.90)),#}
-{#                             url('https://images.pexels.com/photos/3785932/pexels-photo-3785932.jpeg');#}
-{#                             "#}
-                >
-                    <div class="card-body">
-                        <h3 class="card-title">Identity suggestion</h3>
-                        <div class="card-text">
-                            <p>
-                                Identification refreshes after imports and changes to observations or the selected model.
-                                <a href="{% url 'caidapp:task_list' %}?state=active">View active tasks</a>
-                            </p>
-                            <div class="position-absolute bottom-0 end-0 p-3">
-                                    <span
-                                            {#                                            data-bs-toggle="tooltip"#}
-                                            {#                                            data-toggle="tooltip"#}
-                                            title="Model: {{ user.caiduser.workgroup.identification_model }}&#10;
-Init ({{ user.caiduser.workgroup.identification_init_status }} {{ user.caiduser.workgroup.identification_init_at|date:'Y-m-d H:i' }}): {{ user.caiduser.workgroup.identification_init_message }}
-Run ({{ user.caiduser.workgroup.identification_reid_status }} {{ user.caiduser.workgroup.identification_reid_at|date:'Y-m-d H:i' }}): {{ user.caiduser.workgroup.identification_reid_message }}
-"
-                                    >
-                                            <i class="bi bi-info-circle"></i>
-                                        </span>
-
-                            </div>
-                        </div>
-
-                        <!-- Viditelné tlačítko (volitelné) -->
-
-
-                        {#                            <a#}
-                        {#                                    href="{% url 'caidapp:representative_mediafiles' %}"#}
-                        {#                                    class="btn btn-outline-secondary mt-2">#}
-                        {#                                Check representative media files#}
-                        {#                            </a>#}
-
-                        <!-- Neviditelný klikací překryv celé karty -->
-                        {#                                <a#}
-                        {#                                        href="{% url 'caidapp:representative_mediafiles' %}"#}
-                        {#                                        class="stretched-link"#}
-                        {#                                        aria-label="Upload archive with known identities"></a>#}
-
-
-                    </div>
-                </div>
-            </div>
-
-
-        </div>
-        {#        </div>#}
+        </section>
+    {% else %}
+        <section class="identity-panel identity-empty" aria-labelledby="identity-empty-title">
+            <i class="bi bi-people identity-icon" aria-hidden="true"></i>
+            <h2 id="identity-empty-title">Join a workgroup to use identification</h2>
+            <p>Ask an administrator to add you to a workgroup.</p>
+            <a class="identity-button" href="{% url 'caidapp:home' %}">Back to dashboard</a>
+        </section>
     {% endif %}
-
-
-
-
-
+</div>
 {% endblock %}
 
 {% block script %}
-    <script src="{% static 'caidapp/uploads.js' %}"></script>
-    <script>
-
-        document.addEventListener("DOMContentLoaded", async function pollIdentificationRefresh() {
-            const indicator = document.getElementById("identification-refresh-progress");
-            if (!indicator) return;
-            let interval = 15000;
-            try {
-                const response = await fetch(indicator.dataset.progressUrl, {cache: "no-store"});
-                if (!response.ok) throw new Error("Could not load identification progress");
-                const {refresh, identification_tasks} = await response.json();
-                for (const [operation, status] of Object.entries(identification_tasks ?? {})) {
-                    const task = document.getElementById(`identification-${operation}-status`);
-                    if (task) task.hidden = status !== "Processing";
-                }
-                indicator.classList.toggle("d-none", !refresh);
-
-                const controls = document.getElementById("identification-refresh-controls");
-                if (controls) {
-                    controls.querySelector('[value="refresh"]').classList.toggle("d-none", !!refresh?.active);
-                    controls.querySelector('[value="stop_refresh"]').classList.toggle("d-none", !refresh?.active);
-                    controls.elements.run_uuid.value = refresh?.uuid || "";
-                }
-
-                if (refresh) {
-                    interval = refresh.active ? 5000 : 15000;
-                    const parts = [refresh.step ? `Step ${refresh.step} of ${refresh.total_steps} · ${refresh.step_label}` : refresh.message];
-                    const phase = refresh.feature_progress || refresh.analysis_progress;
-                    const total = phase?.total;
-                    const hasCount = Number.isInteger(total) && total > 0 && Number.isInteger(phase?.completed);
-                    if (phase) {
-                        const percent = hasCount ? Math.floor(100 * phase.completed / total) : null;
-                        parts.push(hasCount
-                            ? `${phase.label} (${percent}% · ${phase.completed.toLocaleString()} / ${total.toLocaleString()}${phase.unit ? ` ${phase.unit}` : ""})`
-                            : phase.label);
-                    } else if (refresh.feature_status === "finalizing") {
-                        parts.push("Saving results");
-                    } else if (refresh.feature_status === "attention") {
-                        parts.push("Status could not be confirmed");
-                    }
-                    const description = parts.join(" · ");
-                    const step = refresh.step || 0;
-                    const fullCircle = ["succeeded", "partial"].includes(refresh.status);
-                    indicator.style.setProperty("--refresh-section", `${360 / refresh.total_steps}deg`);
-                    indicator.style.setProperty("--refresh-angle", `${fullCircle ? 360 : 360 * step / refresh.total_steps}deg`);
-                    indicator.firstElementChild.textContent = refresh.active
-                        ? `${step}/${refresh.total_steps}`
-                        : ({succeeded: "✓", cancelled: "■"}[refresh.status] || "!");
-                    if (indicator.title !== description) {
-                        indicator.title = description;
-                        indicator.setAttribute("aria-label", "Refresh task details. " + description);
-                    }
-                    indicator.href = indicator.dataset.taskListUrl + refresh.uuid + "/";
-                }
-            } catch (error) {
-                console.error(error);
-            }
-            setTimeout(pollIdentificationRefresh, interval);
-        });
-    </script>
-
+    {% if workgroup %}
+        <script src="{% static 'caidapp/js/identification_dashboard.js' %}" defer></script>
+    {% endif %}
 {% endblock %}
