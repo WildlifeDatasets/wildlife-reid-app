@@ -17,11 +17,13 @@ from django.utils import timezone
 class TaxonCatalogTest(TestCase):
     @classmethod
     def setUpTestData(cls):
+        """Create the collection used by the catalog requests."""
         cls.profile = CaidUserFactory()
         cls.archive = UploadedArchiveFactory(owner=cls.profile)
         cls.url = reverse("caidapp:show_taxons")
 
     def setUp(self):
+        """Sign in to the test collection."""
         self.client.force_login(self.profile.user)
 
     def test_orders_unique_media_counts_within_the_active_workgroup(self):
