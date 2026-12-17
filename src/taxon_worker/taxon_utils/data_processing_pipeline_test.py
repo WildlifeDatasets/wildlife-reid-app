@@ -24,6 +24,7 @@ CI = os.getenv("CI", False)
 
 
 def test_keep_correctly_loaded_images_reports_missing_prepared_file(tmp_path):
+    """Exclude missing paths from prepared classifier inputs."""
     existing = tmp_path / "existing.webp"
     existing.write_bytes(b"image")
     missing = tmp_path / "missing.webp"
@@ -50,6 +51,7 @@ def test_keep_correctly_loaded_images_reports_missing_prepared_file(tmp_path):
 
 
 def test_make_previews_creates_media_variants_once_for_duplicate_media_rows(tmp_path, monkeypatch):
+    """Create each preview once for repeated rows from one media file."""
     output_dir = tmp_path / "output"
     image_dir = output_dir / "images"
     image_dir.mkdir(parents=True)

@@ -19,10 +19,12 @@ BLANK = "id;;;;;;blank"
 
 
 def detection(kind="animal"):
+    """Create a pixel-space detector result with a known confidence."""
     return {"class": kind, "confidence": 0.81, "bbox": [20, 5, 80, 45], "size": (50, 100)}
 
 
 def prediction(label, score):
+    """Build the top class and score returned for one crop."""
     return {"classes": [label], "scores": [score]}
 
 
@@ -40,6 +42,7 @@ def prediction(label, score):
     ],
 )
 def test_taxon_name(label, expected):
+    """Map scientific ranks and special classes to application taxon names."""
     assert sn.taxon_name(label) == expected
 
 
@@ -96,6 +99,7 @@ def test_per_box_results_survive_csv_and_json_and_keep_media_order(tmp_path, mon
 
 
 def test_no_detections_skip_model_and_image_loading():
+    """Leave the placeholder empty without downloading a model."""
     metadata = pd.DataFrame({"full_image_path": ["missing"], "detection_results": [[]]})
     with patch.object(sn, "_load_classifier") as load:
         sn.run_taxon_classification_inference(metadata)
@@ -104,6 +108,7 @@ def test_no_detections_skip_model_and_image_loading():
 
 
 def test_warmup_and_inference_use_same_shared_model(tmp_path, monkeypatch):
+    """Reject incomplete caches and load the prepared model locally."""
     monkeypatch.delenv("KAGGLEHUB_CACHE", raising=False)
     monkeypatch.setattr(sn, "WEIGHTS_DIR", tmp_path)
     with patch("speciesnet.utils.ModelInfo") as info, patch("speciesnet.SpeciesNetClassifier") as classifier:
@@ -120,12 +125,14 @@ def test_warmup_and_inference_use_same_shared_model(tmp_path, monkeypatch):
 
 
 def test_failed_detection_is_not_an_empty_detection():
+    """Keep detector failures distinct from successful empty results."""
     metadata = pd.DataFrame({"full_image_path": ["missing"], "detection_results": [None]})
     with pytest.raises(ValueError, match="Detection did not produce"):
         sn.run_taxon_classification_inference(metadata)
 
 
 def test_spreadsheet_taxon_overrides_only_matching_rows(tmp_path, monkeypatch):
+    """Preserve explicit spreadsheet taxa without assigning a model score."""
     monkeypatch.setenv("TAXON_WARM_UP_DETECTION_MODEL_ON_START", "false")
     monkeypatch.setenv("RABBITMQ_URL", "memory://")
     monkeypatch.setenv("REDIS_URL", "cache+memory://")

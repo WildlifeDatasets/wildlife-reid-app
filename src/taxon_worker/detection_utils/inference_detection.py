@@ -13,6 +13,7 @@ import torchvision.transforms as T
 from PIL import Image
 from torch.nn import functional as F
 from tqdm import tqdm
+
 from wildlife_model_cache import download_sam3_checkpoint_if_missing, log_model_operation
 
 from .errors import DetectorUnavailableError
