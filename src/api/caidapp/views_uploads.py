@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Count, F, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.utils import timezone
 
 from . import models, views
@@ -70,15 +71,57 @@ def _uploadedarchive_taxons_display(uploadedarchive: UploadedArchive) -> str:
 
 @login_required
 def taxon_processing(request):
-    """View for overall management of taxon processing."""
-    btn_styles, btn_tooltips = views._multiple_species_button_style_and_tooltips(request)
+    """Show the same collection and task priorities as the signed-in dashboard."""
+    profile = request.user.caiduser
+    state = views._taxon_workflow_state(profile)
+    can_annotate = profile.show_taxon_classification and profile.can_edit("taxon")
+    can_upload = views.user_can_use_new_upload(request.user) and profile.can_edit("other")
+    # An empty annotation queue has no first file to open.
+    start_annotation = can_annotate and state["missing_taxa_count"] > 0
+    queues = [
+        {
+            "action": "annotate_missing_taxa",
+            "label": "Annotate missing taxa" if start_annotation else "Missing taxa",
+            "description": "Assign taxa one file at a time." if start_annotation else "Files without a taxon.",
+            "icon": "bi-tags",
+            "count": state["missing_taxa_count"],
+            "unit": "media file",
+            "url": reverse("caidapp:missing_taxon_annotation") if start_annotation else None,
+        },
+        {
+            "action": "verify_taxa",
+            "label": "Verify taxa" if can_annotate else "Unverified taxa",
+            "description": "Review media files with unverified classifications.",
+            "icon": "bi-check2-circle",
+            "count": state["missing_verification_count"],
+            "unit": "media file",
+            "url": reverse("caidapp:sequences") + "?show_overview_button=true&taxon_verified=false",
+        },
+    ]
+    if profile.workgroup_id and profile.show_reid:
+        can_send = can_annotate and profile.can_edit("identity") and profile.can_edit("other")
+        queues.append(
+            {
+                "action": "send_to_identification",
+                "label": "Send to identification" if can_send else "Ready for identification",
+                "description": "Archives with known or verified taxa.",
+                "icon": "bi-fingerprint",
+                "count": state["ready_for_identification_count"],
+                "unit": "archive",
+                "url": reverse("caidapp:uploads_ready_for_identification") if can_send else None,
+            }
+        )
     return render(
         request,
-        # "caidapp/uploads_species.html",
         "caidapp/taxon_processing.html",
-        {"btn_styles": btn_styles, "btn_tooltips": btn_tooltips},
+        {
+            "queues": queues,
+            "next_action": state["next_action"] if can_annotate else None,
+            "can_upload": can_upload,
+            "total_files": profile.number_of_media_files_general(),
+            "archive_count": (profile.workgroup or profile).number_of_uploaded_archives(),
+        },
     )
-    pass
 
 
 @login_required

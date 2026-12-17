@@ -4553,6 +4553,7 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, reverse("caidapp:uploads_ready_for_identification"))
         self.assertContains(response, "Send to identification")
+        self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
 
     def test_manual_identification_links_unknown_media_to_its_detail(self):
         """Link an unknown manual-identification item to its media-file detail with return navigation."""
@@ -4759,9 +4760,36 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(
             response,
-            f'class="btn btn-primary mt-2" href="{reverse("caidapp:uploads_ready_for_identification")}"',
-            html=False,
+            f'href="{reverse("caidapp:uploads_ready_for_identification")}" class="queue-row" aria-current="step"',
         )
+        self.assertEqual(response.context["queues"][2]["count"], 1)
+
+    def test_taxon_dashboard_counts_media_files_once_and_scopes_queues(self):
+        """Keep multiple observations in one media file and exclude other workgroups."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False)
+        mediafile = MediaFileFactory(parent=archive)
+        AnimalObservationFactory.create_batch(2, mediafile=mediafile, taxon_verified=False)
+        MediaFileFactory(parent=archive)
+        MediaFileFactory(parent=UploadedArchiveFactory(owner=CaidUserFactory(), contains_single_taxon=False))
+
+        response = self.client.get(reverse("caidapp:taxon_processing"))
+        self.assertEqual(response.context["total_files"], 2)
+        self.assertEqual(response.context["archive_count"], 1)
+        self.assertEqual(response.context["queues"][0]["count"], 1)
+        self.assertEqual(response.context["next_action"], "annotate_missing_taxa")
+        self.assertContains(response, 'aria-current="step"', count=1)
+
+    def test_taxon_dashboard_observer_can_browse_without_edit_prompts(self):
+        """Offer collection navigation without upload or assignment actions to observers."""
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False))
+        response = self.client.get(reverse("caidapp:taxon_processing"))
+        self.assertContains(response, "Camera Trap Checks")
+        self.assertNotContains(response, "Up next")
+        self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
+        self.assertNotContains(response, reverse("caidapp:new_upload"))
 
     def test_uploads_ready_for_identification_lists_verified_before_known(self):
         """List verified uploads before known-taxon uploads and omit those already sent to identification."""
