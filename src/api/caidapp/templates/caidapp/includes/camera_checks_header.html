@@ -1,0 +1,36 @@
+{% load custom_filters %}
+{% querystring request.GET page=None as filter_query %}
+<a class="check-back" href="{% url 'caidapp:taxon_processing' %}">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Taxon Processing
+</a>
+<header class="dashboard-title">
+    <div>
+        <h1>Camera Trap Checks</h1>
+        {% if user.caiduser.workgroup %}
+            <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
+        {% endif %}
+    </div>
+    {% if can_upload %}
+        <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if prefer_taxon_upload %}?upload_target=taxon_processing{% endif %}">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
+        </a>
+    {% endif %}
+</header>
+
+<nav class="check-filters" aria-label="Check date filters">
+    <a class="check-button" href="{% url 'caidapp:uploads' %}{{ filter_query }}"{% if not date and not selected_year %} aria-current="page"{% endif %}>All checks</a>
+    <a class="check-button" href="{% url 'caidapp:check_date_empty' %}{{ filter_query }}"{% if date == 'None' %} aria-current="page"{% endif %}>No check date</a>
+    {% if years %}
+        <div class="dropdown">
+            <button type="button" class="check-button dropdown-toggle{% if selected_year or date and date != 'None' %} check-filter-selected{% endif %}" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                {% if selected_year %}{{ selected_year }}{% elif date and date != 'None' %}{{ date }}{% else %}By year{% endif %}
+            </button>
+            <ul class="dropdown-menu">
+                {% for year in years %}
+                    <li><a class="dropdown-item{% if year == selected_year %} active{% endif %}" href="{% url 'caidapp:check_dates_with_year' year %}{{ filter_query }}"{% if year == selected_year %} aria-current="page"{% endif %}>{{ year }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+</nav>

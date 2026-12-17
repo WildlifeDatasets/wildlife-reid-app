@@ -1,0 +1,354 @@
+.camera-checks {
+    container-type: inline-size;
+}
+
+.camera-checks .check-back {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    margin-bottom: .65rem;
+    color: var(--accent);
+    font-size: .9rem;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.camera-checks :is(.check-back, .check-actions a:not(.check-button), .check-locality a, .check-media):hover {
+    text-decoration: underline;
+}
+
+.camera-checks .check-filters,
+.camera-checks .check-controls,
+.camera-checks .check-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+
+.camera-checks .check-filters {
+    padding-block: .35rem 1rem;
+    border-bottom: 1px solid var(--rule);
+}
+
+.camera-checks .check-button {
+    display: inline-flex;
+    min-height: 2.6rem;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .42rem .8rem;
+    border: 1px solid var(--rule);
+    border-radius: .55rem;
+    color: var(--ink);
+    background: var(--surface);
+    font: inherit;
+    font-size: .88rem;
+    font-weight: 650;
+    line-height: 1.35;
+    text-align: left;
+    text-decoration: none;
+}
+
+.camera-checks .check-filters .check-button {
+    border-radius: 2rem;
+}
+
+.camera-checks .check-button:is(:hover, [aria-expanded="true"], .check-filter-selected, [aria-current]) {
+    background: var(--tint);
+    color: var(--accent);
+}
+
+.camera-checks .check-filters [aria-current] {
+    background: var(--ink);
+    color: var(--surface);
+    border-color: var(--ink);
+}
+
+.camera-checks .dropdown-menu {
+    --bs-dropdown-bg: var(--surface);
+    --bs-dropdown-border-color: var(--rule);
+    --bs-dropdown-link-color: var(--ink);
+    --bs-dropdown-link-hover-bg: var(--tint);
+    --bs-dropdown-link-hover-color: var(--ink);
+    --bs-dropdown-link-active-bg: var(--tint);
+    --bs-dropdown-link-active-color: var(--accent);
+    width: max-content;
+    max-width: min(19rem, calc(100vw - 3rem));
+    max-height: min(26rem, 55svh);
+    overflow: auto;
+    font-size: .9rem;
+}
+
+.camera-checks .dropdown-item {
+    white-space: normal;
+    padding-block: .5rem;
+}
+
+.camera-checks .dropdown-item > .bi {
+    margin-inline-end: .35rem;
+}
+
+.camera-checks .check-results-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
+    padding-block: 1.15rem .9rem;
+}
+
+.camera-checks .check-results-heading h2 {
+    font-size: clamp(1.2rem, 2.5cqi, 1.6rem);
+}
+
+.camera-checks .check-results-heading p {
+    color: var(--muted);
+    font-size: .88rem;
+}
+
+.camera-checks :is(.check-list, .check-calendar, .check-empty) {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 1rem;
+}
+
+.camera-checks :is(.check-list, .check-pagination ul, .check-month ul) {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.camera-checks .check-list > li + li,
+.camera-checks .check-month + .check-month {
+    border-top: 1px solid var(--rule);
+}
+
+.camera-checks .check-row {
+    display: grid;
+    grid-template-columns: clamp(3rem, 9cqi, 6rem) minmax(0, 1.65fr) minmax(0, 1.02fr) minmax(0, .9fr) auto;
+    grid-template-areas:
+        "thumb identity dates state menu"
+        "thumb actions actions actions actions";
+    align-items: start;
+    gap: .65rem clamp(.8rem, 2cqi, 1.35rem);
+    padding: clamp(.85rem, 2cqi, 1.35rem);
+}
+
+.camera-checks .check-thumbnail {
+    grid-area: thumb;
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1.14;
+    overflow: hidden;
+    border-radius: .65rem;
+    color: var(--accent);
+    background: var(--tint);
+    font-size: 1.35rem;
+}
+
+.camera-checks .check-thumbnail img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.camera-checks .check-identity { grid-area: identity; overflow-wrap: anywhere }
+.camera-checks .check-dates { grid-area: dates }
+.camera-checks .check-state { grid-area: state }
+.camera-checks .check-menu { grid-area: menu; justify-self: end }
+.camera-checks .check-actions { grid-area: actions }
+
+.camera-checks .check-identity h3 {
+    font-size: clamp(1.02rem, 2cqi, 1.19rem);
+    line-height: 1.25;
+    letter-spacing: -.025em;
+}
+
+.camera-checks .check-locality {
+    display: flex;
+    align-items: baseline;
+    gap: .35rem;
+    margin-top: .24rem;
+    color: var(--muted);
+    font-size: .875rem;
+}
+
+.camera-checks .check-extra-localities {
+    border-radius: .25rem;
+    background: var(--paper);
+    padding-inline: .22rem;
+}
+
+.camera-checks .check-locality a,
+.camera-checks .check-media,
+.camera-checks .check-actions a:not(.check-button) {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.camera-checks .check-field-label,
+.camera-checks .check-detail {
+    color: var(--muted);
+    font-size: .82rem;
+    line-height: 1.4;
+}
+
+.camera-checks .check-field-label {
+    font-weight: 650;
+    margin-bottom: .22rem !important;
+}
+
+.camera-checks .check-date { font-size: .93rem; font-weight: 650 }
+.camera-checks .check-detail { margin-top: .24rem !important }
+
+.camera-checks .check-status {
+    --status-ink: var(--muted);
+    --status-fill: var(--paper);
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: .22rem .55rem;
+    border-radius: 2rem;
+    color: var(--status-ink);
+    background: var(--status-fill) !important;
+    overflow-wrap: anywhere;
+    font-size: .79rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.camera-checks .check-status.bg-success {
+    --status-ink: var(--accent);
+    --status-fill: var(--tint);
+}
+
+.camera-checks .check-status.bg-primary {
+    --status-ink: var(--bs-info-text-emphasis);
+    --status-fill: var(--bs-info-bg-subtle);
+}
+
+.camera-checks .check-status.bg-danger {
+    --status-ink: var(--bs-danger-text-emphasis);
+    --status-fill: var(--bs-danger-bg-subtle);
+}
+
+.camera-checks .check-status:is(.bg-secondary, .bg-warning) {
+    --status-ink: var(--bs-warning-text-emphasis);
+    --status-fill: var(--bs-warning-bg-subtle);
+}
+
+.camera-checks .check-menu-button {
+    min-width: 2.6rem;
+    padding-inline: .5rem;
+    font-size: 1.06rem;
+}
+
+.camera-checks .check-actions {
+    gap: .15rem 1rem;
+    font-size: .86rem;
+}
+
+.camera-checks .check-actions a {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-height: 2.25rem;
+}
+
+.camera-checks .check-next {
+    border-color: transparent;
+    background: var(--tint);
+    color: var(--accent);
+}
+
+.camera-checks .check-next:hover {
+    border-color: var(--accent);
+}
+
+.camera-checks :is(.check-pagination ul, .check-month ul) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .42rem;
+}
+
+.camera-checks .check-pagination ul {
+    justify-content: center;
+    padding-top: 1.15rem;
+}
+
+.camera-checks .check-pagination .check-button {
+    min-width: 2.6rem;
+    padding-inline: .5rem;
+}
+
+.camera-checks .check-page-ellipsis {
+    padding-inline: .24rem;
+    color: var(--muted);
+}
+
+.camera-checks .check-month {
+    display: grid;
+    grid-template-columns: 7rem 1fr;
+    align-items: baseline;
+    gap: .6rem 1rem;
+    padding: 1rem 1.25rem;
+}
+
+.camera-checks :is(.check-month, .check-empty) h3 { font-size: 1.11rem }
+
+.camera-checks .check-empty {
+    display: grid;
+    justify-items: center;
+    gap: .75rem;
+    padding: 2.3rem 1rem;
+    text-align: center;
+}
+
+.camera-checks .check-empty > .bi {
+    display: grid;
+    place-items: center;
+    background: var(--tint);
+    color: var(--accent);
+    width: 3rem;
+    height: 3rem;
+    border-radius: .75rem;
+    font-size: 1.3rem;
+}
+
+.camera-checks .check-empty p { color: var(--muted) }
+
+@container (max-width: 620px) {
+    .camera-checks .check-row {
+        grid-template-columns: 2.85rem minmax(0, 1fr) minmax(0, 1fr) auto;
+        grid-template-areas:
+            "thumb identity identity menu"
+            "dates dates state state"
+            "actions actions actions actions";
+    }
+
+    .camera-checks .check-thumbnail { font-size: 1.05rem }
+
+    .camera-checks .check-actions:not(:empty) {
+        padding-top: .3rem;
+        border-top: 1px solid var(--rule);
+    }
+}
+
+@container (max-width: 370px) {
+    .camera-checks .check-filters .check-button { padding-inline: .65rem }
+
+    .camera-checks .dashboard-title {
+        align-items: start;
+        flex-direction: column;
+        gap: .85rem;
+    }
+
+    .camera-checks .check-month { grid-template-columns: 1fr }
+}

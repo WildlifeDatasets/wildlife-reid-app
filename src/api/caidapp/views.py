@@ -691,14 +691,12 @@ def uploads_species(request) -> HttpResponse:
     # get list of years
     years = list(sorted_grouped_dates.keys())
 
-    btn_styles, btn_tooltips = _multiple_species_button_style_and_tooltips(request)
     return render(
         request,
         "caidapp/uploads_species.html",
         {
             **page_context,
-            "btn_styles": btn_styles,
-            "btn_tooltips": btn_tooltips,
+            **views_uploads.camera_check_controls(request),
             "years": years,
         },
     )
@@ -1175,25 +1173,6 @@ def _uploads_general_order_annotation():
         ),  # Count of MediaFiles with a specific taxon
         earliest_mediafile_captured_at=Min("mediafile__captured_at"),  # Earliest capture date
     )
-
-
-def _multiple_species_button_style_and_tooltips(request) -> dict:
-    taxon_state = _taxon_workflow_state(request.user.caiduser)
-
-    btn_tooltips = {
-        "annotate_missing_taxa": f"Annotate {taxon_state['missing_taxa_count']} media files with missing taxon.",
-        "verify_taxa": f"Go to verification of {taxon_state['missing_verification_count']} media files.",
-        "send_to_identification": f"Send {taxon_state['ready_for_identification_count']} uploads to identification.",
-    }
-    btn_styles = {
-        "upload_species": "secondary",
-        "annotate_missing_taxa": "secondary",
-        "verify_taxa": "secondary",
-        "send_to_identification": "secondary",
-    }
-    btn_styles[taxon_state["next_action"]] = "primary"
-
-    return btn_styles, btn_tooltips
 
 
 def _taxon_workflow_queues(caiduser, *, include_send_to_identification=True):

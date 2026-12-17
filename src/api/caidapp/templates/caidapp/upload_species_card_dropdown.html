@@ -1,135 +1,68 @@
 <ul class="dropdown-menu">
-
-    {% with next_step_structure=uploadedarchive.next_processing_step_structure %}
-        {% if next_step_structure %}
-            <li>
-                <a class="dropdown-item"
-                   href={{ next_step_structure.1 }}>
-                    <i class="bi bi-arrow-right"></i>
-                    {{ next_step_structure.0 }}
-                </a>
-            </li>
-        {% endif %}
-    {% endwith %}
-    <li>
-        <a class="dropdown-item"
-           href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
-            <i class="bi bi-info"></i> Info
-        </a>
-    </li>
-    <li>
-        <a class="dropdown-item"
-           href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-            <i class="bi bi-collection"></i> Sequences
-        </a>
-    </li>
-    <li>
-        <a class="dropdown-item"
-           href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.id %}">
-            <i class="bi bi-pencil"></i> Edit
-        </a>
-    </li>
-    <li>
-        <a class="dropdown-item"
+    {% if next_step %}
+        <li><a class="dropdown-item" href="{{ next_step.1 }}">
+            <i class="bi bi-arrow-right" aria-hidden="true"></i> {{ next_step.0 }}
+        </a></li>
+    {% endif %}
+    <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
+        <i class="bi bi-info" aria-hidden="true"></i> Info
+    </a></li>
+    <li><a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
+        <i class="bi bi-collection" aria-hidden="true"></i> Sequences
+    </a></li>
+    <li><a class="dropdown-item" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.id %}">
+        <i class="bi bi-pencil" aria-hidden="true"></i> Edit
+    </a></li>
+    <li><a class="dropdown-item"
            href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' uploadedarchive.id %}?next={{ request.get_full_path|urlencode }}">
-            <i class="bi bi-magic"></i> Extract metadata from filenames
-        </a>
-    </li>
-    <li>
-        <a class="dropdown-item"
-           href="{% url 'caidapp:missing_taxon_annotation_in_uploadedarchive' uploadedarchive.id %}">
-            <i class="bi bi-pencil"></i> Annotate missing taxons
-        </a>
-    </li>
-    {#                                                {% if uploadedarchive.zip_file %}#}
-    {#                                                    <li><a class="dropdown-item"#}
-    {#                                                           href="{{ uploadedarchive.zip_file.url }}"><i#}
-    {#                                                            class="bi bi-download"></i> Download images</a></li>#}
-    {#                                                {% endif %}#}
-    {#                                                {% if uploadedarchive.csv_file %}#}
+        <i class="bi bi-magic" aria-hidden="true"></i> Extract metadata from filenames
+    </a></li>
+    <li><a class="dropdown-item" href="{% url 'caidapp:missing_taxon_annotation_in_uploadedarchive' uploadedarchive.id %}">
+        <i class="bi bi-pencil" aria-hidden="true"></i> Annotate missing taxa
+    </a></li>
+    <li><a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_csv' uploadedarchive.id %}">
+        <i class="bi bi-table" aria-hidden="true"></i> Download CSV
+    </a></li>
+    <li><a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_xlsx' uploadedarchive.id %}">
+        <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Download XLSX
+    </a></li>
+    <li><a class="dropdown-item download-mediafiles-button" data-id="{{ uploadedarchive.id }}" href="#">
+        <i class="bi bi-archive" aria-hidden="true"></i> Download media files
+    </a></li>
+    <li><a class="dropdown-item" href="{% url 'caidapp:select_taxon_for_identification' uploadedarchive.id %}">
+        <i class="bi bi-fingerprint" aria-hidden="true"></i> Send to identification
+    </a></li>
     <li><a class="dropdown-item"
-           href="{% url 'caidapp:download_uploadedarchive_csv' uploadedarchive.id %}"><i
-            class="bi bi-table"></i> Download CSV </a></li>
-    {#                                                {% endif %}#}
-    <li><a class="dropdown-item"
-           href="{% url 'caidapp:download_uploadedarchive_xlsx' uploadedarchive.id %}"><i
-            class="fas fa-file-excel"></i> Download XLSX </a></li>
-{#    <li><a class="dropdown-item"#}
-{#           href="{% url 'caidapp:download_zip_for_mediafiles' uploadedarchive.id %}"><i#}
-{#            class="bi bi-archive"></i> Download media files 1</a></li>#}
-    <li><a class="dropdown-item download-mediafiles-button"
-           data-id="{{ uploadedarchive.id }}"
-           href="#"><i
-            class="bi bi-archive"></i> Download media files</a></li>
-    <li>
-        <a class="dropdown-item"
-           href="{% url 'caidapp:select_taxon_for_identification' uploadedarchive.id %}">
-            <i class="fa-solid fa-hippo"></i> Send to identification</a>
-    </li>
-    <li>
-        <a class="dropdown-item"
            href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}&amp;show_overview_button=true&amp;taxon_verified=false">
-            <i class="bi bi-check"></i>
-            Verify taxons </a>
-    </li>
+        <i class="bi bi-check" aria-hidden="true"></i> Verify taxa
+    </a></li>
     {% if request.user.is_staff or request.session.impersonate_user_id %}
         {% include "caidapp/reset_taxon_processing_item.html" %}
-        <li>
-            <hr class="dropdown-divider">
-        </li>
-        {% if uploadedarchive.archivefile%}
-            <li><a class="dropdown-item"
-                   href="{{ uploadedarchive.archivefile.url }}"><i
-                    class="bi bi-download"></i> Download uploaded archive</a></li>
+        <li><hr class="dropdown-divider"></li>
+        {% if uploadedarchive.archivefile %}
+            <li><a class="dropdown-item" href="{{ uploadedarchive.archivefile.url }}">
+                <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
+            </a></li>
         {% endif %}
         {% if not uploadedarchive.email_import_month %}
-        <li>
-            <a class="dropdown-item"
-               href="{{ uploadedarchive.metadata_csv_url }}">
-                <i class="bi bi-table"></i> Download internal taxon processing CSV
-            </a>
-        </li>
-{#        <li>#}
-{#            <a class="dropdown-item"#}
-{#               href="{{ uploadedarchive.outputdir.url }}/metadata.csv">#}
-{#                <i class="bi bi-table"></i> Download internal taxon processing CSV#}
-{#            </a>#}
-{#        </li>#}
-        <li>
-            <a class="dropdown-item"
-               href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
-                <i class="bi bi-arrow-clockwise"></i> Run taxon classification
-            </a>
-        </li>
-
-        <li>
-            <a class="dropdown-item"
-               href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.id %}">
-                <i class="bi bi-arrow-clockwise"></i> Run taxon classification (force_init)
-            </a>
-        </li>
+            <li><a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
+                <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
+            </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
+            </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.id %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification (force_init)
+            </a></li>
         {% endif %}
-
-        <li>
-            <a class="dropdown-item"
-               href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.id %}">
-                <i class="bi bi-pencil"></i>
-                Edit in admin
-            </a>
-        </li>
-        {#                                                <li>#}
-        {#                                                    <a class="dropdown-item"#}
-        {#                                                       href="{% url 'caidapp:run_identification' uploadedarchive.id %}">#}
-        {#                                                        <i class="bi bi-fingerprint"></i> Run identification#}
-        {#                                                    </a>#}
-        {#                                                </li>#}
+        <li><a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.id %}">
+            <i class="bi bi-pencil" aria-hidden="true"></i> Edit in admin
+        </a></li>
     {% endif %}
-    <li>
-        <hr class="dropdown-divider">
-    </li>
+    <li><hr class="dropdown-divider"></li>
     <li><a class="dropdown-item text-danger"
            href="{% url 'caidapp:delete_upload' uploadedarchive.id 'caidapp:uploads' %}"
-           onclick="return confirm('Delete file {{ uploadedarchive }}?')">
-        <i class="bi bi-trash"></i> Delete
+           onclick="return confirm('Delete archive {{ uploadedarchive|escapejs }}?')">
+        <i class="bi bi-trash" aria-hidden="true"></i> Delete
     </a></li>
 </ul>

@@ -1,5 +1,7 @@
 """Guard list pages against database queries repeated for every visible card."""
 
+from datetime import datetime
+
 from caidapp import models, views_uploads
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -16,6 +18,7 @@ from django.db import connection
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.timezone import make_aware
 
 
 class CardImageTest(SimpleTestCase):
@@ -162,3 +165,31 @@ class CameraTrapCheckQueryTest(TestCase):
                 self.assertEqual(len(page), 1)
                 if order.startswith("-mediafile_count"):
                     self.assertEqual(page[0].pk, extra.pk)
+
+    def test_check_date_navigation_is_scoped_and_lists_each_date_once(self):
+        """Browse unique local check dates, newest first, within the active workgroup."""
+        for day, hour in ((8, 11), (8, 15), (3, 10)):
+            UploadedArchiveFactory(owner=self.user, locality_check_at=make_aware(datetime(2026, 11, day, hour)))
+        UploadedArchiveFactory(locality_check_at=make_aware(datetime(2026, 11, 25, 12)))
+        undated = UploadedArchiveFactory(owner=self.user, name="Undated camera check")
+        year_url = reverse("caidapp:check_dates_with_year", args=[2026])
+        date_url = reverse("caidapp:check_date", args=["2026-11-08"])
+
+        response = self.client.get(year_url, {"retained": "yes", "page": 2})
+        self.assertContains(response, f'href="{date_url}?retained=yes"', count=1)
+        self.assertNotContains(response, "2026-11-25")
+        dates = response.context["grouped_dates"][2026]["November"]
+        self.assertEqual([date.day for date in dates], [8, 3])
+        self.assertEqual(self.client.get(date_url).context["page_obj"].paginator.count, 2)
+        self.assertEqual(list(self.client.get(reverse("caidapp:check_date_empty")).context["page_obj"]), [undated])
+
+    def test_observer_sees_checks_without_an_upload_action(self):
+        """Keep the read-only collection available when archive edits are unavailable."""
+        self.user.workgroup_admin = False
+        self.user.is_observer = True
+        self.user.save(update_fields=["workgroup_admin", "is_observer"])
+        archive = UploadedArchiveFactory(owner=self.user, name="Read-only camera check")
+        response = self.client.get(reverse("caidapp:uploads"))
+
+        self.assertContains(response, archive.name)
+        self.assertNotContains(response, 'class="upload-link"')

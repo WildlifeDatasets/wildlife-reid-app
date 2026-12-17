@@ -189,21 +189,43 @@ def _get_check_dates(
 def _get_grouped_dates(dates) -> dict:
     """Group dates together by year and month."""
     grouped_dates = defaultdict(lambda: defaultdict(list))
-    for date in dates:
-        year = date.year
-        month = date.strftime("%B")
-        grouped_dates[year][month].append(date)
-
-    # Sort years, months, and dates in descending order
-    sorted_grouped_dates = dict(sorted(grouped_dates.items(), reverse=True))
-    for year in sorted_grouped_dates:
-        sorted_grouped_dates[year] = dict(sorted(sorted_grouped_dates[year].items(), reverse=True))
-        for month in sorted_grouped_dates[year]:
-            sorted_grouped_dates[year][month].sort(reverse=True)
-
-    return sorted_grouped_dates
+    for date in sorted(set(dates), reverse=True):
+        grouped_dates[date.year][date.strftime("%B")].append(date)
+    # Django templates need ordinary dictionaries for the .items lookup.
+    return {year: dict(months) for year, months in grouped_dates.items()}
 
 
+def camera_check_controls(request):
+    """Use the existing session preferences and upload access in the check browser."""
+    profile = request.user.caiduser
+    sort_options = {
+        "-uploaded_at": "Newest uploads",
+        "uploaded_at": "Oldest uploads",
+        "name": "Name A–Z",
+        "-name": "Name Z–A",
+        "-mediafile_count": "Most media files",
+        "mediafile_count": "Fewest media files",
+        "-mediafile_count_with_taxon": "Most media files with target taxon",
+        "mediafile_count_with_taxon": "Fewest media files with target taxon",
+        "-earliest_mediafile_captured_at": "Latest first capture",
+        "earliest_mediafile_captured_at": "Earliest first capture",
+        "locality_at_upload": "Locality A–Z",
+        "-locality_at_upload": "Locality Z–A",
+    }
+    if request.user.is_staff:
+        sort_options.update({"-started_at": "Processing started newest", "started_at": "Processing started oldest"})
+    order = views.uploaded_archive_get_order_by(request)
+    return {
+        "can_upload": views.user_can_use_new_upload(request.user) and profile.can_edit("other"),
+        "prefer_taxon_upload": profile.show_taxon_classification,
+        "sort_options": sort_options,
+        "sort_order": order,
+        "sort_label": sort_options.get(order, "Sort by"),
+        "page_sizes": (6, 12, 24, 48, 96),
+    }
+
+
+@login_required
 def camera_trap_check_dates_view(
     request,
     contains_single_taxon: Optional[bool] = None,
@@ -221,7 +243,7 @@ def camera_trap_check_dates_view(
         year = years[0]
     # select just one year
     if year is not None:
-        sorted_grouped_dates = {year: sorted_grouped_dates[year]}
+        sorted_grouped_dates = {year: sorted_grouped_dates[year]} if year in sorted_grouped_dates else {}
 
     # messages.info(request, f"Number of dates: {len(dates)}")
     # messages.info(request, f"{sorted_grouped_dates=}")
@@ -229,10 +251,16 @@ def camera_trap_check_dates_view(
     return render(
         request,
         "caidapp/check_dates.html",
-        context={"grouped_dates": sorted_grouped_dates, "years": years, "selected_year": year},
+        context={
+            **camera_check_controls(request),
+            "grouped_dates": sorted_grouped_dates,
+            "years": years,
+            "selected_year": year,
+        },
     )
 
 
+@login_required
 def camera_trap_check_date_view(
     request,
     date: Optional[str] = None,
@@ -265,11 +293,9 @@ def camera_trap_check_date_view(
         "caidapp/uploads_species.html",
         context={
             **page_context,
+            **camera_check_controls(request),
             "date": date,
             "years": years,
-            # "page_obj": page_obj,
-            # "elided_page_range": elided_page_range,
-            # "btn_styles": _single_species_button_style(request),
         },
     )
 

@@ -1,6 +1,6 @@
 # Wildlife ReID redesign handoff
 
-Start with the signed-in **Dashboard → Taxon → Processing → Camera Trap Checks** journey. The first two screens have the new design. Camera Trap Checks still uses the previous layout and is the recommended next screen.
+Start with the signed-in **Dashboard → Taxon → Processing → Camera Trap Checks** journey. The redesigned Camera Trap Checks page includes the linked year and date views. The next screen is the list of archives ready for identification.
 
 ## Get oriented
 
@@ -57,17 +57,19 @@ A minimal page looks like this. The stylesheet path and wrapper class are illust
 - **Photography.** The [public asset folder](https://github.com/WildlifeDatasets/wildlife-reid-app/tree/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/static/caidapp/public) contains the brand mark, fonts, wildlife photographs and license notes. Reserve decorative photography for orientation. Archive thumbnails should show the actual record or an explicit fallback. Keep private media and location data out of public assets and review screenshots.
 - **Language.** Use “media file” for operations covering images and videos. Use “observation” for the editable object. Distinguish model predictions from human verification. Keep primary actions visible without hover.
 
-## Recommended next change — Camera Trap Checks
+## Camera Trap Checks
 
-Open `/caidapp/uploads/` via `caidapp:uploads`. Trace [views.uploads_species](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/views.py) into [uploads_species.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/uploads_species.html). First capture the current behavior with an empty collection and a populated workgroup.
+Open `/caidapp/uploads/` via `caidapp:uploads`. The archive list uses [uploads_species.html](../src/api/caidapp/templates/caidapp/uploads_species.html), [camera_check_row.html](../src/api/caidapp/templates/caidapp/includes/camera_check_row.html) and [camera_checks.css](../src/api/caidapp/static/caidapp/css/camera_checks.css). The [year index](../src/api/caidapp/templates/caidapp/check_dates.html) shares the date navigation and dashboard header. The list shows the locality and check date separately from the capture range. A thumbnail represents the archive, with an archive icon for unavailable previews.
 
-1. Keep the date filters, missing-date option, sorting and pagination together. Preserve query parameters when navigating. Make it easy to return to Taxon Processing.
-2. Give each archive a readable name, locality, check date and processing state. Keep the media browser link distinct from the archive menu. Test long names, missing thumbnails and missing dates.
-3. Inspect [upload_card_body.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/upload_card_body.html), [upload_progress.html](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/upload_progress.html) and [the action menu](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/upload_species_card_dropdown.html). Search for other callers before changing shared partials. Check the identification upload lists if a shared partial changes.
-4. Preserve live updates. [uploads.js](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/static/caidapp/uploads.js) reads `.upload-progress[data-archive-id]`, `status-<id>`, `.badge-status-text`, `progress-<id>` and `.upload-progress-value`. Keep the existing `checkStatuses` call and test a status transition without refreshing.
-5. **Watch the library block.** The dashboard shell overrides `page_libraries`. The existing [download script](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/static/caidapp/download_button.js) calls `$.get`. Load jQuery explicitly on this page before that script or migrate the dependency and test download polling. Audit Font Awesome and Annotorious dependencies as well. Keep the existing script block when migrating the template.
+1. All checks, No check date and By year use the existing routes. Years lead to a list of distinct dates by month, newest first. Pagination retains query parameters, and changing the date scope clears the page number. Sorting and page size use the existing session preferences.
+2. The media-file count links to the media browser after import, alongside direct observation and sequence links and the existing next-step action. The archive menu keeps metadata, exports, identification, verification, delete confirmation and staff processing controls. Permission checks, processing rules, and workgroup scoping use the existing backend. Private mode displays locality aliases and reserves the full list of place names for regular mode.
+3. Keep the live status hooks in [uploads.js](../src/api/caidapp/static/caidapp/uploads.js) and [upload_progress.html](../src/api/caidapp/templates/caidapp/upload_progress.html). Progress and status update in place. The media links and suggested next action are rendered on page load.
+4. The dashboard shell omits legacy page libraries. The list loads the Django static jQuery asset before [download_button.js](../src/api/caidapp/static/caidapp/download_button.js) so media ZIP exports can start and poll. [The archive menu](../src/api/caidapp/templates/caidapp/upload_species_card_dropdown.html) uses Bootstrap icons.
+5. Run `caidapp.app_tests.test_review_list_performance.CameraTrapCheckQueryTest` and `caidapp.app_tests.test_taxon_progress.TaxonProgressApiTest` along with the suites below. Use local synthetic workgroups for browsing, role checks and exports.
 
-After Camera Trap Checks, follow the handoff into [archives ready for identification](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/uploads_ready_for_identification.html) and [the identification dashboard](https://github.com/WildlifeDatasets/wildlife-reid-app/blob/a7226a0ea0ee7f3fc6741ef08dac823e3e87b5e1/src/api/caidapp/templates/caidapp/dash_identities.html). Coordinate with anyone changing eligibility or permissions before touching those views.
+## Next screen
+
+Redesign [archives ready for identification](../src/api/caidapp/templates/caidapp/uploads_ready_for_identification.html) next. It is the boundary between the taxon queues and the [identification dashboard](../src/api/caidapp/templates/caidapp/dash_identities.html). Carry forward the archive layout where it helps users compare records, and show each archive's verification state and eligibility for identification. Coordinate with anyone changing eligibility or permissions before editing the view.
 
 ## Data and access rules
 

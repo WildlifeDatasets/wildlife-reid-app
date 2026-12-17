@@ -1,0 +1,86 @@
+{% with archive=uploadedarchive status=uploadedarchive.get_status count=uploadedarchive.count_of_mediafiles next_step=uploadedarchive.next_processing_step_structure %}
+<article class="check-row" aria-labelledby="check-title-{{ archive.id }}">
+    <div class="check-thumbnail" aria-hidden="true">
+        <i class="bi bi-archive"></i>
+        {% if archive.thumbnail %}
+            <img src="{{ archive.thumbnail.url }}" alt="" loading="lazy" decoding="async">
+        {% endif %}
+    </div>
+    <div class="check-identity">
+        <h3 id="check-title-{{ archive.id }}">{{ archive }}</h3>
+        <div class="check-locality">
+            <i class="bi bi-geo-alt" aria-hidden="true"></i>
+            {% if archive.locality %}
+                <a href="{% url 'caidapp:uploads_of_locality' archive.locality.hash %}">
+                    {% if request.session.private_mode %}{{ archive.locality.visible_name }}{% else %}{{ archive.locality.name }}{% endif %}
+                </a>
+                {% if archive.localities|length > 1 %}
+                    <span class="check-extra-localities" {% if not request.session.private_mode %}title="{{ archive.localities_display }}"{% endif %}>
+                        <span class="visually-hidden">Additional localities </span>+{{ archive.localities|length|add:"-1" }}
+                    </span>
+                {% endif %}
+            {% else %}
+                <span>No locality recorded</span>
+            {% endif %}
+        </div>
+        {% if archive.contains_identities %}
+            <p class="check-detail"><i class="bi bi-star" aria-hidden="true"></i> Identified and representative</p>
+        {% endif %}
+        {% if archive.count_of_identities > 0 %}
+            <p class="check-detail">{{ archive.count_of_identities }} identified individual{{ archive.count_of_identities|pluralize }}</p>
+        {% endif %}
+    </div>
+
+    <div class="check-dates">
+        <p class="check-field-label">Check date</p>
+        <p class="check-date">
+            {% if archive.locality_check_at %}
+                <time datetime="{{ archive.locality_check_at|date:'Y-m-d' }}">{{ archive.locality_check_at|date:'j M Y' }}</time>
+            {% else %}
+                <span>No check date</span>
+            {% endif %}
+        </p>
+        {% if archive.earliest_captured_at %}
+            <p class="check-detail">Captured {{ archive.earliest_captured_at|date:'j M Y' }}{% if archive.latest_captured_at and archive.latest_captured_at|date:'Y-m-d' != archive.earliest_captured_at|date:'Y-m-d' %} – {{ archive.latest_captured_at|date:'j M Y' }}{% endif %}</p>
+        {% elif not archive.locality_check_at %}
+            <p class="check-detail">Uploaded {{ archive.uploaded_at|date:'j M Y, H:i' }}</p>
+        {% endif %}
+    </div>
+
+    <div class="check-state">
+        <p class="check-field-label">Processing</p>
+        <span class="check-status bg-{{ status.status_style }}" id="status-{{ archive.id }}"
+              data-bs-toggle="tooltip" title="{{ status.status_message|default_if_none:'' }}">
+            {% include "caidapp/upload_progress.html" %}
+            <span class="badge-status-text" aria-live="polite">{{ status.status }}</span>
+        </span>
+        <div class="check-detail">
+            {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
+                {{ count }} media file{{ count|pluralize }}
+            {% else %}
+                <a class="check-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.id %}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
+                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}
+                </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="dropdown check-menu">
+        <button class="check-button check-menu-button" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                aria-label="Actions for {{ archive }}">
+            <i class="bi bi-three-dots" aria-hidden="true"></i>
+        </button>
+        {% include "caidapp/upload_species_card_dropdown.html" %}
+    </div>
+
+    {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
+        <div class="check-actions">
+            {% if next_step %}
+                <a class="check-button check-next" href="{{ next_step.1 }}">{{ next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            {% endif %}
+            <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
+            <a href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>
+        </div>
+    {% endif %}
+</article>
+{% endwith %}
