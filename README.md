@@ -5,12 +5,23 @@ The application is orchestrated using `docker-compose` - a tool for defining and
 
 Before starting the application create `.env` file with secret variables.
 ```bash
-echo "WANDB_API_KEY=..." >> .env
 echo "HF_TOKEN=..." >> .env  # Hugging Face token for SAM3
 echo "ALLAUTH_GOOGLE_CLIENT_ID=..." >> .env
 echo "ALLAUTH_GOOGLE_CLIENT_SECRET=..." >> .env
 echo "CAID_HOST=147.228..." >> .env
 ```
+
+The taxon worker uses the public [SpeciesNet crop classifier](https://github.com/google/cameratrapai)
+(v4.0.3a). Rebuild the worker and deploy the API worker with it. The model
+download task or first classification populates `/shared_data/models/weights/kagglehub`
+from Kaggle and GitHub. No W&B account or private classifier artifact is required.
+The existing MegaDetector and SAM3 pipeline still supplies the bounding boxes.
+
+Each detection is classified separately on the prepared image or video frame.
+The raw top prediction is retained. For scores below 0.65 or a blank or unknown
+prediction, the worker uses the detector’s category and confidence. Empty
+detections leave the no-detection placeholder untouched. The legacy media CSV
+and categorized ZIP use the first detection as the media file summary.
 
 SAM3 requires access to the gated model [facebook/sam3](https://huggingface.co/facebook/sam3):
 

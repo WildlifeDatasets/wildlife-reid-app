@@ -62,10 +62,6 @@ RUN pip install pillow==10.3.0 tqdm==4.66.3 opencv-python-headless==4.6.0.66
 # install python dependencies
 ENV APP_DIR='/taxon_worker'
 WORKDIR $APP_DIR
-#RUN pip install --no-cache-dir --upgrade pip build && \
-#    pip install --no-cache-dir --compile timm==0.9.12 && \
-#    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*
-#RUN pip install https://github.com/BohemianVRA/FGVC/releases/download/v1.5.4-dev/fgvc-1.5.4.dev0-py3-none-any.whl
 
 # install torch and flash-attn to match sam3 requirements
 RUN pip install torch==2.7.0 torchvision==0.22.0 torchaudio==2.7.0 --index-url https://download.pytorch.org/whl/cu128

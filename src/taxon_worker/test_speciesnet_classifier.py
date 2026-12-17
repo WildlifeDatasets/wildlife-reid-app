@@ -1,0 +1,148 @@
+"""Offline checks for SpeciesNet predictions, caching and the worker's media contract."""
+
+import ast
+import json
+import os
+from io import StringIO
+from unittest.mock import Mock, call, patch
+
+import pandas as pd
+import pytest
+from PIL import Image
+from taxon_utils import speciesnet_classifier as sn
+
+LYNX = "id;mammalia;carnivora;felidae;lynx;lynx;eurasian lynx"
+WOLF = "id;mammalia;carnivora;canidae;canis;lupus;grey wolf"
+HUMAN = "id;mammalia;primates;hominidae;homo;sapiens;human"
+VEHICLE = "id;;;;;;vehicle"
+BLANK = "id;;;;;;blank"
+
+
+def detection(kind="animal"):
+    return {"class": kind, "confidence": 0.81, "bbox": [20, 5, 80, 45], "size": (50, 100)}
+
+
+def prediction(label, score):
+    return {"classes": [label], "scores": [score]}
+
+
+@pytest.mark.parametrize(
+    "label, expected",
+    [
+        (LYNX, "Lynx lynx"),
+        ("id;mammalia;carnivora;felidae;lynx;;lynx species", "Lynx"),
+        ("id;mammalia;carnivora;felidae;;;cats", "Felidae"),
+        ("id;aves;;;;;bird", "Aves"),
+        ("id;;;;;;animal", "Animalia"),
+        (HUMAN, "Homo sapiens"),
+        (VEHICLE, "Vehicle"),
+        (BLANK, "Nothing"),
+    ],
+)
+def test_taxon_name(label, expected):
+    assert sn.taxon_name(label) == expected
+
+
+def test_per_box_results_survive_csv_and_json_and_keep_media_order(tmp_path, monkeypatch):
+    """Repeated paths, video frames and empty results must not shift later predictions."""
+    path = tmp_path / "frame.png"
+    Image.new("L", (100, 50)).save(path)
+    metadata = pd.DataFrame(
+        {
+            "full_image_path": [path, None, path, path],
+            "media_type": ["image", "image", "video", "image"],
+            "detection_results": [
+                [detection(), detection()],
+                [],
+                [detection("person"), detection("vehicle")],
+                [detection()],
+            ],
+        },
+        index=[1, 4, 8, 11],
+    )
+    classifier = Mock(labels=dict(enumerate([LYNX, WOLF, HUMAN, VEHICLE, BLANK])))
+    classifier.batch_predict.side_effect = [
+        [
+            {"classifications_list": [prediction(LYNX, 0.95), prediction(WOLF, 0.22)]},
+            {"classifications_list": [prediction(BLANK, 0.99), prediction(LYNX, 0.12)]},
+        ],
+        [{"classifications_list": [prediction(WOLF, 0.9)]}],
+    ]
+    monkeypatch.setattr(sn, "BATCH_SIZE", 3)
+    progress = Mock()
+    with patch.object(sn, "_load_classifier", return_value=classifier) as load:
+        sn.run_taxon_classification_inference(metadata, progress)
+    load.assert_called_once()
+    assert progress.call_args_list == [call(3, 4), call(4, 4)]
+    assert classifier.batch_predict.call_args_list[0].args[0] == ["0", "1"]
+    image, boxes = classifier.preprocess.call_args_list[0].args
+    assert image.mode == "RGB"
+    assert (boxes[0].xmin, boxes[0].ymin, boxes[0].width, boxes[0].height) == (0.2, 0.1, 0.6, 0.8)
+    assert metadata.predicted_category.tolist() == ["Lynx lynx", "Nothing", "Homo sapiens", "Canis lupus"]
+    assert metadata.predicted_category_raw.tolist() == ["Lynx lynx", "Nothing", "Nothing", "Canis lupus"]
+    assert metadata.predicted_class_id.tolist() == [0, -1, 2, 1]
+    csv_rows = pd.read_csv(StringIO(metadata.to_csv()))
+    json_rows = json.loads(metadata.drop(columns="full_image_path").to_json(orient="records"))
+    assert json_rows[1]["detection_results"] == []
+    assert json_rows[1]["predicted_prob_raw"] is None
+    assert json_rows[2]["detection_results"][1]["classification"]["predicted_category"] == "Vehicle"
+    for detections in (ast.literal_eval(csv_rows.iloc[0].detection_results), json_rows[0]["detection_results"]):
+        assert detections[0]["classification"]["predicted_category"] == "Lynx lynx"
+        second = detections[1]["classification"]
+        assert second["predicted_category"] == "Animalia"
+        assert second["predicted_prob"] == 0.81
+        assert second["predicted_category_raw"] == "Canis lupus"
+        assert second["predicted_prob_raw"] == 0.22
+
+
+def test_no_detections_skip_model_and_image_loading():
+    metadata = pd.DataFrame({"full_image_path": ["missing"], "detection_results": [[]]})
+    with patch.object(sn, "_load_classifier") as load:
+        sn.run_taxon_classification_inference(metadata)
+    load.assert_not_called()
+    assert metadata.detection_results.tolist() == [[]]
+
+
+def test_warmup_and_inference_use_same_shared_model(tmp_path, monkeypatch):
+    monkeypatch.delenv("KAGGLEHUB_CACHE", raising=False)
+    monkeypatch.setattr(sn, "WEIGHTS_DIR", tmp_path)
+    with patch("speciesnet.utils.ModelInfo") as info, patch("speciesnet.SpeciesNetClassifier") as classifier:
+        info.return_value.classifier = tmp_path / "model.pt"
+        info.return_value.classifier_labels = tmp_path / "labels.txt"
+        info.return_value.classifier.write_bytes(b"checkpoint")
+        with pytest.raises(FileNotFoundError):
+            sn.prepare_speciesnet()
+        info.return_value.classifier_labels.write_text(LYNX)
+        sn._load_classifier()
+        info.assert_called_with(sn.MODEL)
+        classifier.assert_called_once_with(str(tmp_path))
+        assert os.environ["KAGGLEHUB_CACHE"] == str(tmp_path / "kagglehub")
+
+
+def test_failed_detection_is_not_an_empty_detection():
+    metadata = pd.DataFrame({"full_image_path": ["missing"], "detection_results": [None]})
+    with pytest.raises(ValueError, match="Detection did not produce"):
+        sn.run_taxon_classification_inference(metadata)
+
+
+def test_spreadsheet_taxon_overrides_only_matching_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAXON_WARM_UP_DETECTION_MODEL_ON_START", "false")
+    monkeypatch.setenv("RABBITMQ_URL", "memory://")
+    monkeypatch.setenv("REDIS_URL", "cache+memory://")
+    monkeypatch.setenv("SHARED_DATA_PATH", str(tmp_path))
+    import worker
+
+    path = tmp_path / "post_update.csv"
+    pd.DataFrame({"original_path": ["one"], "predicted_category": ["Lynx lynx"]}).to_csv(path)
+    metadata = pd.DataFrame(
+        {
+            "original_path": ["one", "two"],
+            "predicted_category": ["Animalia", "Canis lupus"],
+            "predicted_prob": [0.8, 0.9],
+        }
+    )
+    updated = worker.post_update_with_spreadsheet(metadata, path)
+    assert updated.taxon_from_spreadsheet.tolist() == [True, False]
+    assert updated.predicted_category.tolist() == ["Lynx lynx", "Canis lupus"]
+    assert pd.isna(updated.predicted_prob.iloc[0])
+    assert updated.predicted_prob.iloc[1] == 0.9

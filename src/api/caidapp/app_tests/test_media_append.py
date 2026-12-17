@@ -34,7 +34,13 @@ class MediaAppendTest(TestCase):
                 "media_id": media.pk,
                 "detection_results": [
                     {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
-                    {"bbox": [2, 2, 6, 6], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
+                    {
+                        "bbox": [2, 2, 6, 6], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
+                        "classification": {
+                            "predicted_category": "Lynx lynx", "predicted_prob": 0.92,
+                            "predicted_category_raw": "Lynx lynx", "predicted_prob_raw": 0.92,
+                        },
+                    },
                 ],
                 "predicted_category": "Canis lupus",
                 "predicted_category_raw": "Canis lupus",
@@ -46,6 +52,9 @@ class MediaAppendTest(TestCase):
             first = media.observations.get(pk=placeholder_id)
             self.assertFalse(first.is_no_detection_placeholder)
             self.assertEqual(first.predicted_taxon.name, "Canis lupus")
+            second = media.observations.exclude(pk=placeholder_id).get()
+            self.assertEqual(second.taxon.name, "Lynx lynx")
+            self.assertAlmostEqual(second.taxon_confidence, 0.92)
 
     def test_collision_and_retry_keep_distinct_images_and_reconstructable_names(self):
         """Retry on a directory collision and reuse an existing addition without overwriting either file."""

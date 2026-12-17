@@ -51,19 +51,16 @@ MEDIA_DIR_PATH = Path("/shared_data/media")
 @taxon_worker.task(bind=True, name="download_taxon_model_weights", track_started=True)
 def download_taxon_model_weights(self):
     """Prepare the detection, OCR, orientation and species classification caches."""
-    from taxon_utils.config import WANDB_ARTIFACT_PATH, WANDB_ARTIFACT_PATH_CROPPED
     from taxon_utils.datetime_identification_ocr import cache_english_ocr_weights
+    from taxon_utils.speciesnet_classifier import prepare_speciesnet
 
     steps = [
         ("MegaDetector", get_megadetector_checkpoint),
         ("SAM3", download_sam3_checkpoint_if_missing),
         ("EasyOCR (English)", cache_english_ocr_weights),
         ("Lynx orientation", partial(get_orientation_model, ORIENTATION_MODEL_SOURCE, device="cpu")),
-        ("Species classification", data_processing_pipeline.get_model_config),
+        ("SpeciesNet", prepare_speciesnet),
     ]
-    if WANDB_ARTIFACT_PATH_CROPPED != WANDB_ARTIFACT_PATH:
-        prepare_crop_weights = partial(data_processing_pipeline.get_model_config, is_cropped=True)
-        steps.append(("Species classification (crops)", prepare_crop_weights))
     return prepare_model_weights(self, steps)
 
 
@@ -122,7 +119,9 @@ def infer_prepared_media(metadata, progress=None, *, save_detection_images=True)
     )
     if progress is not None:
         progress.stage("classification", "Classifying taxa")
-    data_processing_pipeline.run_taxon_classification_inference(metadata)
+    data_processing_pipeline.run_taxon_classification_inference(
+        metadata, progress_callback=progress.callback("Classifying taxa") if progress is not None else None
+    )
     return metadata
 
 
@@ -396,6 +395,9 @@ def post_update_with_spreadsheet(metadata, post_update_csv_path):
         for col in metadata_post_update.columns:
             if col != "original_path":  # Skip the join column
                 if col in metadata.columns:  # Only overwrite common columns
+                    if col == "predicted_category":
+                        merged_df["taxon_from_spreadsheet"] = merged_df["predicted_category_post_update"].notna()
+                        merged_df.loc[merged_df["taxon_from_spreadsheet"], "predicted_prob"] = None
                     if col == "datetime" and "datetime_source" in metadata.columns:
                         merged_df.loc[merged_df["datetime_post_update"].notna(), "datetime_source"] = "Spreadsheet"
                     merged_df[col] = merged_df[f"{col}_post_update"].combine_first(merged_df[col])

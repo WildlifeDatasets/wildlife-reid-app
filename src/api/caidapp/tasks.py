@@ -1341,6 +1341,7 @@ def apply_added_image_inference(results, media_id):
         predicted_taxon=get_taxon(result["predicted_category_raw"]),
         predicted_taxon_confidence=result["predicted_prob_raw"],
         taxon_confidence=None if fixed_taxon else _classification_confidence(result.get("predicted_prob")),
+        use_detection_taxa=fixed_taxon is None,
         identity=None,
         identity_is_representative=False,
     )
@@ -1692,6 +1693,7 @@ def _sync_observations_from_detection_results_atomic(
     identity,
     identity_is_representative,
     taxon_confidence=None,
+    use_detection_taxa=True,
     orientation_score_threshold=0.5,
 ):
     """Replace automated observations, reusing the first row for the first detection."""
@@ -1717,6 +1719,14 @@ def _sync_observations_from_detection_results_atomic(
         first_observation.save(taxon_confidence=None)
         return False
 
+    # The media summary usually already resolved both taxa for the first box.
+    taxa = {item.name: item for item in (taxon, predicted_taxon) if item is not None}
+
+    def resolve_taxon(name):
+        if name not in taxa:
+            taxa[name] = get_taxon(name)
+        return taxa[name]
+
     orientation_codes = {"back": "B", "front": "F", "left": "L", "right": "R", "unknown": "U"}
     for index, detection_result in enumerate(detection_results):
         observation = first_observation if index == 0 else models.AnimalObservation(mediafile=mediafile)
@@ -1727,6 +1737,16 @@ def _sync_observations_from_detection_results_atomic(
         observation.taxon = taxon
         observation.predicted_taxon = predicted_taxon
         observation.predicted_taxon_confidence = predicted_taxon_confidence
+        confidence = taxon_confidence
+        # Older manifests only carry a media-level prediction. Preserve that fallback
+        # and any explicit taxon, but always retain the raw prediction for each box.
+        classification = detection_result.get("classification")
+        if classification:
+            observation.predicted_taxon = resolve_taxon(classification["predicted_category_raw"])
+            observation.predicted_taxon_confidence = _classification_confidence(classification["predicted_prob_raw"])
+            if use_detection_taxa:
+                observation.taxon = resolve_taxon(classification["predicted_category"])
+                confidence = _classification_confidence(classification["predicted_prob"])
         x_min, y_min, x_max, y_max = detection_result["bbox"]
         height, width = detection_result["size"]
         observation.bbox_x_center = ((x_min + x_max) / 2) / width
@@ -1742,7 +1762,7 @@ def _sync_observations_from_detection_results_atomic(
             observation.orientation = orientation_codes[orientation]
         else:
             logger.warning("Unknown orientation: %s in %s", orientation, mediafile.mediafile)
-        observation.save(taxon_confidence=taxon_confidence)
+        observation.save(taxon_confidence=confidence)
     return True
 
 
@@ -1943,9 +1963,9 @@ def _update_database_by_one_row_of_metadata(
         taxon_confidence = None
 
         # if archive is uploaded with known taxon, then do not use the predicted taxon.
-        if uploaded_archive.contains_single_taxon and uploaded_archive.taxon_for_identification:
-            # mf.first_observation.taxon = uploaded_archive.taxon_for_identification
-            taxon = uploaded_archive.taxon_for_identification
+        fixed_taxon = uploaded_archive.taxon_for_identification if uploaded_archive.contains_single_taxon else None
+        if fixed_taxon:
+            taxon = fixed_taxon
         else:
             taxon = get_taxon(row["predicted_category"])  # remove this
             taxon_confidence = _classification_confidence(row.get("predicted_prob"))
@@ -1958,7 +1978,7 @@ def _update_database_by_one_row_of_metadata(
             mf.location = mediafile_location
         if "predicted_category_raw" in row:
             predicted_taxon = get_taxon(row["predicted_category_raw"])
-            predicted_taxon_confidence = float(row["predicted_prob_raw"])
+            predicted_taxon_confidence = _classification_confidence(row["predicted_prob_raw"])
         # if len(mf.observations.all()) == 0:
         #     ao = mf.observations.create(
         #         mediafile=mf,
@@ -1986,6 +2006,7 @@ def _update_database_by_one_row_of_metadata(
                     predicted_taxon=predicted_taxon,
                     predicted_taxon_confidence=predicted_taxon_confidence,
                     taxon_confidence=taxon_confidence,
+                    use_detection_taxa=fixed_taxon is None and not row.get("taxon_from_spreadsheet", False),
                     identity=identity,
                     identity_is_representative=identity_is_representative,
                     orientation_score_threshold=orientation_score_threshold,

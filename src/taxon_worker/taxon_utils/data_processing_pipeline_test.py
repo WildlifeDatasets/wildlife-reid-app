@@ -3,9 +3,7 @@ import os
 import shutil
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
-from scipy.special import softmax
 
 try:
     from src.taxon_worker.taxon_utils import data_processing_pipeline
@@ -116,36 +114,3 @@ def test_data_processing():
     assert csv_path.exists()
     metadata = pd.read_csv(csv_path)
     assert metadata["sequence_number"][0] == 0
-
-
-def test_confidence_thresholding():
-    """Test confidence thresholding and creation of new class for unidentified samples.
-
-    There are generated artificial data. Few samples has low confidence.
-    """
-    n_classes = 4
-    n_samples = 10
-    n_uncertain_samples = 3
-    np.random.seed(42)
-
-    targs = np.random.random_integers(low=0, high=n_classes - 1, size=n_samples)
-    targs.sort()
-
-    uncertain_samples = np.random.random_integers(low=0, high=n_samples - 1, size=n_uncertain_samples)
-    uncertain_samples[0] = 0
-
-    _values = np.random.uniform(0.5, 1, size=[n_classes])
-    _keys = list(range(0, _values.shape[0]))
-    id2threshold = dict(zip(_keys, _values))
-
-    logits = np.random.normal(0, 1.0, size=[n_samples, n_classes])
-    for i in range(n_classes):
-        logits[targs == i, i] += 1
-
-    # make values in uncertain samples smaller
-    logits[uncertain_samples, :] *= 0.1
-    probs = softmax(logits, 1)
-
-    class_ids, top_probs = data_processing_pipeline.do_thresholding_on_probs(probs, id2threshold)
-
-    assert class_ids[uncertain_samples[0]] == n_classes, "The 0th prediction should be uncertain."
