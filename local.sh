@@ -9,10 +9,14 @@ if [[ ${1:-} == --default ]]; then
   suffix=""
 else
   suffix="_dev"
+  if [[ ${1:-} == --cpu ]]; then
+    compose+=(-f docker-compose.dev.cpu.yml)
+    shift
+  fi
 fi
 
 usage() {
-  echo "Usage: $0 [--default] [api|taxon_worker|identification_worker]" >&2
+  echo "Usage: $0 [--default|--cpu] [api|taxon_worker|identification_worker]" >&2
   exit 1
 }
 

@@ -201,7 +201,7 @@ Compose file or GPU is required. Its health check verifies that Celery responds.
 #### Local changes
 
 After the initial build, use `./local.sh` to start the development stack with
-existing images. An unscoped `up --build` evaluates every build target, even
+existing images. Use `./local.sh --cpu` for the CPU development stack. An unscoped `up --build` evaluates every build target, even
 when Docker can reuse cached layers.
 
 Development mounts the source directories directly. Django's development server
@@ -223,6 +223,9 @@ uncommitted edits, and leave unrelated services alone.
 ./local.sh taxon_worker           # taxon and CPU duplicate workers
 ./local.sh identification_worker # identification worker only
 ```
+
+For the CPU stack, add `--cpu` before the service name (for example,
+`./local.sh --cpu taxon_worker`).
 
 For `src/wildlife_model_cache.py` changes, rebuild both worker images.
 If you run `docker-compose.yml` locally, use `./local.sh --default api` or the
