@@ -1,0 +1,15 @@
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}{{ view.title }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:workgroup_invitation_detail' object.pk %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Invitation details</a>
+<header class="dashboard-title"><div><h1>{{ view.title }}</h1><p>{{ object.target_workgroup }}</p></div></header>
+<form method="post" class="identity-detail-panel workgroup-fields workgroup-narrow">
+    {% csrf_token %}
+    <p>{{ view.description }}</p>
+    {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="workspace-actions">
+        <button class="identity-detail-button {% if view.action_label == 'Decline invitation' %}task-danger{% else %}is-primary{% endif %}" type="submit">{{ view.action_label }}</button>
+        <a class="identity-detail-button" href="{% url 'caidapp:workgroup_invitation_detail' object.pk %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

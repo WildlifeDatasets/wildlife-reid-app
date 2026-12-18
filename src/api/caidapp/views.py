@@ -6310,10 +6310,11 @@ def create_new_album(request, name="New Album"):
     return album
 
 
-class WorkgroupAdminRequiredMixin(UserPassesTestMixin):
+class WorkgroupAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     def test_func(self):
-        """Check if user is workgroup admin."""
-        return self.request.user.caiduser.workgroup_admin
+        """Require an administrator assigned to a workgroup."""
+        member = self.request.user.caiduser
+        return member.workgroup_admin and member.workgroup_id is not None
 
 
 def _build_identity_merge_regex_chatgpt_prompt(current_regex: str) -> str:
@@ -6343,15 +6344,12 @@ def _build_identity_merge_regex_chatgpt_prompt(current_regex: str) -> str:
 class WorkgroupUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
     model = WorkGroup
     form_class = forms.WorkgroupForm
-    template_name = "caidapp/update_form.html"
-    # go_back = request.META.get("HTTP_REFERER", "/")
+    template_name = "caidapp/workgroup_settings.html"
     success_url = reverse_lazy("caidapp:home")
 
-    def get_object(self, queryset=None):
-        """Get the workgroup object to be updated."""
-        # workgroup_hash = self.kwargs.get("workgroup_hash")
-        # return get_object_or_404(WorkGroup, hash=workgroup_hash)
-        return self.request.user.caiduser.workgroup
+    def get_queryset(self):
+        """Restrict settings to the current workgroup."""
+        return WorkGroup.objects.filter(pk=self.request.user.caiduser.workgroup_id)
 
     def form_valid(self, form):
         """If the form is valid, save the associated model."""
@@ -6367,25 +6365,9 @@ class WorkgroupUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
     def get_context_data(self, **kwargs):
         """Get context data for the template."""
         context = super().get_context_data(**kwargs)
-        context["headline"] = "Update workgroup"
-        context["embedding_model_change_warning"] = True
-        context["button"] = "Save"
         regex_prompt = _build_identity_merge_regex_chatgpt_prompt(self.object.get_identity_merge_distinguishing_regex())
         context["identity_merge_regex_chatgpt_prompt"] = regex_prompt
         context["identity_merge_regex_chatgpt_url"] = f"https://chatgpt.com/?q={urllib.parse.quote(regex_prompt)}"
-        context["nav_dict"] = {
-            "Personal Settings": reverse_lazy("caidapp:update_caiduser"),
-            "Users": reverse_lazy("caidapp:workgroup_members"),
-            "Email photo import": reverse_lazy("caidapp:email_import_settings"),
-            "Automation rules": reverse_lazy("caidapp:automation_rules"),
-            "Invitations": reverse_lazy("caidapp:workgroup_invitations"),
-            "Invite User": reverse_lazy("caidapp:workgroup_invitation"),
-        }
-        if self.request.user.is_staff:
-            context["nav_dict"]["Add model from HuggingFace"] = (
-                reverse_lazy("admin:caidapp_identificationmodel_add")
-                + f"?workgroup={self.request.user.caiduser.workgroup_id}"
-            )
         return context
 
 
@@ -6402,37 +6384,16 @@ class WorkgroupMemberListView(WorkgroupAdminRequiredMixin, ListView):
             .order_by("user__username")
         )
 
-    def get_context_data(self, **kwargs):
-        """Add workgroup settings and invitation navigation to the member list."""
-        context = super().get_context_data(**kwargs)
-        context["headline"] = "Workgroup users"
-        context["nav_dict"] = {
-            "Workgroup Settings": reverse_lazy(
-                "caidapp:workgroup-update", args=[self.request.user.caiduser.workgroup_id]
-            ),
-            "Invitations": reverse_lazy("caidapp:workgroup_invitations"),
-            "Invite User": reverse_lazy("caidapp:workgroup_invitation"),
-        }
-        return context
-
 
 class WorkgroupMemberUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
     model = models.CaIDUser
     form_class = forms.WorkgroupMemberWorkflowForm
-    template_name = "caidapp/update_form.html"
+    template_name = "caidapp/workgroup_member_settings.html"
     success_url = reverse_lazy("caidapp:workgroup_members")
 
     def get_queryset(self):
         """Restrict workflow-access edits to members of the current user's workgroup."""
         return models.CaIDUser.objects.filter(workgroup=self.request.user.caiduser.workgroup).select_related("user")
-
-    def get_context_data(self, **kwargs):
-        """Add the member workflow form heading and return navigation."""
-        context = super().get_context_data(**kwargs)
-        context["headline"] = f"Workflow access: {self.object}"
-        context["button"] = "Save"
-        context["cancel_button_url"] = reverse("caidapp:workgroup_members")
-        return context
 
 
 # remove, depreceated
@@ -10823,31 +10784,17 @@ class NotificationDeleteView(DeleteView):
     title = "Delete Notification"
 
 
-class WorkGroupInvitationCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
+class WorkGroupInvitationCreateView(WorkgroupAdminRequiredMixin, CreateView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_form.html"
+    template_name = "caidapp/workgroup_invitation_create.html"
     form_class = forms.WorkGroupInvitationForm
     success_url = reverse_lazy("caidapp:workgroup_invitations")
-
-    def test_func(self):
-        """Allow invitation creation only for admins assigned to a workgroup."""
-        user = self.request.user.caiduser
-        return user.workgroup_admin and user.workgroup_id is not None
 
     def get_form_kwargs(self):
         """Pass the current user's workgroup to the invitation form for validation."""
         kwargs = super().get_form_kwargs()
         kwargs["target_workgroup"] = self.request.user.caiduser.workgroup
         return kwargs
-
-    # def dispatch(self, request, *args, **kwargs):
-    #     """Check if the user is a workgroup admin and set the target workgroup for the invitation."""
-    #     response
-    #     if not request.user.caiduser.workgroup_admin:
-    #         raise PermissionDenied
-    #
-    #     self.target_workgroup = request.user.caiduser.workgroup
-    #     return super().dispatch(request, *args, **kwargs)
 
     @django.db.transaction.atomic
     def form_valid(self, form):
@@ -10866,148 +10813,74 @@ class WorkGroupInvitationCreateView(LoginRequiredMixin, UserPassesTestMixin, Cre
         return response
 
 
-class WorkGroupInvitationListView(LoginRequiredMixin, ListView):
+class WorkGroupInvitationListView(WorkgroupAdminRequiredMixin, ListView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_list_table.html"
-    context_object_name = "WorkGroupInvitation"
-    title = "Workgroup Invitations"
-
-    def dispatch(self, request, *args, **kwargs):
-        """Require a workgroup admin and scope invitation filtering before dispatch."""
-        user = request.user
-        """Check if the user is a workgroup admin and set the target workgroup for filtering invitations."""
-        if not user.caiduser or not user.caiduser.workgroup_admin or not user.caiduser.workgroup_admin:
-            raise PermissionDenied
-
-        self.target_workgroup = request.user.caiduser.workgroup
-        return super().dispatch(request, *args, **kwargs)
+    template_name = "caidapp/workgroup_invitations.html"
+    context_object_name = "workgroup_invitations"
+    paginate_by = 25
+    title = "Workgroup invitations"
 
     def get_queryset(self):
-        """Limit queryset to invitations for the current user's workgroup."""
-        logger.debug(f"{self.target_workgroup=}")
-        invs = models.WorkGroupInvitation.objects.filter(target_workgroup=self.target_workgroup)
-        logger.debug(f"{invs.count()=}")
-        return invs.order_by("-created_at")
-
-    def get_context_data(self, **kwargs):
-        """Set up context data for the list view."""
-        context = super().get_context_data(**kwargs)
-        context["title"] = _("Workgroup Invitations")
-        context["list_display"] = [
-            "invited_user",
-            "invited_by",
-            "created_at",
-            "status",
-        ]
-        context["object_detail_url"] = "caidapp:workgroup_invitation_detail"
-        return context
+        """List invitations sent by the current workgroup."""
+        return (
+            self.model.objects.filter(target_workgroup_id=self.request.user.caiduser.workgroup_id)
+            .select_related("invited_user__user", "invited_by__user")
+            .order_by("-created_at", "-pk")
+        )
 
 
 class WorkGroupInvitationForUserListView(LoginRequiredMixin, ListView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_list_table.html"
+    template_name = "caidapp/workgroup_invitations.html"
     context_object_name = "workgroup_invitations"
-    title = "Your Workgroup Invitations"
+    paginate_by = 25
+    title = "Your workgroup invitations"
+    received = True
 
     def get_queryset(self):
-        """Limit queryset to invitations for the current user."""
-        return models.WorkGroupInvitation.objects.filter(invited_user=self.request.user.caiduser).order_by(
-            "-created_at"
+        """List invitations addressed to the signed-in user."""
+        return (
+            self.model.objects.filter(invited_user=self.request.user.caiduser)
+            .select_related("target_workgroup", "invited_by__user")
+            .order_by("-created_at", "-pk")
         )
-
-    def get_context_data(self, **kwargs):
-        """Set up context data for the list view."""
-        context = super().get_context_data(**kwargs)
-        context["title"] = _("Your Workgroup Invitations")
-        context["list_display"] = [
-            "invited_by",
-            "target_workgroup",
-            "created_at",
-            "status",
-        ]
-        context["object_detail_url"] = "caidapp:workgroup_invitation_detail"
-
-        return context
 
 
 class WorkGroupInvitationDetailView(LoginRequiredMixin, DetailView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_detail.html"
+    template_name = "caidapp/workgroup_invitation_detail.html"
     context_object_name = "workgroup_invitation"
-    title = "Workgroup Invitation Detail"
-    fields = [
-        "invited_user",
-        "invited_by",
-        "target_workgroup",
-        "created_at",
-        "status",
-    ]
-    cancel_url = reverse_lazy("caidapp:workgroup_invitations")
 
-    def dispatch(self, request, *args, **kwargs):
-        """Check permissions and set the invitation object for later use in the view."""
-        invitation_id = kwargs.get("pk")
-        invitation = get_object_or_404(models.WorkGroupInvitation, pk=invitation_id)
-        self.invitation = invitation
-
-        if request.user.caiduser.workgroup_admin and invitation.target_workgroup == request.user.caiduser.workgroup:
-            pass
-        elif invitation.invited_user == request.user.caiduser:
-            pass
-        else:
+    def get_object(self, queryset=None):
+        """Allow the recipient or an administrator of the inviting workgroup to open it."""
+        invitation = super().get_object(
+            self.model.objects.select_related("invited_user__user", "invited_by__user", "target_workgroup")
+        )
+        member = self.request.user.caiduser
+        is_recipient = invitation.invited_user_id == member.pk
+        is_group_admin = member.workgroup_admin and member.workgroup_id == invitation.target_workgroup_id
+        if not (is_recipient or is_group_admin):
             raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
+        return invitation
 
     def get_context_data(self, **kwargs):
-        """Set up context data for the detail view."""
+        """Expose responses only for the recipient of a pending invitation."""
         context = super().get_context_data(**kwargs)
-        field_data = []
-
-        for field_name in self.fields:
-            field = self.model._meta.get_field(field_name)
-            value = getattr(self.object, field_name)
-            field_data.append(
-                {
-                    "name": field_name,
-                    "verbose_name": field.verbose_name,
-                    "value": value,
-                }
-            )
-        context["fields"] = field_data
-        logger.debug(f"{self.request.user=}, {self.invitation.invited_user=}, {self.invitation.status=}")
-        if self.request.user.caiduser == self.invitation.invited_user and self.invitation.status == "pending":
-            context["bottom_button_list"] = [
-                {
-                    "label": "Accept Invitation",
-                    "style": "primary",
-                    "url": reverse_lazy(
-                        "caidapp:workgroup_invitation_accept",
-                        args=[self.object.pk],
-                    ),
-                    "method": "post",
-                },
-                {
-                    "label": "Decline Invitation",
-                    "style": "danger",
-                    "url": reverse_lazy(
-                        "caidapp:workgroup_invitation_decline",
-                        args=[self.object.pk],
-                    ),
-                    "method": "post",
-                },
-            ]
+        is_recipient = self.object.invited_user_id == self.request.user.caiduser.pk
+        context["can_respond"] = is_recipient and self.object.status == "pending"
+        context["received"] = is_recipient
         return context
 
 
 class WorkGroupInvitationDeclineView(LoginRequiredMixin, UpdateView):
     model = models.WorkGroupInvitation
     fields = []
-    template_name = "caidapp/generic_form.html"
+    template_name = "caidapp/workgroup_invitation_confirm.html"
 
     title = "Decline Workgroup Invitation"
-    description = "This invitation will be declined."
+    description = "Declining closes the invitation. Your current workgroup stays the same."
+    action_label = "Decline invitation"
 
-    cancel_url = reverse_lazy("caidapp:workgroup_invitations")
     success_url = reverse_lazy("caidapp:workgroup_invitations_for_user")
 
     def get_queryset(self):
@@ -11033,12 +10906,12 @@ class WorkGroupInvitationDeclineView(LoginRequiredMixin, UpdateView):
 
 class WorkGroupInvitationAcceptView(LoginRequiredMixin, UpdateView):
     model = models.WorkGroupInvitation
-    fields = []  # žádná pole ve formuláři
-    template_name = "caidapp/generic_form.html"
+    fields = []
+    template_name = "caidapp/workgroup_invitation_confirm.html"
 
     title = "Accept Workgroup Invitation"
-    description = "By accepting this invitation, you will be moved to the new workgroup " "together with all your data."
-    cancel_url = reverse_lazy("caidapp:workgroup_invitations")
+    description = "Your data will move with you. You can only join from a one-member personal workgroup."
+    action_label = "Accept invitation"
     success_url = reverse_lazy("caidapp:workgroup_invitations_for_user")
 
     def get_queryset(self):

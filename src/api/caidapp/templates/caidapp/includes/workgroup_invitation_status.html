@@ -1,0 +1,3 @@
+<span class="task-status" data-status="{% if invitation.status == 'accepted' %}succeeded{% else %}{{ invitation.status }}{% endif %}">
+    {% if invitation.status == 'rejected' %}Declined{% else %}{{ invitation.get_status_display }}{% endif %}
+</span>

@@ -136,6 +136,26 @@ class WorkgroupInvitationViewTest(TestCase):
             reverse("caidapp:workgroup_invitation_detail", kwargs={"pk": invitation.pk}),
         )
 
+    def test_invitation_detail_routes_actions_to_recipient_confirmation(self):
+        """Show response actions only to the recipient and require a POST to decline."""
+        invitation = models.WorkGroupInvitation.objects.create(
+            invited_user=self.invited, invited_by=self.admin, target_workgroup=self.target
+        )
+        detail = reverse("caidapp:workgroup_invitation_detail", args=[invitation.pk])
+        decline = reverse("caidapp:workgroup_invitation_decline", args=[invitation.pk])
+        self.assertNotContains(self.client.get(detail), decline)
+
+        self.client.force_login(self.invited.user)
+        self.assertContains(self.client.get(detail), decline)
+        self.assertContains(self.client.get(decline), 'method="post"')
+        invitation.refresh_from_db()
+        self.assertEqual(invitation.status, "pending")
+
+        response = self.client.post(decline)
+        self.assertRedirects(response, reverse("caidapp:workgroup_invitations_for_user"))
+        self.assertContains(self.client.get(detail), "Declined")
+        self.assertNotContains(self.client.get(detail), decline)
+
     @patch("caidapp.tasks.schedule_init_identification_for_workgroup")
     def test_acceptance_schedules_refresh_after_invitation_is_accepted(self, schedule):
         """Schedule the rebuild after both membership and invitation status are saved."""
