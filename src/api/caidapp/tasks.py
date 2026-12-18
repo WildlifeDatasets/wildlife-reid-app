@@ -1742,6 +1742,16 @@ def _sync_observations_from_detection_results_atomic(
             taxa[name] = get_taxon(name)
         return taxa[name]
 
+    from .services.taxon_hierarchy import import_taxon_paths
+
+    paths = [
+        path
+        for detection in detection_results
+        for path in (detection.get("classification") or {}).get("taxon_paths", [])
+    ]
+    if paths:
+        taxa.update(import_taxon_paths(paths))
+
     orientation_codes = {"back": "B", "front": "F", "left": "L", "right": "R", "unknown": "U"}
     for index, detection_result in enumerate(detection_results):
         observation = first_observation if index == 0 else models.AnimalObservation(mediafile=mediafile)

@@ -139,7 +139,7 @@ class WorkgroupForm(forms.ModelForm):
 class TaxonForm(forms.ModelForm):
     class Meta:
         model = models.Taxon
-        fields = ("name", "parent")
+        fields = ("name", "rank", "parent")
 
 
 # class CaIDForm(forms.ModelForm):

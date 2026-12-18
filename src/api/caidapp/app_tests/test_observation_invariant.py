@@ -136,6 +136,9 @@ class ObservationInvariantTest(TestCase):
                 (30, "Animalia", 0.85, "Canis lupus", 0.4),
             ]
         ]
+        detections[0]["classification"]["taxon_paths"] = [
+            [["kingdom", "Animalia"], ["genus", "Lynx"], ["species", "Lynx lynx"]]
+        ]
         for use_detection_taxa in (True, False):
             tasks._sync_observations_from_detection_results(
                 mediafile,
@@ -150,6 +153,9 @@ class ObservationInvariantTest(TestCase):
             first, second = mediafile.observations.order_by("id")
             self.assertEqual(first.pk, placeholder_id)
             self.assertEqual(first.predicted_taxon.name, "Lynx lynx")
+            self.assertEqual(first.predicted_taxon.rank.code, "species")
+            self.assertEqual(first.predicted_taxon.parent.name, "Lynx")
+            self.assertEqual(first.predicted_taxon.parent.parent.name, "Animalia")
             self.assertEqual(second.predicted_taxon.name, "Canis lupus")
             self.assertAlmostEqual(second.predicted_taxon_confidence, 0.4)
             if use_detection_taxa:

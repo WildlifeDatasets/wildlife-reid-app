@@ -57,12 +57,31 @@ class _Taxonomy:
         self.label_ids = {label: idx for idx, label in labels.items()}
         self.taxon_ids = dict(EXTRA_IDS)
         self.ranks = {}
+        self.paths = {
+            "Animalia": [["kingdom", "Animalia"]],
+            "Vehicle": [["category", "Technology"], ["category", "Vehicle"]],
+            "Nothing": [["special", "Nothing"]],
+            "Not classified": [["special", "Not classified"]],
+        }
         for idx, label in labels.items():
             name = taxon_name(label)
             self.taxon_ids[name] = idx
-            if name in {"Homo sapiens", "Vehicle", "Nothing", "Not classified", "Animalia"}:
+            if name in {"Vehicle", "Nothing", "Not classified", "Animalia"}:
                 continue
-            _, _, order, family, genus, _, _ = label.split(";")
+            _, group, order, family, genus, species, _ = label.split(";")
+            path = self.paths["Animalia"]
+            for code, value in (
+                ("class", group.capitalize()),
+                ("order", order.capitalize()),
+                ("family", family.capitalize()),
+                ("genus", genus.capitalize()),
+                ("species", name if genus and species else ""),
+            ):
+                if value:
+                    path = path + [[code, value]]
+                    self.paths[value] = path
+            if name == "Homo sapiens":
+                continue
             self.ranks[label] = (genus.capitalize(), family.capitalize(), order.capitalize())
 
         # Many ancestors have no standalone output class. Give them distinct negative
@@ -116,6 +135,7 @@ class _Taxonomy:
             "predicted_class_id_raw": self.label_ids[label],
             "predicted_category_raw": raw,
             "predicted_prob_raw": score,
+            "taxon_paths": [self.paths[item] for item in dict.fromkeys((raw, name)) if item in self.paths],
         }
 
 

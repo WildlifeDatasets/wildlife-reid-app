@@ -88,6 +88,20 @@ def test_ancestor_ids_reuse_direct_labels_and_are_stable_for_missing_classes():
     assert forward.taxon_ids["Felidae"] != forward.taxon_ids["Carnivora"]
 
 
+def test_aggregated_prediction_includes_both_taxon_paths():
+    """Keep the original species separate from the accepted genus."""
+    taxonomy = sn._Taxonomy(dict(enumerate([LYNX, BOBCAT])))
+    result = taxonomy.prediction({"classes": [LYNX, BOBCAT], "scores": [0.4, 0.3]}, detection())
+    genus = [
+        ["kingdom", "Animalia"],
+        ["class", "Mammalia"],
+        ["order", "Carnivora"],
+        ["family", "Felidae"],
+        ["genus", "Lynx"],
+    ]
+    assert result["taxon_paths"] == [genus + [["species", "Lynx lynx"]], genus]
+
+
 @pytest.mark.parametrize("kind, expected", [("person", "Homo sapiens"), ("vehicle", "Vehicle")])
 def test_uncertain_non_animal_boxes_keep_detector_fallback(kind, expected):
     """Do not aggregate wildlife scores for a non-animal detection."""
@@ -149,6 +163,8 @@ def test_per_box_results_survive_csv_and_json_and_keep_media_order(tmp_path, mon
     for detections in (ast.literal_eval(csv_rows.iloc[0].detection_results), json_rows[0]["detection_results"]):
         first = detections[0]["classification"]
         assert first["predicted_category"] == "Lynx"
+        assert first["taxon_paths"][0][-1] == ["species", "Lynx lynx"]
+        assert first["taxon_paths"][1][-1] == ["genus", "Lynx"]
         assert first["predicted_prob"] == pytest.approx(0.80)
         assert first["predicted_category_raw"] == "Lynx lynx"
         assert first["predicted_prob_raw"] == 0.48
