@@ -10079,21 +10079,14 @@ def import_identities_view(request):
         form = forms.SpreadsheetFileImportForm()
     return render(
         request,
-        # "caidapp/model_form_upload.html",
-        "caidapp/update_form.html",
+        "caidapp/spreadsheet_import.html",
         {
             "form": form,
             "headline": "Import identities",
-            "button": "Import",
-            "text_note": "Upload CSV or XLSX file. "
-            + "There should be columns 'id', 'name' or 'code' in the file. "
-            + "Optional columns are 'sex', 'coat_type', 'birth_date', 'death_date', 'note'. "
-            + "For parents, use mother_id, mother_code or mother_name and father_id, father_code or father_name. "
-            + "If several fields are filled for a parent, ID takes precedence, then code, then name. "
-            + "Blank cells keep existing values. "
-            + f"Use {forms.SPREADSHEET_CLEAR_TOKEN} to clear supported nullable fields such as "
-            "code, juv_code, note, birth_date, death_date, mother_id and father_id.",
-            "next": "caidapp:individual_identities",
+            "import_kind": "identities",
+            "return_url": reverse("caidapp:individual_identities"),
+            "return_label": "Identities",
+            "clear_token": forms.SPREADSHEET_CLEAR_TOKEN,
         },
     )
 
@@ -10529,7 +10522,7 @@ def _collect_observation_import_errors(
 def import_observations_view(request):
     """Import observation and related mediafile metadata from CSV or XLSX."""
     if request.method == "POST":
-        form = forms.SpreadsheetFileImportForm(request.POST, request.FILES)
+        form = forms.ObservationSpreadsheetImportForm(request.POST, request.FILES)
         if form.is_valid():
             observation_import = None
             stored_file = None
@@ -10566,27 +10559,20 @@ def import_observations_view(request):
                 observation_import.save(update_fields=["task_id"])
                 return redirect("caidapp:observation_import_status", pk=observation_import.id)
     else:
-        form = forms.SpreadsheetFileImportForm()
+        form = forms.ObservationSpreadsheetImportForm()
+    return_url = request.GET.get("next")
+    if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
+        return_url = reverse("caidapp:observations")
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/spreadsheet_import.html",
         {
             "form": form,
             "headline": "Import observations",
-            "button": "Import",
-            "text_note": (
-                "Upload an exported CSV or XLSX. observation_id updates an existing observation; "
-                "a blank observation_id creates one for mediafile_id, except for a completely blank observation row "
-                "from an export (which preserves an image without observations). Blank cells leave values unchanged. "
-                f"Use {OBSERVATION_IMPORT_CLEAR} to clear supported nullable values. "
-                "mediafile_note updates the note on the media file; the legacy note column is also accepted. "
-                "Rows for the same mediafile_id must not contain conflicting note values. "
-                "Optional checkboxes can create missing localities from locality name and identities from unique_name. "
-                "Identity creation rejects values that look like original file paths. "
-                "The import is atomic: if any row is invalid, no rows from the file are saved. "
-                "BBox uses YOLO-style normalized bbox_cx, bbox_cy, bbox_w and bbox_h values in the range 0-1."
-            ),
-            "next": "caidapp:media_files",
+            "import_kind": "observations",
+            "return_url": return_url,
+            "return_label": "Observations",
+            "clear_token": OBSERVATION_IMPORT_CLEAR,
         },
     )
 

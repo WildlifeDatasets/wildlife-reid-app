@@ -1,0 +1,46 @@
+.spreadsheet-workspace .dashboard-title { overflow-wrap: anywhere; }
+.spreadsheet-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
+    gap: var(--gap);
+    align-items: start;
+}
+.spreadsheet-file {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: .75rem;
+    padding: 1rem;
+    border: 1px dashed var(--rule);
+    border-radius: .75rem;
+    background: var(--paper);
+}
+.spreadsheet-file > i { font-size: 1.65rem; color: var(--accent); }
+.spreadsheet-file input { min-width: 0; width: 100%; }
+.spreadsheet-guide code { color: var(--ink); overflow-wrap: anywhere; }
+.spreadsheet-columns { display: grid; gap: .65rem; }
+.spreadsheet-columns > div { padding-top: .65rem; border-top: 1px solid var(--rule); }
+.spreadsheet-columns dt { font-weight: 650; }
+.spreadsheet-columns dd { color: var(--muted); font-size: .9rem; margin-top: .25rem !important; }
+.spreadsheet-state {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+    border-radius: 2rem;
+    font-size: .85rem;
+    font-weight: 650;
+    padding: .25rem .65rem;
+}
+.spreadsheet-state.is-success { background: var(--tint); color: var(--accent); }
+.spreadsheet-state.is-failed { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
+.spreadsheet-running { display: flex; align-items: start; gap: .65rem; }
+.spreadsheet-running .spinner-border { flex: 0 0 auto; margin-top: .2rem; }
+.spreadsheet-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.spreadsheet-metrics > div { display: flex; flex-direction: column-reverse; gap: .3rem; padding: 1rem; border: 1px solid var(--rule); border-radius: .65rem; background: var(--paper); }
+.spreadsheet-metrics dt { font-size: .85rem; color: var(--muted); }
+.spreadsheet-metrics dd { font-size: 1.65rem; font-weight: 650; }
+.spreadsheet-details { grid-template-columns: minmax(0, 1fr) !important; gap: .65rem; }
+.spreadsheet-error-heading { font-size: 1.05rem; }
+.spreadsheet-errors { margin-top: .65rem; padding: .8rem; border: 1px solid var(--rule); border-radius: .6rem; background: var(--paper); overflow-wrap: anywhere; line-height: 1.6; }
+@media (max-width: 1000px) { .spreadsheet-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .spreadsheet-file { grid-template-columns: minmax(0, 1fr); } }

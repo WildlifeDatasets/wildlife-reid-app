@@ -642,6 +642,24 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
             content_type="text/csv",
         )
 
+    def test_import_forms_show_only_applicable_options_and_reject_wrong_formats(self):
+        """Keep creation options on the observation import and show file errors in each workspace."""
+        for route in ("import_identities", "import_localities", "import_observations"):
+            with self.subTest(route=route):
+                url = reverse(f"caidapp:{route}")
+                response = self.client.get(url)
+                self.assertContains(response, "Column guide")
+                self.assertContains(response, "__CLEAR__")
+                self.assertContains(response, 'accept=".csv,.xlsx"')
+                if route == "import_observations":
+                    self.assertContains(response, 'name="create_missing_localities"')
+                    self.assertContains(response, 'name="create_missing_identities"')
+                else:
+                    self.assertNotContains(response, 'name="create_missing_localities"')
+                    self.assertNotContains(response, 'name="create_missing_identities"')
+                response = self.client.post(url, {"spreadsheet_file": SimpleUploadedFile("unsupported.txt", b"sample")})
+                self.assertContains(response, "Choose a CSV or XLSX file.")
+
     def test_identity_export_includes_id_column(self):
         """Export stable identity IDs and distinct media-file counts in CSV output."""
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha", code="A-01")

@@ -191,6 +191,7 @@ def _spreadsheet_row_id(value) -> Optional[int]:
         return None
 
 
+@login_required
 def import_localities_view(request):
     """Import localities."""
     logger.debug(f"Importing localities, method {request.method}")
@@ -255,18 +256,14 @@ def import_localities_view(request):
         form = forms.SpreadsheetFileImportForm()
     return render(
         request,
-        # "caidapp/model_form_upload.html",
-        "caidapp/update_form.html",
+        "caidapp/spreadsheet_import.html",
         {
             "form": form,
             "headline": "Import localities",
-            "button": "Import",
-            "text_note": "Upload CSV or XLSX file. "
-            + "There should be columns 'id', 'name' and 'location' in the file. "
-            + "Location should be in format 'lat,lon'. "
-            + "Blank cells keep existing values. "
-            + f"Use {forms.SPREADSHEET_CLEAR_TOKEN} to clear locality location.",
-            "next": "caidapp:localitys",
+            "import_kind": "localities",
+            "return_url": reverse_lazy("caidapp:localities"),
+            "return_label": "Localities",
+            "clear_token": forms.SPREADSHEET_CLEAR_TOKEN,
         },
     )
 

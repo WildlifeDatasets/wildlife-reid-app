@@ -949,7 +949,20 @@ class ChangeMediaFilesTimeForm(forms.Form):
 
 
 class SpreadsheetFileImportForm(forms.Form):
-    spreadsheet_file = forms.FileField()
+    spreadsheet_file = forms.FileField(
+        label="Spreadsheet file",
+        widget=forms.ClearableFileInput(attrs={"accept": ".csv,.xlsx"}),
+    )
+
+    def clean_spreadsheet_file(self):
+        """Accept only the spreadsheet formats supported by the import workflows."""
+        uploaded_file = self.cleaned_data["spreadsheet_file"]
+        if not uploaded_file.name.lower().endswith((".csv", ".xlsx")):
+            raise forms.ValidationError("Choose a CSV or XLSX file.")
+        return uploaded_file
+
+
+class ObservationSpreadsheetImportForm(SpreadsheetFileImportForm):
     create_missing_localities = forms.BooleanField(
         required=False,
         label="Create missing localities",
