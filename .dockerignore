@@ -18,3 +18,16 @@ htmlcov
 src/variables.dev.env
 src/variables.prod.env
 .env
+**/node_modules
+wildlife_reid.db*
+
+# Local artifacts inside service directories copied into images
+**/__pycache__
+**/*.py[cod]
+**/*.log
+**/.DS_Store
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.venv*
+**/*.egg-info

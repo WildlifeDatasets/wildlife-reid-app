@@ -88,7 +88,7 @@ def load_model(model_name, model_checkpoint=""):
         model = timm.create_model(model_name, num_classes=0, pretrained=True)
 
     if model_checkpoint:
-        model_ckpt = torch.load(model_checkpoint)["model"]
+        model_ckpt = torch.load(model_checkpoint, map_location="cpu")["model"]
         model.load_state_dict(model_ckpt)
 
     return model
@@ -101,9 +101,10 @@ def train_identification_model(
     **kwargs,
 ):
     """Train identification model based on provided metadata file and configuration."""
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     config = {
         "lr": 0.0001,
-        "device": "cuda",
+        "device": device,
         "epochs": 100,
         "num_workers": 8,
         "batch_size": 16,
@@ -251,7 +252,7 @@ def train_identification_model(
 
     # Load checkpoint if resume is True and checkpoint exists
     if resume and os.path.exists(status["last_checkpoint_path"]):
-        checkpoint = torch.load(status["last_checkpoint_path"])
+        checkpoint = torch.load(status["last_checkpoint_path"], map_location="cpu")
         logger.info(
             f"Resuming training from checkpoint: {status['last_checkpoint_path']}\n"
             f"Starting from epoch: {checkpoint['epoch']}/{config['epochs']}"
@@ -286,7 +287,7 @@ def train_identification_model(
         optimizer=optimizer,
         epoch_callback=epoch_callback,
         scheduler=scheduler,
-        device=config["device"],
+        device=device,
         epochs=config["epochs"],
         num_workers=config["num_workers"],
         batch_size=config["batch_size"],

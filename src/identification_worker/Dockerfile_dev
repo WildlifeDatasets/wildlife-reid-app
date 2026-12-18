@@ -1,69 +1,48 @@
-#FROM mjirik/wrid-mlbase:23.05
 FROM nvcr.io/nvidia/pytorch:25.03-py3
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# install linux dependencies
-RUN apt-get update --yes && \
-   # - apt-get upgrade is run to patch known vulnerabilities in apt-get packages as
-   #   the ubuntu base image is rebuilt too seldom sometimes (less than once a month)
-   #   apt-get upgrade --yes && \
-   apt-get install --yes --no-install-recommends \
-   wget \
-   git \
-   ffmpeg \
-   libsm6 \
-   libxext6 \
-   tesseract-ocr \
-   exiftool \
-   libwebp-dev \
-   && \
-   apt-get clean && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        wget \
+        git \
+        ffmpeg \
+        libsm6 \
+        libxext6 \
+        tesseract-ocr \
+        exiftool \
+        libwebp-dev \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-
-RUN mkdir -p /root/resources
 COPY ./src/identification_worker/requirements.txt /root/resources/requirements.txt
 
-# install python dependencies
-ENV APP_DIR='/identification_worker'
-WORKDIR $APP_DIR
-RUN pip install --no-cache-dir --upgrade pip build && \
-    pip install --no-cache-dir --compile -r /root/resources/requirements.txt && \
-    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*
+RUN --mount=type=cache,id=wrid-identification-pip,target=/root/.cache/pip \
+    pip install --upgrade pip build && \
+    pip install --compile -r /root/resources/requirements.txt
 
-RUN echo "------- pip list 1 --------"
-RUN pip list
+# SAM3 weights are downloaded at runtime via HF_TOKEN (see download_sam3_checkpoint_if_missing)
+RUN --mount=type=cache,id=wrid-identification-pip,target=/root/.cache/pip \
+    pip install \
+        git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf \
+        git+https://github.com/facebookresearch/sam3.git@46957e47805eaa273f4aa7bbbd25a88bca9108ce
 
-RUN echo "------- SAM (pinned, just to be sure) --------"
-RUN pip install git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf
+RUN --mount=type=cache,id=wrid-identification-pip,target=/root/.cache/pip \
+    pip install pytorch_metric_learning==2.8.1 transformers==4.46.3 omegaconf opencv-python-headless==4.10.0.84 && \
+    pip install --no-deps \
+        git+https://github.com/cvg/LightGlue.git@edb2b838efb2ecfe3f88097c5fad9887d95aedad \
+        git+https://github.com/cvg/glue-factory.git@1f56839db2242929960d70f85bfac6c19ef2821c
 
-RUN pip install git+https://github.com/facebookresearch/sam3.git@46957e47805eaa273f4aa7bbbd25a88bca9108ce
 COPY ./src/identification_worker/sam3-best-mask.patch /tmp/sam3-best-mask.patch
 RUN cd "$(python -c 'from importlib.metadata import distribution; print(distribution("sam3").locate_file(""))')" && \
-    git apply /tmp/sam3-best-mask.patch
-# SAM3 weights are downloaded at runtime via HF_TOKEN (see download_sam3_checkpoint_if_missing)
+    git apply /tmp/sam3-best-mask.patch && rm /tmp/sam3-best-mask.patch
 
-RUN echo "------- wildlife-tools (pinned, no-deps) --------"
+COPY ./src/identification_worker/wildlife-tools /identification_worker/wildlife-tools
+RUN --mount=type=cache,id=wrid-identification-pip,target=/root/.cache/pip \
+    pip install -e /identification_worker/wildlife-tools --no-deps
+
 COPY ./src/wildlife_model_cache.py /opt/wildlife/
 ENV PYTHONPATH=/opt/wildlife
 COPY ./src/identification_worker /identification_worker
-RUN pip install -e /identification_worker/wildlife-tools --no-deps
-RUN pip install pytorch_metric_learning==2.8.1
-RUN pip install transformers==4.46.3
-RUN pip install --no-deps git+https://github.com/cvg/LightGlue.git@edb2b838efb2ecfe3f88097c5fad9887d95aedad
-RUN pip install --no-deps git+https://github.com/cvg/glue-factory.git@1f56839db2242929960d70f85bfac6c19ef2821c
-RUN pip install omegaconf
 
-RUN pip install --no-cache-dir opencv-python-headless==4.10.0.84
-
-RUN pip install numpy==1.26.4
-
-RUN echo "------- pip list 1 --------"
-RUN echo pip list
-RUN pip list
-
-
-
-# expose ports and run application
+ENV APP_DIR='/identification_worker'
 WORKDIR $APP_DIR
 CMD C_FORCE_ROOT=false celery -A worker.identification_worker worker --pool threads --concurrency 1 --loglevel info --queues identification_worker

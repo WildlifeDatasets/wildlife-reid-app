@@ -1,0 +1,36 @@
+services:
+  api_dev:
+    environment:
+      IDENTIFICATION_FEATURE_SEGMENTATION: sam
+
+  operations_monitor_dev:
+    deploy: !reset null
+
+  taxon_worker_dev:
+    platform: !reset null
+    deploy: !reset null
+    image: caid/taxon_worker:dev-cpu
+    build:
+      dockerfile: Dockerfile.workers-cpu
+      target: taxon
+    environment:
+      WANDB_API_KEY: ${WANDB_API_KEY:-}
+      TAXON_SAM3_ENABLED: "false"
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+
+  duplicate_worker_dev:
+    platform: !reset null
+    image: caid/taxon_worker:dev-cpu
+    pull_policy: never
+
+  identification_worker_dev:
+    platform: !reset null
+    deploy: !reset null
+    image: caid/identification_worker:dev-cpu
+    build:
+      dockerfile: Dockerfile.workers-cpu
+      target: identification
+    environment:
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"

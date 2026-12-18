@@ -68,13 +68,15 @@ services:
       target: dev
     restart: "no"
     ports:
-      - "22280:22280"  # direct access to API for development purposes (with auto-reload of static files)
+      - "127.0.0.1:22280:22280"
     env_file:
       - "src/variables.env"
       - "src/variables.dev.env"
-      - ".env"
+      - path: .env
+        required: false
     environment:
       DEBUG: "True"
+      CAID_SEED_DEV_USERS: ${CAID_SEED_DEV_USERS:-1}
       CAID_HOST: ${CAID_HOST:-localhost}
       WRAP_TEST_DATA_DIR: /wrap_test_data
     volumes:
@@ -97,11 +99,13 @@ services:
   operations_monitor_dev:
     image: caid/api:dev
     restart: unless-stopped
-    command: ["python", "caidapp/operations_monitor.py"]
+    # Keep caidapp/celery.py from shadowing the installed Celery package.
+    command: ["python", "-P", "caidapp/operations_monitor.py"]
     env_file:
       - "src/variables.env"
       - "src/variables.dev.env"
-      - ".env"
+      - path: .env
+        required: false
     environment:
       NVIDIA_DRIVER_CAPABILITIES: utility
     deploy:
@@ -127,7 +131,8 @@ services:
     env_file:
       - "src/variables.env"
       - "src/variables.dev.env"
-      - ".env"
+      - path: .env
+        required: false
     environment:
       WRAP_TEST_DATA_DIR: /wrap_test_data
     deploy:
@@ -154,9 +159,6 @@ services:
     platform: linux/amd64
     # Reuse the taxon image, but run only CPU duplicate tasks in this process.
     image: caid/taxon_worker:dev
-    build:
-      context: .
-      dockerfile: src/taxon_worker/Dockerfile_dev
     restart: "no"
     working_dir: /taxon_worker
     command: ["celery", "-A", "duplicate_worker.duplicate_worker", "worker", "--pool=prefork", "--concurrency=1", "--hostname=duplicates@%h", "--loglevel=info", "--queues=duplicate_worker", "--max-tasks-per-child=1"]
@@ -165,7 +167,8 @@ services:
     env_file:
       - "src/variables.env"
       - "src/variables.dev.env"
-      - ".env"
+      - path: .env
+        required: false
     environment:
       NVIDIA_VISIBLE_DEVICES: void
       OMP_NUM_THREADS: 1
@@ -205,7 +208,8 @@ services:
       REDIS_URL: "redis://:password@redis_dev:6379/1"
     env_file:
       - "src/variables.env"
-      - ".env"
+      - path: .env
+        required: false
     deploy:
       resources:
         reservations:
@@ -237,7 +241,7 @@ services:
     depends_on:
       - api_dev
     ports:
-      - "13680:22280"  # Nginx will redirect static files from collectstatics (no auto-reload)
+      - "127.0.0.1:13680:22280"
     labels:
       com.piva-ai.group: "applications"
     environment:
