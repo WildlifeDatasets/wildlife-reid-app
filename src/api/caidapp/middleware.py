@@ -36,6 +36,8 @@ IDENTITY_WRITE_ROUTES = {
     "accept_identification_outlier_suggestion",
     "apply_identity_code_suggestion",
     "apply_selected_identity_code_suggestions",
+    "start_identity_code_suggestions",
+    "cancel_identity_code_suggestions",
     "toggle_identity_representative",
 }
 

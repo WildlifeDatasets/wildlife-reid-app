@@ -1645,6 +1645,16 @@ class IndividualIdentity(models.Model):
             name = self.name.replace(code, "").strip()
         return name
 
+    def identity_code_suggestion(self):
+        """Return the proposed code and name when applying it would change this identity."""
+        code = self.suggested_code_from_name()
+        if not code or len(code) > self._meta.get_field("code").max_length:
+            return None
+        name = self.name.replace(code, "").strip() or self.name
+        if (code, name) == (self.code, self.name):
+            return None
+        return code, name
+
 
 class Sequence(models.Model):
     uploaded_archive = models.ForeignKey(UploadedArchive, on_delete=models.CASCADE, null=True)

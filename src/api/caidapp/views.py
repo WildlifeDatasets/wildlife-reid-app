@@ -9303,68 +9303,61 @@ def merge_selected_identities_view(request):
         return redirect("caidapp:suggest_merge_identities")
 
 
+def _identity_code_suggestion_context(request, suggestions, context):
+    """Render a stable page of suggestions and their generation timestamp."""
+    page = Paginator(suggestions, 200).get_page(request.GET.get("page"))
+    generated_at = request.session.get("identity_code_suggestions_generated_at")
+    context.update(
+        identities=page.object_list,
+        page_obj=page,
+        replacement_count=sum(
+            bool(identity.code and identity.code != getattr(identity, "suggested_code", identity.code))
+            for identity in suggestions
+        ),
+        generated_at=datetime.datetime.fromisoformat(generated_at) if generated_at else None,
+    )
+    return render(request, "caidapp/suggest_identity_codes.html", context)
+
+
 @login_required
 def show_identity_code_suggestions(request):
-    """Show identity code suggestions."""
-    workgroup = request.user.caiduser.workgroup
-    active_regex = workgroup.get_identity_code_regex() if workgroup else models.DEFAULT_IDENTITY_CODE_REGEX
+    """Show identity code suggestions and the before-and-after values."""
+    member = request.user.caiduser
+    workgroup = member.workgroup
+    can_manage = member.can_edit("identity")
     job_state = _get_identity_code_suggestions_state(request)
+    context = {
+        "active_regex": workgroup.get_identity_code_regex() if workgroup else models.DEFAULT_IDENTITY_CODE_REGEX,
+        "can_manage": can_manage,
+        "start_url": reverse("caidapp:start_identity_code_suggestions"),
+        "cancel_url": reverse("caidapp:cancel_identity_code_suggestions"),
+        "status_url": reverse("caidapp:identity_code_suggestions_status"),
+        "generation_paused": request.session.get("identity_code_suggestions_paused", False),
+    }
 
-    if job_state["status"] == "idle" and job_state["suggestion_ids"] is None:
+    if (
+        can_manage
+        and job_state["status"] == "idle"
+        and job_state["suggestion_ids"] is None
+        and not context["generation_paused"]
+    ):
         start_response = _start_identity_code_suggestions(request, clear_existing=False)
         if start_response["mode"] == "async":
             job_state = _get_identity_code_suggestions_state(request)
         else:
-            page_obj = Paginator(start_response["suggestions"], 200).get_page(request.GET.get("page"))
-            return render(
-                request,
-                "caidapp/suggest_identity_codes.html",
-                {
-                    "identities": page_obj.object_list,
-                    "page_obj": page_obj,
-                    "active_regex": active_regex,
-                    "job_status": "success",
-                    "job_running": False,
-                    "job_progress": {"current": 0, "total": 0, "matches": 0, "message": ""},
-                    "start_url": reverse("caidapp:start_identity_code_suggestions"),
-                },
-            )
+            context.update(job_status="success", job_running=False)
+            return _identity_code_suggestion_context(request, start_response["suggestions"], context)
 
-    if job_state["status"] in {"pending", "progress"}:
-        return render(
-            request,
-            "caidapp/suggest_identity_codes.html",
-            {
-                "identities": [],
-                "active_regex": active_regex,
-                "job_status": job_state["status"],
-                "job_running": True,
-                "job_progress": job_state["progress"],
-                "job_started_at": job_state["started_at"],
-                "status_url": reverse("caidapp:identity_code_suggestions_status"),
-                "cancel_url": reverse("caidapp:cancel_identity_code_suggestions"),
-            },
-        )
-
-    suggestions = _load_identity_code_suggestions_from_ids(
-        request.user.caiduser.workgroup,
-        job_state["suggestion_ids"],
+    context.update(
+        job_status=job_state["status"],
+        job_running=job_state["status"] in {"pending", "progress"},
+        job_progress=job_state["progress"],
     )
-    page_obj = Paginator(suggestions, 200).get_page(request.GET.get("page"))
+    if context["job_running"]:
+        return render(request, "caidapp/suggest_identity_codes.html", context)
 
-    return render(
-        request,
-        "caidapp/suggest_identity_codes.html",
-        {
-            "identities": page_obj.object_list,
-            "page_obj": page_obj,
-            "active_regex": active_regex,
-            "job_status": job_state["status"],
-            "job_running": False,
-            "job_progress": job_state["progress"],
-            "start_url": reverse("caidapp:start_identity_code_suggestions"),
-        },
-    )
+    suggestions = _load_identity_code_suggestions_from_ids(workgroup, job_state["suggestion_ids"], member=member)
+    return _identity_code_suggestion_context(request, suggestions, context)
 
 
 def _celery_worker_available() -> bool:
@@ -9374,21 +9367,23 @@ def _celery_worker_available() -> bool:
     return bool(worker_stats)
 
 
-def _compute_identity_code_suggestions_sync(workgroup):
+def _prepare_identity_code_suggestion(identity):
+    """Attach the proposed values and reviewed snapshot to an applicable identity."""
+    suggestion = identity.identity_code_suggestion()
+    if suggestion is None:
+        return False
+    identity.suggested_code, identity.suggested_name = suggestion
+    identity.suggestion_snapshot = json.dumps([identity.name, identity.code, *suggestion])
+    return True
+
+
+def _compute_identity_code_suggestions_sync(workgroup, *, member=None):
     """Compute identity code suggestions synchronously."""
-    all_identities = _annotate_identities_with_mediafile_count(
-        IndividualIdentity.objects.filter(
-            owner_workgroup=workgroup,
-        )
-    )
-    suggestions = []
-    for identity in all_identities:
-        suggested_code = identity.suggested_code_from_name()
-        if suggested_code:
-            identity.suggested_code = suggested_code
-            identity.suggested_name = identity.suggested_name_without_code()
-            suggestions.append(identity)
-    return suggestions
+    identities = IndividualIdentity.objects.filter(owner_workgroup=workgroup)
+    if member is not None and workgroup is None:
+        identities = _identity_workspace_queryset(member)
+    identities = _annotate_identities_with_mediafile_count(identities).select_related("owner_workgroup").order_by("pk")
+    return [identity for identity in identities if _prepare_identity_code_suggestion(identity)]
 
 
 def _clear_identity_code_suggestions_session_state(request, clear_suggestions: bool = False):
@@ -9401,13 +9396,27 @@ def _clear_identity_code_suggestions_session_state(request, clear_suggestions: b
     request.session.modified = True
 
 
+def _scope_identity_code_suggestions_session(request):
+    """Keep cached suggestions and job state within the active user's collection."""
+    member = request.user.caiduser
+    scope = [member.pk, member.workgroup_id]
+    previous_scope = request.session.get("identity_code_suggestions_scope")
+    if previous_scope is not None and previous_scope != scope:
+        _clear_identity_code_suggestions_session_state(request, clear_suggestions=True)
+        request.session.pop("identity_code_suggestions_paused", None)
+    if previous_scope != scope:
+        request.session["identity_code_suggestions_scope"] = scope
+
+
 def _start_identity_code_suggestions(request, clear_existing: bool):
     """Start identity code suggestion generation asynchronously or synchronously."""
+    member = request.user.caiduser
     if clear_existing:
         _clear_identity_code_suggestions_session_state(request, clear_suggestions=True)
+        request.session.pop("identity_code_suggestions_paused", None)
 
-    if _celery_worker_available():
-        job = tasks.compute_identity_code_suggestions_task.delay(request.user.caiduser.workgroup.id)
+    if member.workgroup_id and _celery_worker_available():
+        job = tasks.compute_identity_code_suggestions_task.delay(member.workgroup_id)
         request.session["identity_code_suggestions_job_id"] = job.id
         request.session["identity_code_suggestions_started_at"] = timezone.now().isoformat()
         request.session.pop("identity_code_suggestions_ids", None)
@@ -9415,42 +9424,36 @@ def _start_identity_code_suggestions(request, clear_existing: bool):
         request.session.modified = True
         return {"mode": "async", "job_id": job.id}
 
-    suggestions = _compute_identity_code_suggestions_sync(request.user.caiduser.workgroup)
+    if member.workgroup_id:
+        suggestions = _compute_identity_code_suggestions_sync(member.workgroup)
+    else:
+        suggestions = _compute_identity_code_suggestions_sync(None, member=member)
     request.session["identity_code_suggestions_ids"] = [identity.id for identity in suggestions]
     request.session["identity_code_suggestions_generated_at"] = timezone.now().isoformat()
     return {"mode": "sync", "suggestions": suggestions}
 
 
-def _load_identity_code_suggestions_from_ids(workgroup, suggestion_ids):
+def _load_identity_code_suggestions_from_ids(workgroup, suggestion_ids, *, member=None):
     """Load cached identity code suggestions from IDs."""
     if not suggestion_ids:
         return []
-
-    identities_by_id = {
-        identity.id: identity
-        for identity in _annotate_identities_with_mediafile_count(
-            IndividualIdentity.objects.filter(
-                owner_workgroup=workgroup,
-                id__in=suggestion_ids,
-            )
-        )
-    }
-    suggestions = []
-    for identity_id in suggestion_ids:
-        identity = identities_by_id.get(identity_id)
-        if identity is None:
-            continue
-        suggested_code = identity.suggested_code_from_name()
-        if not suggested_code:
-            continue
-        identity.suggested_code = suggested_code
-        identity.suggested_name = identity.suggested_name_without_code()
-        suggestions.append(identity)
-    return suggestions
+    identities = IndividualIdentity.objects.filter(owner_workgroup=workgroup)
+    if member is not None and workgroup is None:
+        identities = _identity_workspace_queryset(member)
+    identities = _annotate_identities_with_mediafile_count(identities.filter(id__in=suggestion_ids)).select_related(
+        "owner_workgroup"
+    )
+    identities_by_id = {identity.pk: identity for identity in identities}
+    return [
+        identities_by_id[identity_id]
+        for identity_id in suggestion_ids
+        if identity_id in identities_by_id and _prepare_identity_code_suggestion(identities_by_id[identity_id])
+    ]
 
 
 def _get_identity_code_suggestions_state(request):
     """Return current state of identity code suggestion generation."""
+    _scope_identity_code_suggestions_session(request)
     job_id = request.session.get("identity_code_suggestions_job_id")
     suggestion_ids = request.session.get("identity_code_suggestions_ids")
     started_at = request.session.get("identity_code_suggestions_started_at")
@@ -9498,6 +9501,7 @@ def _get_identity_code_suggestions_state(request):
 
     if result.state == "FAILURE":
         _clear_identity_code_suggestions_session_state(request, clear_suggestions=False)
+        request.session["identity_code_suggestions_paused"] = True
         messages.error(request, f"Identity code suggestion generation failed: {result.result}")
         return {
             "status": "error",
@@ -9508,6 +9512,7 @@ def _get_identity_code_suggestions_state(request):
 
     if result.state == "REVOKED":
         _clear_identity_code_suggestions_session_state(request, clear_suggestions=False)
+        request.session["identity_code_suggestions_paused"] = True
         messages.info(request, "Identity code suggestion generation was cancelled.")
         return {
             "status": "cancelled",
@@ -9553,6 +9558,11 @@ def start_identity_code_suggestions(request):
         messages.error(request, "Invalid request method.")
         return redirect("caidapp:show_identity_code_suggestions")
 
+    if not request.user.caiduser.can_edit("identity"):
+        raise PermissionDenied
+    if _get_identity_code_suggestions_state(request)["status"] in {"pending", "progress"}:
+        messages.info(request, "Identity code suggestion generation is already running.")
+        return redirect("caidapp:show_identity_code_suggestions")
     start_response = _start_identity_code_suggestions(request, clear_existing=True)
     if start_response["mode"] == "async":
         messages.info(request, "Identity code suggestion generation has started.")
@@ -9568,6 +9578,9 @@ def cancel_identity_code_suggestions(request):
         messages.error(request, "Invalid request method.")
         return redirect("caidapp:show_identity_code_suggestions")
 
+    if not request.user.caiduser.can_edit("identity"):
+        raise PermissionDenied
+    _scope_identity_code_suggestions_session(request)
     job_id = request.session.get("identity_code_suggestions_job_id")
     if not job_id:
         messages.info(request, "No identity code suggestion generation is running.")
@@ -9575,38 +9588,86 @@ def cancel_identity_code_suggestions(request):
 
     current_app.control.revoke(job_id, terminate=True)
     _clear_identity_code_suggestions_session_state(request, clear_suggestions=False)
+    request.session["identity_code_suggestions_paused"] = True
     messages.info(request, "Identity code suggestion generation cancel requested.")
     return redirect("caidapp:show_identity_code_suggestions")
 
 
-def _apply_identity_code_to_identity(identity: IndividualIdentity, rename: bool = True) -> bool:
-    """Apply suggested code to one identity."""
-    code = identity.suggested_code_from_name()
-    if not code:
-        return False
+def _identity_code_return_url(request):
+    """Keep the current suggestion page after applying changes."""
+    next_url = request.POST.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return next_url
+    return reverse("caidapp:show_identity_code_suggestions")
 
-    identity.note = identity.note + f"\nformer code: {str(identity.code)} \nformer name: {str(identity.name)}"
+
+def _apply_identity_code_to_identity(identity: IndividualIdentity, rename: bool = True, *, member=None, expected=None):
+    """Apply the proposed values, rejecting a reviewed suggestion if it has changed."""
+    suggestion = identity.identity_code_suggestion()
+    if not suggestion:
+        return "unavailable"
+    if expected is not None:
+        try:
+            if json.loads(expected) != [identity.name, identity.code, *suggestion]:
+                return "stale"
+        except (ValueError, TypeError):
+            return "stale"
+    code, name = suggestion
+    if not rename:
+        name = identity.name
+    if (identity.code, identity.name) == (code, name):
+        return "unavailable"
+    identity.note += f"\nformer code: {identity.code} \nformer name: {identity.name}"
     identity.code = code
-    if rename:
-        identity.name = identity.name.replace(code, "").strip()
+    identity.name = name
+    if member is not None:
+        identity.updated_by = member
     identity.save()
-    return True
+    return "applied"
+
+
+def _report_identity_code_results(request, applied, stale):
+    """Report applied and stale suggestions without implying that skipped records changed."""
+    if applied:
+        messages.success(request, f"Applied code suggestions to {applied} identit{'y' if applied == 1 else 'ies'}.")
+    else:
+        messages.info(request, "No selected identities had an applicable code suggestion.")
+    if stale:
+        messages.warning(request, f"Skipped {stale} changed suggestions. Review the current values before applying.")
 
 
 @login_required
+@transaction.atomic
 def apply_identity_code_suggestion(request, identity_id: int, rename: bool = True):
-    """Use the suggested individuality code."""
-    identity = get_object_or_404(IndividualIdentity, pk=identity_id, owner_workgroup=request.user.caiduser.workgroup)
-    _apply_identity_code_to_identity(identity, rename=rename)
-    return redirect(request.META.get("HTTP_REFERER", "/"))
+    """Apply one identity code suggestion through an explicit POST."""
+    member = request.user.caiduser
+    if not member.can_edit("identity"):
+        raise PermissionDenied
+    if request.method != "POST":
+        return redirect("caidapp:show_identity_code_suggestions")
+    identity = get_object_or_404(
+        _identity_workspace_queryset(member).select_related("owner_workgroup").select_for_update(of=("self",)),
+        pk=identity_id,
+    )
+    result = _apply_identity_code_to_identity(
+        identity, rename=rename, member=member, expected=request.POST.get(f"expected_{identity_id}")
+    )
+    _report_identity_code_results(request, int(result == "applied"), int(result == "stale"))
+    return redirect(_identity_code_return_url(request))
 
 
 @login_required
+@transaction.atomic
 def apply_selected_identity_code_suggestions(request, rename: bool = True):
     """Apply suggested codes to selected identities."""
+    member = request.user.caiduser
+    if not member.can_edit("identity"):
+        raise PermissionDenied
     if request.method != "POST":
         messages.error(request, "Invalid request method.")
-        return redirect("caidapp:show_identity_code_suggestions")
+        return redirect(_identity_code_return_url(request))
 
     try:
         selected_identity_ids = (
@@ -9623,25 +9684,28 @@ def apply_selected_identity_code_suggestions(request, rename: bool = True):
             raise ValueError("Invalid identity ID")
     except (ValueError, TypeError):
         messages.error(request, "Invalid identity selection. No codes were changed.")
-        return redirect("caidapp:show_identity_code_suggestions")
+        return redirect(_identity_code_return_url(request))
     if not selected_identity_ids:
         messages.info(request, "No identities were selected.")
-        return redirect("caidapp:show_identity_code_suggestions")
+        return redirect(_identity_code_return_url(request))
 
-    identities = IndividualIdentity.objects.filter(
-        owner_workgroup=request.user.caiduser.workgroup,
-        id__in=selected_identity_ids,
+    identities = (
+        _identity_workspace_queryset(member)
+        .filter(pk__in=selected_identity_ids)
+        .select_related("owner_workgroup")
+        .select_for_update(of=("self",))
+        .order_by("pk")
     )
     applied_count = 0
+    stale_count = 0
     for identity in identities:
-        applied_count += int(_apply_identity_code_to_identity(identity, rename=rename))
-
-    if applied_count == 0:
-        messages.info(request, "No selected identities had an applicable code suggestion.")
-    else:
-        messages.success(request, f"Applied code suggestions to {applied_count} identities.")
-
-    return redirect("caidapp:show_identity_code_suggestions")
+        result = _apply_identity_code_to_identity(
+            identity, rename=rename, member=member, expected=request.POST.get(f"expected_{identity.pk}")
+        )
+        applied_count += int(result == "applied")
+        stale_count += int(result == "stale")
+    _report_identity_code_results(request, applied_count, stale_count)
+    return redirect(_identity_code_return_url(request))
 
 
 @login_required
