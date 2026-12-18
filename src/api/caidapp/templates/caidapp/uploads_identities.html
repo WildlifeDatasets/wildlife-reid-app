@@ -1,238 +1,83 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 
+{% block title %}{{ upload_list_title }} · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/camera_checks.css' %}">
+{% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>Identification uploaded archives</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities Uploads </a>
-                    </li>
+<div class="camera-checks identification-uploads">
+    <a class="check-back" href="{% url 'caidapp:dash_identities' %}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Individual identification
+    </a>
+    <header class="dashboard-title">
+        <div>
+            <h1>{{ upload_list_title }}</h1>
+            {% if user.caiduser.workgroup %}
+                <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
+            {% endif %}
+        </div>
+        {% if can_upload %}
+            <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=identification{% if base_dataset %}&amp;contains_identities=1{% endif %}">
+                <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
+                {% if base_dataset %}Upload reference media{% else %}Upload media{% endif %}
+            </a>
+        {% endif %}
+    </header>
 
-                </ol>
-            </nav>
-            <div class="d-flex justify-content-between mt-2">
-                <div>
-                    {% include "caidapp/uploads_order_by.html" %}
-                </div>
-            </div>
-        </div><!-- End Page Title -->
-        <section class="section mt-2">
-            {#            <ul class="container">#}
-            <div class="row g-4 align-items-stretch">
-
-                {% if page_obj %}
-                    {% for uploadedarchive in page_obj %}
-                        <div class="col-xl-3 d-flex">
-                            {#                        <div class="col" style="-ms-flex: 0 0 200; flex: 0 0 200;">#}
-                            <div class="card border shadow archive-card h-100 w-100
-                                {% if uploadedarchive.thumbnail %} has-bg {% endif %}"
-                                {% if uploadedarchive.thumbnail %}
-                                    style="--archive-bg: url('{{ uploadedarchive.thumbnail.url }}');"
-                                {% endif %}
-{#                                 style="#}
-{##}
-{#                                         background-image: linear-gradient(to left, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 1.0)), url({{ uploadedarchive.thumbnail.url }});#}
-{#                                         background-repeat: no-repeat;#}
-{#                                         background-position-x: right;#}
-{#                                         background-position-y: center;#}
-{#                                         background-size: cover;#}
-{#                                         "#}
-{##}
-{#                                    {% endif %} #}
-                            >
-                                <div class="card-body mt-2 d-flex flex-column h-100"
-                                >
-                                    {#                    insert upload_card_body.html#}
-                                    <span class="badge badge-status rounded-pill align-self-start d-inline-flex bg-{{ uploadedarchive.get_identification_status.status_style }}"
-                                          data-bs-toggle="tooltip"
-                                          title="{{ uploadedarchive.get_identification_status.status_message }}"
-                                          id="status-{{ uploadedarchive.id }}"
-                                    >{% include "caidapp/upload_progress.html" %}<span class="badge-status-text">{{ uploadedarchive.get_identification_status.status }}</span></span> <br>
-                                    {% include "caidapp/upload_card_body.html" %}
-
-                                    <div class="mt-auto pt-3">
-                                        {% if uploadedarchive.taxon_status == "TAIP" %}
-                                            <a class="btn btn-secondary disabled"
-                                               href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.id %}">
-                                                <i class="bi bi-images"></i>
-                                            </a>
-                                        {% else %}
-                                            <a class="btn btn-secondary"
-                                               href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.id %}">
-                                                <i class="bi bi-images"></i>
-                                            </a>
-                                        {% endif %}
-
-
-                                        <div class="dropdown d-inline-block">
-                                            <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                                               data-bs-toggle="dropdown" aria-expanded="false">
-                                                <i class="bi bi-three-dots"></i>
-                                            </a>
-
-                                            <ul class="dropdown-menu">
-                                                <li>
-                                                    <a class="dropdown-item"
-                                                       href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-                                                        <i class="bi bi-collection"></i> Sequences
-                                                    </a>
-                                                </li>
-                                                {% if request.user.is_staff or request.session.impersonate_user_id %}
-                                                    <li>
-                                                        <hr class="dropdown-divider">
-                                                    </li>
-                                                    {% if uploadedarchive.source_archive_available %}
-                                                        <li><a class="dropdown-item"
-                                                               href="{{ uploadedarchive.archivefile.url }}"><i
-                                                                class="bi bi-download"></i> Download uploaded
-                                                            archive</a></li>
-                                                    {% endif %}
-                                                {% endif %}
-                                                <li><a class="dropdown-item download-mediafiles-button"
-                                                       data-id="{{ uploadedarchive.id }}"
-                                                       href="#"><i
-                                                        class="bi bi-download"></i> Download media files</a></li>
-                                                <li>
-                                                {% if uploadedarchive.csv_file %}
-                                                    <li><a class="dropdown-item"
-                                                           href="{{ uploadedarchive.csv_file.url }}"><i
-                                                            class="bi bi-table"></i> Download CSV</a></li>
-                                                {% endif %}
-                                                <li>
-                                                    <a class="dropdown-item"
-                                                       href="{% url 'caidapp:update_uploaded_archive_with_spreadsheet' uploadedarchive.id %}">
-                                                        <i class="fas fa-table"></i> Update with spreadsheet
-                                                    </a>
-                                                </li>
-                                                <li>
-                                                    <a class="dropdown-item"
-                                                       href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' uploadedarchive.id %}?next={{ request.get_full_path|urlencode }}">
-                                                        <i class="bi bi-magic"></i> Extract metadata from filenames
-                                                    </a>
-                                                </li>
-                                                {% if request.user.is_staff %}
-                                                    <li>
-                                                        <hr class="dropdown-divider">
-                                                    </li>
-                                                    {% if uploadedarchive.source_archive_available %}
-                                                        <li><a class="dropdown-item"
-                                                               href="{{ uploadedarchive.archivefile.url }}"><i
-                                                                class="bi bi-download"></i> Download uploaded
-                                                            archive</a></li>
-                                                    {% endif %}
-                                                    {% if uploadedarchive.zip_file %}
-                                                        <li><a class="dropdown-item"
-                                                            href="{{ uploadedarchive.zip_file.url }}"><i
-                                                            class="bi bi-download"></i> Download images from worker</a>
-                                                        </li>
-                                                    {% endif %}
-                                                    {% if not uploadedarchive.email_import_month %}
-                                                    {% if uploadedarchive.source_archive_available %}
-                                                    <li><a class="dropdown-item"
-                                                           href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
-                                                        <i class="fa-solid fa-hippo"></i>
-                                                        Run taxon classification
-                                                    </a></li>
-                                                    <li><a class="dropdown-item"
-                                                           href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.id %}">
-                                                        <i class="fa-solid fa-hippo"></i>
-                                                        Run taxon classification (force init)
-                                                    </a></li>
-                                                    {% elif uploadedarchive.import_finished %}
-                                                    <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">Reclassify existing observations</a></li>
-                                                    {% endif %}
-                                                    {% endif %}
-                                                    {% include "caidapp/reset_taxon_processing_item.html" %}
-                                                    <li>
-                                                        <a class="dropdown-item"
-                                                           href="{% url 'caidapp:run_identification' uploadedarchive.id %}">
-                                                            <i class="bi bi-fingerprint"></i> Run identification
-                                                        </a>
-                                                    </li>
-                                                    <li>
-                                                        <a class="dropdown-item"
-                                                           href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.id %}">
-                                                            <i class="bi bi-pencil"></i>
-                                                            Edit in admin
-                                                        </a>
-                                                    </li>
-                                                    <li>
-                                                        <a class="dropdown-item"
-                                                           href="{{ uploadedarchive.metadata_csv_url }}">
-                                                            <i class="bi bi-table"></i> Download internal taxon processing CSV
-                                                        </a>
-                                                    </li>
-                                                {% endif %}
-                                                <li>
-                                                    <hr class="dropdown-divider">
-                                                </li>
-                                                <li><a class="dropdown-item text-danger"
-                                                       href="{% url 'caidapp:delete_upload' uploadedarchive.id 'caidapp:uploads_identities' %}"
-                                                       onclick="return confirm('Delete file {{ uploadedarchive }}?')">
-                                                    <i class="bi bi-trash"></i> Delete
-                                                </a></li>
-                                            </ul>
-                                        </div>
-                                        {% if uploadedarchive.identification_status == "IR" %}
-                                            <a class="btn btn-primary"
-                                               href="{% url 'caidapp:run_identification' uploadedarchive.id %}"
-                                               data-bs-toggle="tooltip" title="AI Identification"
-                                            >
-                                                <i class="bi bi-arrow-right"></i>
-                                            </a>
-                                        {% endif %}
-                                        {% if uploadedarchive.identification_status == "IAID" and btn_styles.n_for_confirmation > 0 %}
-                                            <a class="btn btn-primary"
-                                               href="{% url 'caidapp:get_individual_identity' %}"
-                                               data-bs-toggle="tooltip" title="Confirm Identification"
-                                            >
-                                                <i class="bi bi-arrow-right"></i>
-                                            </a>
-                                        {% endif %}
-                                        {% if uploadedarchive.identification_status == "IAIP" %}
-                                            {#                                            rotating #}
-                                            <i class="fa fa-spinner fa-spin"></i>
-                                        {% endif %}
-
-
-
-                                        {% include "caidapp/upload_info.html" %}
-
-
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                    {% endfor %}
-                    <div class="mt-2">
-                        {% include "caidapp/pagination_a.html" %}
-                    </div>
-                {% else %}
-                    <p>No data available.</p>
-                    <p><a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:sample_data' %}">
-                        <i class="fa-solid fa-vial"></i>
-                        <span>Download sample data</span>
-                    </a></p>
-                {% endif %}
-            </div>
-            {#            </ul>#}
-            </div>
-        </section>
+    {% if show_base_dataset %}
+        <nav class="check-filters" aria-label="Identification collections">
+            <a class="check-button" href="{% url 'caidapp:uploads_identities' %}"{% if not base_dataset %} aria-current="page"{% endif %}>Identification Uploads</a>
+            <a class="check-button" href="{% url 'caidapp:uploads_known_identities' %}"{% if base_dataset %} aria-current="page"{% endif %}>Base Dataset</a>
+        </nav>
     {% endif %}
+
+    <section aria-labelledby="identification-upload-results">
+        <div class="check-results-heading">
+            <div>
+                <h2 id="identification-upload-results">{% if base_dataset %}Reference uploads{% else %}Uploaded archives{% endif %}</h2>
+                {% with count=page_obj.paginator.count %}
+                    <p>{% if page_obj.has_other_pages %}Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ count }} archive{{ count|pluralize }}</p>
+                {% endwith %}
+            </div>
+            {% if page_obj %}
+                {% include "caidapp/includes/upload_archive_sort.html" %}
+            {% endif %}
+        </div>
+
+        {% if page_obj %}
+            <ul class="check-list" role="list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'identities' %}">
+                {% for uploadedarchive in page_obj %}
+                    <li>{% include "caidapp/includes/identification_upload_row.html" %}</li>
+                {% endfor %}
+            </ul>
+            {% if page_obj.has_other_pages %}
+                {% include "caidapp/includes/upload_archive_pagination.html" with pagination_label="Archive pages" %}
+            {% endif %}
+        {% else %}
+            <div class="check-empty">
+                <i class="bi bi-archive" aria-hidden="true"></i>
+                {% if base_dataset %}
+                    <h3>No reference uploads yet</h3>
+                    <p>Reference uploads contain media files with known individual identities.</p>
+                {% else %}
+                    <h3>No identification uploads yet</h3>
+                    <p>Uploads sent to individual identification will appear here.</p>
+                {% endif %}
+                <a class="check-button" href="{% url 'caidapp:sample_data' %}"><i class="bi bi-download" aria-hidden="true"></i> Download sample data</a>
+            </div>
+        {% endif %}
+    </section>
+</div>
 {% endblock %}
 
 {% block script %}
-    <script src="{% static 'caidapp/download_button.js' %}"></script>
-    <script src="{% static 'caidapp/uploads.js' %}"></script>
-    <script>
-
-        document.addEventListener("DOMContentLoaded", function () {
-            // spustí první dotaz po načtení stránky
-            checkStatuses("{% url 'caidapp:uploads_status_api' 'identities' %}");
-        });
-    </script>
-
+    {% if page_obj %}
+        <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+        <script src="{% static 'caidapp/download_button.js' %}"></script>
+        <script src="{% static 'caidapp/uploads.js' %}"></script>
+        <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
+    {% endif %}
 {% endblock %}

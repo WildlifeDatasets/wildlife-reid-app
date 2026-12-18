@@ -52,6 +52,14 @@ class ComparisonEndpointsTest(TestCase):
         self.assertContains(response, "caidapp/js/comparison.js")
         self.assertContains(response, "caidapp/js/comparison_tray.js")
 
+    def test_comparison_return_link_preserves_local_review_only(self):
+        """Keep review filters in the return link without linking to an external site."""
+        url = reverse("caidapp:comparison")
+        review = reverse("caidapp:similar_identity_pairs") + "?layout=rows&reversed=0"
+        self.assertContains(self.client.get(url, {"next": review}), "Back to review")
+        self.assertEqual(self.client.get(url, {"next": review}).context["next_url"], review)
+        self.assertNotContains(self.client.get(url, {"next": "//example.org/review"}), "Back to review")
+
     def test_observation_source_keeps_multiple_observations_from_one_mediafile(self):
         """Serialize only the selected observation and its own bbox when siblings share a media file."""
         mediafile = MediaFileFactory(parent=self.archive)

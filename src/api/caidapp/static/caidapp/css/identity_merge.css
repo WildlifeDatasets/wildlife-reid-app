@@ -1,0 +1,97 @@
+.identity-merge .merge-role {
+    display: inline-flex; align-items: center; padding: .18rem .5rem; border-radius: .45rem;
+    font-size: .75rem; font-weight: 700; line-height: 1.4; width: fit-content
+}
+.identity-merge .merge-role.is-source { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis) }
+.identity-merge .merge-role.is-target { background: var(--tint); color: var(--accent) }
+.identity-merge .merge-heading-actions { margin: 0 }
+.identity-merge .merge-impact {
+    display: flex; align-items: flex-start; gap: .65rem; background: var(--surface);
+    border: 1px solid var(--rule); border-left: 4px solid var(--bs-warning-text-emphasis);
+    padding: .85rem 1rem; border-radius: .75rem; margin-block: .8rem 1rem
+}
+.identity-merge .merge-impact i { color: var(--bs-warning-text-emphasis) }
+.identity-merge .merge-impact p { line-height: 1.5 }
+.identity-merge .merge-select-workspace {
+    display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+    gap: 1rem; align-items: start; max-width: 62rem; margin-top: 1rem
+}
+.identity-merge .merge-select-source h2, .identity-merge .merge-select-workspace h2 { margin-top: .55rem !important }
+.identity-merge .merge-select-cover { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #10251c; border-radius: .75rem; margin-top: .75rem }
+.identity-merge .merge-select-form { display: grid; gap: 1rem; margin-top: 1rem }
+.identity-merge .merge-select-form .identity-detail-actions { justify-content: flex-end; margin-bottom: 0 }
+.identity-merge .merge-preview-grid {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch; gap: .85rem
+}
+.identity-merge .merge-direction { display: grid; place-content: center; justify-items: center; gap: .75rem; align-self: center }
+.identity-merge .merge-direction > i { font-size: 1.65rem; color: var(--muted) }
+.identity-merge .merge-preview-panel { display: flex; flex-direction: column; gap: .6rem }
+.identity-merge .merge-preview-header h2 { font-size: 1.25rem; margin-bottom: .15rem !important }
+.identity-merge .merge-preview-counts { display: flex; flex-wrap: wrap; gap: .8rem; font-size: .9rem; margin-top: .5rem }
+.identity-merge .merge-preview-carousel { margin-top: auto; border: 1px solid var(--rule); border-radius: .75rem; overflow: hidden }
+.identity-merge .merge-preview-carousel .merge-bbox-media { display: grid; place-content: center; width: 100%; height: clamp(14rem, 27vw, 23rem); background: #10251c; grid-template-columns: minmax(0, 1fr); align-content: stretch }
+.identity-merge .merge-preview-carousel .merge-bbox-media img { display: block; width: 100%; height: 100%; object-fit: contain }
+.identity-merge .merge-preview-carousel .merge-bbox-media .identity-image-empty { width: 100%; height: 100%; aspect-ratio: auto }
+.identity-merge .merge-media-caption { padding: .65rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .6rem; font-size: .85rem }
+.identity-merge .merge-media-caption strong { flex-basis: 100%; overflow-wrap: anywhere }
+.identity-merge .merge-media-caption span { color: var(--muted) }
+.identity-merge .merge-preview-carousel .carousel-control-prev, .identity-merge .merge-preview-carousel .carousel-control-next {
+    display: grid; place-items: center; background: #10251c; border-radius: 50%; opacity: .9;
+    top: 50%; bottom: auto; width: 2.5rem; height: 2.5rem; transform: translateY(-100%); margin: 0 .45rem
+}
+.identity-merge .merge-preview-carousel .carousel-control-next-icon, .identity-merge .merge-preview-carousel .carousel-control-prev-icon { width: 1.15rem; height: 1.15rem; filter: none }
+.identity-merge .merge-metadata-workspace { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: 1rem }
+.identity-merge .merge-difference-table { margin-top: .75rem }
+.identity-merge .merge-difference-header, .identity-merge .merge-difference-row {
+    display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr); gap: .65rem;
+    padding: .65rem 0; border-top: 1px solid var(--rule); font-size: .88rem; overflow-wrap: anywhere
+}
+.identity-merge .merge-difference-header { color: var(--muted); font-weight: 650 }
+.identity-merge .merge-results-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .75rem; align-items: end; margin-block: 1.25rem .8rem }
+.identity-merge .merge-results-heading h2 { font-size: 1.2rem }
+.identity-merge .merge-results-heading > p { max-width: 27rem }
+.identity-merge .merge-bulk-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem }
+.identity-merge .merge-bulk-toolbar .identity-detail-actions { margin: 0 }
+.identity-merge .merge-bulk-toolbar .identity-delete-button { margin: 0 }
+.identity-merge .merge-bulk-toolbar button:disabled { opacity: .55 }
+.identity-merge .merge-bulk-note { margin-block: .75rem !important }
+.identity-merge .merge-suggestion-list { display: grid; gap: .65rem }
+.identity-merge .merge-suggestion-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .7rem; align-items: center; padding: .85rem }
+.identity-merge .merge-suggestion-row:not(:has(.merge-pair-select)) { grid-template-columns: minmax(0, 1fr) auto }
+.identity-merge .merge-pair-select { display: grid; place-items: center; min-width: 2rem; min-height: 2rem }
+.identity-merge .merge-pair-select input { margin: 0 }
+.identity-merge .merge-pair-identities { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .65rem }
+.identity-merge .merge-suggestion-identity { display: flex; align-items: center; gap: .65rem; min-width: 0 }
+.identity-merge .merge-suggestion-image { display: grid; place-items: center; width: 4.7rem; aspect-ratio: 1; background: var(--tint); color: var(--accent); border: 1px solid var(--rule); border-radius: .55rem; overflow: hidden; flex: 0 0 auto }
+.identity-merge .merge-suggestion-image img { width: 100%; height: 100%; object-fit: cover }
+.identity-merge .merge-suggestion-image i { font-size: 1.5rem }
+.identity-merge .merge-suggestion-identity h3 { font-size: 1rem; margin: .25rem 0 !important }
+.identity-merge .merge-suggestion-identity p { font-size: .83rem; color: var(--muted) }
+.identity-merge .merge-pair-arrow { color: var(--muted) }
+.identity-merge .merge-pair-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
+.identity-merge .merge-distance { color: var(--muted); font-size: .83rem; }
+.identity-merge .merge-distance strong { color: var(--ink) }
+.identity-merge .merge-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .6rem; margin-block: 1.2rem; color: var(--muted) }
+.identity-merge .merge-empty { text-align: center; padding: 2rem }
+.identity-merge .merge-empty > i { color: var(--accent); font-size: 2rem }
+.identity-merge .merge-progress progress { display: block; width: 100%; height: 1rem; accent-color: var(--accent); margin: .75rem 0 }
+@media (max-width: 1150px) {
+    .identity-merge .merge-suggestion-row, .identity-merge .merge-suggestion-row:not(:has(.merge-pair-select)) { grid-template-columns: auto minmax(0, 1fr) }
+    .identity-merge .merge-pair-actions { grid-column: 2 / -1; justify-content: flex-end }
+    .identity-merge .merge-suggestion-row:not(:has(.merge-pair-select)) { grid-template-columns: minmax(0, 1fr) }
+    .identity-merge .merge-suggestion-row:not(:has(.merge-pair-select)) .merge-pair-actions { grid-column: 1 }
+}
+@media (max-width: 760px) {
+    .identity-merge .merge-select-workspace, .identity-merge .merge-preview-grid, .identity-merge .merge-metadata-workspace { grid-template-columns: minmax(0, 1fr) }
+    .identity-merge .merge-direction { display: flex; align-items: center; justify-content: center }
+    .identity-merge .merge-direction > i { transform: rotate(90deg) }
+    .identity-merge .merge-pair-identities { grid-template-columns: minmax(0, 1fr) }
+    .identity-merge .merge-pair-arrow { margin-left: 1.7rem; transform: rotate(90deg); width: fit-content }
+    .identity-merge .merge-suggestion-image { width: 4rem }
+    .identity-merge .merge-pair-actions { justify-content: flex-start }
+}
+.identity-merge [data-bbox-controls] .btn {
+    color: var(--ink); background: var(--surface); border-color: var(--rule)
+}
+.identity-merge [data-bbox-controls] .btn:is(:hover, .active) { color: var(--accent); background: var(--tint) }

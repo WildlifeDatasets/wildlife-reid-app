@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from .models import Album, AnimalObservation, IndividualIdentity, MediaFile, user_has_access_filter_params
 from .services.media_bboxes import mediafile_bbox_unions
@@ -224,11 +225,15 @@ def _numeric_id_or_error(source_id):
 def comparison(request):
     """Render the comparison workspace."""
     caiduser = request.user.caiduser
+    next_url = request.GET.get("next")
+    if not url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+        next_url = ""
     return render(
         request,
         "caidapp/comparison.html",
         {
             "can_exclude_pair": caiduser.workgroup_id is not None and caiduser.can_edit("identity"),
+            "next_url": next_url,
         },
     )
 

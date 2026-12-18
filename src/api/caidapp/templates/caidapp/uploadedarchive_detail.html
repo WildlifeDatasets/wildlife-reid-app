@@ -10,8 +10,10 @@
       <h1>{{ headline }}</h1>
       <nav>
         <ol class="breadcrumb">
-          {% if uploadedarchive.contains_single_taxon %}
-            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities Uploads</a></li>
+          {% if uploadedarchive.is_for_identification and uploadedarchive.contains_identities %}
+            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_known_identities' %}">Base Dataset</a></li>
+          {% elif uploadedarchive.is_for_identification or uploadedarchive.contains_single_taxon %}
+            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identification Uploads</a></li>
           {% else %}
             <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Taxon Uploads</a></li>
           {% endif %}

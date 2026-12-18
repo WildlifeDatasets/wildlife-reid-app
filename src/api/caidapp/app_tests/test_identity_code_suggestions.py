@@ -2,7 +2,7 @@ import json
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode
 
-from caidapp import views
+from caidapp import tasks, views
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
     CaidUserFactory,
@@ -91,7 +91,75 @@ class IdentityCodeSuggestionsViewTest(TestCase):
         self.assertEqual(not_selected.code, "old-other")
         self.assertEqual(not_selected.name, "B90 Kira")
         messages = list(response.context["messages"])
-        self.assertTrue(any("Applied code suggestions to 1 identities." in str(message) for message in messages))
+        self.assertTrue(any("Applied code suggestions to 1 identity." in str(message) for message in messages))
+
+    def test_single_apply_requires_post_and_keeps_review_page(self):
+        """A legacy apply link cannot mutate an identity until the user submits it."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B75 Cumel", code="old")
+        url = reverse("caidapp:apply_identity_code_suggestion", args=[identity.pk])
+        self.assertEqual(self.client.get(url).status_code, 302)
+        identity.refresh_from_db()
+        self.assertEqual(identity.code, "old")
+        return_url = reverse("caidapp:show_identity_code_suggestions") + "?page=2"
+        response = self.client.post(url, {"next": return_url})
+        self.assertRedirects(response, return_url, fetch_redirect_response=False)
+        identity.refresh_from_db()
+        self.assertEqual((identity.name, identity.code), ("Cumel", "B75"))
+
+    @patch("caidapp.views._celery_worker_available", return_value=False)
+    def test_reviewed_snapshot_rejects_stale_suggestion(self, _worker_available_mock):
+        """A change made since rendering the page must be reviewed again."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B75 Cumel", code="old")
+        page = self.client.get(reverse("caidapp:show_identity_code_suggestions"))
+        snapshot = page.context["identities"][0].suggestion_snapshot
+        identity.name = "B90 Cumel"
+        identity.save(update_fields=["name"])
+        response = self.client.post(
+            reverse("caidapp:apply_selected_identity_code_suggestions"),
+            {"identity_ids": [identity.pk], f"expected_{identity.pk}": snapshot},
+        )
+        self.assertEqual(response.status_code, 302)
+        identity.refresh_from_db()
+        self.assertEqual((identity.name, identity.code), ("B90 Cumel", "old"))
+
+    @patch("caidapp.views._celery_worker_available", return_value=False)
+    def test_code_only_name_is_retained_and_suggestion_disappears_after_apply(self, _worker_available_mock):
+        """Keep a required name when the code is the entire identity name."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B75", code=None)
+        url = reverse("caidapp:show_identity_code_suggestions")
+        page = self.client.get(url)
+        self.assertContains(page, "Name retained")
+        self.assertEqual(page.context["identities"][0].suggested_name, "B75")
+        self.client.post(reverse("caidapp:apply_identity_code_suggestion", args=[identity.pk]))
+        identity.refresh_from_db()
+        self.assertEqual((identity.name, identity.code), ("B75", "B75"))
+        self.assertEqual(list(self.client.get(url).context["identities"]), [])
+
+    @patch("caidapp.tasks.compute_identity_code_suggestions_task.update_state")
+    def test_worker_and_synchronous_scan_agree_on_applicable_codes(self, _update_state_mock):
+        """A code-only identity already using its code no longer needs review."""
+        matching = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B75 Cumel", code="B75")
+        IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B90", code="B90")
+        other = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B105")
+        worker_result = tasks.compute_identity_code_suggestions_task.run(self.workgroup.pk)
+        synchronous = views._compute_identity_code_suggestions_sync(self.workgroup)
+        self.assertEqual(worker_result["suggestion_ids"], [matching.pk, other.pk])
+        self.assertEqual([identity.pk for identity in synchronous], worker_result["suggestion_ids"])
+
+    @patch("caidapp.views._celery_worker_available", return_value=False)
+    def test_observer_can_view_cached_suggestions_but_cannot_apply(self, _worker_available_mock):
+        """Reviewers without identity edit access must have read-only controls."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B75 Cumel")
+        self.client.get(reverse("caidapp:show_identity_code_suggestions"))
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save()
+        page = self.client.get(reverse("caidapp:show_identity_code_suggestions"))
+        self.assertContains(page, identity.name)
+        self.assertNotContains(page, "Apply to selected")
+        self.assertEqual(
+            self.client.post(reverse("caidapp:apply_identity_code_suggestion", args=[identity.pk])).status_code, 403
+        )
 
     @patch("caidapp.views._celery_worker_available", return_value=False)
     def test_suggestions_paginate_by_two_hundred_without_regenerating(self, _worker_available_mock):
@@ -214,6 +282,10 @@ class IdentityCodeSuggestionsViewTest(TestCase):
         self.assertEqual(response.status_code, 302)
         revoke_mock.assert_called_once_with("job-123", terminate=True)
         self.assertNotIn("identity_code_suggestions_job_id", self.client.session)
+        with patch("caidapp.views._start_identity_code_suggestions") as start_mock:
+            response = self.client.get(reverse("caidapp:show_identity_code_suggestions"))
+        self.assertContains(response, "Suggestion generation is paused.")
+        start_mock.assert_not_called()
 
     @patch("caidapp.views._compute_identity_code_suggestions_sync")
     @patch("caidapp.views._celery_worker_available", return_value=False)

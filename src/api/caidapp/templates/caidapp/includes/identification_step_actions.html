@@ -22,9 +22,10 @@
     </form>
 {% endif %}
 {% if user.is_staff %}
-    <a class="dropdown-item ps-4" href="{% url 'caidapp:run_identification_outlier_detection' %}">
-        Outlier detection in assigned identities
-    </a>
+    <form method="post" action="{% url 'caidapp:run_identification_outlier_detection' %}">
+        {% csrf_token %}
+        <button class="dropdown-item ps-4" type="submit">Outlier detection in assigned identities</button>
+    </form>
     <form method="post" action="{% url 'caidapp:run_similar_identity_pairs' %}">
         {% csrf_token %}
         <button class="dropdown-item ps-4" type="submit">Find possible identity merges</button>

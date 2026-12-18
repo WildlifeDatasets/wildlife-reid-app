@@ -367,7 +367,7 @@ class IndividualIdentitySelectSecondForMergeForm(forms.Form):
             self.fields["identity"] = forms.ModelChoiceField(
                 queryset=identities,
                 required=True,
-                widget=forms.Select(attrs={"class": "js-searchable-select"}),
+                widget=forms.Select(attrs={"class": "js-searchable-select js-identity-parent"}),
             )
             self.fields["identity"].label_from_instance = format_identity_choice_label
 

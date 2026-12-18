@@ -2,37 +2,34 @@
 <div class="btn-group text-right">
     {% if not show_overview_button %}
     <div class="dropdown">
-        <button class="btn btn-secondary dropdown-toggle btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Order By
+        <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            Sort
         </button>
         <ul class="dropdown-menu">
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-captured_at' %}">▼ Captured At</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' 'captured_at' %}">▲ Captured At</a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-captured_at' %}">▼ Capture date</a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' 'captured_at' %}">▲ Capture date</a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-taxon__name' %}">▼ Taxon</a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'taxon__name' %}">▲ Taxon</a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-media_type' %}">Images first </a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'media_type' %}">Videos first </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-taxon_verified' %}">▼ Taxon overviewed </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'taxon_verified' %}">▲ Taxon overviewed </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-taxon_verified_at' %}">▼ Taxon overviewed at </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'taxon_verified_at' %}">▲ Taxon overviewed at </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-original_filename' %}">▼ File name </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'original_filename' %}">▲ File name</a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-taxon_verified' %}">▼ Taxon verified </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'taxon_verified' %}">▲ Taxon verified </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-taxon_verified_at' %}">▼ Verification date </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'taxon_verified_at' %}">▲ Verification date </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by' '-original_filename' %}">▼ Filename </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_order_by'  'original_filename' %}">▲ Filename</a></li>
         </ul>
     </div>
     {% endif %}
     <div class="dropdown">
-        <button class="btn btn-secondary dropdown-toggle btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Items Per Page
+        <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            Files per page
         </button>
         <ul class="dropdown-menu">
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 12 %}"> 12 </a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 24 %}"> 24 </a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 48 %}"> 48 </a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 96 %}"> 96 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 96 %}"> 192 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 96 %}"> 384 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_mediafiles_records_per_page' 96 %}"> 768 </a></li>
         </ul>
     </div>
 </div>

@@ -205,7 +205,7 @@
                                 <a class="nav-link" href="{% url 'caidapp:uploads_identities' %}">Uploads</a>
                             </li>
                             <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:individual_identities' %}"{% if request.resolver_match.url_name == 'individual_identity_detail' or request.resolver_match.url_name == 'individual_identity_update' or request.resolver_match.url_name == 'individual_identity_create' %} data-current-section="true"{% endif %}>Identities</a>
+                                <a class="nav-link" href="{% url 'caidapp:individual_identities' %}"{% if request.resolver_match.url_name == 'individual_identity_detail' or request.resolver_match.url_name == 'individual_identity_update' or request.resolver_match.url_name == 'individual_identity_create' or request.resolver_match.url_name == 'merge_identities' or request.resolver_match.url_name == 'suggest_merge_identities' or request.resolver_match.url_name == 'show_identity_code_suggestions' %} data-current-section="true"{% endif %}>Identities</a>
                             </li>
                             {% if user.caiduser.workgroup and user.caiduser.workgroup_admin and user.caiduser.show_base_dataset %}
                             <li class="nav-item">
@@ -220,13 +220,13 @@
                 <!-- Standard Links -->
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:sequences' %}">
-                        <i class="bi bi-collection"></i> <span>Media files</span>
+                        <i class="bi bi-collection"></i> <span>Sequences</span>
                     </a>
                 </li>
                 {% if user.is_staff or user.is_superuser or user.caiduser.workgroup_admin %}
                 <li class="nav-item">
-                    <a class="nav-link d-flex align-items-center" href="{% url 'caidapp:media_files' %}">
-                        <i class="bi bi-images"></i> <span>Media files old</span>
+                    <a class="nav-link d-flex align-items-center" href="{% url 'caidapp:media_files' %}"{% if request.resolver_match.url_name == 'media_file_update' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-images"></i> <span>Media files</span>
                         <span class="ms-auto" title="Administrators only">
                             <i class="bi bi-lock-fill" aria-hidden="true"></i>
                             <span class="visually-hidden">Administrators only</span>

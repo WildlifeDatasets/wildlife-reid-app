@@ -218,6 +218,8 @@
     color: var(--status-ink);
     background: var(--status-fill) !important;
     overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: left;
     font-size: .79rem;
     font-weight: 700;
     line-height: 1.3;

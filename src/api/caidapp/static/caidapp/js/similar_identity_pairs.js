@@ -11,7 +11,6 @@
     const count = selections.filter(checkbox => checkbox.checked).length;
     buttons.forEach(button => {
       button.disabled = count === 0;
-      if (selections.length) button.hidden = count === 0;
     });
     status.textContent = count + (count === 1 ? ' pair selected' : ' pairs selected');
   }
@@ -34,18 +33,23 @@
       link.href = url.pathname + url.search;
     });
     directions.forEach(input => {
-      const row = input.closest('.similar-pair-row');
+      const row = input.closest('[data-pair-index]');
       const source = input.checked ? row.dataset.nameB : row.dataset.nameA;
       const target = input.checked ? row.dataset.nameA : row.dataset.nameB;
       const description = 'Merge ' + source + ' into ' + target;
       row.querySelector('.js-pair-arrow').textContent = input.checked ? '←' : '→';
       row.querySelector('.similar-pair-row-direction label').title = description + '. Click to reverse.';
       row.querySelector('.js-pair-direction-description').textContent = description;
-      row.querySelector('input[name="pairs"]').setAttribute('aria-label', 'Select merge ' + source + ' into ' + target);
       const link = row.querySelector('.js-pair-preview');
       const url = new URL(input.checked ? link.dataset.reverseUrl : link.dataset.forwardUrl, window.location.href);
       url.searchParams.set('next', returnUrl);
       link.href = url.pathname + url.search;
+      const comparison = row.querySelector('.js-pair-comparison');
+      if (comparison) {
+        const compareUrl = new URL(comparison.href);
+        compareUrl.searchParams.set('next', returnUrl);
+        comparison.href = compareUrl.pathname + compareUrl.search;
+      }
     });
   }
 

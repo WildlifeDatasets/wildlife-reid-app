@@ -3406,7 +3406,11 @@ def refresh_identities_suggestions_task(self, workgroup_id, limit=100):
 @shared_task(bind=True)
 def compute_identity_code_suggestions_task(self, workgroup_id: int):
     """Compute identity code suggestions with progress updates."""
-    queryset = IndividualIdentity.objects.filter(owner_workgroup_id=workgroup_id).order_by("id")
+    queryset = (
+        IndividualIdentity.objects.filter(owner_workgroup_id=workgroup_id)
+        .select_related("owner_workgroup")
+        .order_by("id")
+    )
     total = queryset.count()
     suggestion_ids: list[int] = []
 
@@ -3418,8 +3422,7 @@ def compute_identity_code_suggestions_task(self, workgroup_id: int):
         return {"suggestion_ids": [], "total": 0, "matches": 0}
 
     for index, identity in enumerate(queryset.iterator(chunk_size=200), start=1):
-        suggested_code = identity.suggested_code_from_name()
-        if suggested_code:
+        if identity.identity_code_suggestion():
             suggestion_ids.append(identity.id)
 
         if index == 1 or index == total or index % 50 == 0:

@@ -1,45 +1,69 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 
+{% block title %}Compare media · Wildlife ReID{% endblock %}
+{% block body_class %}{{ block.super }} comparison-workspace{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{% static 'caidapp/css/comparison.css' %}">
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_review.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/comparison.css' %}">
 {% endblock %}
 
 {% block body %}
-<section class="comparison-page" id="comparison-app"
+<section class="identity-detail identity-review comparison-page" id="comparison-app"
          data-source-url="{% url 'caidapp:comparison_source' %}"
          data-search-url="{% url 'caidapp:comparison_search' %}">
-  <div class="comparison-heading d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div><h1 class="h3 mb-1">Compare media</h1><p class="text-body-secondary mb-0">Browse two independent sources side by side.</p></div>
-    <button type="button" class="btn btn-outline-secondary btn-sm js-comparison-fullscreen"><i class="bi bi-arrows-fullscreen"></i> Full screen</button>
-  </div>
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-    <span class="small text-body-secondary">Both panels</span>
-    <div class="btn-group btn-group-sm" role="group" aria-label="Both panel controls">
-      <button type="button" class="btn btn-outline-secondary js-comparison-zoom-out" aria-label="Zoom out both panels">&minus;</button>
-      <button type="button" class="btn btn-outline-secondary js-comparison-crop" aria-pressed="false">Zoom to bbox</button>
-      <button type="button" class="btn btn-outline-secondary js-comparison-zoom-in" aria-label="Zoom in both panels">+</button>
-      <button type="button" class="btn btn-outline-secondary js-comparison-reset">Reset view</button>
+    {% if next_url %}
+        <a class="identity-detail-back" href="{{ next_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to review</a>
+    {% endif %}
+    <header class="dashboard-title">
+        <div>
+            <h1>Compare media</h1>
+            <p>Choose an observation, media file, identity, or album for each side.</p>
+        </div>
+        <button type="button" class="identity-detail-button js-comparison-fullscreen" aria-pressed="false">
+            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i> <span>Full screen</span>
+        </button>
+    </header>
+
+    <div class="identity-detail-panel comparison-toolbar">
+        <div class="review-actions" role="group" aria-label="Both panel controls">
+            <span class="review-eyebrow">Both panels</span>
+            <button type="button" class="identity-detail-button js-comparison-zoom-out" aria-label="Zoom out both panels" disabled><i class="bi bi-dash-lg" aria-hidden="true"></i></button>
+            <button type="button" class="identity-detail-button js-comparison-crop" aria-pressed="false" disabled>Zoom to bbox</button>
+            <button type="button" class="identity-detail-button js-comparison-zoom-in" aria-label="Zoom in both panels" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+            <button type="button" class="identity-detail-button js-comparison-reset" disabled>Reset view</button>
+            <button type="button" class="identity-detail-button js-comparison-clear" hidden>Clear both</button>
+        </div>
+        {% if can_exclude_pair %}
+            <div class="review-actions" id="comparison-pair-actions" hidden>
+                <a id="comparison-merge-preview" class="identity-detail-button is-primary" hidden
+                   data-url-template="{% url 'caidapp:merge_identities' 0 0 %}">Merge preview</a>
+                <form id="comparison-exclude-form" method="post" action="{% url 'caidapp:exclude_merge_identity_suggestion' %}" hidden
+                      onsubmit="return confirm('Never suggest merging these two identities again, in either direction?');">
+                    {% csrf_token %}
+                    <input type="hidden" name="excluded_suggestion">
+                    <input type="hidden" name="next">
+                    <button class="identity-detail-button" type="submit">Never suggest these identities</button>
+                </form>
+            </div>
+        {% endif %}
     </div>
-  </div>
-  {% if can_exclude_pair %}
-  <a id="comparison-merge-preview" class="btn btn-primary btn-sm mb-3" hidden
-     data-url-template="{% url 'caidapp:merge_identities' 0 0 %}">Merge preview</a>
-  <form id="comparison-exclude-form" method="post" action="{% url 'caidapp:exclude_merge_identity_suggestion' %}" class="mb-3" hidden
-        onsubmit="return confirm('Never suggest merging these two identities again, in either direction?');">
-    {% csrf_token %}
-    <input type="hidden" name="excluded_suggestion">
-    <input type="hidden" name="next">
-    <button type="submit" class="btn btn-outline-warning btn-sm">Never suggest these identities</button>
-  </form>
-  {% endif %}
-  <div class="comparison-panels">
-    <section class="comparison-panel" data-slot="a" aria-label="First comparison source"></section>
-    <section class="comparison-panel" data-slot="b" aria-label="Second comparison source"></section>
-  </div>
+
+    <nav class="comparison-jump-nav" aria-label="Comparison panels">
+        <a class="identity-detail-button" href="#comparison-side-a">Side A</a>
+        <a class="identity-detail-button" href="#comparison-side-b">Side B</a>
+    </nav>
+
+    <div class="comparison-panels">
+        {% include "caidapp/includes/comparison_panel.html" with slot="a" side="A" %}
+        {% include "caidapp/includes/comparison_panel.html" with slot="b" side="B" %}
+    </div>
+    <noscript><p class="identity-empty">Enable JavaScript to search and compare media.</p></noscript>
 </section>
 {% endblock %}
 
 {% block script %}
-<script src="{% static 'caidapp/js/comparison.js' %}?v=6"></script>
+    <script src="{% static 'caidapp/js/comparison.js' %}"></script>
 {% endblock %}

@@ -31,6 +31,8 @@
       }
     }
     if (form) form.hidden = !available;
+    const pairActions = document.getElementById('comparison-pair-actions');
+    if (pairActions) pairActions.hidden = !available;
     if (form && available) {
       form.elements.excluded_suggestion.value = a.id + '|' + b.id;
       form.elements.next.value = location.pathname + location.search;
@@ -167,29 +169,13 @@
     }
   }
 
-  function markup(slot) {
-    return '<h2 class="h5">Side ' + slot.toUpperCase() + '</h2>'
-      + '<div class="comparison-source-form"><select class="form-select form-select-sm js-kind" aria-label="Source type ' + slot.toUpperCase() + '">'
-      + Object.entries(kinds).map(([kind, label]) => '<option value="' + kind + '">' + label + '</option>').join('')
-      + '</select><div class="comparison-search-wrap"><input class="form-control form-control-sm js-search" autocomplete="off" aria-label="Search source ' + slot.toUpperCase() + '" placeholder="Search name, code, filename or ID">'
-      + '<div class="comparison-search-results d-none" aria-label="Search results"></div></div></div>'
-      + '<div class="comparison-source-meta mt-2 small"></div>'
-      + '<div class="comparison-related-sources mt-2 small"></div>'
-      + '<div class="comparison-mode mt-2"><label for="comparison-mode-' + slot + '" class="small me-2">Album contents</label>'
-      + '<select id="comparison-mode-' + slot + '" class="form-select form-select-sm d-inline-block w-auto js-mode"><option value="mediafiles">Media files</option><option value="observations">Observations</option></select></div>'
-      + '<div class="comparison-status small mt-2" role="status" aria-live="polite"></div>'
-      + '<div class="comparison-viewer mt-3" tabindex="0" aria-label="Media viewer ' + slot.toUpperCase() + '"></div>'
-      + '<div class="comparison-viewer-controls mt-2">'
-      + '<div class="dropdown"><button type="button" class="btn btn-sm btn-outline-primary dropdown-toggle js-item-actions-toggle" data-bs-toggle="dropdown" aria-expanded="false" disabled>Actions</button>'
-      + '<ul class="dropdown-menu dropdown-menu-end js-item-actions"></ul></div></div>'
-      + '<div class="comparison-item-meta small mt-2"></div>'
-      + '<div class="comparison-pagination mt-2"></div><div class="comparison-gallery mt-2"></div>';
-  }
-
   function render(p) {
     p.el.dataset.kind = p.source?.kind || '';
     if (p.source) query(p, '.js-kind').value = p.source.kind;
     query(p, '.js-mode').value = p.mode;
+    query(p, '.js-clear-source').hidden = !p.source;
+    app.querySelector('.js-comparison-clear').hidden = !Object.values(panels).some(panel => panel.source);
+    query(p, '.comparison-source-meta').hidden = !p.source;
     query(p, '.comparison-source-meta').innerHTML = p.data
       ? escape(kinds[p.source.kind]) + ': <a href="' + escape(p.data.source.detail_url) + '">'
         + escape(p.data.source.label) + '</a>'
@@ -207,7 +193,9 @@
       retry.onclick = () => load(p);
       status.append(retry);
     }
-    query(p, '.comparison-gallery').innerHTML = p.items.map(item =>
+    const gallery = query(p, '.comparison-gallery');
+    gallery.hidden = !p.items.length;
+    gallery.innerHTML = p.items.map(item =>
       '<button type="button" class="comparison-thumb ' + (String(item.id) === String(p.itemId) ? 'is-selected' : '')
       + '" data-item="' + escape(item.id) + '" title="' + escape(item.label) + '" aria-label="' + escape(item.label)
       + '" aria-pressed="' + (String(item.id) === String(p.itemId)) + '">'
@@ -221,16 +209,12 @@
 
   function renderNavigation(p) {
     const container = query(p, '.comparison-pagination');
-    if (!p.data || !p.items.length) { container.innerHTML = ''; return; }
+    container.hidden = !p.data || !p.items.length;
+    if (container.hidden) return;
     const index = p.items.findIndex(item => String(item.id) === String(p.itemId));
-    const first = p.page === 1 && index === 0;
-    const last = p.page === p.data.num_pages && index === p.items.length - 1;
-    container.innerHTML =
-      '<button type="button" class="btn btn-sm btn-outline-secondary js-prev-item" ' + (first ? 'disabled' : '') + '>‹ Previous item</button>'
-      + '<span class="small">' + ((p.page - 1) * pageSize + index + 1) + ' / ' + p.data.count + '</span>'
-      + '<button type="button" class="btn btn-sm btn-outline-secondary js-next-item" ' + (last ? 'disabled' : '') + '>Next item ›</button>';
-    query(p, '.js-prev-item').onclick = () => moveItem(p, -1);
-    query(p, '.js-next-item').onclick = () => moveItem(p, 1);
+    query(p, '.js-prev-item').disabled = p.page === 1 && index === 0;
+    query(p, '.js-next-item').disabled = p.page === p.data.num_pages && index === p.items.length - 1;
+    query(p, '.comparison-position').textContent = ((p.page - 1) * pageSize + index + 1) + ' / ' + p.data.count;
   }
 
   function chooseItem(p, id) {
@@ -273,6 +257,7 @@
       item.locality_url && ['Edit locality', item.locality_url]
     ].filter(Boolean) : [];
     actionsToggle.disabled = !actions.length;
+    query(p, '.comparison-viewer-controls').hidden = !item;
     actionsMenu.innerHTML = actions.map(action => '<li><a class="dropdown-item" href="' + escape(action[1]) + '">'
       + escape(action[0]) + '</a></li>').join('');
     query(p, '.comparison-item-meta').textContent = '';
@@ -295,27 +280,33 @@
     const image = viewer.querySelector('img');
     if (image) {
       image.onload = () => positionImage(p);
-      image.onerror = () => { viewer.innerHTML = '<div class="comparison-viewer-empty">Media file could not be loaded.</div>'; };
+      image.onerror = () => {
+        if (image.isConnected) viewer.innerHTML = '<div class="comparison-viewer-empty">Media file could not be loaded.</div>';
+      };
       if (image.complete) positionImage(p);
     }
   }
 
   function renderRelatedSources(p, item) {
     const container = query(p, '.comparison-related-sources');
-    container.innerHTML = item ? Object.entries({identities: 'Identities', albums: 'Albums'}).map(([key, label]) => {
-      const sources = item.related_sources?.[key] || [];
-      return '<div class="text-body-secondary">' + label + ': ' + (sources.length ? sources.map(source =>
+    const groups = Object.entries({identities: 'Identities', albums: 'Albums'}).filter(([key]) =>
+      item?.related_sources?.[key]?.length);
+    query(p, '.comparison-related').hidden = !groups.length;
+    container.innerHTML = groups.map(([key, label]) => {
+      const sources = item.related_sources[key];
+      return '<div>' + label + ': ' + sources.map(source =>
         '<span class="d-inline-block me-2"><a href="' + escape(source.detail_url) + '">' + escape(source.label) + '</a>'
         + (!sameSource(p.source, source) ? ' <button type="button" class="btn btn-link btn-sm p-0 text-body-secondary js-related-source"'
           + ' data-kind="' + escape(source.kind) + '" data-id="' + escape(source.id) + '" data-label="' + escape(source.label) + '">'
           + 'Show ' + escape(source.label) + ' instead of this ' + (item.observation_id ? 'observation' : 'media file') + '</button>' : '')
         + '</span>'
-      ).join('') : 'None') + '</div>';
-    }).join('') : '';
+      ).join('') + '</div>';
+    }).join('');
   }
 
   function positionImage(p) {
     const viewer = query(p, '.comparison-viewer'), image = viewer.querySelector('img'), item = selected(p);
+    viewer.classList.toggle('is-adjusted', !!image && (p.view === 'crop' || p.zoom !== 1));
     if (!image || !item || !image.naturalWidth || !image.naturalHeight) return;
     const width = viewer.clientWidth, height = viewer.clientHeight;
     const naturalWidth = image.naturalWidth, naturalHeight = image.naturalHeight;
@@ -344,8 +335,15 @@
 
   function wireSearch(p) {
     const input = query(p, '.js-search'), results = query(p, '.comparison-search-results');
+    const searchStatus = query(p, '.comparison-search-status');
     let timer, generation = 0, abort;
-    function cancel() { clearTimeout(timer); generation++; abort?.abort(); results.classList.add('d-none'); }
+    function cancel() {
+      clearTimeout(timer);
+      generation++;
+      abort?.abort();
+      results.classList.add('d-none');
+      searchStatus.textContent = '';
+    }
     input.addEventListener('input', () => {
       cancel();
       const value = input.value.trim();
@@ -360,10 +358,12 @@
           if (!response.ok) throw new Error('Search unavailable.');
           const data = await response.json();
           if (current !== generation) return;
-          results.innerHTML = (data.results || []).map(source => '<button type="button" data-kind="' + escape(source.kind)
+          const matches = data.results || [];
+          results.innerHTML = matches.map(source => '<button type="button" data-kind="' + escape(source.kind)
             + '" data-id="' + escape(source.id) + '">' + escape(source.label) + '</button>').join('')
             || '<div class="p-2 small">No matching sources.</div>';
           results.classList.remove('d-none');
+          searchStatus.textContent = matches.length ? matches.length + ' matching sources. Press down arrow to browse.' : 'No matching sources.';
         } catch (error) {
           if (error.name === 'AbortError' || current !== generation) return;
           results.textContent = 'Search unavailable. Try again.';
@@ -377,6 +377,7 @@
       cancel();
       input.value = '';
       setSource(p, {kind: button.dataset.kind, id: button.dataset.id, label: button.textContent}, true);
+      input.focus();
     });
     query(p, '.js-kind').addEventListener('change', () => {
       cancel();
@@ -384,17 +385,42 @@
       setSource(p, null, true);
       input.focus();
     });
-    input.addEventListener('keydown', event => { if (event.key === 'Escape') cancel(); });
+    query(p, '.js-clear-source').addEventListener('click', () => {
+      cancel();
+      input.value = '';
+      setSource(p, null, true);
+      input.focus();
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Escape') cancel();
+      if (event.key !== 'ArrowDown' || results.classList.contains('d-none')) return;
+      const first = results.querySelector('button');
+      if (first) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    results.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        cancel();
+        input.focus();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (event.key === 'ArrowDown') event.target.nextElementSibling?.focus();
+        else (event.target.previousElementSibling || input).focus();
+      }
+    });
     document.addEventListener('click', event => { if (!p.el.contains(event.target)) cancel(); });
   }
 
   function makePanel(slot) {
     const el = app.querySelector('[data-slot="' + slot + '"]');
-    el.innerHTML = markup(slot);
     const p = {el, slot, source: null, mode: 'mediafiles', page: 1, itemId: null, items: [], data: null,
       generation: 0, error: '', loading: false};
     resetView(p);
     wireSearch(p);
+    query(p, '.js-prev-item').addEventListener('click', () => moveItem(p, -1));
+    query(p, '.js-next-item').addEventListener('click', () => moveItem(p, 1));
     query(p, '.comparison-related-sources').addEventListener('click', event => {
       const button = event.target.closest('.js-related-source');
       if (button) setSource(p, {kind: button.dataset.kind, id: button.dataset.id, label: button.dataset.label}, true);
@@ -408,11 +434,14 @@
     });
     query(p, '.comparison-gallery').addEventListener('click', event => {
       const button = event.target.closest('[data-item]');
-      if (button) chooseItem(p, button.dataset.item);
+      if (!button) return;
+      const wasFocused = document.activeElement === button;
+      chooseItem(p, button.dataset.item);
+      if (wasFocused) query(p, '.comparison-thumb.is-selected')?.focus({preventScroll: true});
     });
     const viewer = query(p, '.comparison-viewer');
     viewer.addEventListener('wheel', event => {
-      if (!viewer.querySelector('img')) return;
+      if (document.activeElement !== viewer || !viewer.querySelector('img')) return;
       event.preventDefault();
       zoomBoth(event.deltaY < 0 ? 1.12 : 1 / 1.12);
     }, {passive: false});
@@ -431,7 +460,7 @@
     });
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) viewer.addEventListener(event, () => {p.drag = null;});
     el.addEventListener('keydown', event => {
-      if (event.target.matches('input,select,textarea,video')) return;
+      if (event.target !== viewer && !event.target.matches('.comparison-thumb, .js-prev-item, .js-next-item')) return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         moveItem(p, event.key === 'ArrowLeft' ? -1 : 1);
@@ -452,6 +481,13 @@
     sharedView = 'full';
     sharedZoom = 1;
     renderSharedView();
+  });
+
+  app.querySelector('.js-comparison-clear').addEventListener('click', () => {
+    for (const p of Object.values(panels)) {
+      if (p.source) query(p, '.js-clear-source').click();
+    }
+    query(panels.a, '.js-search').focus();
   });
 
   // Capture both URL sources before either panel writes back its state.
@@ -478,7 +514,13 @@
       if (!sameSource(incoming, panels[slot].source)) setSource(panels[slot], incoming);
     }
   });
-  app.querySelector('.js-comparison-fullscreen').addEventListener('click', async () => {
+  const fullscreenToggle = app.querySelector('.js-comparison-fullscreen');
+  document.addEventListener('fullscreenchange', () => {
+    const active = document.fullscreenElement === app;
+    fullscreenToggle.setAttribute('aria-pressed', String(active));
+    fullscreenToggle.querySelector('span').textContent = active ? 'Exit full screen' : 'Full screen';
+  });
+  fullscreenToggle.addEventListener('click', async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (app.requestFullscreen) await app.requestFullscreen();

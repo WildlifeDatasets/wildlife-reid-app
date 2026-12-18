@@ -19,6 +19,7 @@ IDENTITY_WRITE_ROUTES = {
     "delete_individual_identity",
     "manual_identification",
     "manual_identification_mediafile",
+    "run_identification",
     "get_individual_identity",
     "get_individual_identity_by_media_file",
     "set_individual_identity",
@@ -30,10 +31,14 @@ IDENTITY_WRITE_ROUTES = {
     "exclude_merge_identity_suggestion",
     "exclude_similar_identity_pairs",
     "refresh_merge_identities_suggestions",
+    "start_merge_identity_suggestions",
+    "cancel_merge_identity_suggestions",
     "clear_identity_suggestions",
     "accept_identification_outlier_suggestion",
     "apply_identity_code_suggestion",
     "apply_selected_identity_code_suggestions",
+    "start_identity_code_suggestions",
+    "cancel_identity_code_suggestions",
     "toggle_identity_representative",
 }
 

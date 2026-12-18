@@ -79,8 +79,7 @@ def build_next_steps(
             without_representatives += 1
             if first_without_representative is None:
                 first_without_representative = identity.pk
-        suggested_code = identity.suggested_code_from_name()
-        if suggested_code and identity.code != suggested_code:
+        if identity.identity_code_suggestion():
             code_suggestion_count += 1
 
     if not has_identities:

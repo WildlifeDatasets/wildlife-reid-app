@@ -1,0 +1,78 @@
+<ul class="dropdown-menu dropdown-menu-end">
+    <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">
+        <i class="bi bi-info-circle" aria-hidden="true"></i> Archive details
+    </a></li>
+    {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
+        <li><button type="button" class="dropdown-item download-mediafiles-button" data-id="{{ archive.pk }}">
+            <i class="bi bi-archive" aria-hidden="true"></i> Download media files
+        </button></li>
+    {% endif %}
+    {% if archive.csv_file %}
+        <li><a class="dropdown-item" href="{{ archive.csv_file.url }}">
+            <i class="bi bi-table" aria-hidden="true"></i> Download CSV
+        </a></li>
+    {% endif %}
+    {% if can_manage_archives and archive.taxon_status != "TAIP" %}
+        <li><a class="dropdown-item" href="{% url 'caidapp:update_uploaded_archive_with_spreadsheet' archive.pk %}">
+            <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Update with spreadsheet
+        </a></li>
+        <li><a class="dropdown-item" href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' archive.pk %}?next={{ request.get_full_path|urlencode }}">
+            <i class="bi bi-magic" aria-hidden="true"></i> Extract metadata from filenames
+        </a></li>
+    {% endif %}
+    {% if request.user.is_staff or request.session.impersonate_user_id and not base_dataset %}
+        {% if archive.source_archive_available %}
+            <li><a class="dropdown-item" href="{{ archive.archivefile.url }}">
+                <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
+            </a></li>
+        {% endif %}
+    {% endif %}
+    {% if request.user.is_staff %}
+        <li><hr class="dropdown-divider"></li>
+        {% if archive.zip_file %}
+            <li><a class="dropdown-item" href="{{ archive.zip_file.url }}">
+                <i class="bi bi-download" aria-hidden="true"></i> Download worker output
+            </a></li>
+        {% endif %}
+        {% if not archive.email_import_month and archive.source_archive_available %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' archive.pk %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
+            </a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' archive.pk %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Force taxon classification initialization
+            </a></li>
+        {% elif archive.import_finished and not archive.email_import_month %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reclassify existing observations
+            </a></li>
+        {% endif %}
+        {% include "caidapp/reset_taxon_processing_item.html" with uploadedarchive=archive %}
+        {% if identification_model_ready and archive.taxon_status != "TAIP" and archive.identification_status != "IAIP" %}
+            {% if archive.contains_identities or archive.identification_status != "IR" %}
+                <li>
+                    <form method="post" action="{% url 'caidapp:run_identification' archive.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="dropdown-item">
+                            <i class="bi bi-fingerprint" aria-hidden="true"></i> Run identification
+                        </button>
+                    </form>
+                </li>
+            {% endif %}
+        {% endif %}
+        <li><a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' archive.pk %}">
+            <i class="bi bi-pencil" aria-hidden="true"></i> Edit in admin
+        </a></li>
+        {% if not base_dataset and archive.metadata_csv_url %}
+            <li><a class="dropdown-item" href="{{ archive.metadata_csv_url }}">
+                <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
+            </a></li>
+        {% endif %}
+    {% endif %}
+    {% if can_manage_archives and archive.taxon_status != "TAIP" %}
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' archive.pk upload_list_route %}"
+               onclick="return confirm('Delete this archive and its media files?')">
+            <i class="bi bi-trash" aria-hidden="true"></i> Delete archive
+        </a></li>
+    {% endif %}
+</ul>

@@ -1,229 +1,125 @@
-{% extends "base.html" %}
-
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}Identity code suggestions · Wildlife ReID{% endblock %}
 {% block head %}
-  {{ block.super }}
-  <style>
-    .suggestion-hover-list .list-group-item {
-      transition: background-color 0.12s ease-in-out;
-    }
-
-    .suggestion-hover-list .list-group-item:hover {
-      background-color: var(--bs-table-hover-bg);
-    }
-
-    .identity-code-suggestion-row {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) 7.5rem auto;
-      gap: 1rem;
-      align-items: center;
-    }
-
-    .identity-mediafile-count {
-      text-align: right;
-      white-space: nowrap;
-    }
-
-    @media (max-width: 767px) {
-      .identity-code-suggestion-row {
-        grid-template-columns: auto minmax(0, 1fr);
-      }
-
-      .identity-mediafile-count,
-      .identity-code-suggestion-actions {
-        grid-column: 2;
-        text-align: left;
-      }
-    }
-  </style>
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_codes.css' %}">
 {% endblock %}
-
-{% block content %}
-  <h1>Identity Code Suggestion</h1>
-  <p>
-    Here you can see identity code suggestions detected from names using regex <code>{{ active_regex }}</code>.
-    {% if request.user.caiduser.workgroup_admin %}
-      It can be changed in <a href="{% url 'caidapp:workgroup-update' request.user.caiduser.workgroup.id %}">Work Group Settings</a>.
-    {% endif %}
-  </p>
-
-  {% if not job_running %}
-    <form method="post" action="{{ start_url }}" class="mb-3">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-outline-secondary">
-        {% if identities %}
-          Regenerate suggestions
-        {% else %}
-          Start suggestion generation
+{% block body %}
+<div class="identity-detail identity-codes">
+    <a class="identity-detail-back" href="{% url 'caidapp:individual_identities' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Identities</a>
+    <header class="dashboard-title">
+        <div><h1>Identity code suggestions</h1>{% if request.user.caiduser.workgroup %}<p>{{ request.user.caiduser.workgroup.name }}</p>{% endif %}</div>
+        {% if can_manage and not job_running %}
+            <form method="post" action="{{ start_url }}" data-code-start>
+                {% csrf_token %}
+                <button class="identity-detail-button is-primary" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> {% if generated_at %}Regenerate suggestions{% else %}Start suggestion generation{% endif %}</button>
+            </form>
         {% endif %}
-      </button>
-    </form>
-  {% endif %}
+    </header>
 
-  {% if job_running %}
-    {{ job_progress|json_script:"identity-code-suggestions-initial-progress" }}
-    <div class="card shadow-sm border-0 mb-3">
-      <div class="card-body">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-          <div>
-            <h2 class="h5 mb-1">Generating suggestions</h2>
-            <p class="text-muted mb-0" id="identity-code-suggestions-status-message">
-              {{ job_progress.message|default:"Preparing identity code suggestions..." }}
-            </p>
-          </div>
-          <form method="post" action="{{ cancel_url }}" onsubmit="return confirm('Do you really want to cancel suggestion generation?');">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-outline-danger">Cancel generation</button>
-          </form>
+    <section class="identity-detail-panel code-rule" aria-labelledby="code-rule-title">
+        <div>
+            <h2 id="code-rule-title">Extraction rule</h2>
+            <p class="identity-muted">Codes are extracted from identity names using the workgroup’s regular expression.</p>
+            <code class="code-regex">{{ active_regex }}</code>
         </div>
+        {% if request.user.caiduser.workgroup_admin and request.user.caiduser.workgroup_id %}
+            <a class="identity-detail-button" href="{% url 'caidapp:workgroup-update' request.user.caiduser.workgroup.id %}"><i class="bi bi-gear" aria-hidden="true"></i> Workgroup settings</a>
+        {% endif %}
+    </section>
 
-        <div class="progress mb-2" style="height: 1.2rem;">
-          <div
-            id="identity-code-suggestions-progress-bar"
-            class="progress-bar progress-bar-striped progress-bar-animated"
-            role="progressbar"
-            style="width: 0%;"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow="0">
-            0%
-          </div>
-        </div>
-        <div class="small text-muted" id="identity-code-suggestions-progress-meta">
-          Waiting for worker status...
-        </div>
-      </div>
-    </div>
-
-    <script>
-      document.addEventListener("DOMContentLoaded", function () {
-        const statusUrl = "{{ status_url }}";
-        const progressBar = document.getElementById("identity-code-suggestions-progress-bar");
-        const progressMeta = document.getElementById("identity-code-suggestions-progress-meta");
-        const statusMessage = document.getElementById("identity-code-suggestions-status-message");
-
-        function renderProgress(progress) {
-          const total = Number(progress.total || 0);
-          const current = Number(progress.current || 0);
-          const matches = Number(progress.matches || 0);
-          const percent = total > 0 ? Math.round((current / total) * 100) : 0;
-          progressBar.style.width = `${percent}%`;
-          progressBar.textContent = `${percent}%`;
-          progressBar.setAttribute("aria-valuenow", String(percent));
-          progressMeta.textContent = total > 0
-            ? `Checked ${current} / ${total} identities, matches found: ${matches}.`
-            : "Preparing worker state...";
-          if (progress.message) {
-            statusMessage.textContent = progress.message;
-          }
-        }
-
-        function pollStatus() {
-          fetch(statusUrl, {
-            headers: { "X-Requested-With": "XMLHttpRequest" },
-            credentials: "same-origin"
-          })
-            .then(function (response) { return response.json(); })
-            .then(function (data) {
-              renderProgress(data.progress || {});
-              if (data.status === "success" && data.redirect_url) {
-                window.location.href = data.redirect_url;
-                return;
-              }
-              if (data.status === "error" || data.status === "cancelled") {
-                window.location.href = window.location.href;
-                return;
-              }
-              window.setTimeout(pollStatus, 1500);
-            })
-            .catch(function () {
-              progressMeta.textContent = "Could not refresh progress right now. Retrying...";
-              window.setTimeout(pollStatus, 2500);
-            });
-        }
-
-        const initialProgress = JSON.parse(document.getElementById("identity-code-suggestions-initial-progress").textContent);
-        renderProgress(initialProgress);
-        pollStatus();
-      });
-    </script>
-  {% elif identities %}
-    <p class="text-body-secondary">
-      Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} suggestions.
-    </p>
-    {% include "caidapp/includes/identity_code_pagination.html" %}
-    <form id="identity-code-selection-form" method="post" action="{% url 'caidapp:apply_selected_identity_code_suggestions' %}">
-      {% csrf_token %}
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" id="select-all-identities">
-          <label class="form-check-label" for="select-all-identities">Select all on this page</label>
-        </div>
-        <button type="submit" class="btn btn-primary">Apply to selected</button>
-      </div>
-
-      <ul class="list-group suggestion-hover-list">
-        {% for identity in identities %}
-          <li class="list-group-item identity-code-suggestion-row">
-            <div class="form-check mb-0">
-              <input
-                class="form-check-input js-identity-checkbox"
-                type="checkbox"
-                name="identity_ids"
-                value="{{ identity.id }}"
-                id="identity-{{ identity.id }}">
+    {% if job_running %}
+        {{ job_progress|json_script:"identity-code-suggestions-initial-progress" }}
+        <section class="identity-detail-panel code-progress" data-status-url="{{ status_url }}">
+            <div class="identity-panel-heading">
+                <h2>Generating suggestions</h2>
+                {% if can_manage %}
+                    <form method="post" action="{{ cancel_url }}" data-code-confirm="Cancel identity code suggestion generation?">
+                        {% csrf_token %}
+                        <button class="identity-detail-button identity-delete-button" type="submit">Cancel generation</button>
+                    </form>
+                {% endif %}
             </div>
+            <p id="identity-code-suggestions-status-message" role="status">{{ job_progress.message|default:"Preparing identity code suggestions…" }}</p>
+            <progress id="identity-code-suggestions-progress-bar" max="100" aria-label="Identity code suggestion generation progress"></progress>
+            <p id="identity-code-suggestions-progress-meta" class="identity-muted">Waiting for worker status…</p>
+        </section>
+    {% elif identities %}
+        <div class="code-results-heading">
             <div>
-              <a href="{% url 'caidapp:individual_identity_update' identity.id %}" class="link-secondary">
-                {{ identity.name }} ({{ identity.code }})
-              </a>
-              &rarr; {{ identity.suggested_name }} ({{ identity.suggested_code }})
+                <h2>Review suggestions</h2>
+                <p class="identity-muted">Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} suggestions.</p>
+                {% if generated_at %}<p class="identity-muted">Generated {{ generated_at|date:'j M Y, H:i' }}</p>{% endif %}
             </div>
-            <div class="identity-mediafile-count text-body-secondary">
-              {{ identity.mediafile_count }} media file{{ identity.mediafile_count|pluralize }}
+            {% if replacement_count %}
+                <span class="code-replacement-summary"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ replacement_count }} existing code{{ replacement_count|pluralize }} would be replaced</span>
+            {% endif %}
+        </div>
+        {% include "caidapp/includes/identity_code_pagination.html" %}
+        <form id="identity-code-selection-form" method="post" action="{% url 'caidapp:apply_selected_identity_code_suggestions' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if can_manage %}
+                <div class="identity-detail-panel code-bulk-toolbar">
+                    <div class="code-selection-controls">
+                        <label class="code-check" for="select-all-identities"><input class="form-check-input" type="checkbox" id="select-all-identities"> Select all on this page</label>
+                        <span id="code-selected-count" role="status">0 selected</span>
+                        <button type="button" class="identity-detail-button" id="code-clear-selection">Clear</button>
+                    </div>
+                    <button type="submit" class="identity-detail-button is-primary" id="code-apply-selected"><i class="bi bi-check2" aria-hidden="true"></i> Apply to selected</button>
+                </div>
+                <p class="identity-muted code-help">Applying a suggestion updates the identity’s name and code as shown. Previous values are recorded in its notes.</p>
+            {% else %}
+                <p class="identity-muted code-help">Identity edit access is required to apply suggestions.</p>
+            {% endif %}
+            <div class="code-suggestion-list">
+                <div class="code-column-heading" aria-hidden="true"><span>Current identity</span><span>Proposed identity</span></div>
+                {% for identity in identities %}
+                    <article class="identity-detail-panel code-suggestion-row">
+                        {% if can_manage %}
+                            <label class="code-row-check">
+                                <input class="form-check-input js-identity-checkbox" type="checkbox" name="identity_ids" value="{{ identity.pk }}" aria-label="Select suggestion for {{ identity.name }}">
+                            </label>
+                            <input type="hidden" name="expected_{{ identity.pk }}" value="{{ identity.suggestion_snapshot }}">
+                        {% endif %}
+                        <div class="code-current">
+                            <span class="code-value-label">Current identity</span>
+                            <h3><a href="{% url 'caidapp:individual_identity_detail' identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h3>
+                            <p class="code-card-code"><span>Code</span> <strong>{{ identity.code|default:"Not assigned" }}</strong></p>
+                            <a class="code-media-link" href="{% url 'caidapp:sequences' %}?individual_identity_id={{ identity.pk }}">{{ identity.mediafile_count }} media file{{ identity.mediafile_count|pluralize }}</a>
+                        </div>
+                        <i class="bi bi-arrow-right code-arrow" aria-hidden="true"></i>
+                        <div class="code-proposed">
+                            <span class="code-value-label">Proposed identity</span>
+                            <h3>{{ identity.suggested_name|default:identity.name }}</h3>
+                            <p class="code-card-code"><span>Code</span> <strong>{{ identity.suggested_code }}</strong></p>
+                            {% if identity.code and identity.code != identity.suggested_code %}<span class="code-replacement">Replaces existing code</span>
+                            {% elif identity.suggested_name == identity.name %}<span class="identity-muted">Name retained</span>
+                            {% elif identity.code == identity.suggested_code %}<span class="identity-muted">Code retained</span>{% endif %}
+                        </div>
+                        {% if can_manage %}
+                            <button class="identity-detail-button code-single-apply" type="submit" formaction="{% url 'caidapp:apply_identity_code_suggestion' identity.pk %}" data-identity-id="{{ identity.pk }}" data-confirm="Apply the proposed name and code to {{ identity.name }}?" aria-label="Apply suggestion for {{ identity.name }}"><i class="bi bi-check2" aria-hidden="true"></i> Apply</button>
+                        {% endif %}
+                    </article>
+                {% endfor %}
             </div>
-            <div class="identity-code-suggestion-actions d-flex align-items-center justify-content-end">
-              <a class="btn btn-secondary" href="{% url 'caidapp:apply_identity_code_suggestion' identity.id %}">
-                Apply
-              </a>
-            </div>
-          </li>
-        {% endfor %}
-      </ul>
-    </form>
-    {% include "caidapp/includes/identity_code_pagination.html" %}
-
-    <script>
-      document.addEventListener("DOMContentLoaded", function () {
-        const selectAll = document.getElementById("select-all-identities");
-        const checkboxes = Array.from(document.querySelectorAll(".js-identity-checkbox"));
-        const form = document.getElementById("identity-code-selection-form");
-
-        if (!selectAll || checkboxes.length === 0) {
-          return;
-        }
-
-        form.addEventListener("formdata", function (event) {
-          const selectedIds = checkboxes.filter(checkbox => checkbox.checked).map(checkbox => checkbox.value);
-          event.formData.delete("identity_ids");
-          event.formData.set("identity_ids_json", JSON.stringify(selectedIds));
-        });
-
-        selectAll.addEventListener("change", function () {
-          checkboxes.forEach(function (checkbox) {
-            checkbox.checked = selectAll.checked;
-          });
-        });
-
-        checkboxes.forEach(function (checkbox) {
-          checkbox.addEventListener("change", function () {
-            selectAll.checked = checkboxes.every(function (item) {
-              return item.checked;
-            });
-          });
-        });
-      });
-    </script>
-  {% else %}
-    <p>No suggestions available.</p>
-  {% endif %}
+        </form>
+        {% include "caidapp/includes/identity_code_pagination.html" %}
+    {% else %}
+        <section class="identity-detail-panel code-empty">
+            <i class="bi bi-upc" aria-hidden="true"></i>
+            <h2>No suggestions available.</h2>
+            {% if generation_paused %}<p class="identity-muted">Suggestion generation is paused. Start it again when you are ready.</p>
+            {% elif can_manage and generated_at %}<p class="identity-muted">No identities have applicable code suggestions under the current extraction rule.</p>
+            {% elif can_manage %}<p class="identity-muted">Generate suggestions to find codes within identity names.</p>
+            {% else %}<p class="identity-muted">No saved suggestions are available for this collection.</p>{% endif %}
+            <a class="identity-detail-button mt-3" href="{% url 'caidapp:individual_identities' %}">Browse identities</a>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}
+{% block script %}
+    <script defer src="{% static 'caidapp/js/identity_codes.js' %}"></script>
 {% endblock %}

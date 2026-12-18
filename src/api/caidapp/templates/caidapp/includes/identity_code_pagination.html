@@ -1,15 +1,13 @@
-{% if page_obj.paginator.num_pages > 1 %}
-<nav aria-label="Identity code suggestion pages">
-  <ul class="pagination flex-wrap">
-    {% if page_obj.has_previous %}
-      <li class="page-item"><a class="page-link" href="?page=1">First</a></li>
-      <li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}">Previous</a></li>
-    {% endif %}
-    <li class="page-item active"><span class="page-link" aria-current="page">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
-    {% if page_obj.has_next %}
-      <li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}">Next</a></li>
-      <li class="page-item"><a class="page-link" href="?page={{ page_obj.paginator.num_pages }}">Last</a></li>
-    {% endif %}
-  </ul>
-</nav>
+{% if page_obj.has_other_pages %}
+    <nav class="code-pagination" aria-label="Identity code suggestion pages">
+        {% if page_obj.has_previous %}
+            <a class="identity-detail-button" href="{% querystring request.GET page=1 %}">First</a>
+            <a class="identity-detail-button" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a>
+        {% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+            <a class="identity-detail-button" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a>
+            <a class="identity-detail-button" href="{% querystring request.GET page=page_obj.paginator.num_pages %}">Last</a>
+        {% endif %}
+    </nav>
 {% endif %}

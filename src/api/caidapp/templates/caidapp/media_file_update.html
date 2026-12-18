@@ -1,10 +1,15 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load custom_filters %}
 {% load crispy_forms_tags %}
 {% load static %}
 {% load note_mentions %}
 {# add style #}
+{% block title %}Edit media file · Wildlife ReID{% endblock %}
+{% block page_libraries %}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+{% endblock %}
 {% block head %}
+    {{ block.super }}
     <script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
     <script src="{% static 'caidapp/js/saved-identity-review.js' %}" defer></script>
     <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
@@ -15,134 +20,26 @@
     <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
     <script src="{% static 'admin/js/vendor/select2/i18n/cs.js' %}"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
-    <style>
-        .select2-container {
-            width: 100% !important;
-        }
-
-        .select2-container .select2-selection--single {
-            min-height: calc(1.5em + 0.75rem + 2px);
-            border: 1px solid var(--bs-border-color);
-            border-radius: var(--bs-border-radius);
-            padding-top: 0.1rem;
-        }
-
-        .select2-container .select2-selection__rendered {
-            line-height: calc(1.5em + 0.55rem);
-        }
-
-        .select2-container .select2-selection__arrow {
-            height: calc(1.5em + 0.75rem + 2px);
-        }
-        /* Increase the size of the carousel control icons */
-        .carousel-control-prev-icon,
-        .carousel-control-next-icon {
-            background-color: rgba(0, 0, 0, 0.5); /* Semi-transparent background for better visibility */
-            background-size: 50%; /* Adjust the size of the arrow icon */
-            width: 3rem;
-            height: 3rem;
-            border-radius: 50%; /* Makes the control icons circular */
-        }
-
-        /* Optional: Add a border around the icons */
-        .carousel-control-prev-icon,
-        .carousel-control-next-icon {
-            border: 2px solid white;
-        }
-
-        /* Change the hover effect for the arrows */
-        .carousel-control-prev:hover .carousel-control-prev-icon,
-        .carousel-control-next:hover .carousel-control-next-icon {
-            background-color: rgba(0, 0, 0, 0.8); /* Darker background on hover */
-        }
-
-        /* Adjust the position of the arrows */
-        .carousel-control-prev,
-        .carousel-control-next {
-            top: 50%; /* Center the controls vertically */
-            transform: translateY(-50%);
-        }
-
-        .mediafile-image-stage {
-            position: relative;
-            display: inline-block;
-            max-width: 100%;
-        }
-
-        .mediafile-expand-image {
-            position: absolute;
-            top: 1rem;
-            right: 1rem;
-            z-index: 5;
-            box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.35);
-        }
-
-        .mediafile-fullscreen-modal .modal-content {
-            background: rgba(15, 15, 15, 0.96);
-        }
-
-        .mediafile-fullscreen-modal .modal-body {
-            min-height: calc(100vh - 4.5rem);
-        }
-
-        .mediafile-fullscreen-image {
-            max-width: 96vw;
-            max-height: calc(100vh - 6rem);
-            object-fit: contain;
-        }
-
-        .mediafile-video-tabs {
-            max-width: 760px;
-            width: 100%;
-        }
-
-        .mediafile-video-tabs .tab-pane {
-            border: 1px solid var(--bs-border-color);
-            border-top: 0;
-            padding: 0.75rem;
-            background: var(--bs-body-bg);
-        }
-
-        .mediafile-video-preview {
-            max-width: 100%;
-            width: 640px;
-        }
-    </style>
+    <link rel="stylesheet" href="{% static 'caidapp/css/media-workspace.css' %}">
 {% endblock %}
 {# add body #}
 
 {% block body %}
-    {#<div class="container">#}
     {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <div style="display: flex; justify-content: space-between">
-
-                <div>
-                    <h1>{{ headline }}</h1>
-                    <nav>
-                        <ol class="breadcrumb">
-                            {% if mediafile.parent.contains_single_taxon %}
-                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities
-                                    Uploads </a></li>
-                            {% else %}
-                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}"> Taxon Uploads</a>
-                                </li>
-                            {% endif %}
-                            <li class="breadcrumb-item"><a
-                                    href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.id %}"> Uploaded
-                                Archive: {{ mediafile.parent }}</a></li>
-                        </ol>
-                    </nav>
-                </div>
-                <div>
-
-                    <div class="dropdown mt-3">
-                        {#                                <div class="dropdown d-inline-block">#}
-                        <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                           data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-three-dots"></i>
-                        </a>
-
+    <div class="media-workspace media-editor">
+        <header class="dashboard-title media-workspace-heading">
+            <div>
+                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:media_files' %}{% endif %}">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to results
+                </a>
+                <h1>{{ headline|default:"Edit media file" }}</h1>
+                <p>{{ mediafile.original_filename }}</p>
+            </div>
+            <div class="dropdown">
+                <button class="btn btn-outline-secondary dropdown-toggle" type="button"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-three-dots" aria-hidden="true"></i> File actions
+                </button>
                         <ul class="dropdown-menu">
                             {% include 'caidapp/includes/comparison_menu_item.html' with kind='mediafile' source_id=mediafile.id label=mediafile.original_filename %}
                             {% if mediafile.is_preidentified %}
@@ -211,19 +108,117 @@
                             <li>
                                 <a class="dropdown-item text-danger"
                                    href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
-                                   onclick="return confirm('Delete file {{ mediafile }}?')">
+                                   onclick="return confirm('Permanently delete this media file and its observations?')">
                                     <i class="bi bi-trash"></i> Delete
                                 </a>
 
                             </li>
-                        </ul>
-                    </div>
-                </div>
+                </ul>
             </div>
+        </header>
+        <div class="media-scope">
+            {% if mediafile.parent.contains_single_taxon %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads_identities' %}">Identification uploads</a>
+            {% else %}
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Camera Trap Checks</a>
+            {% endif %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.id %}">
+                <i class="bi bi-file-zip" aria-hidden="true"></i> {{ mediafile.parent }}
+            </a>
+        </div>
+        <div class="media-editor-grid">
+            <section class="media-panel media-editor-section media-editor-preview" aria-labelledby="media-preview-heading">
+                <div class="media-section-heading">
+                    <h2 id="media-preview-heading" tabindex="-1">Media preview</h2>
+                    <a class="media-section-jump" href="#media-observations-heading">Observations <i class="bi bi-arrow-down" aria-hidden="true"></i></a>
+                </div>
+                {% if mediafile.media_type == 'video' %}
+                    <div class="mediafile-video-tabs m-1">
+                        <ul class="nav nav-tabs" id="mediaPreviewTabs{{ mediafile.id }}" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" id="static-frame-tab{{ mediafile.id }}"
+                                        data-bs-toggle="tab" data-bs-target="#static-frame-pane{{ mediafile.id }}"
+                                        type="button" role="tab" aria-controls="static-frame-pane{{ mediafile.id }}"
+                                        aria-selected="true">
+                                    Static frame + bbox
+                                </button>
+                            </li>
+                            {% if mediafile.thumbnail %}
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link" id="animated-preview-tab{{ mediafile.id }}"
+                                            data-bs-toggle="tab" data-bs-target="#animated-preview-pane{{ mediafile.id }}"
+                                            type="button" role="tab" aria-controls="animated-preview-pane{{ mediafile.id }}"
+                                            aria-selected="false">
+                                        Animated preview
+                                    </button>
+                                </li>
+                            {% endif %}
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="video-tab{{ mediafile.id }}"
+                                        data-bs-toggle="tab" data-bs-target="#video-pane{{ mediafile.id }}"
+                                        type="button" role="tab" aria-controls="video-pane{{ mediafile.id }}"
+                                        aria-selected="false">
+                                    Video
+                                </button>
+                            </li>
+                        </ul>
+                        <div class="tab-content" id="mediaPreviewTabsContent{{ mediafile.id }}">
+                            <div class="tab-pane fade show active" id="static-frame-pane{{ mediafile.id }}"
+                                 role="tabpanel" aria-labelledby="static-frame-tab{{ mediafile.id }}" tabindex="0">
+                                {% if mediafile.static_thumbnail or mediafile.image_file %}
+                                <div class="mediafile-image-stage">
+                                    <canvas id="annotCanvas" aria-label="Video frame with observation boxes"></canvas>
+                                    <button type="button"
+                                            class="btn btn-dark btn-sm mediafile-expand-image"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#imageModal{{ mediafile.id }}"
+                                            aria-label="Open static frame large"
+                                            title="Open static frame large">
+                                        <i class="bi bi-arrows-fullscreen"></i>
+                                    </button>
+                                </div>
+                                {% if mediafile.static_thumbnail %}
+                                    <img id="annotatable-image" src="{{ mediafile.static_thumbnail.url }}" alt="" hidden>
+                                {% else %}
+                                    <img id="annotatable-image" src="{{ mediafile.image_file.url }}" alt="" hidden>
+                                {% endif %}
+                                {% else %}
+                                    <p class="media-preview-fallback">Static frame unavailable. Open the Video tab to view the recording.</p>
+                                {% endif %}
+                            </div>
+                            {% if mediafile.thumbnail %}
+                                <div class="tab-pane fade" id="animated-preview-pane{{ mediafile.id }}"
+                                     role="tabpanel" aria-labelledby="animated-preview-tab{{ mediafile.id }}" tabindex="0">
+                                    <img src="{{ mediafile.thumbnail.url }}"
+                                         class="img-fluid mediafile-video-preview"
+                                         alt="Animated preview of {{ mediafile.original_filename }}">
+                                </div>
+                            {% endif %}
+                            <div class="tab-pane fade" id="video-pane{{ mediafile.id }}"
+                                 role="tabpanel" aria-labelledby="video-tab{{ mediafile.id }}" tabindex="0">
+                                <video controls muted class="mediafile-video-preview" preload="metadata">
+                                    <source src="{% url 'caidapp:stream_video' mediafile.id %}" type="video/mp4">
+                                    Your browser does not support the video tag.
+                                </video>
+                            </div>
+                        </div>
+                    </div>
 
-
+                {% else %}
+                    <div class="mediafile-image-stage">
+                        <canvas id="annotCanvas" aria-label="Image with observation boxes"></canvas>
+                        <button type="button" class="btn btn-dark btn-sm mediafile-expand-image"
+                                data-bs-toggle="modal" data-bs-target="#imageModal{{ mediafile.id }}"
+                                aria-label="Open full-size image">
+                            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <img id="annotatable-image" src="{% if mediafile.preview %}{{ mediafile.preview.url }}{% else %}{{ mediafile.mediafile.url }}{% endif %}" alt="" hidden>
+                {% endif %}
             {% if mediafile.sequence.mediafile_set.all|length > 1 and mediafile.media_type == 'image' %}
-                <div id="mediafileCarousel" class="carousel slide">
+                <div class="media-editor-sequence">
+                    <a href="{% url 'caidapp:sequences' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
+                    <div id="mediafileCarousel" class="carousel slide">
                     <div class="carousel-inner">
                         {% for chunk in mediafile.sequence.mediafile_set.all|chunk:5 %}
                             <div class="carousel-item {% if forloop.first %}active{% endif %}">
@@ -233,16 +228,20 @@
                                             {% if missing_taxon_annotation_mode %}
                                                 <a href="{% url 'caidapp:missing_taxon_annotation_for_mediafile' sequence_mediafile.id %}{% if uploadedarchive %}?uploadedarchive_id={{ uploadedarchive.id }}{% endif %}">
                                             {% else %}
-                                                <a href="{% url 'caidapp:media_file_update' sequence_mediafile.id %}">
+                                                <a href="{% url 'caidapp:media_file_update' sequence_mediafile.id %}?next={{ next|urlencode }}"{% if sequence_mediafile.pk == mediafile.pk %} aria-current="page"{% endif %}>
                                             {% endif %}
+                                                {% if sequence_mediafile.static_thumbnail %}
                                                 <img src="{{ sequence_mediafile.static_thumbnail.url }}"
                                                      class="img-fluid"
-                                                     alt="Media Thumbnail" style="max-width: 100px;"
+                                                     alt="{{ sequence_mediafile.original_filename }}" style="max-width: 100px;"
                                                      fetchpriority="low"
                                                         {% if not forloop.parentloop.first %}
                                                      loading="lazy"
                                                         {% endif %}
                                                 >
+                                                {% else %}
+                                                    <span class="media-sequence-fallback">{{ sequence_mediafile.original_filename }}</span>
+                                                {% endif %}
                                             </a>
                                         </div>
                                     {% endfor %}
@@ -264,118 +263,102 @@
                             <span class="visually-hidden">Next</span>
                         </button>
                     {% endif %}
+                    </div>
                 </div>
             {% endif %}
 
-        </div><!-- End Page Title -->
-        {#        {% if  mediafile.sequence.mediafile_set.all  > 1 %}#}
-        {#               <div class="d-flex flex-row flex-wrap m-1" style="width:auto;">#}
-        {##}
-        {#                    {% for sequence_mediafile in mediafile.sequence.mediafile_set.all %}#}
-        {#                        <a href="{% url 'caidapp:media_file_update' sequence_mediafile.id %}" class="m-1">#}
-        {#                            <img src="{{ sequence_mediafile.thumbnail.url }}" class="img-fluid" alt="Camera trap image" style="max-width: 100px;">#}
-        {#                        </a>#}
-        {#                    {% endfor %}#}
-        {##}
-        {#                </div>#}
+            </section>
+            <form method="post" enctype="multipart/form-data" class="media-editor-form">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {#                                    {{ form }}#}
+                {#                                                    {{ form.as_p }}#}
+                {{ form.non_field_errors }}
+                <section class="media-panel media-editor-section" aria-labelledby="media-observations-heading">
+                    <div class="media-section-heading">
+                        <h2 id="media-observations-heading" tabindex="-1">Observations</h2>
+                        <a class="media-section-jump" href="#media-preview-heading">Preview <i class="bi bi-arrow-up" aria-hidden="true"></i></a>
+                    </div>
+                    <div id="embedding-start-message" class="alert alert-info" role="status" hidden></div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="mediafiles" data-target-id="{{ mediafile.id }}" data-check-unsaved="true"{% if mediafile.media_type != 'image' %} disabled{% endif %}>Generate embeddings for this media file's observations</button>
+                    <div class="form-text mb-2">Uses saved observations and the workgroup model. Videos and no-detection placeholders are not supported.</div>
 
-        {#        {% endif %}#}
-        <div class="section">
-            <div class="row">
-                {#                <div class="col-lg-4 col-xl-2">#}
-                <div class="col-auto">
-                    <div class="card">
-                        {#                <div class="card-header">#}
-                        {#                </div>#}
-                        <div class="card-body">
-                            <div style="display: flex; justify-content: space-between">
-                                <form method="post" enctype="multipart/form-data" class="mt-3">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="next" value="{{ next }}">
-                                    {#                                    {{ form }}#}
-                                    {#                                                    {{ form.as_p }}#}
-                                    <div class="form-group">
-
-                                        <h5>Observations</h5>
-                                        <div id="embedding-start-message" class="alert alert-info" role="status" hidden></div>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="mediafiles" data-target-id="{{ mediafile.id }}" data-check-unsaved="true"{% if mediafile.media_type != 'image' %} disabled{% endif %}>Generate embeddings for this media file's observations</button>
-                                        <div class="form-text mb-2">Uses saved observations and the workgroup model. Videos and no-detection placeholders are not supported.</div>
-
-                                        <div>
+                    <div>
 
 
-                                            <div id="observation-forms">
-                                                {% for inline in inlines %}
-                                                    {{ inline.management_form }}
+                        <div id="observation-forms">
+                            {% for inline in inlines %}
+                                {{ inline.management_form }}
+                                {{ inline.non_form_errors }}
 
-                                                    {% for obs_form in inline %}
-                                                        <div id="observation-{{ obs_form.instance.pk|default:'new' }}" class="mb-2 border rounded p-2 observation-form"
-                                                             data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
-                                                            {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
-                                                            <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-target-id="{{ obs_form.instance.pk }}" data-check-unsaved="true">Generate this observation's embedding</button>
-                                                            {% include 'caidapp/includes/identity_candidate_button.html' with observation=obs_form.instance editor=True %}
-                                                            {% endif %}
-                                                            {#                                                            Observation {{ forloop.counter }},#}
-                                                            {#                                                            pk: {{ obs_form.instance.pk }}: <br>#}
+                                {% for obs_form in inline %}
+                                    <div id="observation-{{ obs_form.instance.pk|default:'new' }}" class="observation-form"
+                                         data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
+                                        <h3>{% if obs_form.instance.is_no_detection_placeholder %}No detection{% else %}Observation {{ forloop.counter }}{% endif %}</h3>
+                                        {{ obs_form.non_field_errors }}
+                                        {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
+                                        <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-target-id="{{ obs_form.instance.pk }}" data-check-unsaved="true">Generate this observation's embedding</button>
+                                        {% include 'caidapp/includes/identity_candidate_button.html' with observation=obs_form.instance editor=True %}
+                                        {% endif %}
+                                        {#                                                            Observation {{ forloop.counter }},#}
+                                        {#                                                            pk: {{ obs_form.instance.pk }}: <br>#}
 
-                                                            {#                                                            {{ obs_form.as_p }}#}
+                                        {#                                                            {{ obs_form.as_p }}#}
 
-                                                            {{ obs_form.id }}
-                                                            {% if mediafile.is_for_suggestion  and forloop.counter == 1 %}
-                                                                {#                                                            {% if mediafile.is_for_suggestion  %}#}
-                                                                <div>
+                                        {{ obs_form.id }}
+                                        {% if mediafile.is_for_suggestion  and forloop.counter == 1 %}
+                                            {#                                                            {% if mediafile.is_for_suggestion  %}#}
+                                            <div>
 
-                                                                    <i class="bi bi-question-circle me-2"></i>
-                                                                    {{ obs_form.instance.predicted_taxon }}
-                                                                    ({{ obs_form.instance.predicted_taxon_confidence|mul:100|floor|floatformat:0 }}%)
-                                                                    <a href="#"
-                                                                       name="confirmTaxonSubmit"
-                                                                       class="btn btn-sm btn-outline-secondary"
-                                                                       id="confirmTaxonSubmit"
-                                                                            {#                                                        type="submit"#}
-                                                                       onclick="setCategoryAndSubmitInObservation('{{ obs_form.instance.predicted_taxon_id }}', {{ forloop.counter|add:'-1' }}); return false;"
-                                                                    >
-                                                                        Select
-                                                                    </a>
-
-
-                                                                </div>
-                                                            {% endif %}
-                                                            {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
+                                                <i class="bi bi-question-circle me-2"></i>
+                                                {{ obs_form.instance.predicted_taxon }}
+                                                ({{ obs_form.instance.predicted_taxon_confidence|mul:100|floor|floatformat:0 }}%)
+                                                <a href="#"
+                                                   name="confirmTaxonSubmit"
+                                                   class="btn btn-sm btn-outline-secondary"
+                                                   id="confirmTaxonSubmit"
+                                                        {#                                                        type="submit"#}
+                                                   onclick="setCategoryAndSubmitInObservation('{{ obs_form.instance.predicted_taxon_id }}', {{ forloop.counter|add:'-1' }}); return false;"
+                                                >
+                                                    Select
+                                                </a>
 
 
-                                                            {% if obs_form.instance.pk %}
-                                                                <button type="button"
-                                                                        class="btn btn-outline-danger btn-sm delete-observation-btn">
-                                                                    <i class="bi bi-trash"></i> Delete
-                                                                </button>
+                                            </div>
+                                        {% endif %}
+                                        {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
 
-                                                                <div class="dropdown d-inline-block mt-3">
-                                                                    {#                                <div class="dropdown d-inline-block">#}
-                                                                    <a class="btn btn-sm btn-outline-secondary dropdown-toggle"
-                                                                       href="#" role="button"
-                                                                       data-bs-toggle="dropdown" aria-expanded="false">
-                                                                        <i class="bi bi-three-dots"></i>
-                                                                    </a>
 
-                                                                    <ul class="dropdown-menu">
-                                                                        {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=obs_form.instance.pk label=mediafile.original_filename %}
-                                                                        {% if request.user.is_staff %}
+                                        {% if obs_form.instance.pk %}
+                                            <button type="button"
+                                                    class="btn btn-outline-danger btn-sm delete-observation-btn">
+                                                <i class="bi bi-trash"></i> Delete
+                                            </button>
 
-                                                                            <li>
-                                                                                <a class="dropdown-item"
-                                                                                   href="{% url 'admin:caidapp_animalobservation_change' obs_form.instance.pk %}">
-                                                                                    <i class="bi bi-lock"></i>
-                                                                                    Edit in admin
-                                                                                </a>
-                                                                            </li>
-                                                                        {% endif %}
-                                                                    </ul>
-                                                                </div>
-                                                            {% endif %}
-                                                            <span
+                                            <div class="dropdown d-inline-block">
+                                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
+                                                        data-bs-toggle="dropdown" aria-expanded="false" aria-label="Observation actions">
+                                                    <i class="bi bi-three-dots" aria-hidden="true"></i>
+                                                </button>
 
-                                                                    title="File name: {{ mediafile }}
+                                                <ul class="dropdown-menu">
+                                                    {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=obs_form.instance.pk label=mediafile.original_filename %}
+                                                    {% if request.user.is_staff %}
+
+                                                        <li>
+                                                            <a class="dropdown-item"
+                                                               href="{% url 'admin:caidapp_animalobservation_change' obs_form.instance.pk %}">
+                                                                <i class="bi bi-lock"></i>
+                                                                Edit in admin
+                                                            </a>
+                                                        </li>
+                                                    {% endif %}
+                                                </ul>
+                                            </div>
+                                        {% endif %}
+                                        <span
+
+                                                title="File name: {{ mediafile }}
 Observation ID: {{ obs_form.instance.id }}
 {% if obs_form.instance.taxon %}Observation Taxon: {{ obs_form.instance.taxon }}{% endif %}
 {% if obs_form.instance.identity %}Observation Identity: {{ obs_form.instance.identity }}{% endif %}
@@ -384,368 +367,214 @@ Observation ID: {{ obs_form.instance.id }}
 {% if obs_form.instance.created_at %}Observation Created at: {{ obs_form.instance.created_at|date:'Y-m-d H:i' }}{% endif %}
 {% if obs_form.instance.updated_at %}Observation Updated at: {{ obs_form.instance.updated_at|date:'Y-m-d H:i' }}{% endif %}
 "
-                                                            >
-                                                                                                        <i class="bi bi-info-circle"></i>
-                                                                                                        </span>
-                                                            {{ obs_form.DELETE.as_hidden }}
-                                                        </div>
-                                                    {% endfor %}
-
-                                                {% endfor %}
-                                            </div> <!-- end of observation-forms -->
-                                            <!-- Hidden empty form for cloning -->
-                                            <div id="empty-form" class="d-none">
-                                                {#    {{ inlines.0.empty_form|crispy }}#}
-                                                {% with inlines.0.empty_form as obs_form %}
-                                                    {{ obs_form.id }}
-                                                    {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
-                                                {% endwith %}
-                                                {#    {{ inlines.0.empty_form.as_p }}#}
-                                            </div>
-
-                                            <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
-                                                <button type="button" id="add-observation-btn"
-                                                        class="btn btn-outline-primary">
-                                                    <i class="bi bi-plus-circle"></i> Add Observation
-                                                </button>
-                                                {% if can_edit_taxon %}
-                                                    <button type="submit" class="btn btn-outline-warning" name="mark_empty_image" value="1" formnovalidate
-                                                            onclick="return confirm('Replace the saved observations for this media file with a single no-detection record?')">
-                                                        <i class="bi bi-square" aria-hidden="true"></i> Confirm no detection
-                                                    </button>
-                                                {% endif %}
-                                            </div>
-                                            {#                                            <button type="button" id="add-observation-btn"#}
-                                            {#                                                    class="btn btn-outline-primary">#}
-                                            {#                                                Add Observation#}
-                                            {#                                            </button>#}
-                                        </div>
-                                        {# end of observations #}
-                                        <h5 class="mt-2">Media File</h5>
-
-                                        {% for field in form %}
-                                            <div>
-                                                {% if field.name == "locality" %}
-                                                    <div class="d-flex align-items-center gap-2 mt-1">
-                                                        <label for="{{ field.id_for_label }}" class="mb-0">{{ field.label }}</label>
-                                                        <button type="button"
-                                                                class="btn btn-link p-0 border-0 {% if mediafile.location %}text-primary{% else %}text-secondary{% endif %}"
-                                                                data-bs-toggle="collapse"
-                                                                data-bs-target="#mediafile-location-collapse"
-                                                                aria-expanded="false"
-                                                                aria-controls="mediafile-location-collapse"
-                                                                title="Show or hide map location editor">
-                                                            <i class="bi bi-geo-alt-fill"></i>
-                                                        </button>
-                                                    </div>
-                                                    <div class="d-flex align-items-start gap-2">
-                                                        <div class="flex-grow-1">
-                                                            {{ field }}
-                                                        </div>
-                                                        <a href="{% url 'caidapp:update_locality' %}?next={{ request.get_full_path|urlencode }}"
-                                                           class="btn btn-outline-primary btn-sm"
-                                                           title="Add locality"
-                                                           aria-label="Add locality">
-                                                            <i class="bi-plus"></i>
-                                                        </a>
-                                                    </div>
-                                                    {% if effective_location %}
-                                                        <small class="form-text text-muted">
-                                                            Effective location:
-{#                                                            {{ effective_location }}#}
-                                                            {% if effective_location_source == "mediafile" %}
-                                                                (from media file)
-                                                            {% elif effective_location_source == "locality" %}
-                                                                (from locality)
-                                                            {% endif %}
-                                                        </small>
-                                                    {% else %}
-                                                        <small class="form-text text-muted">No location available.</small>
-                                                    {% endif %}
-                                                {% elif field.name == "location" %}
-                                                    <div id="mediafile-location-collapse"
-                                                         class="collapse{% if field.errors %} show{% endif %}">
-                                                        <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
-                                                        {{ field }}
-                                                        <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">
-                                                            <button type="button"
-                                                                    class="btn btn-outline-secondary btn-sm"
-                                                                    onclick="clearMediaFileLocationField()">
-                                                                <i class="bi bi-geo-alt"></i>
-                                                                Remove explicit location
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                {% elif field.name == "note" %}
-                                                    <div data-note-editor data-suggestions-url="{% url 'caidapp:note_identity_suggestions' %}" data-mediafile="{{ mediafile.pk }}" data-note-links="{% note_mention_data mediafile %}">
-                                                        <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
-                                                        <div class="note-mention-field">
-                                                            {{ field }}
-                                                            {% include "caidapp/includes/note_suggestions.html" %}
-                                                        </div>
-                                                    </div>
-                                                {% else %}
-                                                    <label for="{{ field.id_for_label }}"
-                                                           class="mt-1">{{ field.label }}</label><br>
-                                                    {{ field }}
-                                                {% endif %}
-                                                {% if field.help_text %}
-                                                    <small class="form-text text-muted">{{ field.help_text }}</small>
-                                                {% endif %}
-                                                {% for error in field.errors %}
-                                                    <div class="alert alert-danger"
-                                                         id="error_{{ field.id_for_label }}">{{ error }}</div>
-                                                {% endfor %}
-                                            </div>
-                                        {% endfor %}
-                                        {# end of mediafile fields #}
-
-                                        <div class="mt-3">
-                                            <label class="form-label mb-1" for="album-hashes">Albums</label>
-                                            <select class="form-select js-searchable-select" name="album_hashes"
-                                                    id="album-hashes" multiple data-allow-new-albums="true">
-                                                {% for album in editable_albums %}
-                                                    <option value="{{ album.hash }}"
-                                                            {% if album.hash in mediafile_album_hashes %}selected{% endif %}>
-                                                        {{ album.name }}
-                                                    </option>
-                                                {% endfor %}
-                                            </select>
-                                            <div class="form-text">Search or type a new album name.</div>
-                                        </div>
-
-
+                                        >
+                                                                                    <i class="bi bi-info-circle"></i>
+                                                                                    </span>
+                                        {{ obs_form.DELETE.as_hidden }}
                                     </div>
+                                {% endfor %}
 
-
-                                    <button class="btn btn-primary mt-1" id="btnUpload" type="submit">
-                                        {{ button|default:"Save" }}
-                                    </button>
-                                    {% if save_and_continue_button %}
-                                        <button class="btn btn-primary mt-1" id="btnSaveAndContinue" type="submit">
-                                            {{ save_and_continue_label|default:"Save and continue" }}
-                                        </button>
-
-                                    {% endif %}
-                                    {% if can_apply_sequence_taxon %}
-                                        <details class="mt-3">
-                                            <summary>Apply taxon to sequence</summary>
-                                            <p class="form-text">{{ sequence_missing_count }} of {{ sequence_object_count }} object observations need a taxon. {{ sequence_verified_count }} are verified. No-detection records are preserved.</p>
-                                            <label class="form-check">
-                                                <input class="form-check-input" type="checkbox" name="replace_sequence_taxa">
-                                                Also replace existing taxa and mark changed observations unverified
-                                            </label>
-                                            <button class="btn btn-outline-primary mt-2" id="btnSaveSetTaxonSequence" name="save_set_taxon_sequence" value="1" type="submit"
-                                                    onclick="return confirm(this.form.elements.replace_sequence_taxa.checked ? 'Replace existing taxa in this sequence? Changed classifications will need verification.' : 'Apply the selected taxon to missing classifications in this sequence?')">
-                                                Save and apply to sequence
-                                            </button>
-                                        </details>
-                                    {% endif %}
-                                    {% if  skip_url %}
-                                        <a href="{{ skip_url }}" class="btn btn-secondary mt-1 ">Skip</a>
-                                    {% endif %}
-                                    {% if  cancel_url %}
-                                        <a href="{{ cancel_url }}" class="btn btn-secondary mt-1 ">
-                                            {{ cancel_label|default:"Cancel" }}
-                                        </a>
-                                    {% endif %}
-
-
-                                </form>
-                            </div>
-
-                            <div class="position-absolute bottom-0 end-0 p-3">
-                                    <span
-                                            {#                                            data-bs-toggle="tooltip"#}
-                                            {#                                            data-toggle="tooltip"#}
-                                            title="File name: {{ mediafile }}
-ID: {{ mediafile.id }}
-{% if mediafile.taxons_display %}Observed taxa: {{ mediafile.taxons_display }}{% endif %}
-{% if mediafile.identities_display %}Observed identities: {{ mediafile.identities_display }}{% endif %}
-{% if mediafile.uploaded_by %}Media file Uploaded by: {{ mediafile.uploaded_by }}{% endif %}
-{% if mediafile.updated_by %}Media file Updated by: {{ mediafile.updated_by }}{% endif %}
-{% if mediafile.created_at %}Media file Created at: {{ mediafile.created_at|date:'Y-m-d H:i' }}{% endif %}
-{% if mediafile.updated_at %}Media file Updated at: {{ mediafile.updated_at|date:'Y-m-d H:i' }}{% endif %}
-">
-                                    <i class="bi bi-info-circle"></i>
-                                    </span>
-
-                            </div>
-
+                            {% endfor %}
+                        </div> <!-- end of observation-forms -->
+                        <!-- Hidden empty form for cloning -->
+                        <div id="empty-form" class="d-none">
+                            {#    {{ inlines.0.empty_form|crispy }}#}
+                            {% with inlines.0.empty_form as obs_form %}
+                                {{ obs_form.id }}
+                                {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
+                            {% endwith %}
+                            {#    {{ inlines.0.empty_form.as_p }}#}
                         </div>
-                    </div>
-                </div>
-                <div class="col">
-                    <div class="d-flex flex-row flex-wrap align-items-start col">
-                        {% if mediafile.media_type == 'video' %}
-                            <div class="mediafile-video-tabs m-1">
-                                <ul class="nav nav-tabs" id="mediaPreviewTabs{{ mediafile.id }}" role="tablist">
-                                    <li class="nav-item" role="presentation">
-                                        <button class="nav-link active" id="static-frame-tab{{ mediafile.id }}"
-                                                data-bs-toggle="tab" data-bs-target="#static-frame-pane{{ mediafile.id }}"
-                                                type="button" role="tab" aria-controls="static-frame-pane{{ mediafile.id }}"
-                                                aria-selected="true">
-                                            Static frame + bbox
-                                        </button>
-                                    </li>
-                                    {% if mediafile.thumbnail %}
-                                        <li class="nav-item" role="presentation">
-                                            <button class="nav-link" id="animated-preview-tab{{ mediafile.id }}"
-                                                    data-bs-toggle="tab" data-bs-target="#animated-preview-pane{{ mediafile.id }}"
-                                                    type="button" role="tab" aria-controls="animated-preview-pane{{ mediafile.id }}"
-                                                    aria-selected="false">
-                                                Animated preview
-                                            </button>
-                                        </li>
-                                    {% endif %}
-                                    <li class="nav-item" role="presentation">
-                                        <button class="nav-link" id="video-tab{{ mediafile.id }}"
-                                                data-bs-toggle="tab" data-bs-target="#video-pane{{ mediafile.id }}"
-                                                type="button" role="tab" aria-controls="video-pane{{ mediafile.id }}"
-                                                aria-selected="false">
-                                            Video
-                                        </button>
-                                    </li>
-                                </ul>
-                                <div class="tab-content" id="mediaPreviewTabsContent{{ mediafile.id }}">
-                                    <div class="tab-pane fade show active" id="static-frame-pane{{ mediafile.id }}"
-                                         role="tabpanel" aria-labelledby="static-frame-tab{{ mediafile.id }}" tabindex="0">
-                                        <div class="mediafile-image-stage">
-                                            <canvas id="annotCanvas"
-                                                    style="border:1px solid #ccc; margin-top:10px;"></canvas>
-                                            <button type="button"
-                                                    class="btn btn-dark btn-sm mediafile-expand-image"
-                                                    data-bs-toggle="modal"
-                                                    data-bs-target="#imageModal{{ mediafile.id }}"
-                                                    aria-label="Open static frame large"
-                                                    title="Open static frame large">
-                                                <i class="bi bi-arrows-fullscreen"></i>
-                                            </button>
-                                        </div>
-                                        {% if mediafile.static_thumbnail %}
-                                            <img id="annotatable-image" src="{{ mediafile.static_thumbnail.url }}" hidden>
-                                        {% else %}
-                                            <img id="annotatable-image" src="{{ mediafile.image_file.url }}" hidden>
-                                        {% endif %}
+
+                        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+                            <button type="button" id="add-observation-btn"
+                                    class="btn btn-outline-primary">
+                                <i class="bi bi-plus-circle" aria-hidden="true"></i> Add observation
+                            </button>
+                            {% if can_edit_taxon %}
+                                <button type="submit" class="btn btn-outline-warning" name="mark_empty_image" value="1" formnovalidate
+                                        onclick="return confirm('Replace the saved observations for this media file with a single no-detection record?')">
+                                    <i class="bi bi-square" aria-hidden="true"></i> Confirm no detection
+                                </button>
+                            {% endif %}
+                        </div>
+                        {#                                            <button type="button" id="add-observation-btn"#}
+                        {#                                                    class="btn btn-outline-primary">#}
+                        {#                                                Add Observation#}
+                        {#                                            </button>#}
+                </section>
+                <section class="media-panel media-editor-section" aria-labelledby="media-details-heading">
+                    <h2 id="media-details-heading">Media file details</h2>
+
+                    {% for field in form %}
+                        <div>
+                            {% if field.name == "locality" %}
+                                <div class="d-flex align-items-center gap-2 mt-1">
+                                    <label for="{{ field.id_for_label }}" class="mb-0">{{ field.label }}</label>
+                                    <button type="button"
+                                            class="btn btn-link p-0 border-0 {% if mediafile.location %}text-primary{% else %}text-secondary{% endif %}"
+                                            data-bs-toggle="collapse"
+                                            data-bs-target="#mediafile-location-collapse"
+                                            aria-expanded="false"
+                                            aria-controls="mediafile-location-collapse"
+                                            title="Show or hide map location editor" aria-label="Toggle map location editor">
+                                        <i class="bi bi-geo-alt-fill"></i>
+                                    </button>
+                                </div>
+                                <div class="d-flex align-items-start gap-2">
+                                    <div class="flex-grow-1">
+                                        {{ field }}
                                     </div>
-                                    {% if mediafile.thumbnail %}
-                                        <div class="tab-pane fade" id="animated-preview-pane{{ mediafile.id }}"
-                                             role="tabpanel" aria-labelledby="animated-preview-tab{{ mediafile.id }}" tabindex="0">
-                                            <img src="{{ mediafile.thumbnail.url }}"
-                                                 class="img-fluid mediafile-video-preview"
-                                                 alt="Animated preview of {{ mediafile.original_filename }}">
-                                        </div>
-                                    {% endif %}
-                                    <div class="tab-pane fade" id="video-pane{{ mediafile.id }}"
-                                         role="tabpanel" aria-labelledby="video-tab{{ mediafile.id }}" tabindex="0">
-                                        <video controls muted class="mediafile-video-preview" preload="metadata">
-                                            <source src="{% url 'caidapp:stream_video' mediafile.id %}" type="video/mp4">
-                                            Your browser does not support the video tag.
-                                        </video>
+                                    <a href="{% url 'caidapp:update_locality' %}?next={{ request.get_full_path|urlencode }}"
+                                       class="btn btn-outline-primary btn-sm"
+                                       title="Add locality"
+                                       aria-label="Add locality">
+                                        <i class="bi-plus"></i>
+                                    </a>
+                                </div>
+                                {% if effective_location %}
+                                    <small class="form-text text-muted">
+                                        Effective location:
+{#                                                            {{ effective_location }}#}
+                                        {% if effective_location_source == "mediafile" %}
+                                            (from media file)
+                                        {% elif effective_location_source == "locality" %}
+                                            (from locality)
+                                        {% endif %}
+                                    </small>
+                                {% else %}
+                                    <small class="form-text text-muted">No location available.</small>
+                                {% endif %}
+                            {% elif field.name == "location" %}
+                                <div id="mediafile-location-collapse"
+                                     class="collapse{% if field.errors %} show{% endif %}">
+                                    <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
+                                    {{ field }}
+                                    <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">
+                                        <button type="button"
+                                                class="btn btn-outline-secondary btn-sm"
+                                                onclick="clearMediaFileLocationField()">
+                                            <i class="bi bi-geo-alt"></i>
+                                            Remove explicit location
+                                        </button>
                                     </div>
                                 </div>
-                            </div>
+                            {% elif field.name == "note" %}
+                                <div data-note-editor data-suggestions-url="{% url 'caidapp:note_identity_suggestions' %}" data-mediafile="{{ mediafile.pk }}" data-note-links="{% note_mention_data mediafile %}">
+                                    <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
+                                    <div class="note-mention-field">
+                                        {{ field }}
+                                        {% include "caidapp/includes/note_suggestions.html" %}
+                                    </div>
+                                </div>
+                            {% else %}
+                                <label for="{{ field.id_for_label }}"
+                                       class="mt-1">{{ field.label }}</label><br>
+                                {{ field }}
+                            {% endif %}
+                            {% if field.help_text %}
+                                <small class="form-text text-muted">{{ field.help_text }}</small>
+                            {% endif %}
+                            {% for error in field.errors %}
+                                <div class="alert alert-danger"
+                                     id="error_{{ field.id_for_label }}">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endfor %}
+                    {# end of mediafile fields #}
 
+                    <div class="mt-3">
+                        <label class="form-label mb-1" for="album-hashes">Albums</label>
+                        <select class="form-select js-searchable-select" name="album_hashes"
+                                id="album-hashes" multiple data-allow-new-albums="true">
+                            {% for album in editable_albums %}
+                                <option value="{{ album.hash }}"
+                                        {% if album.hash in mediafile_album_hashes %}selected{% endif %}>
+                                    {{ album.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text">Search or type a new album name.</div>
+                    </div>
+
+
+                    <details class="media-file-history">
+                        <summary>File information</summary>
+                        <dl>
+                            <dt>Record ID</dt><dd>{{ mediafile.pk }}</dd>
+                            {% if mediafile.uploaded_by %}<dt>Uploaded by</dt><dd>{{ mediafile.uploaded_by }}</dd>{% endif %}
+                            {% if mediafile.created_at %}<dt>Created</dt><dd>{{ mediafile.created_at|date:'Y-m-d H:i' }}</dd>{% endif %}
+                            {% if mediafile.updated_by %}<dt>Updated by</dt><dd>{{ mediafile.updated_by }}</dd>{% endif %}
+                            {% if mediafile.updated_at %}<dt>Last updated</dt><dd>{{ mediafile.updated_at|date:'Y-m-d H:i' }}</dd>{% endif %}
+                        </dl>
+                    </details>
+                </section>
+                {% if can_apply_sequence_taxon %}
+                    <details class="media-panel media-editor-section">
+                        <summary>Apply taxon to sequence</summary>
+                        <p class="form-text">{{ sequence_missing_count }} of {{ sequence_object_count }} object observations need a taxon. {{ sequence_verified_count }} are verified. No-detection records are preserved.</p>
+                        <label class="form-check">
+                            <input class="form-check-input" type="checkbox" name="replace_sequence_taxa">
+                            Also replace existing taxa and mark changed observations unverified
+                        </label>
+                        <button class="btn btn-outline-primary mt-2" id="btnSaveSetTaxonSequence" name="save_set_taxon_sequence" value="1" type="submit"
+                                onclick="return confirm(this.form.elements.replace_sequence_taxa.checked ? 'Replace existing taxa in this sequence? Changed classifications will need verification.' : 'Apply the selected taxon to missing classifications in this sequence?')">
+                            Save and apply to sequence
+                        </button>
+                    </details>
+                {% endif %}
+                <div class="media-panel media-save-actions">
+                    <button class="btn btn-primary" id="btnUpload" type="submit">{{ button|default:"Save changes" }}</button>
+                    {% if save_and_continue_button %}
+                        <button class="btn btn-outline-primary" id="btnSaveAndContinue" type="submit">{{ save_and_continue_label|default:"Save and continue" }}</button>
+                    {% endif %}
+                    {% if skip_url %}
+                        <a href="{{ skip_url }}" class="btn btn-outline-secondary">Skip</a>
+                    {% endif %}
+                    {% if cancel_url or next %}
+                        <a href="{{ cancel_url|default:next }}" class="btn btn-outline-secondary">{{ cancel_label|default:"Cancel" }}</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+        <!-- Bootstrap Modal for showing the larger image -->
+        <div class="modal fade mediafile-fullscreen-modal" id="imageModal{{ mediafile.id }}" tabindex="-1"
+             aria-labelledby="imageModalLabel{{ mediafile.id }}" aria-hidden="true">
+            <div class="modal-dialog modal-fullscreen">
+                <div class="modal-content">
+                    <div class="modal-header border-0 text-bg-dark">
+                        <h5 class="modal-title" id="imageModalLabel{{ mediafile.id }}">{{ mediafile.original_filename }}</h5>
+                        <a class="btn btn-outline-light btn-sm ms-auto me-2"
+                           href="{% url 'caidapp:download_original_media' mediafile.id %}">
+                            <i class="bi bi-download"></i> Original
+                        </a>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
+                                aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body d-flex align-items-center justify-content-center p-2">
+                        {% if mediafile.media_type == 'video' %}
+                            {% if mediafile.static_thumbnail %}
+                                <img src="{{ mediafile.static_thumbnail.url }}"
+                                     class="mediafile-fullscreen-image"
+                                     alt="{{ mediafile.original_filename }}">
+                            {% elif mediafile.image_file %}
+                                <img src="{{ mediafile.image_file.url }}"
+                                     class="mediafile-fullscreen-image"
+                                     alt="{{ mediafile.original_filename }}">
+                            {% endif %}
                         {% else %}
-                            <!-- Image with modal trigger -->
-
-                            <!-- Canvas -->
-                            <div class="mediafile-image-stage m-1">
-                                <canvas id="annotCanvas"
-                                        {#                                style="max-width: 600px;"#}
-
-                                        {#                                class="img-fluid"#}
-                                        style="border:1px solid #ccc; margin-top:10px;"></canvas>
-                                <button type="button"
-                                        class="btn btn-dark btn-sm mediafile-expand-image"
-                                        data-bs-toggle="modal"
-                                        data-bs-target="#imageModal{{ mediafile.id }}"
-                                        aria-label="Open image large"
-                                        title="Open image large">
-                                    <i class="bi bi-arrows-fullscreen"></i>
-                                </button>
-                            </div>
-                            <img id="annotatable-image" src="{{ mediafile.preview.url }}" hidden>
-
-
-                            {#                            <img id="annotatable-image" src="{{ mediafile.preview.url }}" class="img-fluid"#}
-                            {#                                 alt="Camera trap image">#}
-                            {#                        <div class="position-relative d-inline-block m-1"#}
-                            {#                             style="max-width: 100%; cursor: pointer;"#}
-                            {#                             data-bs-toggle="modal" data-bs-target="#imageModal{{ mediafile.id }}">#}
-                            {##}
-                            {#                            <img src="{{ mediafile.preview.url }}" class="img-fluid" alt="Camera trap image">#}
-                            {##}
-                            {#                            {% for obs in mediafile.observations.all %}#}
-                            {#                                {% if obs.bbox_x_center %}#}
-                            {#                                    <div class="bbox-overlay"#}
-                            {#                                         style="#}
-                            {#                                                 position: absolute;#}
-                            {#                                                 border: 2px solid red;#}
-                            {#                                                 box-sizing: border-box;#}
-                            {#                                                 left: calc(({{ obs.bbox_x_center }} - {{ obs.bbox_width }}/2) * 100%);#}
-                            {#                                                 top: calc(({{ obs.bbox_y_center }} - {{ obs.bbox_height }}/2) * 100%);#}
-                            {#                                                 width: calc({{ obs.bbox_width }} * 100%);#}
-                            {#                                                 height: calc({{ obs.bbox_height }} * 100%);#}
-                            {#                                                 ">#}
-                            {#                                    </div>#}
-                            {#                                {% endif %}#}
-                            {#                            {% endfor %}#}
-                            {#                        </div>#}
-
-
-
-
-
-
-                            {#                        <img src="{{ mediafile.preview.url }}" class="img-fluid m-1" alt="Camera trap image"#}
-                            {#                             data-bs-toggle="modal" data-bs-target="#imageModal{{ mediafile.id }}"#}
-                            {#                             fetchpriority="high"#}
-                            {#                        >#}
-
+                            <img src="{{ mediafile.mediafile.url }}"
+                                 class="mediafile-fullscreen-image"
+                                 alt="{{ mediafile.original_filename }}">
                         {% endif %}
                     </div>
                 </div>
-                <!-- Bootstrap Modal for showing the larger image -->
-                <div class="modal fade mediafile-fullscreen-modal" id="imageModal{{ mediafile.id }}" tabindex="-1"
-                     aria-labelledby="imageModalLabel{{ mediafile.id }}" aria-hidden="true">
-                    <div class="modal-dialog modal-fullscreen">
-                        <div class="modal-content">
-                            <div class="modal-header border-0 text-bg-dark">
-                                <h5 class="modal-title" id="imageModalLabel{{ mediafile.id }}">{{ mediafile.original_filename }}</h5>
-                                <a class="btn btn-outline-light btn-sm ms-auto me-2"
-                                   href="{% url 'caidapp:download_original_media' mediafile.id %}">
-                                    <i class="bi bi-download"></i> Original
-                                </a>
-                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
-                                        aria-label="Close"></button>
-                            </div>
-                            <div class="modal-body d-flex align-items-center justify-content-center p-2">
-                                {% if mediafile.media_type == 'video' %}
-                                    {% if mediafile.static_thumbnail %}
-                                        <img src="{{ mediafile.static_thumbnail.url }}"
-                                             class="mediafile-fullscreen-image"
-                                             alt="{{ mediafile.original_filename }}">
-                                    {% else %}
-                                        <img src="{{ mediafile.image_file.url }}"
-                                             class="mediafile-fullscreen-image"
-                                             alt="{{ mediafile.original_filename }}">
-                                    {% endif %}
-                                {% else %}
-                                    <img src="{{ mediafile.mediafile.url }}"
-                                         class="mediafile-fullscreen-image"
-                                         alt="{{ mediafile.original_filename }}">
-                                {% endif %}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-
             </div>
         </div>
+
+
+    </div>
     {% endif %}
-    {#</div>#}
 {% endblock %}
 {% block script %}
     <script>
@@ -804,8 +633,10 @@ ID: {{ mediafile.id }}
         }
 
         document.addEventListener("DOMContentLoaded", function () {
-            const canvas = new fabric.Canvas('annotCanvas');
             const imgElement = document.getElementById("annotatable-image");
+            const canvasElement = document.getElementById("annotCanvas");
+            if (!canvasElement || !imgElement || !window.fabric) return;
+            const canvas = new fabric.Canvas(canvasElement);
 
             function removeObservationBox(obsId) {
                 canvas.getObjects()
@@ -819,12 +650,31 @@ ID: {{ mediafile.id }}
                 removeObservationBox(event.detail.obsId);
             });
 
-            fabric.Image.fromURL(imgElement.src, function (img) {
-                const scale = 600 / img.width;
+            fabric.Image.fromURL(imgElement.src, function (img, failed) {
+                const stage = canvasElement.closest(".mediafile-image-stage");
+                if (failed || !img.width || !img.height) {
+                    const message = document.createElement("p");
+                    message.className = "media-preview-fallback";
+                    message.textContent = "Preview unavailable.";
+                    stage.replaceChildren(message);
+                    return;
+                }
+                const scale = Math.min(800 / img.width, 720 / img.height);
                 img.scale(scale);
                 canvas.setWidth(img.width * scale);
                 canvas.setHeight(img.height * scale);
                 canvas.setBackgroundImage(img, canvas.renderAll.bind(canvas));
+
+                const resizePreview = () => {
+                    const width = Math.min(stage.clientWidth, canvas.width);
+                    if (!width) return;
+                    canvas.setDimensions({
+                        width: `${width}px`,
+                        height: `${width * canvas.height / canvas.width}px`,
+                    }, {cssOnly: true});
+                };
+                resizePreview();
+                new ResizeObserver(resizePreview).observe(stage);
 
                 // helper – přidání bboxu s barvou
                 function addObservationBox(obsId, xCenter, yCenter, width, height, color) {
@@ -1107,8 +957,8 @@ ID: {{ mediafile.id }}
                             $select.removeAttr("data-select2-id tabindex aria-hidden");
                         }
                     }
-                    const label = this.closest(".mt-1")?.querySelector("label");
-                    const placeholder = label ? `Search ${label.textContent.trim().toLowerCase()}` : "Search";
+                    const label = this.labels?.[0]?.textContent.trim();
+                    const placeholder = label ? `Search ${label.toLowerCase()}` : "Search";
                     const select2Options = {
                         width: "100%",
                         language: "cs",
@@ -1133,11 +983,14 @@ ID: {{ mediafile.id }}
                         };
                     }
                     $select.select2(select2Options);
+                    $select.next(".select2-container").find(".select2-search__field")
+                        .attr("aria-label", placeholder);
 
                     $select.on("select2:open", function () {
                         const searchField = document.querySelector(".select2-container--open .select2-search__field");
                         if (searchField) {
                             searchField.placeholder = placeholder;
+                            searchField.setAttribute("aria-label", placeholder);
                         }
                     });
                 });
@@ -1147,9 +1000,12 @@ ID: {{ mediafile.id }}
                 const formIndex = parseInt(totalFormsInput.value);
                 const newFormHtml = emptyFormDiv.innerHTML.replace(/__prefix__/g, formIndex);
                 const wrapper = document.createElement("div");
-                wrapper.classList.add("mb-2", "border", "rounded", "p-2", "observation-form");
+                wrapper.classList.add("observation-form");
                 wrapper.dataset.obsId = `new-${formIndex}`;
                 wrapper.innerHTML = newFormHtml;
+                const heading = document.createElement("h3");
+                heading.textContent = "New observation";
+                wrapper.prepend(heading);
                 container.appendChild(wrapper);
                 initializeSearchableSelects(wrapper);
 

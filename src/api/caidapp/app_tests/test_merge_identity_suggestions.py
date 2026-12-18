@@ -227,6 +227,52 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["mediafile"], mediafile)
 
+    def test_select_second_identity_preserves_direction_and_return_url(self):
+        """The selected identity is the survivor, and the originating page is retained."""
+        source = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Source")
+        target = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Target")
+        return_url = reverse("caidapp:individual_identity_detail", args=[source.pk])
+        response = self.client.post(
+            reverse("caidapp:merge_identities", args=[source.pk]),
+            {"identity": target.pk, "next": return_url},
+        )
+        self.assertEqual(response.status_code, 302)
+        destination = urlparse(response.url)
+        self.assertEqual(destination.path, reverse("caidapp:merge_identities", args=[source.pk, target.pk]))
+        self.assertEqual(parse_qs(destination.query)["next"], [return_url])
+
+    def test_direct_merge_requires_post_and_preserves_survivor(self):
+        """Legacy direct links open the preview; an explicit POST performs the merge."""
+        source = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Source")
+        target = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Target", code=None)
+        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
+        observation = AnimalObservationFactory(mediafile=mediafile, identity=source)
+        url = reverse("caidapp:merge_identities_no_preview", args=[source.pk, target.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(urlparse(response.url).path, reverse("caidapp:merge_identities", args=[source.pk, target.pk]))
+        self.assertTrue(IndividualIdentity.objects.filter(pk=source.pk).exists())
+        response = self.client.post(url, {"next": reverse("caidapp:suggest_merge_identities")})
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(IndividualIdentity.objects.filter(pk=source.pk).exists())
+        observation.refresh_from_db()
+        target.refresh_from_db()
+        self.assertEqual(observation.identity_id, target.pk)
+        self.assertIsNone(target.code)
+
+    def test_merge_from_source_detail_returns_to_surviving_identity(self):
+        """Do not redirect back to an identity removed by the merge."""
+        source = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Source")
+        target = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Target")
+        source_detail = reverse("caidapp:individual_identity_detail", args=[source.pk])
+        target_detail = reverse("caidapp:individual_identity_detail", args=[target.pk])
+        response = self.client.post(
+            reverse("caidapp:merge_identities", args=[source.pk, target.pk]),
+            {"name": "Target", "sex": "U", "coat_type": "U", "next": source_detail},
+        )
+        self.assertRedirects(response, target_detail)
+        self.assertFalse(IndividualIdentity.objects.filter(pk=source.pk).exists())
+
     def test_merge_preview_shows_direction_and_requested_mediafiles(self):
         """Show merge direction and requested media files and swap them consistently when reversing."""
         source = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Source", code="SRC")
@@ -455,6 +501,10 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         self.assertEqual(response.status_code, 302)
         revoke_mock.assert_called_once_with("job-123", terminate=True)
         self.assertNotIn("refresh_job_id", self.client.session)
+        with patch("caidapp.views.refresh_identities_suggestions") as refresh_mock:
+            response = self.client.get(reverse("caidapp:suggest_merge_identities"))
+        self.assertContains(response, "No suggestions available.")
+        refresh_mock.assert_not_called()
 
     @patch("caidapp.views._celery_worker_available", return_value=False)
     @patch("caidapp.views.AsyncResult")
