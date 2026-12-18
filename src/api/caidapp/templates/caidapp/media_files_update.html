@@ -1,147 +1,36 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 {% load widget_tweaks %}
 {% load custom_filters %}
+{% block title %}{{ page_title }} · Wildlife ReID{% endblock %}
+{% block page_libraries %}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+{% endblock %}
 {% block head %}
+    {{ block.super }}
 <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
 <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
 <link href="{% static 'admin/css/vendor/select2/select2.min.css' %}" rel="stylesheet">
 <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
 <script src="{% static 'admin/js/vendor/select2/i18n/cs.js' %}"></script>
-<style>
-    .select2-container {
-        width: 100% !important;
-    }
-
-    /* Custom breakpoint for screens larger than 1920px (you can adjust the value as needed) */
-    @media (min-width: 1920px) {
-        .col-xxxl-1 {
-            flex: 0 0 auto;
-            width: 8.33%; /* 1/12th of the width */
-        }
-        .col-xxxl-2 {
-            flex: 0 0 auto;
-            width: 16.66%; /* 2/12th of the width */
-        }
-        .col-xxxl-3 {
-            flex: 0 0 auto;
-            width: 25%; /* 3/12th of the width */
-        }
-        .col-xxxl-4 {
-            flex: 0 0 auto;
-            width: 33.33%; /* 4/12th of the width */
-        }
-        .col-xxxl-6 {
-            flex: 0 0 auto;
-            width: 50%; /* 6/12th of the width */
-        }
-    }
 
 
-
-      .card {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .card-body {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .card-img-top {
-        {# uncomment fallowing lines to have same sized images (but cropped) #}
-        {#height: 300px; #}
-        object-fit: contain;
-        aspect-ratio: 4/3;
-        {#width: 100%; #}
-    }
-    .bbox-preview-frame {
-        position: relative;
-        display: block;
-        width: 100%;
-        aspect-ratio: 4 / 3;
-        overflow: hidden;
-        background-color: var(--wrid-media-thumb-bg, #7f7f7f);
-    }
-    .bbox-preview-frame img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        display: block;
-    }
-    .bbox-preview-frame .card-img-top {
-        aspect-ratio: auto;
-    }
-    .bbox-image-area {
-        position: absolute;
-        left: var(--bbox-image-left, 0px);
-        top: var(--bbox-image-top, 0px);
-        width: var(--bbox-image-width, 100%);
-        height: var(--bbox-image-height, 100%);
-        pointer-events: none;
-    }
-    .card-img-placeholder {
-        width: 100%;
-        height: 300px; /* Match the height of the card image */
-        background-color: #7f7f7f; /* Gray background */
-    }
-    .card.width-300 {
-        width: 300px;
-    }
-
-
-
-    .rep-star-btn {
-        vertical-align: middle;
-        margin-left: 0.25rem;
-    }
-
-    .bbox-overlay {
-        position: absolute;
-        border: 2px solid red;
-        background-color: rgba(255, 0, 0, 0.01);
-        pointer-events: none; /* non-blocking overlay for <a> */
-    }
-
-    .verification-taxon-heading {
-        width: 100%;
-        margin-top: 1rem;
-        padding: 0.35rem 0;
-        border-bottom: 1px solid rgba(0, 0, 0, 0.12);
-        color: #495057;
-        font-weight: 600;
-    }
-
-</style>
-
+    <link rel="stylesheet" href="{% static 'caidapp/css/media-workspace.css' %}">
 {% endblock %}
 {% block body %}
     {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>{{ page_title }}</h1>
-            <nav>
+    <div class="media-workspace media-browser">
+        <header class="dashboard-title media-workspace-heading">
+            <div>
+                <a class="media-return" href="{% url 'caidapp:uploads' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Camera Trap Checks</a>
+                <h1>{{ page_title }}</h1>
+            </div>
+            {% include "caidapp/mediafiles_order_by.html" %}
+        </header>
 
-                <div class="d-flex justify-content-between">
-                    <div>
-                        <ol class="breadcrumb">
-                            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>
-                        </ol>
-                    </div>
-                    {% include "caidapp/mediafiles_order_by.html" %}
-                </div>
-
-            </nav>
-            {#            <input id="search_here" class="form-control mb-3" placeholder="type here to search.."/>#}
-
-
-        </div>
-
-
-        <section class="section">
+        <section aria-label="Media files">
             {% if active_uploadedarchive or active_taxon or active_identity or active_locality or active_album %}
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <div class="media-scope">
                 <span class="text-muted small">Filtered by:</span>
                 {% if active_uploadedarchive %}
                     <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploadedarchive_detail' active_uploadedarchive.id %}">
@@ -156,7 +45,7 @@
                 {% endif %}
                 {% if active_taxon %}
                     <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:media_files' %}?taxon={{ active_taxon.id }}">
-                        <i class="fa-solid fa-hippo"></i> Taxon: {{ active_taxon }}
+                        <i class="bi bi-tags" aria-hidden="true"></i> Taxon: {{ active_taxon }}
                     </a>
                 {% endif %}
                 {% if active_identity %}
@@ -178,30 +67,17 @@
                 {% endif %}
             </div>
             {% endif %}
-            {% include "caidapp/filter_collapse.html" %}
+            <div class="media-panel media-search">
+                {% include "caidapp/filter_collapse.html" with media_browser=True %}
+            </div>
 
-            <form method="POST">
+            <form method="post" id="media-selection-form">
                 {% csrf_token %}
 
-                {% if form_objects %}
+                {% if page_obj.paginator.count %}
                     {{ form_objects.management_form }}
-                    <div class="row mt-3">
-                        <div class="col-lg-8">
-{#                            <div class="row g-2">#}
-{##}
-{#                                <div class="col">#}
-{#                                    {% render_field form_query.query  id="search_here" class="form-control mb-3" placeholder="type here to search..." %}#}
-{#                                </div>#}
-{#                                <div class="col-auto">#}
-{#                                    <button name="querySubmit" class="btn btn-primary" id="querySubmit" type="submit">#}
-{#                                        <i class="bi bi-search"></i>#}
-{#                                    </button>#}
-{#                                </div>#}
-{#                            </div>#}
-
-                            {#                Do not remove the fallowing line with pagenumber. It is invisible. but importatn for the form. #}
-                            {{ form_query.pagenumber }}
-
+                    <div class="media-panel media-selection">
+                        <div class="media-actions">
                             <input type="checkbox" id="select_all" name="select_all" class="d-none">
                             <input type="checkbox" id="select_all_the_page" name="select_all_the_page" class="d-none">
 
@@ -209,20 +85,19 @@
                                 <button class="btn btn-outline-secondary dropdown-toggle" type="button"
                                         data-bs-toggle="dropdown" aria-expanded="false"
                                         data-bs-toggle-tooltip="true" data-bs-title="Select" aria-label="Select">
-                                    <i class="bi bi-check2-square"></i>
+                                    <i class="bi bi-check2-square" aria-hidden="true"></i> Select
                                 </button>
                                 <ul class="dropdown-menu">
                                     <li><button class="dropdown-item js-select-all-mediafiles" type="button">Select all in current filter</button></li>
                                     <li><button class="dropdown-item js-select-page-mediafiles" type="button">Select media files on page</button></li>
-                                    <li><button class="dropdown-item js-clear-mediafile-selection" type="button">Clear page selection</button></li>
+                                    <li><button class="dropdown-item js-clear-mediafile-selection" type="button">Clear selection</button></li>
                                 </ul>
                             </div>
 
                             <div class="dropdown d-inline-block">
-                                <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
+                                <a class="btn btn-outline-secondary dropdown-toggle" href="#" role="button"
                                    data-bs-toggle="dropdown" aria-expanded="false">
-                                    <i class="bi bi-download"></i>
-                                    Download
+                                    <i class="bi bi-download" aria-hidden="true"></i> Export
                                 </a>
 
                                 <ul class="dropdown-menu">
@@ -234,13 +109,8 @@
                                     <li>
                                         <a class="dropdown-item"
                                            href="{% url 'caidapp:download_xlsx_for_mediafiles' %}?{{ mediafiles_download_query_string }}">
-                                            <i class="fas fa-file-excel"></i>
+                                            <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
                                             Download XLSX
-                                        </a>
-                                    </li>
-                                    <li>
-                                        <a class="dropdown-item" href="{% url 'caidapp:import_observations' %}">
-                                            <i class="bi bi-file-earmark-arrow-up"></i> Import observation metadata
                                         </a>
                                     </li>
                                     <li>
@@ -253,7 +123,7 @@
                                                 <option value="custom">Custom template</option>
                                             </select>
                                             <input
-                                                id="downloadExportTemplate"
+                                                id="downloadExportTemplate" aria-label="Custom ZIP path template"
                                                 class="form-control form-control-sm mb-2"
                                                 type="text"
                                                 placeholder="{species}/{identity}/{hash}_{species}_{identity}{.ext}"
@@ -269,18 +139,9 @@
                                         </div>
                                     </li>
                                     <li>
-                                        <button class="dropdown-item"
-                                                name="btnCreateSequence"
-                                                type="submit"
-                                                onclick="return confirm('Create one new sequence from the selected media files? Empty original sequences may be removed.');">
-                                            <i class="bi bi-collection"></i>
-                                            Create new sequence
-                                        </button>
-                                    </li>
-                                    <li>
                                         <a class="dropdown-item"
                                            href="{% url 'caidapp:download_xlsx_for_mediafiles_NDOP' %}?{{ mediafiles_download_query_string }}">
-                                            <i class="fas fa-file-excel"></i>
+                                            <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
                                             Download XLSX for NDOP
                                         </a>
                                     </li>
@@ -290,63 +151,32 @@
                             </div>
                             <a class="btn btn-secondary" href="{% url 'caidapp:mediafiles_stats' %}?{{ mediafiles_stats_query_string }}">
                                 <i class="bi bi-bar-chart"></i> Stats </a>
-                            {#                    </div>#}
-                            {#                </div>#}
 
-                            <a class="btn btn-secondary" data-bs-toggle="collapse" href="#collapseBulkProcessing"
-                               role="button"
-                               aria-expanded="false" aria-controls="collapseBulkProcessing">
-                                <i class="bi bi-ui-checks-grid"></i>
-                                Bulk processing
-                            </a>
-                            <div class="collapse" name="collapseBulkProcessing" id="collapseBulkProcessing">
-                                <div class="card">
-                                    <div class="card-body mt-3">
-                                        {{ form_bulk_processing.non_field_errors }}
-                                        {% include "caidapp/includes/append_mediafile_note.html" %}
-                                        {% for field in form_bulk_processing %}
-                                            <p>
-
-                                                {{ field.label }}:
-                                                {{ field }}
-                                                <button class="btn btn-primary trigger-loading-modal"
-                                                        name="btnBulkProcessing_{{ field.id_for_label }}"
-                                                        id="btnBulkProcessing"
-                                                        type="submit">
-                                                    Update Selected
-                                                </button>
-                                            </p>
-
-                                        {% endfor %}
-                                        <p class="text-muted small mb-3">
-                                            Selection is controlled from the toolbar above the download button.
-                                        </p>
-                                        <label for="cars">Album:</label>
-
-                                        <select name="selectAlbum" id="selectAlbum">
-                                            <option value selected>-----</option>
-                                            <option value="new" selected>create "New Album"
-                                            <option>
-                                                {% for album in albums_available %}
-                                                    <option value={{ album.hash }}>{{ album.name }}</option>
-                                                {% endfor %}
-                                        </select>
-                                        <button class="btn btn-primary" name="btnBulkProcessingAlbum"
-                                                id="btnBulkProcessingAlbum" type="submit">
-                                            Add to Album
-                                        </button>
-
-                                    </div>
-                                </div>
-
-                            </div>
+                            <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse"
+                                    data-bs-target="#collapseBulkProcessing" aria-expanded="false" aria-controls="collapseBulkProcessing">
+                                <i class="bi bi-ui-checks-grid" aria-hidden="true"></i> Bulk processing
+                            </button>
                             <div class="dropdown d-inline-block">
-                                <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
+                                <a class="btn btn-outline-secondary dropdown-toggle" href="#" role="button"
                                    data-bs-toggle="dropdown" aria-expanded="false">
-                                    <i class="bi bi-three-dots"></i>
+                                    <i class="bi bi-three-dots" aria-hidden="true"></i> More
                                 </a>
 
                                 <ul class="dropdown-menu">
+                                    <li>
+                                        <button class="dropdown-item"
+                                                name="btnCreateSequence"
+                                                type="submit"
+                                                onclick="return confirm('Create one new sequence from the selected media files? Empty original sequences may be removed.');">
+                                            <i class="bi bi-collection"></i>
+                                            Create new sequence
+                                        </button>
+                                    </li>
+                                    <li>
+                                        <a class="dropdown-item" href="{% url 'caidapp:import_observations' %}">
+                                            <i class="bi bi-file-earmark-arrow-up"></i> Import observation metadata
+                                        </a>
+                                    </li>
                                     <li>
                                         <a class="dropdown-item" href="{% url 'caidapp:change_mediafiles_datetime' %}?next_url={{ request.path }}">
                                             <i class="bi bi-clock-history"></i> Change date and time
@@ -371,11 +201,47 @@
                                 </ul>
                             </div>
                         </div>
+                        <div class="media-selection-summary">
+                            <span id="media-selection-count" role="status">0 selected</span>
+                            <button type="button" class="btn btn-sm btn-link js-clear-mediafile-selection" hidden>Clear</button>
+                        </div>
+                        <div class="collapse media-bulk" id="collapseBulkProcessing">
+                            <div class="media-bulk-content">
+                                <h2>Bulk processing</h2>
+                                {{ form_bulk_processing.non_field_errors }}
+                                {% include "caidapp/includes/append_mediafile_note.html" %}
+                                {% for field in form_bulk_processing %}
+                                    <div class="media-bulk-row">
+                                        <div>
+                                            {{ field.label_tag }}
+                                            {{ field }}
+                                            {{ field.errors }}
+                                        </div>
+                                        <button class="btn btn-outline-primary trigger-loading-modal"
+                                                name="btnBulkProcessing_{{ field.id_for_label }}"
+                                                type="submit">Update selected</button>
+                                    </div>
+                                {% endfor %}
+                                <div class="media-bulk-row">
+                                    <div>
+                                        <label for="selectAlbum">Album</label>
+                                        <select name="selectAlbum" id="selectAlbum" class="form-select">
+                                            <option value="new">Create a new album</option>
+                                            {% for album in albums_available %}
+                                                <option value="{{ album.hash }}">{{ album.name }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <button class="btn btn-outline-primary" name="btnBulkProcessingAlbum"
+                                            id="btnBulkProcessingAlbum" type="submit">Add to album</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     {% if show_overview_button %}
 
-                        <div class="d-flex mt-2">
+                        <div class="media-actions mt-2">
                             <button class="btn btn-primary mr-2"
                                     name="btnBulkProcessing_set_taxon_verified"
                                     {#                                        name="btnSetTaxonOverviewed"#}
@@ -387,27 +253,26 @@
                                 Verify taxon on selected media files
                             </button>
                             <a class="btn btn-primary"
-                               href="{% url 'caidapp:taxons_on_page_are_overviewed' %}">
+                               href="{% url 'caidapp:taxons_on_page_are_overviewed' %}?next={{ request.get_full_path|urlencode }}">
                                 <i class="bi bi-check-all"></i>
                                 Verify taxon on all media files on this page
                             </a>
                         </div>
                     {% endif %}
-                    <div class="mt-2">
-{#                        {% include "caidapp/pagination_submit.html" %}#}
-                        {% include "caidapp/pagination_a.html" %}
-                    </div>
-{#                    <div class="row g-4" id="row-of-cards">#}
-                    <div class="row" id="row-of-cards">
+                    {% if page_obj.has_other_pages %}
+                        <nav class="mt-3" aria-label="Media files pages">
+                            {% include "caidapp/pagination_a.html" %}
+                        </nav>
+                    {% endif %}
+                    <div class="media-browser-grid mt-3" id="row-of-cards">
 
                         {% for mediafile in form_objects %}
                             {% if show_overview_button and mediafile.instance.starts_verification_taxon_group %}
-                                <div class="verification-taxon-heading">
+                                <h2 class="verification-taxon-heading">
                                     {{ mediafile.instance.verification_taxon_group_label }}
-                                </div>
+                                </h2>
                             {% endif %}
-                            <div id="card{{ mediafile.instance.id }}" class="col-auto">
-                                <div class="card width-300 mt-2">
+                            <article id="card{{ mediafile.instance.id }}" class="media-panel media-browser-card">
                                     {% for hidden in mediafile.hidden_fields %}
                                         {{ hidden }}
                                     {% endfor %}
@@ -422,7 +287,7 @@
                      src="{{ mediafile.instance.card_image.url }}"
                      {% if mediafile.instance.motion_thumbnail %}data-motion-src="{{ mediafile.instance.motion_thumbnail.url }}"{% endif %}
                      loading="lazy"
-                     alt="Media file thumbnail">
+                     alt="Preview of {{ mediafile.instance.original_filename }}">
 
                 <div class="bbox-image-area">
                 {% for obs in mediafile.instance.observations.all %}
@@ -448,31 +313,19 @@
 {#                                                 alt="Camera trap">#}
 {#                                        </a>#}
                                     {% else %}
-                                        <div class="card-img-placeholder"></div>
+                                        <a class="media-preview-fallback" href="{% url 'caidapp:media_file_update' mediafile.instance.id %}?next={{ request.get_full_path|urlencode }}">
+                                            <i class="bi bi-file-earmark-image" aria-hidden="true"></i>
+                                            Preview unavailable
+                                        </a>
                                     {% endif %}
-                                    <div class="position-absolute top-0 end-0 p-2">
+                                    <label class="media-card-select" title="Select media file">
                                         {{ mediafile.selected }}
-                                    </div>
+                                        <span class="visually-hidden">Select {{ mediafile.instance.original_filename }}</span>
+                                    </label>
 
-                                    <div class="position-absolute bottom-0 end-0 p-3">
-{#                                        info in circle#}
-
-                                        <span
-                                                data-bs-toggle="tooltip"
-                                                title="{% if mediafile.instance.taxons_display %}Taxon: {{ mediafile.instance.taxons_display }}{% endif %}
-{% if mediafile.instance.locality %}{%  if request.session.private_mode %}Locality: {{ mediafile.instance.locality.visible_name }}{% else %}Locality: {{ mediafile.instance.locality.name }}{% endif %}{% endif %}
-{% if mediafile.instance.identities_display %} Identity: {{ mediafile.instance.identities_display }} {% endif %}
-{{ mediafile.instance.captured_at|date:'Y-m-d H:i' }}
-{{ mediafile.instance.original_filename }}
-"
-                                        >
-                                            <i class="bi bi-info-circle"></i>
-                                        </span>
-
-                                    </div>
-
-                                    <div class="card-body mt-1" >
-                                        <p class="card-text">
+                                    <div class="media-card-content">
+                                        <h2 class="media-card-title"><a href="{% url 'caidapp:media_file_update' mediafile.instance.id %}?next={{ request.get_full_path|urlencode }}">{{ mediafile.instance.original_filename }}</a></h2>
+                                        <div class="media-card-meta">
 
 {#                                        Observations#}
 {#                                        {{ mediafile.instance.observations.first.taxon }}#}
@@ -480,7 +333,7 @@
                                         {% if mediafile.instance.taxons %}
                                                 Taxon:
                                                 {% for taxon in mediafile.instance.taxons %}
-                                                    <a class="link-secondary"
+                                                    <a class="media-meta-link"
                                                        href="{% url 'caidapp:media_files' %}?taxon={{ taxon.id }}"
                                                     >
                                                         {{ taxon }}
@@ -489,7 +342,7 @@
 
 
                                                 {% if mediafile.instance.is_verified_from_observations %}
-{#                                                    <i class="fa-solid fa-hippo"></i>#}
+{#                                                    <i class="bi bi-tags" aria-hidden="true"></i>#}
                                                     <i class="bi bi-check"
                                                        data-bs-toggle="tooltip"
                                                        title="Taxon verified"
@@ -497,7 +350,7 @@
                                                 {% endif %}<br>
 {#                                                {% if mediafile.instance.category.name == "Not Classified" %} #}
 
-                                            Observation count {{ mediafile.instance.observations.count }}
+
                                                 {% if mediafile.instance.is_for_suggestion %}
                                                     <br>
                                                     <i class="bi bi-question-circle"></i>
@@ -523,21 +376,17 @@
 
                                                 <br>
                                         {% endif %}
-                                        {% if mediafile.locality %}
+                                        {% if mediafile.instance.locality %}
+                                            <div>
                                                 Locality:
-
-                                                <a class="link-secondary"
-                                                   href="{% url 'caidapp:media_files_locality' mediafile.locality.hash %}">
-                                                <span data-bs-toggle="tooltip"
-                                                      title="Locality: {{ mediafile.locality.name }}">
-                                                    {{ mediafile.locality.visible_name }}
-                                                </span>
+                                                <a class="media-meta-link" href="{% url 'caidapp:media_files_locality' mediafile.instance.locality.hash %}">
+                                                    {% if request.session.private_mode %}{{ mediafile.instance.locality.visible_name }}{% else %}{{ mediafile.instance.locality.name }}{% endif %}
                                                 </a>
-                                                <br>
+                                            </div>
                                         {% endif %}
                                             {% if mediafile.instance.containing_sequence_mediafile_count > 1 %}
                                                 Sequence:
-                                                <a class="link-secondary"
+                                                <a class="media-meta-link"
                                                    href="{% url 'caidapp:sequences'%}?sequence={{ mediafile.instance.sequence.id }}">
                                                     {{ mediafile.instance.containing_sequence_mediafile_count }} media files in sequence
                                                 </a>
@@ -550,7 +399,7 @@
                                                 {% with identities=mediafile.instance.identities %}
                                                     {% for identity in identities %}
                                                         {% if forloop.counter <= 2 %}
-                                                            <a class="link-secondary"
+                                                            <a class="media-meta-link"
                                                                href="{% url 'caidapp:individual_identity_mediafiles' identity.id %}">
                                                                 {{ identity }}
                                                             </a>{% if not forloop.last and forloop.counter < 2 %}, {% endif %}
@@ -569,7 +418,7 @@
                                                         <div class="collapse small mt-1" id="mediafile-identities-{{ mediafile.instance.id }}">
                                                             {% for identity in identities %}
                                                                 <div>
-                                                                    <a class="link-secondary"
+                                                                    <a class="media-meta-link"
                                                                        href="{% url 'caidapp:individual_identity_mediafiles' identity.id %}">
                                                                         {{ identity }}
                                                                     </a>
@@ -608,19 +457,19 @@
                                             {{ mediafile.instance.captured_at|date:'Y-m-d H:i' }}
 
 
-                                        </p>
-                                        <div class="">
+                                        </div>
+                                        <div class="media-card-actions">
                                             <a class="btn btn-secondary"
 {#                                                href="{% url 'caidapp:media_file_update' mediafile.instance.id %}?next={{ request.get_full_path }}">#}
                                                 href="{% url 'caidapp:media_file_update' mediafile.instance.id %}?next={{ request.get_full_path|urlencode }}">
-                                                <i class="bi bi-pencil"></i> Detail
+                                                <i class="bi bi-pencil" aria-hidden="true"></i> Open editor
                                             </a>
 
 
                                             <div class="dropdown d-inline-block">
-                                                <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                                                   data-bs-toggle="dropdown" aria-expanded="false">
-                                                    <i class="bi bi-three-dots"></i>
+                                                <a class="btn btn-outline-secondary dropdown-toggle" href="#" role="button"
+                                                   data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ mediafile.instance.original_filename }}">
+                                                    <i class="bi bi-three-dots" aria-hidden="true"></i>
                                                 </a>
 
                                                 <ul class="dropdown-menu">
@@ -651,7 +500,7 @@
                                                     <li>
                                                         <a class="dropdown-item text-danger"
                                                            href="{% url 'caidapp:delete_mediafile' mediafile.instance.id %}"
-                                                           onclick="return confirm('Delete file {{ mediafile.instance }}?')">
+                                                           onclick="return confirm('Permanently delete this media file and its observations?')">
                                                             <i class="bi bi-trash"></i> Delete
                                                         </a>
                                                     </li>
@@ -660,32 +509,27 @@
 
                                         </div>
                                     </div>
-                                </div>
-                            </div>
-
+                            </article>
                         {% endfor %}
-
-
-
-                        {% if show_overview_button %}
-                            <div class="mt-2">
-                                <a class="btn btn-primary mt-2"
-                                   href="{% url 'caidapp:taxons_on_page_are_overviewed' %}?next={{ request.get_full_path }}">
-                                    <i class="bi bi-check"></i> Verify taxa on this page
-                                </a>
-                            </div>
-                        {% endif %}
-
-                        <div class="mt-2">
-                            {% include "caidapp/pagination_submit.html" %}
-                        </div>
-
                     </div>
+
+
+
+                    {% if page_obj.has_other_pages %}
+                        <nav class="mt-3" aria-label="Media files pages">
+                            {% include "caidapp/pagination_a.html" %}
+                        </nav>
+                    {% endif %}
                 {% else %}
-                    <p>No data available.</p>
+                    <div class="media-panel media-empty">
+                        <i class="bi bi-images" aria-hidden="true"></i>
+                        <h2>No matching media files</h2>
+                        <p>Try a different search or adjust the filters.</p>
+                    </div>
                 {% endif %}
             </form>
         </section>
+    </div>
     {% endif %}
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -782,89 +626,7 @@
             }
         });
     </script>
-    <script>
-        document.addEventListener("DOMContentLoaded", function () {
-            const selectAllInput = document.getElementById("select_all");
-            const selectPageInput = document.getElementById("select_all_the_page");
-            const mediafileCheckboxes = Array.from(document.querySelectorAll(".select-mediafile-checkbox"));
-            const selectAllButton = document.querySelector(".js-select-all-mediafiles");
-            const selectPageButton = document.querySelector(".js-select-page-mediafiles");
-            const clearSelectionButton = document.querySelector(".js-clear-mediafile-selection");
-            const deleteButton = document.querySelector(".js-delete-mediafiles");
-
-            if (deleteButton) {
-                deleteButton.addEventListener("click", function (event) {
-                    const allFiltered = selectAllInput.checked;
-                    if (!allFiltered && !mediafileCheckboxes.some(checkbox => checkbox.checked)) {
-                        event.preventDefault();
-                        window.alert("Select at least one media file to delete.");
-                        return;
-                    }
-                    const message = allFiltered
-                        ? "Permanently delete all editable media files in the current filter and their observations?"
-                        : "Permanently delete the selected media files and their observations?";
-                    if (!window.confirm(message)) {
-                        event.preventDefault();
-                    }
-                });
-            }
-
-            function setPageSelection(checked) {
-                mediafileCheckboxes.forEach(function (checkbox) {
-                    checkbox.checked = checked;
-                });
-            }
-
-            if (selectAllButton) {
-                selectAllButton.addEventListener("click", function () {
-                    if (selectAllInput) {
-                        selectAllInput.checked = true;
-                    }
-                    if (selectPageInput) {
-                        selectPageInput.checked = true;
-                    }
-                    setPageSelection(true);
-                });
-            }
-
-            if (selectPageButton) {
-                selectPageButton.addEventListener("click", function () {
-                    if (selectAllInput) {
-                        selectAllInput.checked = false;
-                    }
-                    if (selectPageInput) {
-                        selectPageInput.checked = true;
-                    }
-                    setPageSelection(true);
-                });
-            }
-
-            if (clearSelectionButton) {
-                clearSelectionButton.addEventListener("click", function () {
-                    if (selectAllInput) {
-                        selectAllInput.checked = false;
-                    }
-                    if (selectPageInput) {
-                        selectPageInput.checked = false;
-                    }
-                    setPageSelection(false);
-                });
-            }
-
-            mediafileCheckboxes.forEach(function (checkbox) {
-                checkbox.addEventListener("change", function () {
-                    if (!checkbox.checked && selectAllInput) {
-                        selectAllInput.checked = false;
-                    }
-                    if (selectPageInput) {
-                        selectPageInput.checked = mediafileCheckboxes.some(function (item) {
-                            return item.checked;
-                        });
-                    }
-                });
-            });
-        });
-    </script>
+    <script src="{% static 'caidapp/js/media-selection.js' %}" defer></script>
     <script>
     // CSRF z cookie (Django standard)
 function getCookie(name) {

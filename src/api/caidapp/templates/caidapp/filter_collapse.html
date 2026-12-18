@@ -15,8 +15,13 @@
             <i class="bi bi-funnel"></i>
             Filter
         </a>
-        <div style="min-width: 280px; max-width: 420px; flex: 1 1 320px;">
-            {% render_field filter.form.search class="form-control" placeholder="type here to search..." %}
+        <div {% if media_browser %}class="media-search-field"{% else %}style="min-width: 280px; max-width: 420px; flex: 1 1 320px;"{% endif %}>
+            {% if media_browser %}
+                <label class="visually-hidden" for="{{ filter.form.search.id_for_label }}">Search media files</label>
+                {% render_field filter.form.search class="form-control" placeholder="Search media files" %}
+            {% else %}
+                {% render_field filter.form.search class="form-control" placeholder="type here to search..." %}
+            {% endif %}
         </div>
         {% if filter.form.search_regex %}
             <div class="form-check mb-2"
@@ -35,6 +40,8 @@
         <div class="text-muted small mb-2">
             {% if show_observation_result_summary %}
                 <span class="observation-selection-count" id="observation-selected-count" aria-live="polite">All matching · {{ number_of_editable_observations }} observation{{ number_of_editable_observations|pluralize }} · {{ number_of_editable_observation_mediafiles }} media file{{ number_of_editable_observation_mediafiles|pluralize }} · {{ number_of_editable_observation_sequences }} sequence{{ number_of_editable_observation_sequences|pluralize }}</span>
+            {% elif media_browser %}
+                {{ page_obj.paginator.count }} media file{{ page_obj.paginator.count|pluralize }}
             {% else %}
                 Found {{ page_obj.paginator.count }} records.
             {% endif %}
