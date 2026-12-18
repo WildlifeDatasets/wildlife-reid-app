@@ -370,13 +370,19 @@ def staff_or_impersonated_staff_required(view_func):
 @login_required
 def home_view(request):
     """Show the active workflows and the selected collection's statistics."""
+    from .views_embedding_runs import dashboard_tasks
+
+    task_context = dashboard_tasks(request)
+    if request.GET.get("fragment") == "tasks":
+        return render(request, "caidapp/includes/dashboard_task_activity.html", task_context)
+
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
     context["home_next_step"] = _home_next_step(profile)
     context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
         "-uploaded_at", "-pk"
     )
-    return render(request, "caidapp/home.html", context)
+    return render(request, "caidapp/home.html", {**context, **task_context})
 
 
 def landing(request):

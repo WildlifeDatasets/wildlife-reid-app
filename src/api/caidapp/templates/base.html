@@ -109,9 +109,6 @@
             <i class="bi bi-book"></i>
         </a>
         {% if user.is_authenticated %}
-            <a class="nav-link text-light" href="{% url 'caidapp:task_list' %}" title="Tasks" aria-label="Tasks">
-                <i class="bi bi-list-task" aria-hidden="true"></i>
-            </a>
             <a class="nav-link text-light position-relative"
                href="{% url 'caidapp:notifications' %}"
                title="Notifications"

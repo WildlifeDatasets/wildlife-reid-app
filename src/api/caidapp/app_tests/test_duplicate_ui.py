@@ -67,7 +67,7 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(response.context["summary_stats"]["errors"], 1)
         self.assertEqual(response.context["summary_stats"]["pending"], 1)
         self.assertContains(response, 'class="duplicate-summary-ring"')
-        self.assertContains(response, 'role="tooltip"')
+        self.assertContains(response, 'aria-labelledby="fingerprint-heading"')
         self.assertContains(response, "media files in completed imports")
         self.assertContains(response, "with current fingerprints")
         self.assertContains(response, "failed inputs")

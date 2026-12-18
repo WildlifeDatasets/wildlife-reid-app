@@ -149,6 +149,7 @@ def duplicate_list(request):
         {
             "workgroup": user.workgroup,
             "can_force": user.workgroup_admin,
+            "can_check": user.can_edit("other"),
             "scan": scan,
             "schedule": schedule,
             "worker_progress": progress,
@@ -161,7 +162,7 @@ def duplicate_list(request):
             "page_obj": page,
             "status_filter": status,
             "pending": bool(schedule and (schedule.task_id or schedule.active_scan_id)),
-            "bulk_allowed": True,
+            "bulk_allowed": user.can_edit("other"),
             "duplicate_jobs": models.TaskRun.objects.filter(
                 requested_by=user, workgroup_id=user.workgroup_id, kind__in=jobs.KINDS
             )
@@ -178,6 +179,8 @@ def bulk_review(request):
     user = request.user.caiduser
     if not user.workgroup_id:
         raise PermissionDenied("Select a working group first")
+    if not user.can_edit("other"):
+        raise PermissionDenied
     try:
         if request.POST.get("action") == "apply":
             run = jobs.start_removal(user, request.POST.get("token", ""))
@@ -242,6 +245,8 @@ def retry_duplicate_job(request, run_uuid):
 @require_POST
 def scan_start(request):
     """Request group-wide exact hashing; only group administrators can force a recalculation."""
+    if not request.user.caiduser.can_edit("other"):
+        raise PermissionDenied
     is_json = request.content_type == "application/json"
     try:
         data = json.loads(request.body) if is_json else request.POST
@@ -287,7 +292,7 @@ def scan_detail(request, scan_uuid):
             "scan": scan,
             "page_obj": page,
             "status_filter": status,
-            "bulk_allowed": bool(scan.workgroup_id),
+            "bulk_allowed": bool(scan.workgroup_id and request.user.caiduser.can_edit("other")),
             "issues": [
                 item
                 for item in scan.items
@@ -389,6 +394,8 @@ def review(request, proposal_uuid):
     proposal = _proposal(request, proposal_uuid)
     is_json = request.content_type == "application/json"
     if request.method == "POST":
+        if not request.user.caiduser.can_edit("other"):
+            raise PermissionDenied
         try:
             data = json.loads(request.body) if is_json else request.POST
             if is_json and not isinstance(data, dict):
@@ -524,6 +531,7 @@ def review(request, proposal_uuid):
         "caidapp/duplicate_review.html",
         {
             "proposal": proposal,
+            "can_review": request.user.caiduser.can_edit("other"),
             "members": cards,
             "all_members": members,
             "identity_merges": service.identity_merge_candidates(proposal, chosen),

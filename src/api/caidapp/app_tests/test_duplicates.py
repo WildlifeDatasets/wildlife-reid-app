@@ -421,9 +421,9 @@ class DuplicateReviewTest(TestCase):
         url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Swap direction")
-        self.assertContains(response, "DELETE THIS MEDIA FILE")
-        self.assertContains(response, "RETAIN THIS MEDIA FILE")
+        self.assertContains(response, "Swap retain and delete")
+        self.assertContains(response, 'data-role="delete"')
+        self.assertContains(response, 'data-role="keep"')
         with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
             response = self.client.post(url, {"token": response.context["token"]})
         self.assertRedirects(response, reverse("caidapp:duplicate_scan", args=[proposal.scan.uuid]))

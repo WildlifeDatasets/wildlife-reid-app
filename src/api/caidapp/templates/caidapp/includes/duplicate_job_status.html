@@ -1,0 +1,1 @@
+<span class="task-status" data-status="{{ status }}">{% if status == 'succeeded' %}Completed{% elif status == 'running' %}Processing{% elif status == 'queued' %}Queued{% elif status == 'failed' %}Failed{% elif status == 'cancelled' %}Stopped{% else %}{{ status|capfirst }}{% endif %}</span>

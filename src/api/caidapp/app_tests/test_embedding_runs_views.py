@@ -47,6 +47,35 @@ class EmbeddingRunViewsTests(TestCase):
         data.update(overrides)
         return self.client.post(self.start_url, data, HTTP_ACCEPT="application/json")
 
+    def test_dashboard_task_preview_respects_requester_scope_and_links_to_history(self):
+        """Show active duplicate work and private exports only to their requester."""
+        colleague = CaidUserFactory(workgroup=self.workgroup)
+        own_job = models.TaskRun.objects.create(
+            kind="duplicate_preview", workgroup=self.workgroup, requested_by=self.member, status="queued"
+        )
+        other_job = models.TaskRun.objects.create(
+            kind="duplicate_removal", workgroup=self.workgroup, requested_by=colleague, status="queued"
+        )
+        for member, filename in ((self.member, "my-export.zip"), (colleague, "private-export.zip")):
+            export = models.TaskRun.objects.create(
+                kind="export", workgroup=self.workgroup, requested_by=member, status="failed"
+            )
+            models.ExportArtifact.objects.create(run=export, filename=filename, path=filename)
+
+        for fragment in ("", "tasks"):
+            with self.subTest(fragment=fragment):
+                response = self.client.get(reverse("caidapp:home"), {"fragment": fragment})
+                self.assertContains(response, reverse("caidapp:duplicate_job", args=[own_job.uuid]))
+                self.assertNotContains(response, str(other_job.uuid))
+                self.assertContains(response, "my-export.zip")
+                self.assertNotContains(response, "private-export.zip")
+                self.assertContains(response, "Full task history")
+
+        history = self.client.get(reverse("caidapp:task_list"), {"state": "active"})
+        self.assertContains(history, reverse("caidapp:duplicate_job", args=[own_job.uuid]))
+        self.assertNotContains(history, str(other_job.uuid))
+        self.assertEqual(self.client.get(reverse("caidapp:task_detail", args=[other_job.uuid])).status_code, 404)
+
     def test_workgroup_backfill_and_reset_require_admin_and_use_the_current_group(self):
         """Backfill runs for a valid bbox without a label and only admins may reset."""
         url = reverse("caidapp:manage_workgroup_embeddings")

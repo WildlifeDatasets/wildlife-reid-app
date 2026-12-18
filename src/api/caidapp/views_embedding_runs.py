@@ -13,7 +13,15 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from . import embedding_runs, export_runs, identification_refresh, model_weight_runs, models, observation_comparisons
+from . import (
+    duplicate_jobs,
+    embedding_runs,
+    export_runs,
+    identification_refresh,
+    model_weight_runs,
+    models,
+    observation_comparisons,
+)
 from .observation_embeddings import reset_workgroup_embeddings
 from .services import note_mention_review
 from .services.identity_review import input_version
@@ -43,16 +51,22 @@ ITEM_LABELS = {
 
 def _runs_for(request):
     """Scope task visibility to the workgroup, requester or installation administrators."""
-    workgroup_id = request.user.caiduser.workgroup_id
-    scope = Q(
+    member = request.user.caiduser
+    workgroup_id = member.workgroup_id
+    group_tasks = Q(
         kind__in=("embedding", identification_refresh.KIND, *observation_comparisons.COMPARISON_LABELS),
         workgroup_id=workgroup_id,
-    ) | Q(kind="export", requested_by=request.user.caiduser)
+    )
+    if not workgroup_id:
+        group_tasks &= Q(requested_by=member)
+    scope = group_tasks | Q(kind="export", requested_by=member)
+    if workgroup_id:
+        scope |= Q(kind__in=duplicate_jobs.KINDS, requested_by=member, workgroup_id=workgroup_id)
     if model_weight_runs.can_manage(request.user):
         scope |= Q(kind=model_weight_runs.KIND)
     if request.user.is_staff and workgroup_id:
         scope |= Q(kind=note_mention_review.KIND, requested_by=request.user.caiduser, workgroup_id=workgroup_id)
-    return models.TaskRun.objects.filter(scope)
+    return models.TaskRun.objects.filter(scope).select_related("artifact")
 
 
 def _refresh(run):
@@ -61,16 +75,31 @@ def _refresh(run):
         return model_weight_runs.refresh(run)
     if run.kind in observation_comparisons.COMPARISON_LABELS:
         return observation_comparisons.refresh(run)
-    if run.kind in (identification_refresh.KIND, note_mention_review.KIND):
+    if run.kind in (identification_refresh.KIND, note_mention_review.KIND, *duplicate_jobs.KINDS):
         return run
     return export_runs.refresh_export(run) if run.kind == "export" else embedding_runs.refresh_run(run)
 
 
 def _payload(run, include_items=False, *, staff_links=False, item_page=None, manifest_access=False):
     """Add presentation labels and local URLs to the service's public payload."""
+    if run.kind in duplicate_jobs.KINDS:
+        return {
+            "uuid": str(run.uuid),
+            "kind": run.kind,
+            "status": run.status,
+            "status_label": STATUS_LABELS.get(run.status, run.status),
+            "is_terminal": run.status in duplicate_jobs.TERMINAL,
+            "created_at": run.created_at,
+            "operation_label": "Duplicate removal preview" if run.kind == "duplicate_preview" else "Duplicate removal",
+            "scope_label": "Workgroup",
+            "detail_url": reverse("caidapp:duplicate_job", args=[run.uuid]),
+            "message": run.message,
+            "result_summary": run.message,
+        }
     payload = embedding_runs.serialize_run(run, item_page if item_page is not None else ())
     payload.update(
         status_label=STATUS_LABELS.get(run.status, run.status),
+        created_at_display=run.created_at,
         is_terminal=run.status in TERMINAL_STATUSES,
         operation_label="Calculate missing image features" if run.trigger == "backfill" else "Embeddings",
         detail_url=reverse("caidapp:task_detail", kwargs={"run_uuid": run.uuid}),
@@ -185,6 +214,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             filename=artifact.filename,
             size=artifact.size,
             expires_at=artifact.expires_at.isoformat() if artifact.expires_at else None,
+            expires_at_display=artifact.expires_at,
             download_url=reverse("caidapp:task_download", kwargs={"run_uuid": run.uuid}) if available else None,
             result_summary=(
                 ("Ready to download" if available else "File is no longer available")
@@ -226,6 +256,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             "pages": item_page.paginator.num_pages,
             "first": item_page.start_index(),
             "last": item_page.end_index(),
+            "count": item_page.paginator.count,
         }
     for item in payload.get("items", []):
         item["status_label"] = ITEM_LABELS.get(item.get("status"), item.get("status", ""))
@@ -384,12 +415,9 @@ def manage_workgroup_embeddings(request):
     return redirect("caidapp:task_list")
 
 
-@login_required
-@require_GET
-def task_list(request):
-    """List recent authorized tasks alongside the automatic embedding schedule."""
+def _task_page(request, state, page_number=None, *, per_page=25):
+    """Page the same visible task sources for the Dashboard and full history."""
     runs = _runs_for(request)
-    state = request.GET.get("state", "all")
     if state == "active":
         runs = runs.exclude(status__in=TERMINAL_STATUSES)
     elif state == "history":
@@ -417,7 +445,7 @@ def task_list(request):
         )
 
     index = projections[0].union(*projections[1:], all=True) if len(projections) > 1 else projections[0]
-    page = Paginator(index.order_by("-created_at", "task_type", "-pk"), 25).get_page(request.GET.get("page"))
+    page = Paginator(index.order_by("-created_at", "task_type", "-pk"), per_page).get_page(page_number)
     page_rows = list(page)
     records = {
         kind: queryset.in_bulk([pk for pk, _, source in page_rows if source == kind])
@@ -432,9 +460,36 @@ def task_list(request):
             payloads.append(_payload(_refresh(run)))
         else:
             payloads.append(_identification_task_payload(kind, run))
-    schedule = models.ObservationEmbeddingSchedule.objects.filter(
+    return page, payloads
+
+
+def _task_schedule(request):
+    return models.ObservationEmbeddingSchedule.objects.filter(
         workgroup_id=request.user.caiduser.workgroup_id, task_id__isnull=False
     ).first()
+
+
+def dashboard_tasks(request):
+    """Return a bounded preview without loading the complete task history."""
+    active_page, active = _task_page(request, "active", per_page=4)
+    _, exports = _task_page(request, "downloads", per_page=3)
+    return {
+        "dashboard_active_tasks": active,
+        "dashboard_active_task_count": active_page.paginator.count,
+        "dashboard_recent_exports": exports,
+        "schedule": _task_schedule(request),
+    }
+
+
+@login_required
+@require_GET
+def task_list(request):
+    """List recent authorized tasks alongside the automatic embedding schedule."""
+    state = request.GET.get("state", "all")
+    if state not in {"all", "active", "history", "downloads"}:
+        state = "all"
+    page, payloads = _task_page(request, state, request.GET.get("page"))
+    schedule = _task_schedule(request)
     return render(
         request, "caidapp/tasks.html", {"runs": payloads, "page_obj": page, "schedule": schedule, "state": state}
     )
@@ -449,6 +504,7 @@ def _identification_task_payload(kind, run):
             "scope_label": f"{run.image_number} images, {run.video_number} videos",
             "created_at": run.created_at,
             "status_label": STATUS_LABELS[status],
+            "status": status,
             "detail_url": reverse("caidapp:dash_identities"),
         }
     label, route = {
@@ -462,6 +518,7 @@ def _identification_task_payload(kind, run):
         "scope_label": "Workgroup",
         "created_at": run.created_at,
         "status_label": STATUS_LABELS[status],
+        "status": status,
         "detail_url": reverse(route, args=[run.pk]),
         "result_summary": run.message if status == "succeeded" else "",
     }
@@ -472,6 +529,8 @@ def _identification_task_payload(kind, run):
 def task_detail(request, run_uuid):
     """Render the durable result, independently of the browser that started it."""
     run = _refresh(get_object_or_404(_runs_for(request), uuid=run_uuid))
+    if run.kind in duplicate_jobs.KINDS:
+        return redirect("caidapp:duplicate_job", run_uuid=run.uuid)
     item_page = _embedding_page(run, request) if run.kind == "embedding" else None
     payload = _payload(
         run,

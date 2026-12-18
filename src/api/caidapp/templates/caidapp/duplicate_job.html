@@ -1,11 +1,34 @@
-{% extends "base.html" %}
-{% block body %}
-<div class="pagetitle"><h1>{% if run.kind == 'duplicate_preview' %}Preparing duplicate preview{% else %}Duplicate removal{% endif %}</h1></div>
-<p role="status"><strong>{{ run.status|capfirst }}</strong> · {{ run.message }}</p>
-{% if pending %}<p>The operation runs in the API worker. You can close this page and return using its link; refreshing does not submit another deletion.</p>{% endif %}
-{% if run.model_snapshot.groups %}<p>{{ run.model_snapshot.groups }} confirmed groups · {{ run.model_snapshot.remove_count }} media files</p>{% endif %}
-{% if run.status == 'failed' %}<p class="text-warning">No changes from this job were committed. Prepare a new preview if files or metadata changed.</p>{% endif %}
-<div class="d-flex gap-2 flex-wrap"><a href="{% url 'caidapp:duplicates' %}" class="btn btn-outline-primary">Back to duplicate suggestions</a>
-{% if can_retry %}<form method="post" action="{% url 'caidapp:retry_duplicate_job' run.uuid %}">{% csrf_token %}<button type="submit" class="btn btn-outline-secondary">Retry delivery</button></form>{% endif %}</div>
-{% if pending %}<script>setTimeout(()=>location.reload(),3000);</script>{% endif %}
+{% extends "caidapp/duplicates_base.html" %}
+{% load static %}
+
+{% block title %}{% if run.kind == 'duplicate_preview' %}Duplicate removal preview{% else %}Duplicate removal{% endif %} · Wildlife ReID{% endblock %}
+
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:duplicates' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Duplicate suggestions</a>
+<header class="dashboard-title">
+    <div>
+        <h1>{% if run.kind == 'duplicate_preview' %}Duplicate removal preview{% else %}Duplicate removal{% endif %}</h1>
+        <p>Created {{ run.created_at|date:"j M Y, H:i" }}</p>
+    </div>
+</header>
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+<section class="identity-detail-panel task-overview" aria-labelledby="duplicate-job-heading" id="duplicate-job"{% if pending %} data-job-poll{% endif %}>
+    <div class="identity-panel-heading">
+        <h2 id="duplicate-job-heading">Job status</h2>
+        {% include "caidapp/includes/duplicate_job_status.html" with status=run.status only %}
+    </div>
+    <p id="duplicate-job-message" role="status">{{ run.message }}</p>
+    {% if run.model_snapshot.groups %}<p>{{ run.model_snapshot.groups }} confirmed groups · {{ run.model_snapshot.remove_count }} media files</p>{% endif %}
+    {% if pending %}<p class="identity-muted">The job runs in the background. You can return here or find it in Tasks.</p>{% endif %}
+    {% if run.status == 'failed' %}<p class="workspace-notice">No changes from this job were committed. Prepare a new preview if files or metadata changed.</p>{% endif %}
+    {% if can_retry %}
+        <form method="post" class="workspace-actions" action="{% url 'caidapp:retry_duplicate_job' run.uuid %}">
+            {% csrf_token %}<button type="submit" class="identity-detail-button"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Retry delivery</button>
+        </form>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block script %}
+{% if pending %}<script src="{% static 'caidapp/js/duplicate-job.js' %}"></script>{% endif %}
 {% endblock %}

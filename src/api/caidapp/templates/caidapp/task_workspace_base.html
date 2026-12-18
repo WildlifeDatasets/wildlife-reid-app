@@ -1,0 +1,14 @@
+{% extends "caidapp/dashboard_base.html" %}
+{% load static %}
+
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/task_workspace.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="identity-detail task-workspace {% block workspace_class %}{% endblock %}">
+    {% block workspace %}{% endblock %}
+</div>
+{% endblock %}
