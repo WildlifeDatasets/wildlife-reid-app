@@ -10,7 +10,11 @@
 
 {% block body %}
 <div class="camera-checks">
-    {% include "caidapp/includes/camera_checks_header.html" %}
+    {% if check_locality %}
+        {% include "caidapp/includes/locality_checks_header.html" %}
+    {% else %}
+        {% include "caidapp/includes/camera_checks_header.html" %}
+    {% endif %}
     {% querystring request.GET page=None as filter_query %}
 
     <section aria-labelledby="camera-check-results">
@@ -27,7 +31,7 @@
         </div>
 
         {% if page_obj %}
-            <ul class="check-list" role="list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'species' %}">
+            <ul class="check-list" role="list" data-upload-status-url="{% if check_locality %}{% url 'caidapp:uploads_status_api' 'mixed' %}{% else %}{% url 'caidapp:uploads_status_api' 'species' %}{% endif %}">
                 {% for uploadedarchive in page_obj %}
                     <li>{% include "caidapp/includes/camera_check_row.html" %}</li>
                 {% endfor %}
@@ -38,7 +42,11 @@
         {% else %}
             <div class="check-empty">
                 <i class="bi bi-archive" aria-hidden="true"></i>
-                {% if date %}
+                {% if check_locality %}
+                    <h3>No checks at this locality</h3>
+                    <p>Checks appear here when their media files are assigned to this locality.</p>
+                    <a class="check-button" href="{% url 'caidapp:uploads' %}">View all checks</a>
+                {% elif date %}
                     <h3>No matching checks</h3>
                     <p>Choose another check date or view all uploaded checks.</p>
                     <a class="check-button" href="{% url 'caidapp:uploads' %}{{ filter_query }}">View all checks</a>

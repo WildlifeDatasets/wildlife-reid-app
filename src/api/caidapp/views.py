@@ -5028,6 +5028,46 @@ def _apply_value_to_observation(
     return False
 
 
+def _filename_metadata_path(mediafile):
+    return (mediafile.original_filename or mediafile.mediafile.name or "").replace("\\", "/")
+
+
+def _filename_metadata_groups(regex, source_path):
+    match = regex.search(source_path)
+    if match is None:
+        return None
+    return {key: value.strip() for key, value in match.groupdict().items() if value and value.strip()}
+
+
+def _filename_metadata_preview(sample, regex, apply_to_manually_updated):
+    """Show sample captures without creating or changing any records."""
+    labels = {
+        "locality": "Locality",
+        "taxon": "Taxon",
+        "unique_name": "Identity name",
+        "identity": "Identity name",
+        "code": "Identity code",
+        "juv_code": "Juvenile code",
+        "check_date": "Capture date",
+        "date": "Capture date",
+    }
+    preview = []
+    for mediafile in sample:
+        path = _filename_metadata_path(mediafile)
+        groups = _filename_metadata_groups(regex, path)
+        captures = [(labels[key], value) for key, value in (groups or {}).items() if key in labels]
+        if mediafile.updated_by_id and not apply_to_manually_updated:
+            status = "Skipped · Manually updated"
+        elif groups is None:
+            status = "No match"
+        elif not captures:
+            status = "No supported values captured"
+        else:
+            status = "Matched"
+        preview.append({"path": path, "captures": captures, "status": status})
+    return preview
+
+
 def _apply_filename_metadata_to_mediafile(
     mediafile: MediaFile,
     regex,
@@ -5039,12 +5079,9 @@ def _apply_filename_metadata_to_mediafile(
     if mediafile.updated_by_id and not apply_to_manually_updated:
         return "skipped_manual"
 
-    source_path = (mediafile.original_filename or mediafile.mediafile.name or "").replace("\\", "/")
-    match = regex.search(source_path)
-    if not match:
+    groups = _filename_metadata_groups(regex, _filename_metadata_path(mediafile))
+    if groups is None:
         return "no_match"
-
-    groups = {key: value.strip() for key, value in match.groupdict().items() if value and value.strip()}
     if not groups:
         return "no_groups"
 
@@ -5200,9 +5237,7 @@ def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int)
     if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
         return HttpResponseNotAllowed("Not allowed to work with this uploaded archive.")
 
-    return_url = request.GET.get("next") or reverse_lazy(
-        "caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.id]
-    )
+    return_url = request.GET.get("next") or reverse("caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.pk])
     mediafile_ids = list(uploaded_archive.mediafile_set.values_list("id", flat=True))
     return _start_filename_metadata_session(
         request,
@@ -5217,7 +5252,9 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     """Configure and apply filename/path metadata extraction to a selected mediafile set."""
     caiduser = request.user.caiduser
     mediafile_ids = request.session.get("filename_metadata_mediafile_ids", [])
-    return_url = request.session.get("filename_metadata_return_url") or reverse_lazy("caidapp:sequences")
+    return_url = request.session.get("filename_metadata_return_url")
+    if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
+        return_url = reverse("caidapp:sequences")
     source_label = request.session.get("filename_metadata_source_label") or "Sequences"
     mediafiles = (
         MediaFile.objects.for_user(caiduser).filter(id__in=mediafile_ids).select_related("updated_by", "parent")
@@ -5230,32 +5267,38 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     )
 
     if mediafile_count == 0:
-        return message_view(
+        return render(
             request,
-            "No media files were selected.",
-            headline="Extract metadata from filenames",
-            link=return_url,
-            button_label="Back",
+            "caidapp/mediafiles_filename_metadata.html",
+            {"mediafile_count": 0, "return_url": return_url, "source_label": source_label},
         )
 
+    sample_mediafiles = list(mediafiles.order_by("id")[:10])
+    sample_paths = [_filename_metadata_path(mediafile) for mediafile in sample_mediafiles]
+    example_path = sample_paths[0] if sample_paths else ""
+    example_directory_parts = _directory_parts_from_path(example_path)
+
+    preview_regex = None
+    directory_mapping = {}
     if request.method == "POST":
         form = forms.MediaFileFilenameMetadataForm(request.POST)
         if form.is_valid():
-            path_regex = form.cleaned_data["path_regex"]
-            if not path_regex:
-                directory_mapping = upload_services.parse_json_mapping(form.cleaned_data.get("directory_mapping", ""))
-                path_regex = upload_services.build_path_regex_from_directory_mapping(directory_mapping)
-            if not path_regex:
-                form.add_error("path_regex", "Choose path parts to extract, or enter an advanced regex.")
-                regex = None
-            else:
-                regex = None
-            try:
-                if path_regex:
+            directory_mapping = upload_services.parse_json_mapping(form.cleaned_data["directory_mapping"])
+            path_regex = form.cleaned_data["path_regex"] or upload_services.build_path_regex_from_directory_mapping(
+                directory_mapping, directory_count=len(example_directory_parts)
+            )
+            regex = None
+            if path_regex:
+                try:
                     regex = re.compile(path_regex)
-            except re.error as exc:
-                form.add_error("path_regex", f"Invalid regex: {exc}")
-            if regex is not None:
+                except re.error as exc:
+                    form.add_error("path_regex", f"Invalid regex: {exc}")
+            else:
+                form.add_error("path_regex", "Choose path parts to extract, or enter an advanced regex.")
+
+            if request.POST.get("action") == "preview":
+                preview_regex = regex
+            elif regex is not None:
                 status_counts = {
                     "updated": 0,
                     "updated_skipped_multiple_observations": 0,
@@ -5295,20 +5338,15 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                 )
                 return redirect(return_url)
     else:
-        form = forms.MediaFileFilenameMetadataForm(
-            initial={
-                "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
-            }
-        )
+        form = forms.MediaFileFilenameMetadataForm()
 
-    sample_mediafiles = list(mediafiles.order_by("id")[:10])
-    sample_paths = [
-        (mediafile.original_filename or mediafile.mediafile.name or "").replace("\\", "/")
-        for mediafile in sample_mediafiles[:5]
-    ]
-    regex_chatgpt_prompt = _build_filename_metadata_regex_prompt(sample_paths)
-    example_path = sample_paths[0] if sample_paths else ""
-    example_filename = str(example_path or "").replace("\\", "/").split("/")[-1] if example_path else ""
+    preview = (
+        _filename_metadata_preview(sample_mediafiles, preview_regex, form.cleaned_data["apply_to_manually_updated"])
+        if preview_regex is not None
+        else None
+    )
+    regex_chatgpt_prompt = _build_filename_metadata_regex_prompt(sample_paths[:5])
+    example_filename = example_path.rsplit("/", 1)[-1]
 
     return render(
         request,
@@ -5320,14 +5358,13 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             "manual_count": mediafiles.exclude(updated_by__isnull=True).count(),
             "return_url": return_url,
             "source_label": source_label,
-            "sample_mediafiles": sample_mediafiles,
-            "example_path": example_path,
+            "sample_paths": sample_paths,
+            "preview": preview,
+            "directory_mapping": directory_mapping,
             "example_filename": example_filename,
-            "example_directory_parts": _directory_parts_from_path(example_path),
+            "example_directory_parts": example_directory_parts,
             "regex_chatgpt_prompt": regex_chatgpt_prompt,
             "regex_chatgpt_url": f"https://chatgpt.com/?q={urllib.parse.quote(regex_chatgpt_prompt)}",
-            "path_regex_chatgpt_prompt_prefix_lines": PATH_REGEX_CHATGPT_PROMPT_PREFIX_LINES,
-            "path_regex_chatgpt_prompt_suffix": PATH_REGEX_CHATGPT_PROMPT_SUFFIX,
         },
     )
 
@@ -9706,7 +9743,6 @@ def apply_selected_identity_code_suggestions(request, rename: bool = True):
 @login_required
 def uploads_status_api(request, group: str):
     """Return upload status and live progress for archives visible to the caller."""
-    species = group == "species"
     user = request.user
     if not user.is_authenticated:
         return JsonResponse({"error": "Unauthorized"}, status=401)
@@ -9723,7 +9759,7 @@ def uploads_status_api(request, group: str):
 
     data = []
     for ua in uploaded_archives:
-        if species:
+        if group == "species" or (group == "mixed" and not ua.is_for_identification):
             st = ua.get_status()
         else:
             st = ua.get_identification_status()

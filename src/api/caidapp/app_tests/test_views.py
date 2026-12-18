@@ -3631,6 +3631,40 @@ class SequenceViewTest(TestCase):
         self.assertEqual(observation.taxon.name, "Lynx")
         self.assertEqual(observation.identity.name, "Charles")
 
+    def test_filename_metadata_preview_uses_selected_pattern_without_writing(self):
+        """Show the same named captures Apply uses and leave the selected records untouched."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        matching = MediaFileFactory(parent=archive, original_filename="Brdy/Charles/first.jpg", locality=None)
+        unmatched = MediaFileFactory(parent=archive, original_filename="no-directories.jpg")
+        manually_updated = MediaFileFactory(
+            parent=archive, original_filename="Brdy/Aria/second.jpg", updated_by=self.caiduser
+        )
+        self.client.get(reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[archive.pk]))
+        url = reverse("caidapp:apply_filename_metadata_to_mediafiles")
+        mapping = '{"locality": 0, "unique_name": 1}'
+        locality_only = self.client.post(url, {"directory_mapping": '{"locality": 0}', "action": "preview"})
+        self.assertEqual(locality_only.context["preview"][0]["captures"], [("Locality", "Brdy")])
+
+        response = self.client.post(url, {"directory_mapping": mapping, "action": "preview"})
+
+        first, second, third = response.context["preview"]
+        self.assertEqual(first["captures"], [("Locality", "Brdy"), ("Identity name", "Charles")])
+        self.assertEqual(second["path"], unmatched.original_filename)
+        self.assertEqual(second["status"], "No match")
+        self.assertEqual(third["path"], manually_updated.original_filename)
+        self.assertIn("Manually updated", third["status"])
+        matching.refresh_from_db()
+        self.assertIsNone(matching.locality_id)
+        self.assertFalse(models.Locality.objects.filter(name="Brdy").exists())
+        self.assertFalse(models.IndividualIdentity.objects.filter(name="Charles").exists())
+
+        response = self.client.post(url, {"directory_mapping": mapping, "action": "apply"})
+        self.assertRedirects(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.pk]))
+        matching.refresh_from_db()
+        self.assertEqual(matching.locality.name, "Brdy")
+        self.assertEqual(matching.observations.get().identity.name, "Charles")
+        self.assertContains(self.client.get(url), "No media files were selected")
+
     def test_sequence_filename_metadata_chatgpt_prompt_includes_sample_paths(self):
         """Include five sample paths and supported named-group guidance in the regex consultation prompt."""
         archive = UploadedArchiveFactory(owner=self.caiduser)

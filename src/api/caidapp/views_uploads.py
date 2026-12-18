@@ -62,18 +62,20 @@ def prepare_upload_card_summaries(archives, caiduser):
             archive._card_localities = [archive.locality_at_upload_object]
 
 
-def paginate_upload_archive_previews(queryset, request):
+def paginate_upload_archive_previews(queryset, request, *, locality=None):
     """Load one static media preview for each archive on the current page."""
     page_context = views.paginate_queryset(queryset, request)
     archives = page_context["page_obj"]
     if not archives:
         return page_context
 
+    candidates = models.MediaFile.objects.filter(
+        static_card_preview_filter(), parent_id__in=[archive.pk for archive in archives]
+    )
+    if locality is not None:
+        candidates = candidates.filter(locality=locality)
     mediafiles = (
-        models.MediaFile.objects.filter(
-            static_card_preview_filter(), parent_id__in=[archive.pk for archive in archives]
-        )
-        .annotate(
+        candidates.annotate(
             preview_rank=Window(
                 expression=RowNumber(),
                 partition_by=F("parent_id"),

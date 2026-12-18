@@ -15,10 +15,11 @@
         <h3 id="check-title-{{ archive.id }}"><a href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">{{ archive }}</a></h3>
         <div class="check-locality">
             <i class="bi bi-geo-alt" aria-hidden="true"></i>
-            {% if archive.locality %}
-                <a href="{% url 'caidapp:uploads_of_locality' archive.locality.hash %}">
-                    {% if request.session.private_mode %}{{ archive.locality.visible_name }}{% else %}{{ archive.locality.name }}{% endif %}
-                </a>
+            {% with row_locality=check_locality|default:archive.locality %}
+            {% if row_locality %}
+                {% if check_locality %}<span>{% else %}<a href="{% url 'caidapp:uploads_of_locality' row_locality.hash %}">{% endif %}
+                    {% if request.session.private_mode %}{{ row_locality.visible_name }}{% else %}{{ row_locality.name }}{% endif %}
+                {% if check_locality %}</span>{% else %}</a>{% endif %}
                 {% if archive.localities|length > 1 %}
                     <span class="check-extra-localities" {% if not request.session.private_mode %}title="{{ archive.localities_display }}"{% endif %}>
                         <span class="visually-hidden">Additional localities </span>+{{ archive.localities|length|add:"-1" }}
@@ -27,6 +28,7 @@
             {% else %}
                 <span>No locality recorded</span>
             {% endif %}
+            {% endwith %}
         </div>
         {% if archive.contains_identities %}
             <p class="check-detail"><i class="bi bi-star" aria-hidden="true"></i> Identified and representative</p>
@@ -54,13 +56,17 @@
 
     <div class="check-state">
         <p class="check-field-label">Processing</p>
-        {% include "caidapp/upload_live_status.html" with badge_class="check-status" %}
+        {% if check_locality and archive.is_for_identification %}
+            {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=archive.get_identification_status %}
+        {% else %}
+            {% include "caidapp/upload_live_status.html" with badge_class="check-status" %}
+        {% endif %}
         <div class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
-                {{ count }} media file{{ count|pluralize }}
+                {{ count }} media file{{ count|pluralize }}{% if check_locality %} in archive{% endif %}
             {% else %}
-                <a class="check-media" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
-                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}
+                <a class="check-media" href="{% if check_locality %}{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}{% else %}{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}{% endif %}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
+                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}{% if check_locality %} in archive{% endif %}
                 </a>
             {% endif %}
         </div>

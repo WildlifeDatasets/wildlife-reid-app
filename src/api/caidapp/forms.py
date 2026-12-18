@@ -914,14 +914,14 @@ class MediaFileFilenameMetadataForm(forms.Form):
         ),
     )
     apply_to_manually_updated = forms.BooleanField(
-        label="Apply to manually updated files",
+        label="Include manually updated media files",
         required=False,
-        help_text="When unchecked, media files with updated_by set are skipped.",
+        help_text="By default, the extraction skips media files that were updated by hand.",
     )
     force_rewrite_filled_data = forms.BooleanField(
-        label="Force rewrite filled data",
+        label="Overwrite existing values",
         required=False,
-        help_text="When unchecked, only empty fields are filled.",
+        help_text="By default, the extraction fills only empty fields.",
     )
 
     def clean_path_regex(self):

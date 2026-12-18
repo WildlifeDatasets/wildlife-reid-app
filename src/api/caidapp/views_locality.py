@@ -271,44 +271,46 @@ def import_localities_view(request):
     )
 
 
+def _locality_check_archives(request, locality_hash):
+    """Resolve the locality and archive membership in the current collection."""
+    scope = user_has_access_filter_params(request.user.caiduser, "owner")
+    locality = get_object_or_404(Locality, hash=locality_hash, **scope)
+    archive_ids = MediaFile.objects.filter(locality=locality).values("parent_id")
+    return locality, UploadedArchive.objects.filter(pk__in=archive_ids, **scope)
+
+
+@login_required
 def uploads_of_locality(request, locality_hash):
-    """Show all uploads of a location."""
-    locality = get_object_or_404(
-        Locality,
-        hash=locality_hash,
-        **user_has_access_filter_params(request.user.caiduser, "owner"),
-    )
-    uploaded_archives = UploadedArchive.objects.filter(mediafile__locality=locality).distinct()
+    """Browse the camera trap checks that contain media files from the locality."""
+    from .views_uploads import camera_check_controls, paginate_upload_archive_previews
+
+    locality, archives = _locality_check_archives(request, locality_hash)
     return render(
         request,
-        "caidapp/uploads_location.html",
-        {"location": locality, "page_obj": uploaded_archives},
+        "caidapp/uploads_species.html",
+        {
+            **paginate_upload_archive_previews(archives, request, locality=locality),
+            **camera_check_controls(request),
+            "check_locality": locality,
+        },
     )
 
 
+@login_required
 def download_records_from_locality_csv_view(request, locality_hash):
     """Download records from location."""
-    locality = get_object_or_404(
-        Locality,
-        hash=locality_hash,
-        **user_has_access_filter_params(request.user.caiduser, "owner"),
-    )
-
-    df = prepare_dataframe_for_uploads_in_one_locality(locality.id)
+    _, archives = _locality_check_archives(request, locality_hash)
+    df = prepare_dataframe_for_uploads_in_one_locality(archives)
     response = HttpResponse(df.to_csv(encoding="utf-8"), content_type="text/csv")
     response["Content-Disposition"] = "attachment; filename=location_checks.csv"
     return response
 
 
+@login_required
 def download_records_from_locality_xls_view(request, locality_hash):
     """Download records from location."""
-    location = get_object_or_404(
-        Locality,
-        hash=locality_hash,
-        **user_has_access_filter_params(request.user.caiduser, "owner"),
-    )
-
-    df = prepare_dataframe_for_uploads_in_one_locality(location.id)
+    _, archives = _locality_check_archives(request, locality_hash)
+    df = prepare_dataframe_for_uploads_in_one_locality(archives)
     df = model_tools.convert_datetime_to_naive(df)
 
     # Create a BytesIO buffer to save the Excel file

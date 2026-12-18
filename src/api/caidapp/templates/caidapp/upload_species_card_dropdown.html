@@ -9,6 +9,11 @@
     <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
         <i class="bi bi-info" aria-hidden="true"></i> Info
     </a></li>
+    {% if check_locality %}
+        <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
+            <i class="bi bi-images" aria-hidden="true"></i> Media files
+        </a></li>
+    {% endif %}
     <li><a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
         <i class="bi bi-collection" aria-hidden="true"></i> Sequences
     </a></li>

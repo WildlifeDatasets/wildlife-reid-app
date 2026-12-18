@@ -7,7 +7,7 @@ from tqdm import tqdm
 
 from . import models
 from .model_tools import order_identity_by_mediafile_count, remove_diacritics
-from .models import CaIDUser, IndividualIdentity, Locality, MediaFile, MergeIdentitySuggestionResult, UploadedArchive
+from .models import CaIDUser, IndividualIdentity, MediaFile, MergeIdentitySuggestionResult, UploadedArchive
 
 logger = logging.getLogger(__name__)
 
@@ -77,13 +77,11 @@ def user_has_rw_acces_to_uploadedarchive(
     return (uploadedarchive.owner.id == ciduser.id) or (uploadedarchive.owner.workgroup == ciduser.workgroup)
 
 
-def prepare_dataframe_for_uploads_in_one_locality(locality_id: int) -> pd.DataFrame:
-    """Prepare dataframe for uploads in one locality."""
-    locality = Locality.objects.get(id=locality_id)
-
-    locality_uploads = UploadedArchive.objects.filter(mediafile__locality=locality).distinct().order_by("uploaded_at")
-
-    df = pd.DataFrame.from_records(locality_uploads.values())
+def prepare_dataframe_for_uploads_in_one_locality(archives) -> pd.DataFrame:
+    """Prepare a spreadsheet from the scoped checks for a locality."""
+    locality_uploads = archives.order_by("uploaded_at", "pk")
+    columns = [field.attname for field in UploadedArchive._meta.concrete_fields]
+    df = pd.DataFrame.from_records(locality_uploads.values(), columns=columns)
 
     # remove unnecessary columns
     df = df.drop(
