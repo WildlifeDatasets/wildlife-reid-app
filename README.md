@@ -200,23 +200,24 @@ Compose file or GPU is required. Its health check verifies that Celery responds.
 
 #### Local changes
 
-After the initial build, use `./local.sh` to start the development stack with
-existing images. Use `./local.sh --cpu` for the CPU development stack. An unscoped `up --build` evaluates every build target, even
-when Docker can reuse cached layers.
-
-Development mounts the source directories directly. Django's development server
-reloads Python changes automatically. Restart the affected background processes
-after source edits, without rebuilding images. Choose the relevant command.
+After pulling changes, update the local development stack:
 
 ```bash
-docker compose -f docker-compose.dev.yml restart api_dev operations_monitor_dev
-docker compose -f docker-compose.dev.yml restart taxon_worker_dev duplicate_worker_dev
-docker compose -f docker-compose.dev.yml restart identification_worker_dev
+git pull
+./local.sh --cpu                   # CPU development stack
+./local.sh                         # NVIDIA development stack
 ```
 
-For Dockerfile or dependency changes, rebuild one local image and recreate its
-consumers on the running stack. These commands use your working tree, including
-uncommitted edits, and leave unrelated services alone.
+The script uses Python 3 and remembers each stack's last successful update. It rebuilds images
+when their Dockerfiles or dependency inputs change, restarts affected background
+processes after bind-mounted source changes, and checks for pending database
+migrations before starting the API. It also picks up uncommitted source edits.
+The first run establishes a baseline by building the three images with Docker's
+existing cache. Subsequent runs reuse unchanged images. An existing Compose
+project for this checkout is reused automatically. Use `--project-name` to select
+a particular project if you have multiple stacks.
+
+To explicitly rebuild a single image and refresh its consumers, use:
 
 ```bash
 ./local.sh api                    # API and operations monitor
@@ -227,10 +228,10 @@ uncommitted edits, and leave unrelated services alone.
 For the CPU stack, add `--cpu` before the service name (for example,
 `./local.sh --cpu taxon_worker`).
 
-For `src/wildlife_model_cache.py` changes, rebuild both worker images.
-If you run `docker-compose.yml` locally, use `./local.sh --default api` or the
-corresponding worker command after source edits too. That stack copies code
-into its images. When starting just the CPU duplicate worker on a fresh machine,
+Changes to `src/wildlife_model_cache.py` trigger both worker image builds.
+If you run `docker-compose.yml` locally, use `./local.sh --default` after a pull.
+That stack copies code into its images, so source changes trigger a rebuild too.
+When starting just the CPU duplicate worker on a fresh machine,
 build the taxon image first (`docker compose -f docker-compose.dev.yml build taxon_worker_dev`
 for development).
 
