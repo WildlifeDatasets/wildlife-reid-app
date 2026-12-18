@@ -1,0 +1,64 @@
+.collection-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: var(--gap, 1rem);
+}
+.collection-card, .collection-table, .collection-empty {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+}
+.collection-card, .collection-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.collection-preview {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 13px 13px 0 0;
+}
+.collection-preview-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    color: #365646;
+    background-color: #e6eee6;
+    background-image: radial-gradient(#b8cbbb 1px, transparent 1px);
+    background-size: 12px 12px;
+    font-size: .85rem;
+}
+.collection-preview-empty i { font-size: 1.75rem; }
+.collection-card > a { text-decoration: none; }
+.collection-content {
+    flex: 1;
+    padding: 1rem;
+    gap: .6rem;
+    overflow-wrap: anywhere;
+}
+.collection-content h2 { font-size: 1.25rem; }
+.collection-content h2 a, .collection-counts a { color: var(--ink); text-decoration: none; }
+.collection-content a:hover { text-decoration: underline; }
+.collection-content p, .collection-content h2 i { color: var(--muted); font-size: .9rem; }
+.collection-counts { display: flex; gap: 1.5rem; padding-block: .4rem; }
+.collection-counts a { display: grid; font-size: .85rem; }
+.collection-counts strong { font-size: 1.2rem; }
+.collection-actions, .collection-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.collection-toolbar { justify-content: space-between; margin-block: 1rem; }
+.collection-content footer {
+    border-top: 1px solid var(--rule);
+    margin-top: auto;
+    padding-top: .75rem;
+    font-size: .9rem;
+}
+.collection-table .collection-preview { width: 4.5rem; border-radius: 5px; }
+.collection-table .collection-preview-empty span {
+    position: absolute;
+    clip-path: inset(50%);
+}
+.collection-table .collection-preview-empty i { font-size: 1.2rem; }
+.collection-empty { grid-column: 1 / -1; padding: 2rem; text-align: center; }
