@@ -1,73 +1,20 @@
-
-{% load static %}
-{% load i18n %}
-
-<div class="mb-2">
-
-<a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-   data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
-    <i class="bi bi-file-earmark-arrow-down"></i>
-    Import / Export identities
-</a>
-<ul class="dropdown-menu">
-    <li>
-        <a class="dropdown-item " href="{% url 'caidapp:import_identities' %}"><i
-                class="bi bi-file-earmark-arrow-up"></i> Import identities</a>
-    </li>
-    <li>
-        <form method="get" action="{% url 'caidapp:export_identities_csv' %}">
-            <label class="dropdown-item-text">
-                <input class="form-check-input me-1" type="checkbox" name="include_parent_details" value="1">
-                Include father ID and parent codes and names
-            </label>
-            <button type="submit" class="dropdown-item">
-                <i class="bi bi-filetype-csv"></i> Export identities to CSV
-            </button>
-            <button type="submit" class="dropdown-item" formaction="{% url 'caidapp:export_identities_xlsx' %}">
-                <i class="bi bi-file-earmark-excel"></i> Export identities to XLSX
-            </button>
-        </form>
-    </li>
-</ul>
-<a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-   data-bs-toggle="dropdown" aria-expanded="false">
-    <i class="bi bi-three-dots"></i>
-</a>
-<ul class="dropdown-menu">
-    <li>
-
-        {#                        <a class="dropdown-item" href="{% url 'caidapp:representative_mediafiles' %}"><i class="bi bi-eye"></i> Check representative images </a>#}
-        <a class="dropdown-item mt-2" href="{% url 'caidapp:individual_identity_create' %}"><i
-                class="bi bi-plus-circle"></i> Add new identity</a>
-    </li>
-    <li>
-        <a class="dropdown-item mt-2" href="{% url 'caidapp:suggest_merge_identities' %}"><i
-                class="bi bi-union"></i> Identity merge tool</a>
-    </li>
-
-    <li><a class="dropdown-item mt-2 js-identity-code-suggestions-link" href="{% url 'caidapp:show_identity_code_suggestions' %}">
-        {#                    icon with numbers #}
-        <i class="bi bi-upc"></i> Identity code suggestions</a>
-    </li>
-    {#                <a class="btn btn-secondary mt-2" href="{% url 'caidapp:init_identification' %}"><i class="fas fa-fingerprint"></i> Init identification</a>#}
-    <li><a class="dropdown-item mt-2" href="{% url 'caidapp:not_identified_mediafiles' %}"><i
-            class="fa fa-question"></i> List of not identified media files </a></li>
-</ul>
-</div>
-
-<script>
-  document.addEventListener("DOMContentLoaded", function () {
-    document.querySelectorAll(".js-identity-code-suggestions-link").forEach(function (link) {
-      link.addEventListener("click", function (event) {
-        if (link.dataset.loading === "true") {
-          event.preventDefault();
-          return;
-        }
-        link.dataset.loading = "true";
-        link.classList.add("disabled");
-        link.setAttribute("aria-disabled", "true");
-        link.innerHTML = '<i class="bi bi-arrow-repeat"></i> Identity code suggestions (starting...)';
-      });
-    });
-  });
-</script>
+<nav class="identity-actions" aria-label="Identity tools">
+    <div class="dropdown">
+        <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Import / Export</button>
+        <ul class="dropdown-menu">
+            {% if can_edit_identities %}<li><a class="dropdown-item" href="{% url 'caidapp:import_identities' %}">Import identities</a></li>{% endif %}
+            <li>
+                <form method="get" action="{% url 'caidapp:export_identities_csv' %}">
+                    <label class="dropdown-item-text"><input class="form-check-input me-1" type="checkbox" name="include_parent_details" value="1"> Include father ID and parent codes and names</label>
+                    <button class="dropdown-item" type="submit">Export identities to CSV</button>
+                    <button class="dropdown-item" type="submit" formaction="{% url 'caidapp:export_identities_xlsx' %}">Export identities to XLSX</button>
+                </form>
+            </li>
+        </ul>
+    </div>
+    {% if can_edit_identities %}
+        <a class="identity-control" href="{% url 'caidapp:suggest_merge_identities' %}"><i class="bi bi-union" aria-hidden="true"></i> Merge tool</a>
+        <a class="identity-control js-identity-code-suggestions-link" href="{% url 'caidapp:show_identity_code_suggestions' %}"><i class="bi bi-upc" aria-hidden="true"></i> Code suggestions</a>
+    {% endif %}
+    <a class="identity-control" href="{% url 'caidapp:not_identified_mediafiles' %}">Unidentified media files</a>
+</nav>

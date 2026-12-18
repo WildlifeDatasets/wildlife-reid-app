@@ -1338,6 +1338,8 @@ class IdentityListView(LoginRequiredMixin, ListView):
     def post(self, request, *args, **kwargs):
         """Handle bulk identity actions from list and card views."""
         action = request.POST.get("bulk_action")
+        if action in {"confirm_delete", "delete_selected"} and not request.user.caiduser.can_edit("identity"):
+            raise PermissionDenied
         selected_identities = self._get_selected_identities()
         selected_ids = list(selected_identities.values_list("id", flat=True))
         if not selected_ids:
@@ -1417,6 +1419,38 @@ class IdentityListView(LoginRequiredMixin, ListView):
         class_prefix = "identities_" + self.request.GET.get("view", "cards")
         context["sort_key"] = self.request.session.get(f"sort_{class_prefix}", "name")
         context["sort_direction"] = self.request.session.get(f"dir_{class_prefix}", "asc")
+        context["sort_label"] = context["sort_key"].replace("_", " ").capitalize()
+        context["view_mode"] = "cards" if class_prefix == "identities_cards" else "list"
+        context["has_active_identity_filters"] = any(
+            value
+            for key, value in self.request.GET.items()
+            if key not in {"page", "view", "sort", "dir", "per_page", "search"}
+        )
+        member = self.request.user.caiduser
+        context["can_select_identities"] = member.can_edit("other")
+        context["can_edit_identities"] = member.can_edit("identity")
+        if context["view_mode"] == "cards":
+            from .services.media_previews import static_card_preview_filter
+
+            identities = list(context["page_obj"])
+            covers = (
+                AnimalObservation.objects.filter(
+                    static_card_preview_filter("mediafile__"),
+                    identity_id=OuterRef("pk"),
+                    is_no_detection_placeholder=False,
+                )
+                .order_by("-identity_is_representative", "-mediafile__captured_at", "-mediafile_id")
+                .values("mediafile_id")[:1]
+            )
+            cover_ids = dict(
+                IndividualIdentity.objects.filter(pk__in=[identity.pk for identity in identities])
+                .annotate(catalog_cover_id=Subquery(covers))
+                .values_list("pk", "catalog_cover_id")
+            )
+            previews = MediaFile.objects.in_bulk([pk for pk in cover_ids.values() if pk is not None])
+            for identity in identities:
+                cover = previews.get(cover_ids.get(identity.pk))
+                identity.catalog_image = cover.card_image if cover else None
         context["per_page_options"] = IDENTITY_PER_PAGE_OPTIONS
         context["records_per_page"] = self.paginate_by
         context = add_querystring_to_context(self.request, context)

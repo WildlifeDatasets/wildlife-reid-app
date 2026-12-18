@@ -485,6 +485,29 @@ class IdentityObservationAggregationTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "<strong>Code:</strong> A-01", html=True)
 
+    def test_identity_catalog_filters_observation_metadata_and_uses_reference_preview(self):
+        """Filter identities through their observations and prefer an available reference preview."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        alpha = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
+        beta = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
+        reference = MediaFileFactory(
+            parent=archive,
+            static_thumbnail=SimpleUploadedFile("reference.webp", b"reference", content_type="image/webp"),
+        )
+        other = MediaFileFactory(
+            parent=archive,
+            static_thumbnail=SimpleUploadedFile("other.webp", b"other", content_type="image/webp"),
+        )
+        AnimalObservationFactory(mediafile=reference, identity=alpha, identity_is_representative=True)
+        AnimalObservationFactory(mediafile=other, identity=alpha, identity_is_representative=False)
+        AnimalObservationFactory(mediafile=other, identity=beta, identity_is_representative=False)
+
+        response = self.client.get(reverse("caidapp:individual_identities"), {"identity_is_representative": "true"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([identity.pk for identity in response.context["page_obj"]], [alpha.pk])
+        self.assertEqual(response.context["page_obj"][0].catalog_image.name, reference.static_thumbnail.name)
+
     def test_identity_list_sorts_by_mediafile_count(self):
         """Order identities by their observation-derived media-file counts."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
