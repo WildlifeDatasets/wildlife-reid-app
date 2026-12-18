@@ -242,6 +242,27 @@ class BboxRedetectionTest(TestCase):
         self.client.post(reverse("caidapp:bbox_redetection_start"), start)
         self.assertEqual(models.BboxDetectionJob.objects.count(), 1)
 
+    def test_detection_status_filters_results_without_changing_batch_counts(self):
+        """Keep total progress and issue counts independent of the visible result filter."""
+        batch = uuid.uuid4()
+        for status in ("queued", "succeeded", "review", "failed", "conflict"):
+            models.BboxDetectionJob.objects.create(
+                batch=batch,
+                requested_by=self.user,
+                mediafile=MediaFileFactory(parent=self.mediafile.parent),
+                status=status,
+            )
+        url = reverse("caidapp:bbox_detection_status", args=[batch])
+        response = self.client.get(url, {"state": "issues"})
+        self.assertEqual(response.context["total"], 5)
+        self.assertEqual(response.context["completed"], 4)
+        self.assertEqual(response.context["issue_count"], 2)
+        self.assertEqual({job.status for job in response.context["jobs"]}, {"failed", "conflict"})
+        response = self.client.get(url, {"state": "review"})
+        self.assertContains(response, "Needs assignment")
+        self.assertEqual(response.context["review_count"], 1)
+        self.assertEqual([job.status for job in response.context["jobs"]], ["review"])
+
     def test_other_user_cannot_use_selection_or_read_results(self):
         """Deny another user access to a detection batch and its signed selection token."""
         job = self.job()

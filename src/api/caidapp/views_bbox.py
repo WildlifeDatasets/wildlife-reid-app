@@ -6,6 +6,8 @@ from datetime import timedelta
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core import signing
+from django.core.paginator import Paginator
+from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -48,8 +50,18 @@ def prepare_redetection(request, mediafile_ids):
     """Render redetection confirmation for accessible images with a signed user-bound selection."""
     mediafiles = models.MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=mediafile_ids)
     ids = list(mediafiles.filter(media_type="image").order_by("pk").values_list("pk", flat=True))
+    video_count = mediafiles.exclude(media_type="image").count()
+    return_url = request.get_full_path()
     token = signing.dumps(
-        {"ids": ids, "user": request.user.pk, "batch": str(uuid.uuid4())}, salt="bbox-selection", compress=True
+        {
+            "ids": ids,
+            "user": request.user.pk,
+            "batch": str(uuid.uuid4()),
+            "return_url": return_url,
+            "video_count": video_count,
+        },
+        salt="bbox-selection",
+        compress=True,
     )
     return render(
         request,
@@ -58,7 +70,8 @@ def prepare_redetection(request, mediafile_ids):
             "form": RedetectionForm(initial={"selection": token}),
             "mediafile_count": len(ids),
             "observation_count": models.AnimalObservation.objects.filter(mediafile_id__in=ids).count(),
-            "video_count": mediafiles.exclude(media_type="image").count(),
+            "video_count": video_count,
+            "return_url": return_url,
         },
     )
 
@@ -74,11 +87,15 @@ def prepare_fill_missing(request, mediafile_ids, observation_ids=None):
         empty_ids = list(mediafiles.filter(observations__isnull=True, media_type="image").values_list("pk", flat=True))
     ids = list(targets.filter(mediafile__media_type="image").order_by("pk").values_list("pk", flat=True))
     image_ids = sorted(set(targets.filter(pk__in=ids).values_list("mediafile_id", flat=True)) | set(empty_ids))
+    video_count = mediafiles.exclude(media_type="image").count()
+    return_url = request.get_full_path()
     token = signing.dumps(
         {
             "ids": image_ids,
             "observations": ids,
             "empty": empty_ids,
+            "return_url": return_url,
+            "video_count": video_count,
             "user": request.user.pk,
             "batch": str(uuid.uuid4()),
         },
@@ -93,7 +110,8 @@ def prepare_fill_missing(request, mediafile_ids, observation_ids=None):
             "mediafile_count": len(image_ids),
             "observation_count": len(ids),
             "empty_count": len(empty_ids),
-            "video_count": mediafiles.exclude(media_type="image").count(),
+            "video_count": video_count,
+            "return_url": return_url,
         },
     )
 
@@ -150,6 +168,8 @@ def start_fill_missing(request):
                 pk__in=target_ids, mediafile__in=mediafiles
             ).count(),
             "empty_count": mediafiles.filter(pk__in=empty_ids, observations__isnull=True).count(),
+            "video_count": selection.get("video_count", 0),
+            "return_url": selection.get("return_url") or reverse("caidapp:observations"),
         },
     )
 
@@ -185,6 +205,8 @@ def start_redetection(request):
             "form": form,
             "mediafile_count": mediafiles.count(),
             "observation_count": models.AnimalObservation.objects.filter(mediafile__in=mediafiles).count(),
+            "video_count": selection.get("video_count", 0),
+            "return_url": selection.get("return_url") or reverse("caidapp:observations"),
         },
     )
 
@@ -209,17 +231,44 @@ def detection_status(request, batch):
         )
         .select_related("mediafile")
     )
-    if not jobs.exists():
+    first = jobs.order_by("pk").first()
+    if first is None:
         raise Http404
     _expire_jobs(jobs)
+    counts = dict(jobs.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total"))
+    total = sum(counts.values())
+    queued = counts.get("queued", 0)
+    review = counts.get("review", 0)
+    failed = counts.get("failed", 0)
+    conflict = counts.get("conflict", 0)
+    state = request.GET.get("state", "all")
+    if state == "review":
+        visible_jobs = jobs.filter(status="review")
+    elif state == "issues":
+        visible_jobs = jobs.filter(status__in=["failed", "conflict"])
+    elif state == "queued":
+        visible_jobs = jobs.filter(status="queued")
+    else:
+        state = "all"
+        visible_jobs = jobs
+    page = Paginator(visible_jobs.order_by("pk"), 25).get_page(request.GET.get("page"))
     return render(
         request,
         "caidapp/bbox_detection_status.html",
         {
-            "jobs": jobs.order_by("pk"),
-            "pending": jobs.filter(status="queued").exists(),
-            "completed": jobs.exclude(status="queued").count(),
-            "total": jobs.count(),
+            "jobs": page,
+            "page_obj": page,
+            "state": state,
+            "pending": bool(queued),
+            "queued": queued,
+            "completed": total - queued,
+            "succeeded": counts.get("succeeded", 0),
+            "review_count": review,
+            "failed_count": failed,
+            "conflict_count": conflict,
+            "issue_count": failed + conflict,
+            "total": total,
+            "purpose": first.purpose,
         },
     )
 

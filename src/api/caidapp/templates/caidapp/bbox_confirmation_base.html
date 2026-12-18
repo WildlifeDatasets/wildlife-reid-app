@@ -1,0 +1,44 @@
+{% extends "caidapp/bbox_workspace_base.html" %}
+{% load static %}
+{% block title %}{% block detection_title %}{% endblock %} · Wildlife ReID{% endblock %}
+{% block workspace %}
+{% url 'caidapp:observations' as observations_url %}
+<a class="identity-detail-back" href="{{ return_url|default:observations_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to collection</a>
+<header class="dashboard-title">
+    <div><h1>{% block detection_heading %}{% endblock %}</h1><p>Configure image detection</p></div>
+</header>
+<dl class="bbox-summary">
+    <div><dt>Eligible media files</dt><dd>{{ mediafile_count }}</dd></div>
+    <div><dt>{% block observation_count_label %}Observations{% endblock %}</dt><dd>{{ observation_count }}</dd></div>
+    {% if empty_count %}<div><dt>Files without observations</dt><dd>{{ empty_count }}</dd></div>{% endif %}
+    {% if video_count %}<div><dt>Videos skipped</dt><dd>{{ video_count }}</dd></div>{% endif %}
+</dl>
+{% block scope_notice %}{% endblock %}
+{% if video_count %}<p class="workspace-notice">Video files will be skipped. This operation supports images.</p>{% endif %}
+<div class="bbox-config-grid">
+    <form method="post" action="{% block detection_action %}{% endblock %}" class="workgroup-stack" id="bbox-detection-form">
+        {% csrf_token %}
+        {{ form.selection }}
+        {% if form.non_field_errors or form.selection.errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}{{ form.selection.errors }}</div>{% endif %}
+        <section class="identity-detail-panel workgroup-fields" aria-labelledby="bbox-detector-settings">
+            <h2 id="bbox-detector-settings">Detection settings</h2>
+            {% include "caidapp/includes/workgroup_field.html" with field=form.detector %}
+            {% include "caidapp/includes/workgroup_field.html" with field=form.confidence %}
+            <p class="identity-muted">Confidence ranges from 0 to 1. Detections below this threshold are excluded.</p>
+        </section>
+        {% block reconciliation_settings %}{% endblock %}
+        <div class="identity-detail-save">
+            <a class="identity-detail-button" href="{{ return_url|default:observations_url }}">Cancel</a>
+            <button type="submit" class="identity-detail-button is-primary" {% if not mediafile_count %}disabled{% endif %}>{% block submit_label %}{% endblock %} <i class="bi bi-play-fill" aria-hidden="true"></i></button>
+        </div>
+    </form>
+    <aside class="identity-detail-panel workgroup-fields" aria-labelledby="bbox-behavior">
+        <h2 id="bbox-behavior">What happens to observations</h2>
+        {% block behavior %}{% endblock %}
+        <div class="workspace-notice">Detector errors leave existing annotations unchanged. Files edited while detection is running are skipped.</div>
+    </aside>
+</div>
+{% endblock %}
+{% block script %}
+    <script src="{% static 'caidapp/js/bbox-confirmation.js' %}"></script>
+{% endblock %}
