@@ -44,6 +44,7 @@ TAXON_WRITE_ROUTES = {
     "missing_taxon_annotation_in_uploadedarchive",
     "missing_taxon_annotation_for_mediafile",
     "verify_taxa",
+    "verify_taxon_mediafile",
     "taxons_on_page_are_overviewed",
     "confirm_prediction",
 }
@@ -160,6 +161,18 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
             explicit_area = "taxon"
         elif route_name in OTHER_WRITE_ROUTES:
             explicit_area = "other"
+
+        if route_name in {"sequences", "verify_taxa"} and request.method == "POST":
+            if "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST:
+                explicit_area = "taxon"
+            elif route_name == "verify_taxa":
+                explicit_area = "other"
+        if (
+            route_name == "media_file_update"
+            and request.POST.get("save_set_taxon_sequence")
+            and not caiduser.can_edit("taxon")
+        ):
+            return _permission_denied_response(request, "You do not have permission to edit taxon records.")
 
         route_performs_write = request.method in self.unsafe_methods or route_name in GET_MUTATION_ROUTES
         if explicit_area and route_performs_write and not caiduser.can_edit(explicit_area):

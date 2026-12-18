@@ -105,7 +105,7 @@ from .models import (
     user_has_access_filter_params,
 )
 from .observation_embeddings import embedding_generation
-from .permissions import user_can_use_new_upload
+from .permissions import can_send_taxon_archive, user_can_use_new_upload
 from .services.home_dashboard import render_home_dashboard_context
 from .services.identification_coverage import workgroup_coverage
 from .services.identification_dashboard import identification_dashboard_context
@@ -374,8 +374,8 @@ def home_view(request):
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
     context["home_next_step"] = _home_next_step(profile)
-    context["processing_uploads"] = (
-        get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by("-uploaded_at", "-pk")
+    context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
+        "-uploaded_at", "-pk"
     )
     return render(request, "caidapp/home.html", context)
 
@@ -482,7 +482,11 @@ def show_taxons(request):
     if sort not in TAXON_SORTS:
         sort = "name_asc"
     view_mode = "list" if request.GET.get("view") == "list" else "cards"
-    page_obj = Paginator(taxon_catalog(profile, sort), 24).get_page(request.GET.get("page"))
+    search = request.GET.get("search", "").strip()
+    catalog = taxon_catalog(profile, sort)
+    if search:
+        catalog = catalog.filter(name__icontains=search)
+    page_obj = Paginator(catalog, 24).get_page(request.GET.get("page"))
     if view_mode == "cards":
         prepare_taxon_previews(page_obj, profile)
 
@@ -490,6 +494,7 @@ def show_taxons(request):
         request,
         "caidapp/show_taxons.html",
         {
+            "search": search,
             "page_obj": page_obj,
             "view_mode": view_mode,
             "sort": sort,
@@ -1171,12 +1176,7 @@ def _taxon_workflow_queues(caiduser, *, include_send_to_identification=True):
     yield "annotate_missing_taxa", models.get_mediafiles_with_missing_taxon(caiduser)
     yield "verify_taxa", models.get_mediafiles_with_missing_verification(caiduser)
     if include_send_to_identification:
-        yield "send_to_identification", models.UploadedArchive.objects.filter(
-            **models.user_has_access_filter_params(caiduser, "owner"),
-            contains_single_taxon=False,
-            is_for_identification=False,
-            taxon_status__in=["TV", "TKN"],
-        )
+        yield "send_to_identification", models.get_taxon_archives_ready_for_identification(caiduser)
 
 
 def _taxon_workflow_state(caiduser) -> dict:
@@ -1197,8 +1197,8 @@ def _home_next_step(caiduser) -> dict | None:
             "annotate_missing_taxa": ("Annotate missing taxa", "missing_taxon_annotation", "", "media file"),
             "verify_taxa": (
                 "Verify taxa",
-                "sequences",
-                "?show_overview_button=true&taxon_verified=false",
+                "verify_taxa",
+                "",
                 "media file",
             ),
             "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "archive"),
@@ -3266,9 +3266,13 @@ def update_uploadedarchive(request, uploadedarchive_id):
 @login_required
 def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
     """Delete uploaded file."""
-    uploadedarchive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-
-    if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive, accept_none=True):
+    uploadedarchive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    if not request.user.caiduser.can_edit("other"):
+        raise PermissionDenied
+    if uploadedarchive.taxon_status == "TAIP":
+        messages.error(request, "Wait for processing to finish before deleting this archive.")
+        return redirect(next_page)
+    if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive):
         uploadedarchive.delete()
     else:
         messages.error(request, "Not allowed to delete this uploaded archive.")
@@ -3732,7 +3736,7 @@ def _get_filtered_mediafiles_queryset(
         filter_kwargs["observations__taxon_verified"] = taxon_verified
 
     if show_overview_button:
-        filter_kwargs["observations__taxon_verified"] = False
+        filter_kwargs.pop("observations__taxon_verified", None)
         mediafiles_name_suggestion = "taxon_not_verified"
 
     if uploadedarchive_id is not None:
@@ -4511,31 +4515,6 @@ def _annotate_verification_taxon_groups(form_objects) -> None:
         previous_label = label
 
 
-def _verification_sequence_taxon_group_label(sequence: models.Sequence) -> str:
-    """Return a taxon group label for a sequence based on displayed mediafiles."""
-    taxons = []
-    for mediafile in sequence.mediafile_set.all():
-        mediafile_taxons = mediafile.taxons
-        if mediafile_taxons:
-            taxons.extend(mediafile_taxons)
-    unique_taxons = models._unique_sorted_model_objects(taxons)
-    if not unique_taxons:
-        return "No taxon"
-    if len(unique_taxons) == 1:
-        return str(unique_taxons[0])
-    return "Mixed taxa: " + ", ".join(str(taxon) for taxon in unique_taxons)
-
-
-def _annotate_verification_sequence_taxon_groups(sequences: List[models.Sequence]) -> None:
-    """Mark sequence objects where a taxon group heading should be rendered."""
-    previous_label = None
-    for sequence in sequences:
-        label = _verification_sequence_taxon_group_label(sequence)
-        sequence.verification_taxon_group_label = label
-        sequence.starts_verification_taxon_group = label != previous_label
-        previous_label = label
-
-
 def _build_sequence_scope_query_string(
     request,
     uploadedarchive_id: Optional[int] = None,
@@ -5253,6 +5232,16 @@ def sequences(
         taxon_verified=taxon_verified,
         extra_filter_kwargs=filter_kwargs,
     )
+    if show_overview_button:
+        filter_taxon = mediafile_filter.form.cleaned_data.get("taxon")
+        pending = models.get_mediafiles_with_missing_verification(
+            request.user.caiduser, taxon_id=filter_taxon.pk if filter_taxon else None
+        )
+        full_mediafiles = full_mediafiles.filter(pk__in=pending.order_by().values("pk"))
+    if request.method == "POST" and (
+        "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST
+    ):
+        return verify_selected_file_taxa(request, full_mediafiles)
     if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
         return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
@@ -5264,58 +5253,40 @@ def sequences(
     active_locality = _get_active_locality_from_request(request, locality_hash)
 
     sequence_queryset = _get_sequences_queryset_from_mediafiles(full_mediafiles)
-    if show_overview_button:
-        first_observed_taxon_name = (
-            AnimalObservation.objects.filter(
-                mediafile__sequence=OuterRef("pk"),
-                mediafile__in=full_mediafiles,
-                taxon__isnull=False,
-            )
-            .order_by("taxon__name", "taxon_id", "id")
-            .values("taxon__name")[:1]
+    # Paginate lightweight rows before fetching cards, keeping each real sequence intact.
+    page_fields = (
+        "is_standalone",
+        "item_id",
+        "first_captured_at",
+        "first_mediafile_id",
+        "mediafile_count",
+        "local_id",
+    )
+    sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
+    standalone_entries = (
+        full_mediafiles.filter(sequence__isnull=True)
+        .order_by()
+        .annotate(
+            is_standalone=Value(True),
+            item_id=F("pk"),
+            first_captured_at=F("captured_at"),
+            first_mediafile_id=F("pk"),
+            mediafile_count=Value(1),
+            # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
+            local_id=Cast(Value(None), output_field=IntegerField()),
         )
-        sequence_queryset = sequence_queryset.annotate(
-            verification_taxon_sort=Coalesce(
-                Subquery(first_observed_taxon_name),
-                Value("zzzzzz_no_taxon", output_field=CharField()),
-            )
-        ).order_by("verification_taxon_sort", "first_captured_at", "first_mediafile_id", "pk")
-        page_queryset = sequence_queryset.annotate(is_standalone=Value(False)).values_list("is_standalone", "pk")
+    )
+    order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
+    order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
+    if sort_key.startswith("sequence_"):
+        order_by = ("is_standalone", *order_by)
     else:
-        # Paginate lightweight rows before fetching cards, keeping each real sequence intact.
-        page_fields = (
-            "is_standalone",
-            "item_id",
-            "first_captured_at",
-            "first_mediafile_id",
-            "mediafile_count",
-            "local_id",
-        )
-        sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
-        standalone_entries = (
-            full_mediafiles.filter(sequence__isnull=True)
-            .order_by()
-            .annotate(
-                is_standalone=Value(True),
-                item_id=F("pk"),
-                first_captured_at=F("captured_at"),
-                first_mediafile_id=F("pk"),
-                mediafile_count=Value(1),
-                # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
-                local_id=Cast(Value(None), output_field=IntegerField()),
-            )
-        )
-        order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
-        order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
-        if sort_key.startswith("sequence_"):
-            order_by = ("is_standalone", *order_by)
-        else:
-            order_by = (*order_by, "is_standalone")
-        page_queryset = (
-            sequence_entries.values_list(*page_fields)
-            .union(standalone_entries.values_list(*page_fields), all=True)
-            .order_by(*order_by)
-        )
+        order_by = (*order_by, "is_standalone")
+    page_queryset = (
+        sequence_entries.values_list(*page_fields)
+        .union(standalone_entries.values_list(*page_fields), all=True)
+        .order_by(*order_by)
+    )
     page, _, page_context = _prepare_page(Paginator(page_queryset, per_page=records_per_page), request=request)
     page_entries = list(page.object_list)
     page_sequence_ids = [item_id for is_standalone, item_id, *_ in page_entries if not is_standalone]
@@ -5395,8 +5366,6 @@ def sequences(
         sequence.primary_locality = sequence.localities[0] if sequence.localities else None
         sequence.additional_localities = sequence.localities[1:]
         sequence.has_multiple_localities = len(sequence.localities) > 1
-    if show_overview_button:
-        _annotate_verification_sequence_taxon_groups(ordered_sequences)
     if request.method == "POST" and "btnAppendNote" in request.POST:
         return _append_mediafile_notes(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
@@ -5517,18 +5486,9 @@ def sequences(
         "number_of_sequences": sequence_queryset.count(),
         "number_of_mediafiles": full_mediafiles.count(),
         "show_overview_button": show_overview_button,
-        "verification_mediafiles_url": reverse("caidapp:media_files")
-        + "?"
-        + _build_mediafiles_scope_query_string(
-            request,
-            uploadedarchive_id=uploadedarchive_id,
-            album_hash=album_hash,
-            individual_identity_id=individual_identity_id,
-            identity_is_representative=identity_is_representative,
-            locality_hash=locality_hash,
-            show_overview_button=show_overview_button,
-            taxon_verified=taxon_verified,
-        ),
+        "verification_mediafiles_url": reverse("caidapp:sequences")
+        + (f"?uploadedarchive_id={active_uploadedarchive.pk}" if active_uploadedarchive else ""),
+        "can_verify_taxa": request.user.caiduser.can_edit("taxon"),
         "filter": mediafile_filter,
         "view_mode": view_mode,
         "records_per_page": records_per_page,
@@ -5558,6 +5518,31 @@ def sequences(
         ),
     }
     context = add_querystring_to_context(request, context)
+    if show_overview_button:
+        mediafile_filter.form.fields["taxon"].empty_label = "All taxa"
+        review_files = []
+        for entry in displayed_entries:
+            if "sequence" in entry:
+                sequence = entry["sequence"]
+                review_files.append(
+                    (sequence, [file for file in sequence.mediafile_set.all() if file.matches_current_filter])
+                )
+            elif review_files and review_files[-1][0] is None:
+                review_files[-1][1].append(entry["mediafile"])
+            else:
+                review_files.append((None, [entry["mediafile"]]))
+        for _, files in review_files:
+            for file in files:
+                for obs in file.observations.all():
+                    obs.can_bulk_verify = (
+                        obs.taxon_id
+                        and not obs.is_no_detection_placeholder
+                        and not obs.taxon_verified
+                        and obs.taxon.name not in {models.TAXON_NOT_CLASSIFIED, "Nothing", "Animalia"}
+                        and (filter_taxon is None or obs.taxon_id == filter_taxon.pk)
+                    )
+        context["verification_groups"] = review_files
+        return render(request, "caidapp/taxon_verification.html", context)
     return render(request, "caidapp/sequences.html", context)
 
 
@@ -5856,6 +5841,63 @@ def media_files_update(
     return render(request, "caidapp/media_files_update.html", context)
 
 
+def edit_verifiable_taxa(observations, member):
+    """Mark assigned taxa verified and record the reviewer and timestamp."""
+    if not member.can_edit("taxon"):
+        raise PermissionDenied
+    now = timezone.now()
+    return (
+        models.bulk_verifiable_taxon_observations(observations)
+        .filter(taxon_verified=False)
+        .update(taxon_verified=True, taxon_verified_at=now, updated_by=member, updated_at=now)
+    )
+
+
+@transaction.atomic
+def verify_selected_file_taxa(request, mediafiles):
+    """Verify eligible observations explicitly selected in the queue."""
+    member = request.user.caiduser
+    if not member.can_edit("taxon"):
+        raise PermissionDenied
+    selected_files = models.get_mediafiles_with_missing_verification(member).filter(
+        pk__in=mediafiles.order_by().values("pk")
+    )
+    observations = AnimalObservation.objects.filter(mediafile__in=selected_files.order_by().values("pk"))
+    if "btnVerifyTaxonObservations" in request.POST:
+        ids = [
+            value
+            for value in request.POST.getlist("selected_taxon_observation_ids")
+            if value.isascii() and value.isdecimal()
+        ]
+        observations = observations.filter(pk__in=ids)
+    else:
+        ids = _resolve_selected_mediafile_ids_from_post(request, mediafiles)
+        observations = observations.filter(mediafile_id__in=ids)
+    taxon = request.GET.get("taxon")
+    if taxon:
+        observations = observations.filter(taxon_id=_parse_int_query_param_or_404(taxon, "taxon id"))
+    archive_ids = list(
+        models.bulk_verifiable_taxon_observations(observations)
+        .filter(taxon_verified=False)
+        .order_by()
+        .values_list("mediafile__parent_id", flat=True)
+        .distinct()
+    )
+    count = edit_verifiable_taxa(observations, member)
+    if count:
+        for archive in UploadedArchive.objects.filter(pk__in=archive_ids).order_by("pk"):
+            archive.update_status()
+    messages.info(
+        request,
+        (
+            f"Verified {count} observation{'s' if count != 1 else ''}."
+            if count
+            else "Select observations with taxa awaiting verification."
+        ),
+    )
+    return redirect(request.get_full_path())
+
+
 def _single_mediafile_update(request, instance, form, form_bulk_processing, selected_album_hash):
     # logger.debug(f"{instance=}")
     # logger.debug(f"{instance.id=}")
@@ -5931,19 +5973,7 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         observation.save()
 
     elif "btnBulkProcessing_set_taxon_verified" in form.data:
-        observations = list(instance.observations.all())
-        if not observations:
-            observations = [instance.first_observation_get_or_create]
-        for observation in observations:
-            if observation.is_no_detection_placeholder and not observation.taxon_id:
-                continue
-            observation.taxon_verified = True
-            observation.save()
-        # observation = instance.first_observation_get_or_create
-        # observation.taxon_verified = True
-        instance.updated_by = request.user.caiduser
-        instance.updated_at = django.utils.timezone.now()
-        instance.save(update_fields=["updated_by", "updated_at"])
+        edit_verifiable_taxa(instance.observations.all(), request.user.caiduser)
     elif "btnBulkProcessing_set_full_image_bbox" in form.data:
         _set_mediafile_bbox_to_full_image(instance, request.user.caiduser)
     elif "btnBulkProcessing_remove_bbox" in form.data:
@@ -6060,42 +6090,75 @@ def mediafiles_stats_view(request):
 
 
 @login_required
+@transaction.atomic
 def select_taxon_for_identification(request, uploadedarchive_id: int):
     """Select taxon for identification."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to edit this uploaded archive.")
-    workgroup = request.user.caiduser.workgroup
-    next_url = (
-        request.GET.get("next") or request.POST.get("next") or reverse("caidapp:uploads_ready_for_identification")
-    )
+    profile = request.user.caiduser
+    if not can_send_taxon_archive(profile):
+        raise PermissionDenied
+    next_url = request.GET.get("next") or request.POST.get("next")
+    if not url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+        next_url = reverse("caidapp:uploads_ready_for_identification")
+    scope = models.UploadedArchive.objects.filter(**models.user_has_access_filter_params(profile, "owner"))
     if request.method == "POST":
-        form = UploadedArchiveSelectTaxonForIdentificationForm(request.POST)
-        if form.is_valid():
-            taxon = form.cleaned_data["taxon_for_identification"]
-            uploaded_archive.taxon_for_identification = taxon
-            uploaded_archive.identification_status = "IR"  # Ready for identification
-            uploaded_archive.is_for_identification = True
-            uploaded_archive.save()
-            return redirect("caidapp:home")
-    else:
-        initial_taxon = uploaded_archive.taxon_for_identification
-        if initial_taxon is None and workgroup:
-            initial_taxon = workgroup.default_taxon_for_identification
-        form = UploadedArchiveSelectTaxonForIdentificationForm(initial={"taxon_for_identification": initial_taxon})
+        scope = scope.select_for_update()
+    archive = get_object_or_404(scope, pk=uploadedarchive_id)
+    if (
+        archive.is_for_identification
+        or archive.contains_single_taxon
+        or not archive.import_finished
+        or archive.taxon_status not in {"TV", "TKN"}
+    ):
+        messages.info(request, "This archive is no longer waiting to be sent to identification.")
+        return redirect(next_url)
+    if models.get_mediafiles_with_missing_taxon(profile, uploadedarchive=archive).exists():
+        messages.info(request, "Finish annotating missing taxa before sending this archive to identification.")
+        return redirect(next_url)
+    taxa = (
+        models.verifiable_taxon_observations(AnimalObservation.objects.filter(mediafile__parent=archive))
+        .values("taxon_id", "taxon__name")
+        .annotate(observation_count=Count("pk"), mediafile_count=Count("mediafile_id", distinct=True))
+        .order_by("taxon__name", "taxon_id")
+    )
+    choices = {row["taxon_id"]: row for row in taxa}
+    initial = next(
+        (
+            taxon
+            for taxon in (archive.taxon_for_identification, profile.workgroup.default_taxon_for_identification)
+            if taxon and taxon.pk in choices
+        ),
+        None,
+    )
+    if initial is None and len(choices) == 1:
+        initial = next(iter(choices))
+    form = UploadedArchiveSelectTaxonForIdentificationForm(
+        request.POST if request.method == "POST" else None,
+        initial={"taxon_for_identification": initial},
+    )
+    field = form.fields["taxon_for_identification"]
+    field.queryset = field.queryset.filter(pk__in=choices)
+
+    def label_for_taxon(taxon):
+        count = choices[taxon.pk]["observation_count"]
+        return f"{taxon.name} ({count} observation{'s' if count != 1 else ''})"
+
+    field.label_from_instance = label_for_taxon
+    if request.method == "POST" and form.is_valid():
+        taxon = form.cleaned_data["taxon_for_identification"]
+        archive.taxon_for_identification = taxon
+        archive.identification_status = "IR"
+        archive.is_for_identification = True
+        archive.save(update_fields=["taxon_for_identification", "identification_status", "is_for_identification"])
+        messages.success(request, f"Sent {archive} to identification for {taxon}.")
+        return redirect(next_url)
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/taxon_handoff.html",
         {
             "form": form,
-            "headline": "Send to identification",
-            "button": "Send to identification",
-            "text_note": (
-                "This screen sends media files with the selected taxon into the identification workflow. "
-                "Only images whose observation taxon matches this selection will be used for identification."
-            ),
-            "cancel_button_url": next_url,
-            "mediafile": uploaded_archive.mediafile_set.all().first(),
+            "archive": archive,
+            "next_url": next_url,
+            "taxon_choices": choices.values(),
         },
     )
 

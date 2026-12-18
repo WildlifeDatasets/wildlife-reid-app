@@ -2,6 +2,8 @@ import math
 
 from django import template
 
+from ..permissions import can_send_taxon_archive
+
 register = template.Library()
 
 
@@ -59,3 +61,34 @@ def get_verbose_name_plural(model):
 def get_model_fields(model):
     """Return the fields of a model."""
     return model._meta.fields
+
+
+@register.simple_tag
+def taxon_archive_actions(profile, archive):
+    """Expose available taxon actions at an archive's current processing state."""
+    ready = (
+        archive.import_finished and archive.taxon_status in {"TAID", "TKN", "TV"} and not archive.contains_single_taxon
+    )
+    can_annotate = ready and profile.show_taxon_classification and profile.can_edit("taxon")
+    can_verify = ready and archive.taxon_status in {"TAID", "TKN"}
+    can_send = (
+        ready
+        and archive.taxon_status in {"TKN", "TV"}
+        and not archive.is_for_identification
+        and can_send_taxon_archive(profile)
+    )
+    next_step = None
+    if can_annotate and archive.taxon_status == "TAID":
+        next_step = archive.next_processing_step_structure()
+    elif can_verify and archive.taxon_status == "TKN":
+        next_step = archive.next_processing_step_structure()
+    elif can_send and archive.taxon_status == "TV":
+        next_step = archive.next_processing_step_structure()
+    return {
+        "annotate": can_annotate and archive.taxon_status == "TAID",
+        "verify": can_verify,
+        "send": can_send,
+        "manage": profile.can_edit("other"),
+        "delete": profile.can_edit("other") and archive.taxon_status != "TAIP",
+        "next_step": next_step,
+    }

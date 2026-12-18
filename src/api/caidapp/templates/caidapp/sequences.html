@@ -396,9 +396,6 @@
       {% for entry in displayed_entries %}
         {% if entry.sequence %}
           {% with sequence=entry.sequence %}
-            {% if show_overview_button and sequence.starts_verification_taxon_group %}
-              <h2 class="verification-taxon-heading">{{ sequence.verification_taxon_group_label }}</h2>
-            {% endif %}
             {% for mediafile in sequence.mediafile_set.all %}
               {% include "caidapp/includes/mediafile_card.html" with mediafile=mediafile sequence=sequence show_locality=False request=request sequence_lead_card=forloop.first sequence_end_card=forloop.last sequence_expanded=show_overview_button only %}
             {% endfor %}

@@ -787,8 +787,8 @@ class NewUploadForm(forms.Form):
             else:
                 spreadsheet = spreadsheets[0] if spreadsheets else None
                 try:
-                    cleaned_data["upload_files"], cleaned_data["spreadsheet_file"] = (
-                        upload_services.split_upload_files(cleaned_data["upload_files"], spreadsheet)
+                    cleaned_data["upload_files"], cleaned_data["spreadsheet_file"] = upload_services.split_upload_files(
+                        cleaned_data["upload_files"], spreadsheet
                     )
                 except ValueError as exc:
                     self.add_error("upload_files", str(exc))
@@ -1048,6 +1048,58 @@ class AnimalObservationForm(forms.ModelForm):
         self.fields["taxon"].widget.attrs["class"] = (
             self.fields["taxon"].widget.attrs.get("class", "") + " js-searchable-select"
         ).strip()
+
+
+class TaxonReviewForm(forms.ModelForm):
+    """Edit the taxon and verification of an existing observation only."""
+
+    confirm_no_detection = forms.BooleanField(required=False, label="Confirm no detection")
+
+    class Meta:
+        model = models.AnimalObservation
+        fields = ("taxon", "taxon_verified")
+        widgets = {
+            "taxon": forms.Select(attrs={"class": "form-select"}),
+            "taxon_verified": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+    def __init__(self, *args, can_edit, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.was_verified = self.instance.taxon_verified
+        self.original_taxon_id = self.instance.taxon_id
+        self.fields["taxon"].queryset = models.Taxon.objects.exclude(name="Nothing").order_by("name")
+        self.fields["taxon"].empty_label = "Choose a taxon"
+        self.no_detection = self.instance.is_no_detection_placeholder or (
+            self.instance.taxon_id and self.instance.taxon.name == "Nothing"
+        )
+        self.can_review = can_edit and not (self.no_detection and self.instance.taxon_verified)
+        if self.can_review and self.was_verified:
+            self.initial["taxon_verified"] = False
+        self.fields["confirm_no_detection"].disabled = not self.can_review or not self.no_detection
+        if self.no_detection and self.instance.taxon_id:
+            self.fields["taxon"].queryset = models.Taxon.objects.all().order_by("name")
+            self.fields["taxon"].disabled = True
+        if not self.can_review:
+            for field in self.fields.values():
+                field.disabled = True
+
+    def clean(self):
+        """Require a classification before allowing verification."""
+        data = super().clean()
+        if not self.can_review:
+            return data
+        taxon = data.get("taxon")
+        if data.get("confirm_no_detection"):
+            if taxon and taxon.name != "Nothing":
+                self.add_error("confirm_no_detection", "Clear the taxon to confirm no detection.")
+            else:
+                data["taxon"] = self.instance.taxon
+                data["taxon_verified"] = True
+        elif data.get("taxon_verified") and (not taxon or taxon.name in {models.TAXON_NOT_CLASSIFIED, "Nothing"}):
+            self.add_error("taxon_verified", "Choose a classified taxon before verifying.")
+        elif self.was_verified and taxon and taxon.pk == self.original_taxon_id:
+            data["taxon_verified"] = True
+        return data
 
 
 class ManualIdentityAssignmentForm(forms.ModelForm):

@@ -522,11 +522,20 @@ Observation ID: {{ obs_form.instance.id }}
                                         </button>
 
                                     {% endif %}
-                                    {# Nové tlačítko: uložit a nastavit taxon pro celou sekvenci #}
-                                    <button class="btn btn-primary mt-1" id="btnSaveSetTaxonSequence" name="save_set_taxon_sequence" value="1" type="submit" title="Save current form and copy the selected taxon plus taxon verification to observations in the whole sequence. It does not copy bboxes, identities, orientation, or locality.">
-                                        <i class="bi bi-images"></i>
-                                        Save Sequence
-                                    </button>
+                                    {% if can_apply_sequence_taxon %}
+                                        <details class="mt-3">
+                                            <summary>Apply taxon to sequence</summary>
+                                            <p class="form-text">{{ sequence_missing_count }} of {{ sequence_object_count }} object observations need a taxon. {{ sequence_verified_count }} are verified. No-detection records are preserved.</p>
+                                            <label class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="replace_sequence_taxa">
+                                                Also replace existing taxa and mark changed observations unverified
+                                            </label>
+                                            <button class="btn btn-outline-primary mt-2" id="btnSaveSetTaxonSequence" name="save_set_taxon_sequence" value="1" type="submit"
+                                                    onclick="return confirm(this.form.elements.replace_sequence_taxa.checked ? 'Replace existing taxa in this sequence? Changed classifications will need verification.' : 'Apply the selected taxon to missing classifications in this sequence?')">
+                                                Save and apply to sequence
+                                            </button>
+                                        </details>
+                                    {% endif %}
                                     {% if  skip_url %}
                                         <a href="{{ skip_url }}" class="btn btn-secondary mt-1 ">Skip</a>
                                     {% endif %}

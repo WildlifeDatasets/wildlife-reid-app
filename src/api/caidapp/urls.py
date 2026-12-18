@@ -543,6 +543,11 @@ urlpatterns = [
     #     name="set_sort_uploaded_archives_by",
     # ),
     path("stream_video/<int:mediafile_id>/", views_mediafile.stream_video, name="stream_video"),
+    path(
+        "mediafiles/verify_taxa/mediafile/<int:pk>/",
+        views_mediafile.MediaFileGetMissingTaxonView.as_view(),
+        name="verify_taxon_mediafile",
+    ),
     path("mediafiles/verify_taxa/", views_mediafile.verify_taxa_view, name="verify_taxa"),
     path(
         "mediafiles/verify_taxa/uploaded_archive/<int:uploaded_archive_id>",

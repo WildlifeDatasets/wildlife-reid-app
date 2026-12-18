@@ -1387,7 +1387,7 @@ class UploadedArchive(models.Model):
             if status != self.taxon_status:
                 logger.debug(f"Status of {self} is changed: {self.taxon_status} -> {status}")
                 self.taxon_status = status
-                self.save()
+                self.save(update_fields=["taxon_status"])
         else:
             status_message = f"Unknown status '{status}'. Prev. message: " + str(self.status_message)
             logger.warning(f"Status of {self} is unknown: {status}, status_message: {self.status_message}")
@@ -1461,6 +1461,7 @@ class UploadedArchive(models.Model):
 
     @property
     def processing_status_message(self):
+        """Return the public status text while an upload is processing."""
         if self.taxon_status == "TAIP" and self.status_message.startswith("Processing will be done "):
             return "Processing upload"
         return self.status_message
@@ -2679,35 +2680,51 @@ def auto_delete_file_on_delete(sender, instance, **kwargs):
         shutil.rmtree(instance.outputdir)
 
 
+def missing_taxon_observation_q():
+    """Identify observations still requiring a taxon or explicit no-detection review."""
+    return Q(is_no_detection_placeholder=True, taxon_verified=False) | (
+        Q(is_no_detection_placeholder=False)
+        & (
+            Q(taxon__isnull=True)
+            | Q(taxon__name=TAXON_NOT_CLASSIFIED)
+            | Q(taxon__name="Animalia", taxon_verified=False)
+        )
+    )
+
+
+def taxon_review_ready_mediafiles(queryset):
+    """Exclude uploads whose media and detections are still being prepared."""
+    return queryset.filter(parent__import_finished=True, parent__contains_single_taxon=False).exclude(
+        parent__taxon_status__in=["C", "TAIP", "F"]
+    )
+
+
 def get_mediafiles_with_missing_taxon(
     caiduser: CaIDUser, uploadedarchive: Optional[UploadedArchive] = None, **kwargs
 ) -> QuerySet:
-    """Return media files with missing taxon (taxon stored in AnimalObservation)."""
-    # Filtr přístupu uživatele
-    kwargs_filter = user_has_access_filter_params(caiduser, "parent__owner")
+    """Return ready media files with at least one observation requiring annotation."""
     if uploadedarchive is not None:
         kwargs["parent"] = uploadedarchive
-
-    # Dotaz, který najde validní pozorování (obs.taxon je platný)
-    valid_obs_qs = AnimalObservation.objects.filter(mediafile=OuterRef("pk")).exclude(
-        Q(taxon__isnull=True)
-        | Q(taxon__name=TAXON_NOT_CLASSIFIED)
-        | (Q(taxon__name="Animalia") & Q(taxon_verified=False))
-    )
-
-    # Označí mediafile, které mají alespoň jedno validní pozorování
-    mediafiles = (
-        MediaFile.objects.annotate(has_valid_obs=Exists(valid_obs_qs))
-        .filter(has_valid_obs=False, parent__contains_single_taxon=False, **kwargs_filter, **kwargs)
-        .select_related(
-            "parent",
-            "locality",
-            "updated_by",
-            "sequence",
-        )
+    observations = AnimalObservation.objects.filter(mediafile=OuterRef("pk"))
+    return (
+        taxon_review_ready_mediafiles(MediaFile.objects.for_user(caiduser))
+        .filter(**kwargs)
+        .filter(Q(Exists(observations.filter(missing_taxon_observation_q()))) | ~Q(Exists(observations)))
+        .select_related("parent", "locality", "updated_by", "sequence")
         .prefetch_related("observations__taxon", "observations__predicted_taxon", "observations__identity")
     )
-    return mediafiles
+
+
+def verifiable_taxon_observations(queryset):
+    """Select classified objects that can be verified without making an annotation decision."""
+    return queryset.filter(taxon__isnull=False, is_no_detection_placeholder=False).exclude(
+        taxon__name__in=[TAXON_NOT_CLASSIFIED, "Nothing"]
+    )
+
+
+def bulk_verifiable_taxon_observations(queryset):
+    """Exclude unresolved taxa from file-wide verification."""
+    return verifiable_taxon_observations(queryset).exclude(taxon__name="Animalia", taxon_verified=False)
 
 
 def filter_observations_for_identification(
@@ -2780,38 +2797,35 @@ def get_pending_identification_reviews(workgroup: WorkGroup | None) -> QuerySet[
     return MediafilesForIdentification.objects.filter(observation__in=observations)
 
 
+def get_taxon_archives_ready_for_identification(profile):
+    """List completed archives with eligible recorded taxa and no missing annotations."""
+    missing = get_mediafiles_with_missing_taxon(profile).filter(parent_id=OuterRef("pk"))
+    labelled = verifiable_taxon_observations(AnimalObservation.objects.filter(mediafile__parent_id=OuterRef("pk")))
+    return UploadedArchive.objects.filter(
+        **user_has_access_filter_params(profile, "owner"),
+        contains_single_taxon=False,
+        is_for_identification=False,
+        import_finished=True,
+        taxon_status__in=["TV", "TKN"],
+    ).filter(Exists(labelled), ~Exists(missing))
+
+
 def get_mediafiles_with_missing_verification(
-    caiduser: CaIDUser, uploadedarchive: Optional[UploadedArchive] = None, **kwargs
+    caiduser: CaIDUser, uploadedarchive: Optional[UploadedArchive] = None, *, taxon_id: int | None = None, **kwargs
 ) -> QuerySet:
-    """Return MediaFiles that have at least one observation without verified taxon."""
-    kwargs_filter = user_has_access_filter_params(caiduser, "parent__owner")
+    """Return ready media files with unverified or unresolved observations."""
     if uploadedarchive is not None:
         kwargs["parent"] = uploadedarchive
-
-    # Poddotaz: existuje nějaká observace, která není verifikovaná?
-    unverified_obs = AnimalObservation.objects.filter(mediafile=OuterRef("pk")).filter(
-        Q(taxon_verified=False) | Q(taxon_verified__isnull=True)
+    observations = AnimalObservation.objects.filter(mediafile=OuterRef("pk"))
+    pending = observations.filter(Q(taxon_verified=False) | missing_taxon_observation_q())
+    queue = taxon_review_ready_mediafiles(MediaFile.objects.for_user(caiduser)).filter(**kwargs)
+    if taxon_id is None:
+        queue = queue.filter(Q(Exists(pending)) | ~Q(Exists(observations)))
+    else:
+        queue = queue.filter(Exists(pending.filter(taxon_id=taxon_id)))
+    return queue.select_related("parent", "locality", "updated_by", "sequence").prefetch_related(
+        "observations__taxon", "observations__predicted_taxon", "observations__identity"
     )
-
-    # Vybereme MediaFiles, které mají alespoň jednu takovou observaci
-    mediafiles = (
-        MediaFile.objects.annotate(has_unverified_obs=Exists(unverified_obs))
-        .filter(
-            has_unverified_obs=True,
-            parent__contains_single_taxon=False,
-            **kwargs_filter,
-            **kwargs,
-        )
-        .select_related(
-            "parent",
-            "locality",
-            "updated_by",
-            "sequence",
-        )
-        .prefetch_related("observations__taxon", "observations__predicted_taxon", "observations__identity")
-    )
-
-    return mediafiles
 
 
 def get_all_relevant_localities(request):

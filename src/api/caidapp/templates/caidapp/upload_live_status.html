@@ -1,6 +1,6 @@
 {% with status=uploadedarchive.get_status %}
 <div class="upload-live-status">
-    <span class="badge rounded-pill bg-{{ status.status_style }}" id="status-{{ uploadedarchive.id }}"
+    <span class="badge rounded-pill bg-{{ status.status_style }}{% if badge_class %} {{ badge_class }}{% endif %}" id="status-{{ uploadedarchive.id }}"
           title="{{ status.status_message }}"><span class="badge-status-text">{{ status.status }}</span></span>
     <div class="upload-live-progress{% if uploadedarchive.taxon_status != 'TAIP' %} d-none{% endif %}"
          data-upload-progress>

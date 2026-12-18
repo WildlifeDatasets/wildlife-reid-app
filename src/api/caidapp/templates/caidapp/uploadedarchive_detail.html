@@ -1,7 +1,9 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load custom_filters %}
 {% block body %}
 {% if user.is_authenticated %}
+{% taxon_archive_actions request.user.caiduser uploadedarchive as taxon_actions %}
 <div class="pagetitle">
   <div class="d-flex justify-content-between align-items-start gap-3">
     <div>
@@ -18,7 +20,7 @@
       </nav>
     </div>
     <div class="dropdown">
-      <button class="btn btn-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+      <button class="btn btn-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Archive actions">
         <i class="bi bi-three-dots"></i>
       </button>
       <ul class="dropdown-menu dropdown-menu-end">
@@ -37,6 +39,7 @@
             <i class="bi bi-collection"></i> Sequences
           </a>
         </li>
+        {% if taxon_actions.manage %}
         <li>
           <a class="dropdown-item" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.id %}">
             <i class="bi bi-pencil"></i> Edit
@@ -48,6 +51,7 @@
           </a>
         </li>
         <li><hr class="dropdown-divider"></li>
+        {% endif %}
         <li>
           <a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_csv' uploadedarchive.id %}">
             <i class="bi bi-table"></i> Download CSV
@@ -107,6 +111,7 @@
           </li>
         {% endif %}
         <li><hr class="dropdown-divider"></li>
+        {% if taxon_actions.delete %}
         <li>
           <a class="dropdown-item text-danger"
              href="{% url 'caidapp:delete_upload' uploadedarchive.id 'caidapp:uploads' %}"
@@ -114,6 +119,7 @@
             <i class="bi bi-trash"></i> Delete
           </a>
         </li>
+        {% endif %}
       </ul>
     </div>
   </div>
@@ -123,15 +129,16 @@
   <div class="card">
     <div class="card-body">
       <div class="d-flex flex-wrap gap-2 mb-3">
-        <a class="btn btn-primary" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.id %}">
+        {% if taxon_actions.next_step %}
+          <a class="btn btn-primary" href="{{ taxon_actions.next_step.1 }}">{{ taxon_actions.next_step.0 }}</a>
+        {% endif %}
+        <a class="btn btn-secondary" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
           <i class="bi bi-images"></i> Media files
         </a>
         <a class="btn btn-primary" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.id }}">
           <i class="bi bi-bounding-box"></i> Observations
         </a>
-        <a class="btn btn-primary" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-          <i class="bi bi-collection"></i> Sequences
-        </a>
+
       </div>
       {% if dictionary %}
         <dl class="row mb-0">

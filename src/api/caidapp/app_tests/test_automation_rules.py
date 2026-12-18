@@ -121,7 +121,7 @@ class AutomationRuleTest(TestCase):
         observation.refresh_from_db()
         self.assertIsNone(observation.taxon_confidence)
         self.assertEqual(observation.predicted_taxon_confidence, 0.2)
-        _set_taxon_for_sequence(image, self.wolf, self.admin)
+        _set_taxon_for_sequence(image, self.wolf, self.admin, replace_existing=True)
         self.assertEqual(image.observations.filter(taxon=self.wolf, taxon_confidence__isnull=True).count(), 2)
 
     def test_rules_cannot_be_edited_by_another_user(self):
