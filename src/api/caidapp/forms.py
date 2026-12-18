@@ -3,6 +3,7 @@ import logging
 from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
+from django.utils import timezone
 
 from . import models, upload_services
 from .models import (
@@ -1041,13 +1042,30 @@ class AnimalObservationForm(forms.ModelForm):
 
         self.fields["identity"].queryset = self.fields["identity"].queryset.order_by("name")
         self.fields["identity"].label_from_instance = format_identity_choice_label
-        self.fields["taxon"].queryset = models.Taxon.objects.order_by("name")
+        self.fields["taxon"].queryset = models.Taxon.objects.exclude(
+            Q(name="Nothing") & ~Q(pk=self.instance.taxon_id)
+        ).order_by("name")
         self.fields["identity"].widget.attrs["class"] = (
             self.fields["identity"].widget.attrs.get("class", "") + " js-searchable-select"
         ).strip()
         self.fields["taxon"].widget.attrs["class"] = (
             self.fields["taxon"].widget.attrs.get("class", "") + " js-searchable-select"
         ).strip()
+
+    def clean(self):
+        """Require a taxon for new verification and preserve historical no-detection records."""
+        data = super().clean()
+        if {"taxon", "taxon_verified"}.intersection(self.changed_data):
+            taxon = data.get("taxon")
+            if data.get("taxon_verified") and (not taxon or taxon.name == models.TAXON_NOT_CLASSIFIED):
+                self.add_error("taxon_verified", "Choose a classified taxon or use Confirm no detection.")
+        return data
+
+    def save(self, commit=True):
+        """Update the verification date when the classification or verification changes."""
+        if {"taxon", "taxon_verified"}.intersection(self.changed_data):
+            self.instance.taxon_verified_at = timezone.now() if self.instance.taxon_verified else None
+        return super().save(commit=commit)
 
 
 class TaxonReviewForm(forms.ModelForm):

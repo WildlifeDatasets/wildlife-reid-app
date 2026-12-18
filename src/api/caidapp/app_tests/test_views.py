@@ -1244,8 +1244,8 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
             + f"?uploadedarchive_id={archive.id}",
         )
 
-    def test_mark_empty_image_creates_nothing_observation_when_none_exist(self):
-        """Create a verified Nothing observation without a bbox when marking an unannotated image empty."""
+    def test_mark_empty_image_creates_confirmed_placeholder_when_none_exist(self):
+        """Create a confirmed no-detection placeholder for an unannotated media file."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
         mediafile = MediaFileFactory(parent=archive)
 
@@ -1264,7 +1264,8 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         mediafile.refresh_from_db()
         observations = list(mediafile.observations.all())
         self.assertEqual(len(observations), 1)
-        self.assertEqual(observations[0].taxon.name, "Nothing")
+        self.assertIsNone(observations[0].taxon_id)
+        self.assertTrue(observations[0].is_no_detection_placeholder)
         self.assertTrue(observations[0].taxon_verified)
         self.assertIsNone(observations[0].bbox_x_center)
         self.assertIsNone(observations[0].bbox_y_center)
@@ -1329,8 +1330,8 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
             observation.refresh_from_db()
             self.assertEqual(observation.taxon_id, taxon.id)
 
-    def test_mark_empty_image_replaces_existing_observations_with_nothing(self):
-        """Replace existing annotations with one verified bbox-less Nothing observation when marking empty."""
+    def test_mark_empty_image_replaces_existing_observations_with_confirmed_placeholder(self):
+        """Replace existing annotations with one confirmed no-detection placeholder."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
         mediafile = MediaFileFactory(parent=archive)
         taxon_wolf = TaxonFactory(name="Wolf")
@@ -1379,7 +1380,8 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         mediafile.refresh_from_db()
         observations = list(mediafile.observations.order_by("id"))
         self.assertEqual(len(observations), 1)
-        self.assertEqual(observations[0].taxon.name, "Nothing")
+        self.assertIsNone(observations[0].taxon_id)
+        self.assertTrue(observations[0].is_no_detection_placeholder)
         self.assertTrue(observations[0].taxon_verified)
         self.assertIsNone(observations[0].bbox_x_center)
         self.assertIsNone(observations[0].bbox_y_center)

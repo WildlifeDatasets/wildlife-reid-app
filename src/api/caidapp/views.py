@@ -444,11 +444,14 @@ def _prepare_page(
     paginator: Paginator, request: Optional = None, page_number: Optional[int] = None
 ) -> Tuple[Page, List, dict]:
     if page_number is None:
-        page_number = int(request.GET.get("page", 1))
-    page_number = int(page_number)
-    # is page number in paginator range?
-    if page_number > paginator.num_pages:
-        messages.warning(request, "Page not found")
+        page_number = request.GET.get("page", 1) if request is not None else 1
+    try:
+        page_number = int(page_number)
+    except (TypeError, ValueError):
+        page_number = 1
+    if not 1 <= page_number <= paginator.num_pages:
+        if request is not None:
+            messages.warning(request, "Page not found")
         page_number = 1
 
     # logger.debug(f"{page_number=}")
@@ -1151,9 +1154,19 @@ def paginate_queryset(queryset, request):
     paginator = Paginator(queryset, per_page=records_per_page)
     _, _, page_context = _prepare_page(paginator, request=request)
 
-    views_uploads.prepare_upload_card_summaries(page_context["page_obj"], request.user.caiduser)
-    for uploadedarchive in page_context["page_obj"]:
+    archives = list(page_context["page_obj"])
+    member = request.user.caiduser
+    views_uploads.prepare_upload_card_summaries(archives, member)
+    for uploadedarchive in archives:
         uploadedarchive.update_status()
+    if archives and can_send_taxon_archive(member):
+        ready = set(
+            models.get_taxon_archives_ready_for_identification(member)
+            .filter(pk__in=[archive.pk for archive in archives])
+            .values_list("pk", flat=True)
+        )
+        for archive in archives:
+            archive._card_ready_for_identification = archive.pk in ready
 
     return page_context
 
@@ -4179,20 +4192,24 @@ def observations(request: HttpRequest) -> HttpResponse:
                 return redirect(request.get_full_path())
             field_name = observation_field_actions[requested_selection_action]
             field_value = form_bulk_processing.cleaned_data[field_name]
+            member = request.user.caiduser
+            is_taxon_edit = field_name in {"taxon", "taxon_verified"}
+            if is_taxon_edit and not member.can_edit("taxon"):
+                raise PermissionDenied
+            if field_name == "taxon_verified" and field_value:
+                count = edit_verifiable_taxa(selected_observations, member)
+                messages.success(request, f"Verified {count} observation{'s' if count != 1 else ''}.")
+                if selected_observations.filter(
+                    models.missing_taxon_observation_q() | Q(taxon__name="Nothing", taxon_verified=False)
+                ).exists():
+                    messages.info(request, "Review missing taxa and confirm no detection in Verify taxa.")
+                return redirect(request.get_full_path())
             updated_at = django.utils.timezone.now()
             changed_count = 0
             skipped_count = 0
             # Orientation changes need the same embedding invalidation as bbox edits.
             for observation in selected_observations.select_related("identity"):
                 if field_name == "identity_is_representative" and field_value and not observation.identity_id:
-                    skipped_count += 1
-                    continue
-                if (
-                    field_name == "taxon_verified"
-                    and field_value
-                    and observation.is_no_detection_placeholder
-                    and not observation.taxon_id
-                ):
                     skipped_count += 1
                     continue
                 previous_value = (
@@ -4222,16 +4239,11 @@ def observations(request: HttpRequest) -> HttpResponse:
             MediaFile.objects.filter(id__in=selected_observations.values("mediafile_id")).update(
                 updated_by=request.user.caiduser, updated_at=updated_at
             )
+            if is_taxon_edit:
+                _refresh_taxon_archive_statuses(selected_observations)
             messages.success(request, f"Updated {field_name.replace('_', ' ')} on {changed_count} observations.")
             if skipped_count:
-                if field_name == "taxon_verified":
-                    messages.warning(
-                        request,
-                        f"Skipped {skipped_count} no-detection placeholders without a taxon. "
-                        "Set their taxon to Nothing to confirm an empty image.",
-                    )
-                else:
-                    messages.warning(request, f"Skipped {skipped_count} observations without an identity.")
+                messages.warning(request, f"Skipped {skipped_count} observations without an identity.")
             return redirect(request.get_full_path())
 
         if "btnCreateSequence" in request.POST:
@@ -4474,6 +4486,7 @@ def observations(request: HttpRequest) -> HttpResponse:
         "number_of_observations": paginator.count,
         "number_of_mediafiles": matching_mediafiles.count(),
         "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),
+        "can_edit_observation_taxa": request.user.caiduser.can_edit("taxon"),
         "active_observation_filters": active_filter_count,
         "has_observation_query": active_filter_count > 0 or bool(observation_filter.form["search"].value()),
         "observation_display_query": display_query,
@@ -4602,6 +4615,77 @@ def _get_sequence_sort(request) -> str:
     if sort not in SEQUENCE_SORT_OPTIONS:
         return "captured_desc"
     return sort
+
+
+def _scope_taxon_verification_files(request, mediafiles, taxon):
+    """Apply observation-level verification eligibility to the media browser filters."""
+    pending = models.get_mediafiles_with_missing_verification(
+        request.user.caiduser, taxon_id=taxon.pk if taxon else None
+    )
+    return mediafiles.filter(pk__in=pending.order_by().values("pk"))
+
+
+def _next_verification_mediafile_id(mediafiles, current, sort_key):
+    """Follow the same sequence and media file order as the verification list."""
+    if current.sequence_id:
+        siblings = list(
+            mediafiles.filter(sequence_id=current.sequence_id)
+            .order_by("captured_at", "pk")
+            .values_list("pk", flat=True)
+        )
+        if current.pk in siblings:
+            index = siblings.index(current.pk)
+            if index + 1 < len(siblings):
+                return siblings[index + 1]
+
+    current_entry = (False, current.sequence_id) if current.sequence_id else (True, current.pk)
+    entries = iter(
+        _ordered_sequence_entries(mediafiles, _get_sequences_queryset_from_mediafiles(mediafiles), sort_key).iterator()
+    )
+    for standalone, entry_id, *_entry_fields in entries:
+        if (standalone, entry_id) == current_entry:
+            next_entry = next(entries, None)
+            if next_entry is None:
+                return None
+            return next_entry[1] if next_entry[0] else next_entry[3]
+    return None
+
+
+def _ordered_sequence_entries(full_mediafiles, sequence_queryset, sort_key):
+    """Order lightweight media file and sequence entries for the browser and review queue."""
+    page_fields = (
+        "is_standalone",
+        "item_id",
+        "first_captured_at",
+        "first_mediafile_id",
+        "mediafile_count",
+        "local_id",
+    )
+    sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
+    standalone_entries = (
+        full_mediafiles.filter(sequence__isnull=True)
+        .order_by()
+        .annotate(
+            is_standalone=Value(True),
+            item_id=F("pk"),
+            first_captured_at=F("captured_at"),
+            first_mediafile_id=F("pk"),
+            mediafile_count=Value(1),
+            # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
+            local_id=Cast(Value(None), output_field=IntegerField()),
+        )
+    )
+    order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
+    order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
+    if sort_key.startswith("sequence_"):
+        order_by = ("is_standalone", *order_by)
+    else:
+        order_by = (*order_by, "is_standalone")
+    return (
+        sequence_entries.values_list(*page_fields)
+        .union(standalone_entries.values_list(*page_fields), all=True)
+        .order_by(*order_by)
+    )
 
 
 def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Optional[QuerySet] = None) -> List[int]:
@@ -5234,10 +5318,7 @@ def sequences(
     )
     if show_overview_button:
         filter_taxon = mediafile_filter.form.cleaned_data.get("taxon")
-        pending = models.get_mediafiles_with_missing_verification(
-            request.user.caiduser, taxon_id=filter_taxon.pk if filter_taxon else None
-        )
-        full_mediafiles = full_mediafiles.filter(pk__in=pending.order_by().values("pk"))
+        full_mediafiles = _scope_taxon_verification_files(request, full_mediafiles, filter_taxon)
     if request.method == "POST" and (
         "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST
     ):
@@ -5253,40 +5334,7 @@ def sequences(
     active_locality = _get_active_locality_from_request(request, locality_hash)
 
     sequence_queryset = _get_sequences_queryset_from_mediafiles(full_mediafiles)
-    # Paginate lightweight rows before fetching cards, keeping each real sequence intact.
-    page_fields = (
-        "is_standalone",
-        "item_id",
-        "first_captured_at",
-        "first_mediafile_id",
-        "mediafile_count",
-        "local_id",
-    )
-    sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
-    standalone_entries = (
-        full_mediafiles.filter(sequence__isnull=True)
-        .order_by()
-        .annotate(
-            is_standalone=Value(True),
-            item_id=F("pk"),
-            first_captured_at=F("captured_at"),
-            first_mediafile_id=F("pk"),
-            mediafile_count=Value(1),
-            # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
-            local_id=Cast(Value(None), output_field=IntegerField()),
-        )
-    )
-    order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
-    order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
-    if sort_key.startswith("sequence_"):
-        order_by = ("is_standalone", *order_by)
-    else:
-        order_by = (*order_by, "is_standalone")
-    page_queryset = (
-        sequence_entries.values_list(*page_fields)
-        .union(standalone_entries.values_list(*page_fields), all=True)
-        .order_by(*order_by)
-    )
+    page_queryset = _ordered_sequence_entries(full_mediafiles, sequence_queryset, sort_key)
     page, _, page_context = _prepare_page(Paginator(page_queryset, per_page=records_per_page), request=request)
     page_entries = list(page.object_list)
     page_sequence_ids = [item_id for is_standalone, item_id, *_ in page_entries if not is_standalone]
@@ -5533,13 +5581,19 @@ def sequences(
                 review_files.append((None, [entry["mediafile"]]))
         for _, files in review_files:
             for file in files:
-                for obs in file.observations.all():
+                file.verification_observations = sorted(file.observations.all(), key=lambda observation: observation.pk)
+                has_multiple_observations = len(file.verification_observations) > 1
+                for obs in file.verification_observations:
+                    obs.review_bbox = _identification_bbox(obs, file)
                     obs.can_bulk_verify = (
                         obs.taxon_id
                         and not obs.is_no_detection_placeholder
                         and not obs.taxon_verified
                         and obs.taxon.name not in {models.TAXON_NOT_CLASSIFIED, "Nothing", "Animalia"}
                         and (filter_taxon is None or obs.taxon_id == filter_taxon.pk)
+                    )
+                    obs.needs_focused_review = (
+                        obs.can_bulk_verify and has_multiple_observations and not (obs.review_bbox and file.card_image)
                     )
         context["verification_groups"] = review_files
         return render(request, "caidapp/taxon_verification.html", context)
@@ -5841,16 +5895,31 @@ def media_files_update(
     return render(request, "caidapp/media_files_update.html", context)
 
 
+def _refresh_taxon_archive_statuses(observations):
+    """Refresh archive workflow state after changing the selected observations."""
+    archives = observations.order_by().values("mediafile__parent_id")
+    for archive in UploadedArchive.objects.filter(pk__in=archives).order_by("pk"):
+        archive.update_status()
+
+
+@transaction.atomic
 def edit_verifiable_taxa(observations, member):
     """Mark assigned taxa verified and record the reviewer and timestamp."""
     if not member.can_edit("taxon"):
         raise PermissionDenied
+    eligible = models.bulk_verifiable_taxon_observations(observations).filter(taxon_verified=False)
+    ids = list(eligible.values_list("pk", flat=True))
     now = timezone.now()
-    return (
-        models.bulk_verifiable_taxon_observations(observations)
-        .filter(taxon_verified=False)
-        .update(taxon_verified=True, taxon_verified_at=now, updated_by=member, updated_at=now)
+    count = eligible.filter(pk__in=ids).update(
+        taxon_verified=True, taxon_verified_at=now, updated_by=member, updated_at=now
     )
+    if count:
+        updated = AnimalObservation.objects.filter(pk__in=ids, taxon_verified_at=now, updated_by=member)
+        MediaFile.objects.filter(pk__in=updated.order_by().values("mediafile_id")).update(
+            updated_by=member, updated_at=now
+        )
+        _refresh_taxon_archive_statuses(updated)
+    return count
 
 
 @transaction.atomic
@@ -5876,17 +5945,7 @@ def verify_selected_file_taxa(request, mediafiles):
     taxon = request.GET.get("taxon")
     if taxon:
         observations = observations.filter(taxon_id=_parse_int_query_param_or_404(taxon, "taxon id"))
-    archive_ids = list(
-        models.bulk_verifiable_taxon_observations(observations)
-        .filter(taxon_verified=False)
-        .order_by()
-        .values_list("mediafile__parent_id", flat=True)
-        .distinct()
-    )
     count = edit_verifiable_taxa(observations, member)
-    if count:
-        for archive in UploadedArchive.objects.filter(pk__in=archive_ids).order_by("pk"):
-            archive.update_status()
     messages.info(
         request,
         (
@@ -5931,12 +5990,19 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
                 instance.album_set.add(album)
                 instance.save()
     elif "btnBulkProcessing_id_taxon" in form.data:
+        if not request.user.caiduser.can_edit("taxon"):
+            raise PermissionDenied
         observation = instance.first_observation_get_or_create
-        observation.taxon = form_bulk_processing.cleaned_data["taxon"]
+        taxon = form_bulk_processing.cleaned_data["taxon"]
+        if observation.taxon != taxon:
+            observation.taxon = taxon
+            observation.taxon_verified = False
+            observation.taxon_verified_at = None
         instance.updated_by = request.user.caiduser
         instance.updated_at = django.utils.timezone.now()
         instance.save(update_fields=["updated_by", "updated_at"])
         observation.save()
+        instance.parent.update_status()
     elif "btnBulkProcessing_id_identity" in form.data:
         observations = list(instance.observations.all()[:2])
         if len(observations) > 1:
@@ -5962,15 +6028,24 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
     elif "btnBulkProcessingDelete" in form.data:
         instance.delete()
     elif "btnBulkProcessing_id_taxon_verified" in form.data:
-        observation = instance.first_observation_get_or_create
+        member = request.user.caiduser
+        if not member.can_edit("taxon"):
+            raise PermissionDenied
+        observation = instance.observations.order_by("pk").first()
+        if observation is None:
+            return "skipped_verify_unresolved_taxon"
         requested_verified = form_bulk_processing.cleaned_data["taxon_verified"]
-        if requested_verified and observation.is_no_detection_placeholder and not observation.taxon_id:
-            return "skipped_verify_no_detection_placeholder"
-        observation.taxon_verified = requested_verified
-        instance.updated_by = request.user.caiduser
-        instance.updated_at = django.utils.timezone.now()
-        instance.save(update_fields=["updated_by", "updated_at"])
-        observation.save()
+        if requested_verified:
+            if not models.bulk_verifiable_taxon_observations(instance.observations.filter(pk=observation.pk)).exists():
+                return "skipped_verify_unresolved_taxon"
+            edit_verifiable_taxa(instance.observations.filter(pk=observation.pk), member)
+        else:
+            observation.taxon_verified = False
+            observation.taxon_verified_at = None
+            observation.updated_by = member
+            observation.updated_at = django.utils.timezone.now()
+            observation.save(update_fields=["taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
+            instance.parent.update_status()
 
     elif "btnBulkProcessing_set_taxon_verified" in form.data:
         edit_verifiable_taxa(instance.observations.all(), request.user.caiduser)
@@ -5985,7 +6060,7 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
 def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
     skipped_representative = result_counts.get("skipped_representative_multiple_observations", 0)
     skipped_identity = result_counts.get("skipped_identity_multiple_observations", 0)
-    skipped_placeholder_verify = result_counts.get("skipped_verify_no_detection_placeholder", 0)
+    skipped_verification = result_counts.get("skipped_verify_unresolved_taxon", 0)
     if skipped_representative:
         messages.warning(
             request,
@@ -6000,11 +6075,11 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
             f"{skipped_identity} media files with multiple observations. "
             "Choose the animal in the media file detail instead.",
         )
-    if skipped_placeholder_verify:
+    if skipped_verification:
         messages.warning(
             request,
-            f"Skipped {skipped_placeholder_verify} no-detection placeholders without a taxon. "
-            "Set their taxon to Nothing to confirm an empty image.",
+            f"Skipped {skipped_verification} media files with observations requiring individual review. "
+            "Open Verify taxa to review missing taxa or confirm no detection.",
         )
 
 

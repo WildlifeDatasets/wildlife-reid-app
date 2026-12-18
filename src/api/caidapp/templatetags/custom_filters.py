@@ -2,6 +2,7 @@ import math
 
 from django import template
 
+from .. import models
 from ..permissions import can_send_taxon_archive
 
 register = template.Library()
@@ -77,6 +78,12 @@ def taxon_archive_actions(profile, archive):
         and not archive.is_for_identification
         and can_send_taxon_archive(profile)
     )
+    if can_send:
+        can_send = (
+            archive._card_ready_for_identification
+            if hasattr(archive, "_card_ready_for_identification")
+            else models.get_taxon_archives_ready_for_identification(profile).filter(pk=archive.pk).exists()
+        )
     next_step = None
     if can_annotate and archive.taxon_status == "TAID":
         next_step = archive.next_processing_step_structure()

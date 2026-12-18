@@ -38,6 +38,7 @@
 .taxon-review-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
 .taxon-review-button:disabled { opacity: .58; cursor: default }
 .taxon-review .manual-observation:target { border-color: var(--accent) }
+.taxon-search { display: grid; gap: .3rem }
 .taxon-check .form-check-input { margin: 0 }
 .taxon-review [hidden], .taxon-verification [hidden] { display: none }
 .taxon-handoff { max-width: 780px }
@@ -52,13 +53,27 @@
     place-content: center;
     justify-items: center;
     position: relative;
-    aspect-ratio: 16 / 10;
+    min-height: 10rem;
+    overflow: hidden;
+    grid-template-columns: minmax(0, 1fr);
     background: #10251c;
     color: white;
     border-radius: 13px 13px 0 0;
     text-decoration: none;
 }
-.taxon-verify-preview img { position: absolute; width: 100%; height: 100%; object-fit: contain; border-radius: inherit }
+.taxon-verify-image { position: relative; max-width: 100%; overflow: hidden }
+.taxon-verify-image img { display: block; max-width: 100%; max-height: 13rem }
+.taxon-verify-preview-link { position: absolute; inset: 0 }
+.taxon-verify-preview-link:focus-visible { outline: 2px solid #ffd66b; outline-offset: -3px }
+.taxon-verify-box {
+    position: absolute;
+    top: var(--box-y);
+    left: var(--box-x);
+    width: var(--box-width);
+    height: var(--box-height);
+    border: 2px solid #ffd66b;
+}
+.taxon-verify-box > span { display: inline-block; padding: 0 .28rem; color: #17241b; background: #ffd66b; font-size: .78rem; font-weight: 700 }
 .taxon-verify-video { position: absolute; bottom: .45rem; right: .45rem; border-radius: 2rem; background: #10251c; padding: .25rem .55rem }
 .taxon-verify-card-body { display: grid; gap: .45rem; justify-items: start; padding: .85rem }
 .taxon-verify-card-body h3 { font-size: 1.05rem }

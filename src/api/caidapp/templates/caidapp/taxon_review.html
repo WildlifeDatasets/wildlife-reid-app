@@ -81,11 +81,22 @@
                                 <div><h3 id="taxon-observation-title-{{ observation.pk }}">Observation {{ forloop.counter }}</h3>
                                     <p>{% if form.no_detection %}No detection{% else %}{{ observation.taxon|default:"No taxon assigned" }}{% endif %}</p>
                                 </div>
-                                <span class="manual-status">{% if observation.taxon_verified %}Verified{% else %}Awaiting review{% endif %}</span>
+                                <span class="manual-status">
+                                    {% if form.no_detection %}{% if observation.taxon_verified %}Confirmed{% else %}Needs confirmation{% endif %}
+                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs annotation
+                                    {% elif observation.taxon_verified %}Verified
+                                    {% else %}Awaiting verification{% endif %}
+                                </span>
                             </header>
                             {% if form.can_review %}
                                 <div class="manual-field">
                                     {% if not form.taxon.field.disabled %}
+                                        <div class="taxon-search" hidden>
+                                            <label for="{{ form.taxon.id_for_label }}-search">Search taxa</label>
+                                            <input id="{{ form.taxon.id_for_label }}-search" type="search" class="form-control"
+                                                   autocomplete="off" aria-controls="{{ form.taxon.id_for_label }}" data-taxon-search>
+                                            <span class="manual-muted" role="status"></span>
+                                        </div>
                                         <label for="{{ form.taxon.id_for_label }}">Assigned taxon</label>
                                         {{ form.taxon }}{{ form.taxon.errors }}
                                         {% if observation.is_no_detection_placeholder %}<p class="manual-muted">Assign a taxon only if you can see an object in this media file.</p>{% endif %}

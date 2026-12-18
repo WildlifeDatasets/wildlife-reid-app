@@ -4,11 +4,37 @@ if (taxonForm) {
     document.querySelectorAll(".taxon-review .manual-box").forEach(box => {
         box.addEventListener("click", () => document.getElementById(box.hash.slice(1))?.focus());
     });
+    taxonForm.querySelectorAll("[data-taxon-search]").forEach(input => {
+        const search = input.closest(".taxon-search");
+        const select = document.getElementById(input.getAttribute("aria-controls"));
+        const options = Array.from(select.options);
+        const status = search.querySelector("[role=status]");
+        search.hidden = false;
+        input.addEventListener("input", () => {
+            const terms = input.value.trim().toLocaleLowerCase().split(/\s+/);
+            const currentValue = select.value;
+            const matches = options.filter(option =>
+                option.value && terms.every(term => option.textContent.toLocaleLowerCase().includes(term))
+            );
+            const matchingOptions = new Set(matches);
+            select.replaceChildren(...options.filter(option =>
+                !option.value || option.value === currentValue || matchingOptions.has(option)
+            ));
+            select.value = currentValue;
+            status.textContent = matches.length ? "" : "No matching taxa";
+        });
+    });
     taxonForm.querySelectorAll("[data-prediction]").forEach(button => {
-        const select = button.closest(".manual-field").querySelector("select");
+        const field = button.closest(".manual-field");
+        const select = field.querySelector("select");
         if (!select || !Array.from(select.options).some(option => option.value === button.dataset.prediction)) return;
         button.hidden = false;
         button.addEventListener("click", () => {
+            const search = field.querySelector("[data-taxon-search]");
+            if (search?.value) {
+                search.value = "";
+                search.dispatchEvent(new Event("input"));
+            }
             select.value = button.dataset.prediction;
             select.dispatchEvent(new Event("change", { bubbles: true }));
             select.focus();
