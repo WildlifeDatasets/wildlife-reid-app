@@ -86,3 +86,58 @@
     .workgroup-member .identity-detail-button,
     .workgroup-invitation-row .identity-detail-button { margin-top: .2rem }
 }
+
+.integration-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .7fr);
+    gap: var(--gap);
+    align-items: start;
+}
+.integration-email-grid { margin-top: 1rem; }
+.integration-status {
+    display: inline-flex;
+    width: fit-content;
+    border-radius: 2rem;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    padding: .25rem .65rem;
+    font-size: .85rem;
+    font-weight: 650;
+    color: var(--ink);
+}
+.integration-status.is-enabled { background: var(--tint); color: var(--accent); }
+.integration-workflow, .integration-conditions { margin: 0; overflow-wrap: anywhere; }
+.integration-workflow > div { padding: .65rem 0; border-top: 1px solid var(--rule); }
+.integration-workflow dt, .integration-conditions dt { font-weight: 650; color: var(--muted); font-size: .85rem; }
+.integration-workflow dd { margin-top: .2rem !important; }
+.integration-rule, .integration-test-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: start;
+    gap: .75rem 1rem;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+.integration-test-row { grid-template-columns: minmax(0, 1fr) minmax(0, .65fr); }
+.integration-rule-list > li + li { border-top: 1px solid var(--rule); }
+#appbody .integration-rule-list h3 { font-size: 1.08rem; margin-bottom: .3rem; }
+.integration-conditions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .65rem !important; }
+.integration-conditions > div { min-width: 0; }
+.integration-reason { margin-top: .4rem !important; }
+.integration-help summary { color: var(--accent); font-weight: 650; }
+.integration-help code { color: var(--ink); }
+.integration-help .integration-conditions { margin-bottom: .65rem !important; }
+.integration-date-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.integration-date-grid input { min-width: 0; }
+.integration-preview:not(:empty) { display: block; padding: .8rem; border: 1px solid var(--rule); border-radius: .65rem; background: var(--paper); overflow-wrap: anywhere; }
+.integration-preview:empty { display: none; }
+.integration-preview dl { display: grid; gap: .6rem; }
+.integration-preview dt { font-size: .85rem; color: var(--muted); }
+.integration-preview dd { font-weight: 650; }
+
+@media (max-width: 1000px) {
+    .integration-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+    .integration-rule, .integration-test-row, .integration-date-grid { grid-template-columns: minmax(0, 1fr); }
+}

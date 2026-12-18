@@ -1,0 +1,6 @@
+{% with route=request.resolver_match.url_name %}
+<nav class="workspace-filters" aria-label="Workgroup integrations">
+    <a class="identity-detail-button" href="{% url 'caidapp:email_import_settings' %}"{% if route == "email_import_settings" %} aria-current="page"{% endif %}>Email photo import</a>
+    <a class="identity-detail-button" href="{% url 'caidapp:automation_rules' %}"{% if route == "automation_rules" %} aria-current="page"{% endif %}>Automation rules</a>
+</nav>
+{% endwith %}

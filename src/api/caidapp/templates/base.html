@@ -250,7 +250,7 @@
                 <!-- Admin Section -->
                 {% if user.caiduser.workgroup and user.caiduser.workgroup_admin %}
                 <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}"{% if request.resolver_match.url_name == "workgroup_members" or request.resolver_match.url_name == "workgroup_member_update" or request.resolver_match.url_name == "workgroup_invitations" or request.resolver_match.url_name == "workgroup_invitation" %} data-current-section="true"{% endif %}>
+                    <a class="nav-link" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}"{% if request.resolver_match.url_name == "workgroup_members" or request.resolver_match.url_name == "workgroup_member_update" or request.resolver_match.url_name == "workgroup_invitations" or request.resolver_match.url_name == "workgroup_invitation" or request.resolver_match.url_name == "email_import_settings" or request.resolver_match.url_name == "automation_rules" or request.resolver_match.url_name == "automation_rule_create" or request.resolver_match.url_name == "automation_rule_edit" or request.resolver_match.url_name == "automation_rule_test" %} data-current-section="true"{% endif %}>
                         <i class="bi bi-gear"></i> <span>Workgroup Admin</span>
                     </a>
                 </li>

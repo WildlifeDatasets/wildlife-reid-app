@@ -3,8 +3,6 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
-from django.utils.html import format_html
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .models import AutomationRule, MediaFile, Taxon
@@ -72,16 +70,18 @@ def _own_rules(request):
 @require_safe
 def automation_rule_list(request):
     """List the current workgroup administrator's rules."""
-    rules = _own_rules(request).order_by("name", "pk")
+    rules = list(_own_rules(request).order_by("name", "pk"))
+    taxon_ids = {rule.conditions.get("taxon_id") for rule in rules} - {None}
+    taxa = Taxon.objects.in_bulk(taxon_ids)
+    for rule in rules:
+        rule.condition_taxon = taxa.get(rule.conditions.get("taxon_id"))
     return render(
         request,
         "caidapp/automation_rules.html",
         {
             "rules": rules,
             "headline": "Automation rules",
-            "nav_dict": {
-                "Workgroup Settings": reverse("caidapp:workgroup-update", args=[request.user.caiduser.workgroup_id])
-            },
+            "enabled_count": sum(rule.enabled for rule in rules),
         },
     )
 
@@ -103,26 +103,13 @@ def automation_rule_edit(request, rule_id=None):
         messages.success(request, "Automation rule saved.")
         return redirect("caidapp:automation_rules")
 
-    details = format_html(
-        "<dl><dt>Trigger</dt><dd>{}</dd><dt>Action</dt><dd>{}</dd></dl><p>{}</p>",
-        rule.get_trigger_display(),
-        "Send me an in-app notification",
-        "All conditions you set must match the photo.",
-    )
-    if rule.pk:
-        details += format_html(
-            '<a class="btn btn-outline-secondary" href="{}">Test saved rule</a>',
-            reverse("caidapp:automation_rule_test", args=[rule.pk]),
-        )
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/automation_rule_edit.html",
         {
             "form": form,
             "headline": "Edit automation rule" if rule_id is not None else "New automation rule",
-            "button": "Save",
-            "nav_dict": {"Automation rules": reverse("caidapp:automation_rules")},
-            "text_note": details,
+            "rule": rule,
         },
     )
 

@@ -1,19 +1,42 @@
-{% extends "base.html" %}
-
-{% block body %}
-<div class="pagetitle">
-    <h1>{{ headline }}</h1>
-    {% include "caidapp/include_breadcrumb_nav.html" %}
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}Automation rules · Wildlife ReID{% endblock %}
+{% block workspace %}
+{% include "caidapp/includes/integration_back.html" %}
+<header class="dashboard-title">
+    <div><h1>Automation rules</h1><p>{{ user.caiduser.workgroup.name }}</p></div>
+    <a class="identity-detail-button is-primary" href="{% url 'caidapp:automation_rule_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New rule</a>
+</header>
+{% include "caidapp/includes/integration_navigation.html" %}
+<div class="workspace-list-heading">
+    <div><h2>Your rules</h2><p class="identity-muted">{{ enabled_count }} enabled of {{ rules|length }} rule{{ rules|length|pluralize }}</p></div>
 </div>
-<a href="{% url 'caidapp:automation_rule_create' %}" class="btn btn-primary mb-3">New rule</a>
-<div class="list-group">
+{% if rules %}
+<ul class="workspace-list integration-rule-list" role="list">
     {% for rule in rules %}
-        <a href="{% url 'caidapp:automation_rule_edit' rule.pk %}" class="list-group-item list-group-item-action">
-            {{ rule.name }}
-            <span class="text-body-secondary ms-2">{% if rule.enabled %}Enabled{% else %}Disabled{% endif %}</span>
-        </a>
-    {% empty %}
-        <p>No automation rules yet.</p>
+        <li class="integration-rule">
+            <div>
+                <h3><a href="{% url 'caidapp:automation_rule_edit' rule.pk %}">{{ rule.name }}</a></h3>
+                <p class="identity-muted">{{ rule.get_trigger_display }}</p>
+                <dl class="integration-conditions">
+                    {% if rule.conditions.taxon_id %}<div><dt>Taxon</dt><dd>{{ rule.condition_taxon|default:"Unavailable taxon" }}</dd></div>{% endif %}
+                    {% if rule.conditions.minimum_confidence_percent != None %}<div><dt>Minimum confidence</dt><dd>{{ rule.conditions.minimum_confidence_percent }}%</dd></div>{% endif %}
+                    {% if rule.conditions.note_contains %}<div><dt>Note contains</dt><dd>{{ rule.conditions.note_contains }}</dd></div>{% endif %}
+                </dl>
+            </div>
+            <span class="integration-status{% if rule.enabled %} is-enabled{% endif %}">{% if rule.enabled %}Enabled{% else %}Disabled{% endif %}</span>
+            <div class="workspace-actions">
+                <a class="identity-detail-button" href="{% url 'caidapp:automation_rule_test' rule.pk %}">Test<span class="visually-hidden"> {{ rule.name }}</span></a>
+                <a class="identity-detail-button" href="{% url 'caidapp:automation_rule_edit' rule.pk %}">Edit<span class="visually-hidden"> {{ rule.name }}</span></a>
+            </div>
+        </li>
     {% endfor %}
-</div>
+</ul>
+{% else %}
+<section class="identity-detail-panel identity-empty">
+    <i class="bi bi-lightning" aria-hidden="true"></i>
+    <h2>No automation rules yet</h2>
+    <p>Get an in-app notification when an imported email photo matches your conditions.</p>
+    <a class="identity-detail-button is-primary mt-3" href="{% url 'caidapp:automation_rule_create' %}">Create your first rule</a>
+</section>
+{% endif %}
 {% endblock %}
