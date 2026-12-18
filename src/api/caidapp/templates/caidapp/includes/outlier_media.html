@@ -1,0 +1,22 @@
+{% if media %}
+    {% with file=media.object preview=media.object.card_image %}
+        <a class="outlier-preview" href="{% url 'caidapp:media_file_update' file.pk %}?next={{ request.get_full_path|urlencode }}{% if observation %}#observation-{{ observation.pk }}{% endif %}" aria-label="Open {{ media.display_name }}">
+            {% if preview %}
+                <span class="outlier-image">
+                    <img src="{{ preview.url }}" alt="" loading="lazy">
+                    {% include "caidapp/includes/identification_bbox_overlay.html" with review_bbox=media.bbox %}
+                </span>
+            {% else %}
+                <span>Preview unavailable · Open media file</span>
+            {% endif %}
+        </a>
+    {% endwith %}
+{% else %}
+    <div class="outlier-preview">Media file unavailable</div>
+{% endif %}
+{% if media.tooltip_text %}
+    <details class="outlier-media-info">
+        <summary>Media file information</summary>
+        <p>{{ media.tooltip_text|linebreaksbr }}</p>
+    </details>
+{% endif %}

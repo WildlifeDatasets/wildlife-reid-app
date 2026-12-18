@@ -8639,6 +8639,9 @@ def run_identification_outlier_detection_view(request):
     if not request.user.is_staff:
         raise PermissionDenied
 
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+
     workgroup = request.user.caiduser.workgroup
     if workgroup is None:
         return message_view(request, "No workgroup assigned.")
@@ -8668,13 +8671,7 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
         result = queryset.first()
 
     if result is None:
-        return message_view(
-            request,
-            "No identification outlier suggestions found yet.",
-            headline="No results yet",
-            link=reverse_lazy("caidapp:run_identification_outlier_detection"),
-            button_label="Start detection",
-        )
+        return render(request, "caidapp/identification_outlier_suggestions.html")
 
     def _mediafile_card_data(mediafile: MediaFile | None, observation=None) -> dict | None:
         if mediafile is None:
@@ -8720,6 +8717,21 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
         elif suspicious_mediafile:
             current_identity = suspicious_mediafile.identity_from_observations
 
+        if suspicious_mediafile and not raw_item.get("observation_id"):
+            observations = list(suspicious_mediafile.observations.order_by("pk")[:2])
+            if len(observations) == 1:
+                observation = observations[0]
+
+        is_current = (
+            observation is not None
+            and not observation.is_no_detection_placeholder
+            and observation.identity_id == current_identity_id
+            and (
+                not raw_item.get("observation_id")
+                or raw_item.get("input_version") == input_version(observation, suspicious_mediafile)
+            )
+        )
+
         for raw_candidate in raw_item.get("suggestions", []):
             candidate_mediafile = group_media.filter(pk=raw_candidate.get("mediafile_id")).first()
             reference = (
@@ -8735,6 +8747,7 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
                 {
                     "identity": group_identities.filter(pk=raw_candidate.get("identity_id")).first(),
                     "mediafile": _mediafile_card_data(candidate_mediafile, reference),
+                    "observation": reference,
                     "score": raw_candidate.get("score"),
                     "reason": raw_candidate.get("reason", ""),
                 }
@@ -8744,14 +8757,9 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
             {
                 "suspicious_mediafile": _mediafile_card_data(suspicious_mediafile, observation),
                 "observation": observation,
-                "can_accept": (
-                    (
-                        observation is not None
-                        and raw_item.get("input_version") == input_version(observation, suspicious_mediafile)
-                    )
-                    if raw_item.get("observation_id")
-                    else (suspicious_mediafile is not None and suspicious_mediafile.observations.count() == 1)
-                ),
+                "is_current": is_current,
+                "posted_observation_id": raw_item.get("observation_id"),
+                "can_accept": is_current and result.status == "done" and request.user.caiduser.can_edit("identity"),
                 "current_identity": current_identity,
                 "reason": raw_item.get("reason", ""),
                 "candidates": candidate_cards,
@@ -8818,7 +8826,7 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
                 line={"dash": "dash", "color": "gray", "width": 1},
             )
             similarity_fig.update_layout(template="plotly_white", legend_title_text="")
-            similarity_plot_html = similarity_fig.to_html(full_html=False, include_plotlyjs=False)
+            similarity_plot_html = similarity_fig.to_html(full_html=False, include_plotlyjs="cdn")
 
         if {"tsne_x", "tsne_y"}.issubset(metadata.columns):
             tsne_fig = px.scatter(
@@ -8834,7 +8842,9 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
             )
             tsne_fig.update_traces(marker={"size": 7})
             tsne_fig.update_layout(template="plotly_white", showlegend=False)
-            tsne_plot_html = tsne_fig.to_html(full_html=False, include_plotlyjs=False)
+            tsne_plot_html = tsne_fig.to_html(
+                full_html=False, include_plotlyjs=False if similarity_plot_html else "cdn"
+            )
 
         if {"umap_x", "umap_y"}.issubset(metadata.columns):
             umap_fig = px.scatter(
@@ -8850,7 +8860,9 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
             )
             umap_fig.update_traces(marker={"size": 7})
             umap_fig.update_layout(template="plotly_white", showlegend=False)
-            umap_plot_html = umap_fig.to_html(full_html=False, include_plotlyjs=False)
+            umap_plot_html = umap_fig.to_html(
+                full_html=False, include_plotlyjs=False if similarity_plot_html or tsne_plot_html else "cdn"
+            )
 
     return render(
         request,

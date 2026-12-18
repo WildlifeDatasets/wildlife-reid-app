@@ -1,0 +1,8 @@
+{% if not card.is_resolved %}
+    <div class="similar-pair-selection">
+        <label{% if not request.user.caiduser.workgroup_admin %} title="Only workgroup administrators can use this action"{% endif %}>
+            <input type="checkbox" class="form-check-input" name="pairs" value="{{ card.review_index }}" id="bulk-merge-pair-{{ card.review_index }}" form="bulk-similar-merge-form"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>
+            <span class="js-pair-direction-description">Merge {{ card.merge_source.identity.name }} into {{ card.merge_target.identity.name }}</span>
+        </label>
+    </div>
+{% endif %}

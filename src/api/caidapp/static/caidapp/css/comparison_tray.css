@@ -5,3 +5,21 @@
 /* On desktop the sidebar is part of the page layout.  Start the fixed tray
    after it so every navigation control remains reachable. */
 @media(min-width:992px){.comparison-tray{left:var(--sidebar-width)}body.sidebar-collapsed .comparison-tray{left:var(--sidebar-collapsed-width)}}
+
+.dashboard .comparison-tray {
+    color: var(--ink);
+    background: var(--surface);
+    border-color: var(--accent);
+}
+
+.dashboard .comparison-tray-slot {
+    border-color: var(--rule);
+}
+
+.dashboard .comparison-tray .btn-outline-secondary {
+    --bs-btn-color: var(--ink);
+    --bs-btn-border-color: var(--rule);
+    --bs-btn-hover-color: var(--ink);
+    --bs-btn-hover-bg: var(--tint);
+    --bs-btn-hover-border-color: var(--accent);
+}

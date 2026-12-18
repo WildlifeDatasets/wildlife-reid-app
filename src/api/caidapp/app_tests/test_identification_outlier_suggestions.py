@@ -209,7 +209,10 @@ class IdentificationOutlierStaffAccessTest(TestCase):
         self.assertContains(response, "Show ID outliers")
         self.assertEqual(self.client.get(reverse("caidapp:identification_outlier_suggestions")).status_code, 200)
 
-        response = self.client.get(reverse("caidapp:run_identification_outlier_detection"))
+        run_url = reverse("caidapp:run_identification_outlier_detection")
+        self.assertEqual(self.client.get(run_url).status_code, 405)
+        run_detection.assert_not_called()
+        response = self.client.post(run_url)
         self.assertRedirects(
             response,
             reverse("caidapp:identification_outlier_suggestions_result", args=[result.id]),

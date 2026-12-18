@@ -279,11 +279,11 @@ class SimilarIdentityPairsTest(TestCase):
                 for key in ("mega_cards", "local_cards"):
                     self.assertEqual(len(hidden.context[key]), 1)
                     self.assertFalse(hidden.context[key][0]["is_resolved"])
-                self.assertNotContains(hidden, "Old identity")
+                self.assertNotContains(hidden, ">Old identity</strong>")
                 shown = self.client.get(view_url, {"show_resolved": "1"})
                 self.assertTrue(shown.context["show_resolved"])
                 self.assertContains(shown, 'value="1" checked')
-                self.assertContains(shown, "Old identity")
+                self.assertContains(shown, ">Old identity</strong>")
                 self.assertContains(shown, "Merge preview", count=2)
                 for key in ("mega_cards", "local_cards"):
                     self.assertEqual(len(shown.context[key]), 2)
