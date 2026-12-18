@@ -1311,6 +1311,17 @@ def logout_view(request):
 #     )
 
 
+def _identity_workspace_queryset(member):
+    """Scope private identity records to the active workgroup or personal collection."""
+    identities = IndividualIdentity.objects.filter(owner_workgroup=member.workgroup)
+    if member.workgroup_id is None:
+        personal_observations = AnimalObservation.objects.filter(
+            identity_id=OuterRef("pk"), mediafile__parent__owner=member
+        )
+        identities = identities.filter(Q(updated_by=member) | Q(Exists(personal_observations)))
+    return identities
+
+
 class IdentityListView(LoginRequiredMixin, ListView):
     model = IndividualIdentity
     template_name = "caidapp/individual_identities.html"
@@ -1329,10 +1340,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
             except (TypeError, ValueError):
                 continue
         return _annotate_identity_mediafile_stats(
-            IndividualIdentity.objects.filter(
-                pk__in=selected_ids,
-                owner_workgroup=self.request.user.caiduser.workgroup,
-            )
+            _identity_workspace_queryset(self.request.user.caiduser).filter(pk__in=selected_ids)
         ).order_by("name", "id")
 
     def post(self, request, *args, **kwargs):
@@ -1351,6 +1359,11 @@ class IdentityListView(LoginRequiredMixin, ListView):
             return redirect(f"{reverse('caidapp:sequences')}?{query_string}")
 
         if action == "confirm_delete":
+            cancel_url = request.POST.get("cancel_url")
+            if not cancel_url or not url_has_allowed_host_and_scheme(
+                cancel_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+            ):
+                cancel_url = request.get_full_path()
             return render(
                 request,
                 "caidapp/individual_identities_bulk_delete_confirm.html",
@@ -1358,6 +1371,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
                     "identities": selected_identities,
                     "selected_identity_ids": selected_ids,
                     "return_url": request.get_full_path(),
+                    "cancel_url": cancel_url,
                 },
             )
 
@@ -1391,7 +1405,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
         class_prefix = "identities_" + self.request.GET.get("view", "cards")
 
         self.paginate_by = _get_identity_records_per_page(self.request, class_prefix, default=24)
-        qs = IndividualIdentity.objects.filter(Q(owner_workgroup=self.request.user.caiduser.workgroup) & ~Q(name="nan"))
+        qs = _identity_workspace_queryset(self.request.user.caiduser).exclude(name="nan")
         qs = _annotate_identity_mediafile_stats(qs)
 
         self.filterset = filters.IndividualIdentityFilter(self.request.GET, queryset=qs)
@@ -1427,8 +1441,9 @@ class IdentityListView(LoginRequiredMixin, ListView):
             if key not in {"page", "view", "sort", "dir", "per_page", "search"}
         )
         member = self.request.user.caiduser
-        context["can_select_identities"] = member.can_edit("other")
+        context["can_open_identity_sequences"] = member.can_edit("other")
         context["can_edit_identities"] = member.can_edit("identity")
+        context["can_select_identities"] = context["can_open_identity_sequences"] or context["can_edit_identities"]
         if context["view_mode"] == "cards":
             from .services.media_previews import static_card_preview_filter
 
@@ -1463,6 +1478,60 @@ def _lock_identity_pedigree(workgroup_id):
         WorkGroup.objects.select_for_update(no_key=True).only("id").get(pk=workgroup_id)
 
 
+def _identity_return_url(request):
+    """Return a permitted navigation destination for the identity workspace."""
+    next_url = request.POST.get("next") or request.GET.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return next_url
+    return reverse("caidapp:individual_identities")
+
+
+def _identity_detail_context(request, identity):
+    """Collect observation-based summary data and a small gallery for an identity."""
+    mediafiles = MediaFile.objects.for_user(request.user.caiduser).filter(observations__identity=identity).distinct()
+    references = (
+        MediaFile.objects.for_user(request.user.caiduser)
+        .filter(observations__identity=identity, observations__identity_is_representative=True)
+        .distinct()
+    )
+    observations = AnimalObservation.objects.filter(identity=identity, mediafile__in=mediafiles)
+    localities = (
+        Locality.objects.filter(mediafiles__in=mediafiles)
+        .annotate(identity_media_count=Count("mediafiles", filter=Q(mediafiles__in=mediafiles), distinct=True))
+        .order_by("-identity_media_count", "name", "pk")
+    )
+    mediafiles_count = mediafiles.count()
+    reference_count = references.count()
+    detail_url = reverse("caidapp:individual_identity_detail", args=[identity.pk])
+    parent_ids = {identity.mother_id, identity.father_id} - {None}
+    parents = _identity_workspace_queryset(request.user.caiduser).in_bulk(parent_ids)
+    return {
+        "individual_identity": identity,
+        "mother": parents.get(identity.mother_id),
+        "father": parents.get(identity.father_id),
+        "mediafiles_count": mediafiles_count,
+        "observations_count": observations.count(),
+        "sequences_count": mediafiles.exclude(sequence_id=None).values("sequence_id").distinct().count(),
+        "reference_count": reference_count,
+        "last_seen": mediafiles.aggregate(last=Max("captured_at"))["last"],
+        "localities": localities,
+        "mediafiles": (references if reference_count else mediafiles).order_by("-captured_at", "-pk")[:6],
+        "mediafiles_url": reverse("caidapp:individual_identity_mediafiles", args=[identity.pk]),
+        "detail_url": detail_url,
+        "return_url": _identity_return_url(request),
+        "can_edit_identity": request.user.caiduser.can_edit("identity"),
+    }
+
+
+@login_required
+def individual_identity_detail(request, pk):
+    """Show an identity and its observation-linked records within the active workgroup."""
+    identity = get_object_or_404(_identity_workspace_queryset(request.user.caiduser), pk=pk)
+    return render(request, "caidapp/individual_identity_detail.html", _identity_detail_context(request, identity))
+
+
 @login_required
 @transaction.atomic
 def individual_identity_create(request):
@@ -1475,23 +1544,21 @@ def individual_identity_create(request):
             individual_identity = form.save(commit=False)
             individual_identity.updated_by = request.user.caiduser
             individual_identity.save()
-            url = request.META.get("HTTP_REFERER", reverse("caidapp:individual_identities"))
-            next_url = request.GET.get("next") or request.POST.get("next") or url
-            if next_url and url_has_allowed_host_and_scheme(
-                next_url,
-                allowed_hosts={request.get_host()},
-                require_https=request.is_secure(),
-            ):
-                next_url = _append_created_selection_to_next_url(
-                    request, next_url, "created_identity_id", individual_identity.id
-                )
+            next_url = _identity_return_url(request)
+            next_url = _append_created_selection_to_next_url(
+                request, next_url, "created_identity_id", individual_identity.id
+            )
             return redirect(next_url)
     else:
         form = IndividualIdentityForm(workgroup=workgroup)
     return render(
         request,
-        "caidapp/update_form.html",
-        {"form": form, "headline": "New Individual Identity", "button": "Create"},
+        "caidapp/individual_identity_edit.html",
+        {
+            "form": form,
+            "return_url": _identity_return_url(request),
+            "can_edit_identity": request.user.caiduser.can_edit("identity"),
+        },
     )
 
 
@@ -1500,7 +1567,7 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
     model = IndividualIdentity
     form_class = IndividualIdentityForm
-    template_name = "caidapp/update_form.html"
+    template_name = "caidapp/individual_identity_edit.html"
     context_object_name = "individual_identity"
 
     @transaction.atomic
@@ -1511,73 +1578,12 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
     def get_queryset(self):
         """Get queryset for the view."""
-        return IndividualIdentity.objects.filter(
-            owner_workgroup=self.request.user.caiduser.workgroup,
-        )
+        return _identity_workspace_queryset(self.request.user.caiduser)
 
     def get_context_data(self, **kwargs):
-        """Get context data for the template."""
+        """Show the same collection summary as the identity overview."""
         context = super().get_context_data(**kwargs)
-        individual_identity = self.get_object()
-        mediafiles_count = individual_identity.count_of_mediafiles()
-        observations_count = AnimalObservation.objects.filter(identity=individual_identity).count()
-        sequences_count = (
-            individual_identity.observation_mediafiles()
-            .exclude(sequence_id__isnull=True)
-            .values("sequence_id")
-            .distinct()
-            .count()
-        )
-        media_files = individual_identity.observation_mediafiles().filter(
-            observations__identity=individual_identity,
-            observations__identity_is_representative=True,
-        )
-        # media_file = media_files.first()
-
-        nav_dict = {}
-        if individual_identity:
-            nav_dict[f"Observations ({observations_count})"] = (
-                f"{reverse('caidapp:observations')}?identity={individual_identity.id}"
-            )
-            nav_dict[f"Media Files ({mediafiles_count})"] = reverse_lazy(
-                "caidapp:individual_identity_mediafiles",
-                kwargs={"individual_identity_id": individual_identity.id},
-            )
-            nav_dict[f"Sequences ({sequences_count})"] = (
-                f"{reverse('caidapp:sequences')}?individual_identity_id={individual_identity.id}"
-            )
-        right_nav = {"Localities": None}
-        for locality in individual_identity.localities():
-            right_nav[locality.name] = reverse_lazy(
-                "caidapp:update_locality",
-                kwargs={"locality_id": locality.id},
-            )
-
-        context.update(
-            {
-                "headline": "Individual Identity",
-                "button": "Save",
-                # "mediafile": media_file,
-                "mediafiles": media_files[:4],
-                "mediafiles_count": mediafiles_count,
-                "observations_count": observations_count,
-                "sequences_count": sequences_count,
-                "mediafiles_url": reverse_lazy(
-                    "caidapp:individual_identity_mediafiles",
-                    kwargs={"individual_identity_id": individual_identity.id},
-                ),
-                "delete_button_url": reverse_lazy(
-                    "caidapp:delete_individual_identity",
-                    kwargs={"individual_identity_id": individual_identity.id},
-                ),
-                "merge_button_url": reverse_lazy(
-                    "caidapp:merge_identities",
-                    kwargs={"individual_identity1_id": individual_identity.id},
-                ),
-                "nav_dict": nav_dict,
-                "right_nav": right_nav,
-            }
-        )
+        context.update(_identity_detail_context(self.request, self.object))
         return context
 
     def get_success_url(self):
@@ -1602,9 +1608,8 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 def delete_individual_identity(request, individual_identity_id):
     """Delete individual identity if it belongs to the user."""
     individual_identity = get_object_or_404(
-        IndividualIdentity,
+        _identity_workspace_queryset(request.user.caiduser),
         pk=individual_identity_id,
-        owner_workgroup=request.user.caiduser.workgroup,
     )
     individual_identity.delete()
     return redirect("caidapp:individual_identities")

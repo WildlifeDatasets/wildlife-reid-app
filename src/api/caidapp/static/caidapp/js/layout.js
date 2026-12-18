@@ -71,10 +71,10 @@ document.addEventListener('DOMContentLoaded', function() {
             link.setAttribute('aria-label', label);
             link.title = label;
         }
-        // Simple exact match
-        if (link.getAttribute('href') === currentPath) {
+        const exactMatch = link.getAttribute('href') === currentPath;
+        if (exactMatch || link.dataset.currentSection === 'true') {
             link.classList.add('active');
-            link.setAttribute('aria-current', 'page');
+            link.setAttribute('aria-current', exactMatch ? 'page' : 'location');
             
             // If inside a submenu (collapse), open it
             const parentCollapse = link.closest('.collapse');

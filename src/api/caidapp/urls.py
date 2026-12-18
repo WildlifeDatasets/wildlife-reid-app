@@ -289,6 +289,7 @@ urlpatterns = [
         views.IndividualIdentityUpdateView.as_view(),
         name="individual_identity_update",
     ),
+    path("individual_identity/<int:pk>/", views.individual_identity_detail, name="individual_identity_detail"),
     path(
         "individual_identity/share/<str:identity_hash>",
         views.shared_individual_identity_view,

@@ -12,7 +12,7 @@
         {% for individual_identity in page_obj %}
             <tr>
                 {% if can_select_identities %}<td><input class="form-check-input js-identity-checkbox" type="checkbox" name="selected_identity_ids" value="{{ individual_identity.pk }}" aria-label="Select identity {{ individual_identity }}"></td>{% endif %}
-                <th scope="row"><a class="identity-name" href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}">{{ individual_identity }}</a>{% if individual_identity.code %}<small>{{ individual_identity.code }}</small>{% endif %}</th>
+                <th scope="row"><a class="identity-name" href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a>{% if individual_identity.code %}<small>{{ individual_identity.code }}</small>{% endif %}</th>
                 <td>{{ individual_identity.get_sex_display }}</td>
                 <td><a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}">{{ individual_identity.mediafile_count }}</a></td>
                 <td><a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count }}</a></td>

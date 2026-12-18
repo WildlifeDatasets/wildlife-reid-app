@@ -1,0 +1,7 @@
+<div class="identity-detail-actions">
+    {% if individual_identity.pk %}
+        <button class="identity-detail-button js-comparison-add" type="button" data-comparison-kind="identity" data-comparison-id="{{ individual_identity.pk }}" data-comparison-label="{{ individual_identity.name }}"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare</button>
+        {% if individual_identity.hash %}<a class="identity-detail-button" href="{% url 'caidapp:shared_individual_identity' individual_identity.hash %}"><i class="bi bi-share" aria-hidden="true"></i> Share</a>{% endif %}
+        {% if can_edit_identity %}<a class="identity-detail-button" href="{% url 'caidapp:merge_identities' individual_identity.pk %}"><i class="bi bi-union" aria-hidden="true"></i> Merge with another identity</a>{% endif %}
+    {% endif %}
+</div>

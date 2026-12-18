@@ -61,7 +61,7 @@
             <div class="identity-selection">
                 <label class="identity-check"><input class="form-check-input js-select-all-identities" type="checkbox" aria-label="Select all identities on this page"> Select page</label>
                 <span id="identity-selection-count" role="status">0 selected</span>
-                <button class="identity-control" type="submit" name="bulk_action" value="open_sequences"><i class="bi bi-collection" aria-hidden="true"></i> Open sequences</button>
+                {% if can_open_identity_sequences %}<button class="identity-control" type="submit" name="bulk_action" value="open_sequences"><i class="bi bi-collection" aria-hidden="true"></i> Open sequences</button>{% endif %}
                 {% if can_edit_identities %}<button class="identity-control identity-danger" type="submit" name="bulk_action" value="confirm_delete"><i class="bi bi-trash" aria-hidden="true"></i> Delete selected</button>{% endif %}
                 <button class="identity-control js-clear-identity-selection" type="button">Clear selection</button>
             </div>
@@ -73,11 +73,11 @@
                         {% if can_select_identities %}
                             <label class="identity-card-select"><input class="form-check-input js-identity-checkbox" type="checkbox" name="selected_identity_ids" value="{{ individual_identity.pk }}" aria-label="Select identity {{ individual_identity }}"></label>
                         {% endif %}
-                        <a class="identity-preview-link" href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}" aria-label="Media files for {{ individual_identity }}">
+                        <a class="identity-preview-link" href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}" aria-label="Open identity {{ individual_identity }}">
                             <span aria-hidden="true">{% include 'caidapp/includes/collection_preview.html' with image=individual_identity.catalog_image icon='bi-fingerprint' only %}</span>
                         </a>
                         <div class="collection-content">
-                            <h2 id="identity-{{ individual_identity.pk }}"><a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}">{{ individual_identity }}</a></h2>
+                            <h2 id="identity-{{ individual_identity.pk }}"><a href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a></h2>
                             {% if individual_identity.code %}<p><strong>Code:</strong> {{ individual_identity.code }}</p>{% endif %}
                             <p>{{ individual_identity.get_sex_display }}</p>
                             <div class="collection-counts">

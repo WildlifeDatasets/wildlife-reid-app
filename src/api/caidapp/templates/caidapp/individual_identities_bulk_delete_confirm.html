@@ -8,7 +8,7 @@
 {% endblock %}
 {% block body %}
 <div class="identity-catalog identity-delete">
-    <a class="identity-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Identities</a>
+    <a class="identity-back" href="{{ cancel_url|default:return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
     <header class="dashboard-title">
         <h1>Delete selected identities</h1>
     </header>
@@ -35,7 +35,7 @@
             </table>
         </div>
         <div class="identity-actions mt-3">
-            <a class="identity-control" href="{{ return_url }}">Cancel</a>
+            <a class="identity-control" href="{{ cancel_url|default:return_url }}">Cancel</a>
             <button type="submit" class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete identities</button>
         </div>
     </form>

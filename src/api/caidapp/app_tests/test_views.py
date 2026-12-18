@@ -1804,6 +1804,82 @@ class IdentityListBulkActionsTest(TestCase):
         self.assertContains(response, "Sequences")
         self.assertContains(response, f'{reverse("caidapp:sequences")}?individual_identity_id={identity.id}')
 
+    def test_identity_detail_is_workgroup_scoped_and_observation_based(self):
+        """Show the identity's own reference media while excluding foreign identities."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
+        sibling = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
+        foreign = IndividualIdentityFactory(name="Foreign identity")
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        mediafile = MediaFileFactory(parent=archive)
+        AnimalObservationFactory(mediafile=mediafile, identity=identity, identity_is_representative=False)
+        AnimalObservationFactory(mediafile=mediafile, identity=sibling, identity_is_representative=True)
+        response = self.client.get(reverse("caidapp:individual_identity_detail", args=[identity.pk]))
+        self.assertTemplateUsed(response, "caidapp/individual_identity_detail.html")
+        self.assertEqual(response.context["mediafiles_count"], 1)
+        self.assertEqual(response.context["observations_count"], 1)
+        self.assertEqual(response.context["reference_count"], 0)
+        self.assertContains(response, "Recent media")
+        self.assertEqual(
+            self.client.get(reverse("caidapp:individual_identity_detail", args=[foreign.pk])).status_code, 404
+        )
+
+    def test_identity_detail_and_edit_with_observer_permission(self):
+        """Keep identity details accessible while withholding edit actions from observers."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save()
+        detail = self.client.get(reverse("caidapp:individual_identity_detail", args=[identity.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertNotContains(detail, "Edit identity")
+        edit = self.client.get(reverse("caidapp:individual_identity_update", args=[identity.pk]))
+        self.assertEqual(edit.status_code, 200)
+        self.assertNotContains(edit, "Save changes")
+
+    def test_personal_identity_workspace_excludes_unrelated_legacy_identities(self):
+        """A missing workgroup does not expose every identity with a null owner."""
+        self.caiduser.workgroup = None
+        self.caiduser.save()
+        own = IndividualIdentityFactory(owner_workgroup=None, updated_by=self.caiduser, name="Personal identity")
+        foreign = IndividualIdentityFactory(owner_workgroup=None, name="Unrelated legacy identity")
+        url = reverse("caidapp:individual_identity_detail", args=[own.pk])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse("caidapp:individual_identity_detail", args=[foreign.pk])).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get(reverse("caidapp:individual_identity_update", args=[foreign.pk])).status_code, 404
+        )
+        catalogue = self.client.get(reverse("caidapp:individual_identities"))
+        self.assertContains(catalogue, own.name)
+        self.assertNotContains(catalogue, foreign.name)
+
+    def test_identity_editor_deletion_confirmation_respects_identity_permission_and_return_url(self):
+        """Allow identity-only editors to review deletion and return to the edit form."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        edit_url = reverse("caidapp:individual_identity_update", args=[identity.pk])
+        self.caiduser.workgroup_admin = False
+        self.caiduser.can_edit_other_records = False
+        self.caiduser.can_edit_identity_data = True
+        self.caiduser.save()
+        response = self.client.post(
+            reverse("caidapp:individual_identities"),
+            {"bulk_action": "confirm_delete", "selected_identity_ids": [identity.pk], "cancel_url": edit_url},
+        )
+        self.assertTemplateUsed(response, "caidapp/individual_identities_bulk_delete_confirm.html")
+        self.assertEqual(response.context["cancel_url"], edit_url)
+        self.assertTrue(models.IndividualIdentity.objects.filter(pk=identity.pk).exists())
+
+    def test_shared_identity_requires_sign_in_to_display_record(self):
+        """Keep shared identity content hidden from unauthenticated visitors."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Shared sample identity")
+        url = reverse("caidapp:shared_individual_identity", args=[identity.hash])
+        self.assertContains(self.client.get(url), identity.name)
+        self.client.logout()
+        response = self.client.get(url)
+        self.assertContains(response, "Sign in to view this shared identity")
+        self.assertNotContains(response, identity.name)
+
     def test_identity_update_redirects_back_to_tabular_list_when_next_is_set(self):
         """Save identity edits and return to the requested tabular list."""
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha", code="A-1")
@@ -1841,7 +1917,7 @@ class IdentityListBulkActionsTest(TestCase):
         response = self.client.get(reverse("caidapp:individual_identity_update", args=[identity.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Media Files (2)")
+        self.assertEqual(response.context["mediafiles_count"], 2)
         self.assertContains(response, reverse("caidapp:individual_identity_mediafiles", args=[identity.id]))
 
     def test_identity_update_nav_shows_mediafile_and_sequence_counts(self):
@@ -1857,8 +1933,8 @@ class IdentityListBulkActionsTest(TestCase):
         response = self.client.get(reverse("caidapp:individual_identity_update", args=[identity.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Media Files (2)")
-        self.assertContains(response, "Sequences (1)")
+        self.assertEqual(response.context["mediafiles_count"], 2)
+        self.assertEqual(response.context["sequences_count"], 1)
 
 
 class SequenceViewTest(TestCase):

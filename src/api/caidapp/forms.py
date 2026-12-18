@@ -303,11 +303,12 @@ class IndividualIdentityForm(forms.ModelForm):
         )
 
         widgets = {
-            "birth_date": forms.DateInput(attrs={"type": "date"}),
-            "death_date": forms.DateInput(attrs={"type": "date"}),
+            "birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+            "death_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "mother": forms.Select(attrs={"class": "js-identity-parent"}),
             "father": forms.Select(attrs={"class": "js-identity-parent"}),
         }
+        labels = {"juv_code": "Juvenile code"}
 
     # birth_date = forms.DateField(
     #     widget=forms.TextInput(attrs={'type': 'date'}),

@@ -167,6 +167,9 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
                 explicit_area = "taxon"
             elif route_name == "verify_taxa":
                 explicit_area = "other"
+        if route_name == "individual_identities" and request.method == "POST":
+            if request.POST.get("bulk_action") in {"confirm_delete", "delete_selected"}:
+                explicit_area = "identity"
         if (
             route_name == "media_file_update"
             and request.POST.get("save_set_taxon_sequence")

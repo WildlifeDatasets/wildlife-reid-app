@@ -182,7 +182,7 @@ class UrlSmokeTest(TestCase):
             return self.mediafile.pk
         if name == "toggle_identity_representative":
             return self.mediafile.pk
-        if name == "individual_identity_update":
+        if name in {"individual_identity_update", "individual_identity_detail"}:
             return self.identity.pk
         if name == "notification-update":
             return self.notification.pk
