@@ -3298,42 +3298,40 @@ def upload_archive(
 @login_required
 def update_uploadedarchive(request, uploadedarchive_id):
     """Show and update uploaded archive."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to see this uploaded archive.")
-    uploaded_archive_locality_at_upload = uploaded_archive.locality_at_upload
+    profile = request.user.caiduser
+    uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    if not profile.can_edit("other"):
+        raise PermissionDenied("You do not have permission to edit this archive.")
 
-    if request.method == "POST":
-        form = UploadedArchiveUpdateForm(request.POST, instance=uploaded_archive)
-        if form.is_valid():
-            cleaned_locality_at_upload = form.cleaned_data["locality_at_upload"]
-            uploaded_archive = form.save()
-            logger.debug(f"{uploaded_archive.locality_at_upload=}, {cleaned_locality_at_upload=}")
-            if uploaded_archive_locality_at_upload != cleaned_locality_at_upload:
-                logger.debug("Locality has been changed.")
-                locality = get_locality(request.user.caiduser, cleaned_locality_at_upload)
+    archive_name = uploaded_archive.name or uploaded_archive.get_name() or "Upload"
+    private_mode = request.session.get("private_mode")
+    form = UploadedArchiveUpdateForm(
+        request.POST if request.method == "POST" else None,
+        instance=uploaded_archive,
+    )
+    if private_mode:
+        del form.fields["locality_at_upload"]
+
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            if "locality_at_upload" in form.changed_data:
+                locality = get_locality(profile, form.cleaned_data["locality_at_upload"])
                 _set_localities_to_mediafiles_of_uploadedarchive(request, uploaded_archive, locality)
                 uploaded_archive.locality_at_upload_object = locality
-                uploaded_archive.save()
-
-            if uploaded_archive.contains_identities:
-                return redirect("caidapp:uploads_identities")
-            elif uploaded_archive.contains_single_taxon:
-                return redirect("caidapp:uploads_known_identities")
+                uploaded_archive.save(update_fields=[*form.changed_data, "locality_at_upload_object"])
             else:
-                return redirect("caidapp:uploads")
-    else:
-        form = UploadedArchiveUpdateForm(instance=uploaded_archive)
+                uploaded_archive.save(update_fields=form.changed_data)
+        messages.success(request, "Archive details saved.")
+        return redirect("caidapp:uploadedarchive_detail", uploaded_archive.pk)
+
     return render(
         request,
-        "caidapp/update_form.html",
-        # "caidapp/update_form.html",
+        "caidapp/uploadedarchive_edit.html",
         {
             "form": form,
-            "headline": "Uploaded Archive",
-            "button": "Save",
+            "archive_name": archive_name,
             "uploadedarchive": uploaded_archive,
-            "localities": get_all_relevant_localities(request),
+            "localities": () if private_mode else get_all_relevant_localities(request),
         },
     )
 

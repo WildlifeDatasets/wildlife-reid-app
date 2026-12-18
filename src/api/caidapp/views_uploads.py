@@ -334,46 +334,41 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
     """View for the detail of the uploaded archive."""
     if not request.user.is_authenticated:
         return HttpResponse(status=404)
-    uarch = views._get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
-    localities = ", ".join(
-        locality.visible_name if request.session.get("private_mode") else locality.name
-        for locality in uarch.localities()
-    )
+    archive = views._get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    media_count = archive.count_of_mediafiles()
+    missing_taxon_count = archive.count_of_mediafiles_with_missing_taxon()
+    identification_upload = archive.is_for_identification
+    if identification_upload and archive.contains_identities:
+        collection_route, collection_title = "caidapp:uploads_known_identities", "Base Dataset"
+    elif identification_upload:
+        collection_route, collection_title = "caidapp:uploads_identities", "Identification Uploads"
+    else:
+        collection_route, collection_title = "caidapp:uploads", "Camera Trap Checks"
 
-    # fmt: off
-    dictionary = {
-        "Uploaded at": uarch.uploaded_at,
-        "Localities": localities,
-        "Locality check at": uarch.locality_check_at,
-        "Status": uarch.taxon_status,
-        "Status message": uarch.processing_status_message,
-        "Identification status": uarch.identification_status,
-        "Owner": uarch.owner,
-        "Contains single taxon": uarch.contains_single_taxon,
-        "Taxon for identification": uarch.taxon_for_identification,
-        "Count of media files": uarch.count_of_mediafiles(),
-        "Count of representative media files":
-            uarch.count_of_representative_mediafiles(),
-        "Count of media files with taxon": uarch.count_of_mediafiles_with_taxon(),
-        "Count of media files with missing taxon":
-            uarch.count_of_mediafiles_with_missing_taxon(),
-        "Count of media files with verified taxon":
-            uarch.count_of_mediafiles_with_verified_taxon(),
-        "Count of taxons": uarch.count_of_taxons(),
-        "Count of identities": uarch.count_of_identities(),
-        "Precents of media files with taxon": uarch.percents_of_mediafiles_with_taxon(),
-    }
-    # fmt: on
+    preview = (
+        archive.mediafile_set.filter(static_card_preview_filter())
+        .only("media_type", "static_thumbnail", "thumbnail", "preview", "image_file")
+        .order_by(F("captured_at").asc(nulls_last=True), "pk")
+        .first()
+    )
     return render(
         request,
         "caidapp/uploadedarchive_detail.html",
-        context=dict(
-            headline=(
-                uarch.name
-                if uarch.email_import_month or uarch.is_for_identification
-                else f"Uploaded Archive {localities or '-'} {uarch.locality_check_at}"
-            ),
-            dictionary=dictionary,
-            uploadedarchive=uarch,
-        ),
+        {
+            "uploadedarchive": archive,
+            "archive_name": archive.name or archive.get_name() or "Uploaded archive",
+            "collection_route": collection_route,
+            "collection_title": collection_title,
+            "cover": (preview.card_image if preview else None) or archive.thumbnail,
+            "localities": list(archive.localities()),
+            "media_count": media_count,
+            "missing_taxon_count": missing_taxon_count,
+            "classified_count": media_count - missing_taxon_count,
+            "verified_count": archive.count_of_mediafiles_with_verified_taxon(),
+            "taxon_count": archive.count_of_taxons(),
+            "identity_count": archive.count_of_identities(),
+            "reference_count": archive.count_of_representative_mediafiles(),
+            "processing_status": archive.get_identification_status() if identification_upload else archive.get_status(),
+            "status_group": "identities" if identification_upload else "species",
+        },
     )

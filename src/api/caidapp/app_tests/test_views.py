@@ -5384,6 +5384,80 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.id]))
         self.assertContains(response, "bi-three-dots")
 
+    def test_archive_edit_updates_metadata_and_returns_to_details(self):
+        """Return to the edited archive and apply a confirmed locality change to its media files."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=True)
+        other_archive = UploadedArchiveFactory(owner=self.caiduser)
+        old_locality = LocalityFactory(owner=self.caiduser)
+        new_locality = LocalityFactory(owner=self.caiduser)
+        mediafile = MediaFileFactory(parent=archive, locality=old_locality)
+        other_mediafile = MediaFileFactory(parent=other_archive, locality=old_locality)
+        edit_url = reverse("caidapp:update_uploadedarchive", args=[archive.pk])
+        detail_url = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+
+        invalid = self.client.post(edit_url, {"name": "Field archive", "locality_check_at": "invalid"})
+        self.assertContains(invalid, "Enter a valid date/time.")
+        self.assertContains(invalid, "Field archive")
+        archive.refresh_from_db()
+        self.assertNotEqual(archive.name, "Field archive")
+
+        response = self.client.post(
+            edit_url,
+            {
+                "name": "Field archive",
+                "locality_at_upload": new_locality.name,
+                "locality_check_at": "2026-03-04T13:15:25",
+            },
+        )
+
+        self.assertRedirects(response, detail_url)
+        archive.refresh_from_db()
+        mediafile.refresh_from_db()
+        other_mediafile.refresh_from_db()
+        self.assertEqual(archive.name, "Field archive")
+        self.assertEqual(archive.locality_at_upload_object, new_locality)
+        self.assertEqual(mediafile.locality, new_locality)
+        self.assertEqual(other_mediafile.locality, old_locality)
+        self.assertContains(self.client.get(edit_url), 'value="2026-03-04T13:15:25"')
+
+    def test_archive_edit_requires_edit_permission_and_archive_visibility(self):
+        """Protect the edit page and submissions with the same permissions as the Edit button."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        foreign_archive = UploadedArchiveFactory()
+        edit_url = reverse("caidapp:update_uploadedarchive", args=[archive.pk])
+        foreign_edit_url = reverse("caidapp:update_uploadedarchive", args=[foreign_archive.pk])
+        detail_url = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+
+        self.assertEqual(self.client.get(foreign_edit_url).status_code, 404)
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        self.assertNotContains(self.client.get(detail_url), edit_url)
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+        self.assertEqual(self.client.post(edit_url, {"name": "Blocked"}).status_code, 403)
+
+    def test_archive_edit_keeps_locality_private(self):
+        """Allow metadata edits in private mode while keeping locality names and assignments private."""
+        locality = LocalityFactory(owner=self.caiduser, name="Private archive locality")
+        archive = UploadedArchiveFactory(
+            owner=self.caiduser, locality_at_upload=locality.name, locality_at_upload_object=locality
+        )
+        mediafile = MediaFileFactory(parent=archive, locality=locality)
+        edit_url = reverse("caidapp:update_uploadedarchive", args=[archive.pk])
+        session = self.client.session
+        session["private_mode"] = True
+        session.save()
+
+        self.assertNotContains(self.client.get(edit_url), locality.name)
+        response = self.client.post(edit_url, {"name": "Updated archive", "locality_at_upload": "Other locality"})
+
+        self.assertRedirects(response, reverse("caidapp:uploadedarchive_detail", args=[archive.pk]))
+        archive.refresh_from_db()
+        mediafile.refresh_from_db()
+        self.assertEqual(archive.name, "Updated archive")
+        self.assertEqual(archive.locality_at_upload, locality.name)
+        self.assertEqual(mediafile.locality, locality)
+
     def test_upload_filename_metadata_uses_all_mediafiles_in_archive(self):
         """Extract metadata across the selected archive without changing media files from another archive."""
         archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=False)
