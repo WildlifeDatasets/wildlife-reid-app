@@ -610,51 +610,31 @@ class WellcomeView(View):
 
 @method_decorator(login_required, name="dispatch")
 class CaIDUserSettingsView(View):
-    template_name = "caidapp/update_form.html"
+    template_name = "caidapp/personal_settings.html"
+
+    def _render_settings(self, request, form):
+        profile = request.user.caiduser
+        nav_dict = {"Invitations": reverse("caidapp:workgroup_invitations_for_user")}
+        if profile.workgroup_admin and profile.workgroup_id:
+            nav_dict["Workgroup Settings"] = reverse("caidapp:workgroup-update", args=[profile.workgroup_id])
+        return render(
+            request,
+            self.template_name,
+            {"form": form, "nav_dict": nav_dict, "can_save": profile.can_edit("other")},
+        )
 
     def get(self, request):
         """Render the user settings page."""
-        form = forms.CaIDUserSettingsForm(
-            instance=request.user.caiduser,
-        )
-        context = {
-            "form": form,
-            "headline": "User settings",
-            "button": "Save",
-        }
-        context["nav_dict"] = {
-            "Invitations": reverse("caidapp:workgroup_invitations_for_user"),
-        }
-        if request.user.caiduser.workgroup_admin and request.user.caiduser.workgroup_id:
-            context["nav_dict"]["Workgroup Settings"] = reverse(
-                "caidapp:workgroup-update", args=[request.user.caiduser.workgroup_id]
-            )
-        return render(request, self.template_name, context)
+        return self._render_settings(request, forms.CaIDUserSettingsForm(instance=request.user.caiduser))
 
     def post(self, request):
         """Handle the form submission for user settings."""
-        form = forms.CaIDUserSettingsForm(
-            request.POST,
-            instance=request.user.caiduser,
-        )
+        form = forms.CaIDUserSettingsForm(request.POST, instance=request.user.caiduser)
         if form.is_valid():
             form.save(commit=False).save(update_fields=form.changed_data)
             messages.success(request, "Settings updated successfully.")
-            url = request.META.get("HTTP_REFERER", "/")
-            return redirect(url)
-        else:
-            messages.error(request, "Please correct the errors below.")
-        context = {
-            "form": form,
-        }
-        context["nav_dict"] = {
-            "Invitations": reverse("caidapp:workgroup_invitations_for_user"),
-        }
-        if request.user.caiduser.workgroup_admin and request.user.caiduser.workgroup_id:
-            context["nav_dict"]["Workgroup Settings"] = reverse(
-                "caidapp:workgroup-update", args=[request.user.caiduser.workgroup_id]
-            )
-        return render(request, self.template_name, context)
+            return redirect("caidapp:update_caiduser")
+        return self._render_settings(request, form)
 
 
 def get_filtered_mediafiles(
@@ -10686,47 +10666,29 @@ class NotificationListView(LoginRequiredMixin, ListView):
     model = models.Notification
     template_name = "caidapp/notification_list.html"
     context_object_name = "notifications"
-    # title = "Notifications"
+    paginate_by = 25
 
     def get_queryset(self):
-        """Limit queryset to notifications of the current user."""
+        """Limit the inbox and optional unread filter to the current recipient."""
         user = self.request.user.caiduser
-
         recipient_qs = models.NotificationRecipient.objects.filter(notification=OuterRef("pk"), user=user)
-
-        return (
+        notifications = (
             models.Notification.objects.filter(recipients__user=user)
-            .annotate(
-                recipient=Subquery(recipient_qs.values("user__user__username")[:1]),
-                read=Subquery(recipient_qs.values("read")[:1]),
-            )
-            .order_by("-created_at")
+            .annotate(read=Subquery(recipient_qs.values("read")[:1]))
+            .order_by("-created_at", "-pk")
         )
-
-        # return models.Notification.objects.filter(user=self.request.user.caiduser).order_by("-created_at")
-        # return (
-        #     models.Notification.objects
-        #     .filter(notificationrecipient__user=self.request.user.caiduser)
-        #     .distinct()
-        #     .order_by("-notification__created_at")
-        # )
+        if self.request.GET.get("state") == "unread":
+            notifications = notifications.filter(read=False)
+        return notifications
 
     def get_context_data(self, **kwargs):
-        """Set up context data for the list view."""
+        """Provide the inbox's unread count and current filter."""
         context = super().get_context_data(**kwargs)
         context["title"] = _("Notifications")
-        context["list_display"] = [
-            "created_at",
-            # "level",
-            "message",
-            # "recipient",
-            # "read",
-        ]
-        context["object_detail_url"] = "caidapp:notification-detail"
-        # context["object_detail_url"] = "caidapp:notification-detail"
-        # context["object_update_url"] = "caidapp:notification-update"
-        # context["object_delete_url"] = "caidapp:notification-delete"
-        # context["object_create_url"] = "caidapp:notification-create"
+        context["unread_only"] = self.request.GET.get("state") == "unread"
+        context["unread_count"] = models.NotificationRecipient.objects.filter(
+            user=self.request.user.caiduser, read=False
+        ).count()
         return context
 
 
@@ -10743,63 +10705,23 @@ def mark_all_notifications_as_read(request):
 
 class NotificationDetailView(LoginRequiredMixin, DetailView):
     model = models.Notification
-    template_name = "caidapp/generic_detail.html"
+    template_name = "caidapp/notification_detail.html"
     context_object_name = "notification"
-    title = "Notification Detail"
-    # paginate_by = 20
-    fields = ["message", "level", "created_at"]
-    cancel_url = reverse_lazy("caidapp:notifications")
-
-    # def get_queryset(self):
-    #     """Limit queryset to notifications of the current user."""
-    #     qs = super().get_queryset()
-    #     # např. jen zprávy pro aktuálního uživatele
-    #     return qs.filter(user=self.request.user.caiduser)
 
     def get_queryset(self):
         """Restrict notification detail access to notifications addressed to the current user."""
-        user = self.request.user.caiduser
-        return super().get_queryset().filter(recipients__user=user).prefetch_related("recipients").distinct()
+        return super().get_queryset().filter(recipients__user=self.request.user.caiduser).distinct()
 
     def get(self, request, *args, **kwargs):
-        """Handle GET request and mark notification as read."""
-        response = super().get(request, *args, **kwargs)
-        # Mark as read when viewed
-        me_as_recipient = self.object.recipients.filter(user=request.user.caiduser).first()
-        if me_as_recipient and not me_as_recipient.read:
-            me_as_recipient.read = True
-            me_as_recipient.read_at = timezone.now()
-            me_as_recipient.save(update_fields=["read", "read_at"])
-        # if not self.object.read:
-        #     self.object.read = True
-        #     self.object.save(update_fields=["read"])
-        return response
+        """Mark the notification as read for the current recipient before rendering."""
+        self.object = self.get_object()
+        self.object.recipients.filter(user=request.user.caiduser, read=False).update(read=True, read_at=timezone.now())
+        return self.render_to_response(self.get_context_data(object=self.object))
 
     def get_context_data(self, **kwargs):
-        """Set up context data for the detail view."""
+        """Expose the resolved internal link to the related record."""
         context = super().get_context_data(**kwargs)
-        field_data = []
-
-        for field_name in self.fields:
-            field = self.model._meta.get_field(field_name)
-            value = getattr(self.object, field_name)
-            field_data.append(
-                {
-                    "name": field_name,
-                    "verbose_name": field.verbose_name,
-                    "value": value,
-                }
-            )
-        context["fields"] = field_data
-        link_url = self.object.get_link_url()
-        if link_url:
-            context["bottom_button_list"] = [
-                {
-                    "label": self.object.link_label or _("Open"),
-                    "style": "primary",
-                    "url": link_url,
-                }
-            ]
+        context["link_url"] = self.object.get_link_url()
         return context
 
 

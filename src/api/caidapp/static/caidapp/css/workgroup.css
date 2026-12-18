@@ -141,3 +141,11 @@
 @media (max-width: 600px) {
     .integration-rule, .integration-test-row, .integration-date-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.workgroup-fields legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 650;
+}

@@ -176,6 +176,19 @@ class CaIDUserSettingsForm(forms.ModelForm):
             "show_wellcome_message_on_next_login",
         )
 
+        labels = {
+            "show_taxon_classification": "Show taxon classification",
+            "show_reid": "Show individual identification",
+            "show_base_between_regular_uploads": "Include reference uploads in Identification Uploads",
+            "default_taxon_for_identification": "Default taxon for identification",
+            "timezone": "Time zone",
+            "ml_consent_given": "I agree to the use of my uploaded images and videos for training AI models.",
+            "show_wellcome_message_on_next_login": "Show the welcome screen next time I sign in",
+        }
+        help_texts = {
+            "timezone": "Use a time zone name such as Europe/Prague or UTC.",
+        }
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if not self.instance.workgroup_admin:
