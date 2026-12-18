@@ -1,0 +1,72 @@
+.identity-detail { min-width: 0 }
+.identity-detail .identity-detail-back { display: inline-flex; gap: .45rem; color: var(--accent); margin-bottom: .65rem }
+.identity-detail .identity-detail-actions, .identity-detail .identity-detail-save, .identity-detail .identity-panel-heading {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .65rem;
+}
+.identity-detail .identity-detail-actions { margin-block: 0 1rem }
+.identity-detail .identity-edit-heading-actions { margin: 0 }
+.identity-detail .identity-detail-button {
+    display: inline-flex; align-items: center; gap: .45rem; min-height: 2.65rem; padding: .5rem .85rem;
+    color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: .65rem;
+    font-size: .9rem; font-weight: 650; text-decoration: none;
+}
+.identity-detail .identity-detail-button:hover { color: var(--accent); background: var(--tint) }
+.identity-detail .identity-detail-button.is-primary { background: var(--ink); border-color: var(--ink); color: var(--surface) }
+.identity-detail .identity-delete-button { color: var(--bs-danger-text-emphasis); margin-top: .8rem }
+.identity-detail .identity-detail-metrics {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .7rem; margin-block: 1rem;
+}
+.identity-detail-metrics a { display: grid; gap: .15rem; min-width: 0; padding: .85rem 1rem; border: 1px solid var(--rule); border-radius: .85rem; background: var(--surface); color: var(--ink); text-decoration: none }
+.identity-detail-metrics a:hover { background: var(--tint); border-color: var(--accent) }
+.identity-detail-metrics strong { font-size: 1.65rem; line-height: 1.15 }
+.identity-detail-metrics span { color: var(--muted); font-size: .88rem }
+.identity-detail .identity-detail-workspace { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: 1rem }
+.identity-detail .identity-detail-stack { display: grid; gap: 1rem; min-width: 0 }
+.identity-detail .identity-detail-panel { padding: clamp(.85rem, 2vw, 1.25rem); background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; min-width: 0; overflow-wrap: anywhere }
+.identity-detail .identity-detail-panel h2 { font-size: 1.15rem; margin-bottom: .8rem !important }
+.identity-detail .identity-panel-heading { justify-content: space-between; margin-bottom: .75rem }
+.identity-detail .identity-panel-heading h2 { margin: 0 !important }
+.identity-detail .identity-detail-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .9rem; margin: 0 }
+.identity-detail-values dt { color: var(--muted); font-size: .88rem; font-weight: 600 }
+.identity-detail-values dd { margin: .2rem 0 0; font-weight: 650 }
+.identity-detail .identity-muted { color: var(--muted); font-size: .9rem }
+.identity-detail .identity-note { white-space: normal }
+.identity-detail .identity-gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem }
+.identity-detail .identity-gallery-item { min-width: 0; border: 1px solid var(--rule); border-radius: .65rem; overflow: hidden; color: var(--ink); text-decoration: none }
+.identity-detail .identity-gallery-item img, .identity-detail .identity-image-empty { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #10251c }
+.identity-detail .identity-image-empty { display: grid; place-content: center; justify-items: center; gap: .3rem; background: var(--tint); color: var(--accent); font-size: .8rem }
+.identity-detail .identity-gallery-caption { display: block; padding: .55rem; font-weight: 650; font-size: .85rem; overflow-wrap: anywhere }
+.identity-detail .identity-gallery-caption small { display: block; color: var(--muted); font-weight: 400 }
+.identity-detail .identity-empty { padding: 1.8rem .75rem; background: var(--paper); text-align: center; color: var(--muted); border-radius: .65rem }
+.identity-detail .identity-empty i { font-size: 2rem; color: var(--accent) }
+.identity-detail .identity-localities { list-style: none; padding: 0; margin: 0 }
+.identity-detail .identity-localities li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; border-top: 1px solid var(--rule); padding: .65rem 0 }
+.identity-detail .identity-localities li span { color: var(--muted); font-size: .85rem }
+.identity-detail .identity-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem }
+.identity-detail .identity-form-field { display: grid; gap: .3rem; min-width: 0; align-content: start }
+.identity-detail .identity-form-field label { font-size: .9rem; font-weight: 650 }
+.identity-detail .identity-form-field input, .identity-detail .identity-form-field select, .identity-detail .identity-form-field textarea { min-width: 0; max-width: 100% }
+.identity-detail .identity-form-field textarea { height: 7rem; resize: vertical }
+.identity-detail .identity-form-wide { grid-column: 1 / -1 }
+.identity-detail .identity-field-error { color: var(--bs-danger-text-emphasis); font-size: .9rem; font-weight: 650 }
+.identity-detail .identity-detail-save { justify-content: flex-end; background: var(--surface); border: 1px solid var(--rule); padding: .8rem; border-radius: .85rem }
+.identity-detail .identity-create-workspace { display: block; max-width: 48rem }
+.identity-shared .identity-detail-workspace { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr) }
+.identity-detail .select2-container { max-width: 100% }
+.identity-detail .select2-container--default .select2-selection--single {
+    height: 2.45rem; background: var(--surface); border-color: var(--rule); border-radius: .45rem;
+}
+.identity-detail .select2-container--default .select2-selection--single .select2-selection__rendered { line-height: 2.4rem; color: var(--ink); }
+.identity-detail .select2-container--default .select2-selection--single .select2-selection__arrow { height: 2.4rem }
+@media (max-width: 1000px) {
+    .identity-detail .identity-detail-workspace, .identity-shared .identity-detail-workspace { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 460px) {
+    .identity-detail .identity-form-grid { grid-template-columns: minmax(0, 1fr) }
+    .identity-detail .identity-detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+.identity-detail .select2-container--default .select2-selection--single .select2-selection__placeholder { color: var(--muted) }
+.identity-detail .select2-dropdown { background: var(--surface); color: var(--ink); border-color: var(--rule) }
+.identity-detail .select2-container--default .select2-results__option[aria-selected="true"],
+.identity-detail .select2-container--default .select2-results__option--highlighted[aria-selected] { background: var(--tint); color: var(--ink) }
+.identity-detail .select2-container--default .select2-search--dropdown .select2-search__field { background: var(--surface); color: var(--ink); border-color: var(--rule) }

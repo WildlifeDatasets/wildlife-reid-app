@@ -1,11 +1,11 @@
 import logging
-from pathlib import Path
 
 from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
+from django.utils import timezone
 
-from . import models
+from . import models, upload_services
 from .models import (
     Album,
     AnimalObservation,
@@ -157,6 +157,11 @@ class WellcomeForm(forms.ModelForm):
         model = CaIDUser
         fields = ("show_taxon_classification", "show_wellcome_message_on_next_login")
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.workgroup_admin:
+            self.fields.pop("show_taxon_classification")
+
 
 class CaIDUserSettingsForm(forms.ModelForm):
     class Meta:
@@ -171,9 +176,9 @@ class CaIDUserSettingsForm(forms.ModelForm):
             "show_wellcome_message_on_next_login",
         )
 
-    def __init__(self, *args, can_edit_workflows=False, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if not can_edit_workflows:
+        if not self.instance.workgroup_admin:
             self.fields.pop("show_taxon_classification")
             self.fields.pop("show_reid")
 
@@ -298,11 +303,12 @@ class IndividualIdentityForm(forms.ModelForm):
         )
 
         widgets = {
-            "birth_date": forms.DateInput(attrs={"type": "date"}),
-            "death_date": forms.DateInput(attrs={"type": "date"}),
+            "birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+            "death_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "mother": forms.Select(attrs={"class": "js-identity-parent"}),
             "father": forms.Select(attrs={"class": "js-identity-parent"}),
         }
+        labels = {"juv_code": "Juvenile code"}
 
     # birth_date = forms.DateField(
     #     widget=forms.TextInput(attrs={'type': 'date'}),
@@ -434,7 +440,9 @@ class UploadedArchiveForm(forms.ModelForm):
     #     ),
     # )
     archivefile = MultipleFileField(
-        required=True, label="Upload files", help_text="Select files; multiple files will be zipped."
+        required=True,
+        label="Upload files",
+        help_text="Select individual media files or one ZIP archive. You can add one CSV or XLSX.",
     )
 
     locality_at_upload = forms.CharField(
@@ -532,7 +540,9 @@ class UploadedArchiveFormWithTaxon(forms.ModelForm):
     #     label="Upload files",
     # )
     archivefile = MultipleFileField(
-        required=True, label="Upload files", help_text="Select files; multiple files will be zipped."
+        required=True,
+        label="Upload files",
+        help_text="Select individual media files or one ZIP archive. You can add one CSV or XLSX.",
     )
 
     locality_at_upload = forms.CharField(
@@ -660,12 +670,11 @@ class NewUploadForm(forms.Form):
     upload_files = MultipleFileField(
         required=True,
         label="Upload files",
-        help_text="Select a ZIP, media files, and optionally one spreadsheet.",
+        help_text="Select individual media files or one ZIP archive. You can add one CSV or XLSX.",
     )
-    spreadsheet_file = forms.FileField(
+    spreadsheet_file = MultipleFileField(
         required=False,
         label="Spreadsheet",
-        widget=forms.FileInput(attrs={"accept": ".csv,.xlsx"}),
     )
     locality_at_upload = forms.CharField(
         label="Locality",
@@ -689,6 +698,12 @@ class NewUploadForm(forms.Form):
         required=False,
     )
     contains_identities = forms.BooleanField(required=False)
+    read_timestamp_ocr = forms.BooleanField(
+        required=False,
+        label="Read timestamps printed on media (OCR)",
+        help_text="Enable this for camera-trap media with timestamps printed on the image or video. "
+        "Reading these timestamps can add substantial processing time.",
+    )
     is_for_identification = forms.BooleanField(
         required=False,
         label="Use this upload for identification / re-identification",
@@ -736,6 +751,8 @@ class NewUploadForm(forms.Form):
         else:
             self.fields["upload_target"].initial = "taxon_processing"
             self.fields["upload_target"].widget = forms.HiddenInput()
+        if self.can_use_taxon_classification != self.can_use_reid:
+            self.initial["upload_target"] = self.fields["upload_target"].initial
 
         self.fields["taxon_mode"].widget = forms.HiddenInput()
         self.fields["taxon_for_identification"].widget = forms.HiddenInput()
@@ -744,21 +761,13 @@ class NewUploadForm(forms.Form):
             self.fields["contains_identities"].widget = forms.HiddenInput()
 
     def clean(self):
-        """Normalize upload routing and regex input and validate the spreadsheet extension."""
+        """Normalize upload routing and validate the submitted file selection."""
         cleaned_data = super().clean()
         cleaned_data["path_regex"] = normalize_regex_input(cleaned_data.get("path_regex", ""))
         upload_target = cleaned_data.get("upload_target") or self.fields["upload_target"].initial
-        if not self.can_use_taxon_classification and self.can_use_reid:
-            upload_target = "identification"
-        elif self.can_use_taxon_classification and not self.can_use_reid:
-            upload_target = "taxon_processing"
+        if self.can_use_taxon_classification != self.can_use_reid:
+            upload_target = self.fields["upload_target"].initial
         cleaned_data["upload_target"] = upload_target
-        spreadsheet_file = cleaned_data.get("spreadsheet_file")
-
-        if self.show_upload_target_choice and not upload_target:
-            self.add_error(
-                "upload_target", "Choose whether this upload should start in taxon processing or re-identification."
-            )
 
         if upload_target == "identification":
             cleaned_data["is_for_identification"] = True
@@ -773,10 +782,18 @@ class NewUploadForm(forms.Form):
             cleaned_data["taxon_mode"] = "recognize_taxa"
         cleaned_data["taxon_for_identification"] = None
 
-        if spreadsheet_file:
-            suffix = Path(spreadsheet_file.name).suffix.lower()
-            if suffix not in (".csv", ".xlsx"):
-                self.add_error("spreadsheet_file", "Only CSV and XLSX files are supported.")
+        if "upload_files" in cleaned_data and "spreadsheet_file" in cleaned_data:
+            spreadsheets = cleaned_data["spreadsheet_file"] or []
+            if len(spreadsheets) > 1:
+                self.add_error("spreadsheet_file", upload_services.MULTIPLE_SPREADSHEETS_ERROR)
+            else:
+                spreadsheet = spreadsheets[0] if spreadsheets else None
+                try:
+                    cleaned_data["upload_files"], cleaned_data["spreadsheet_file"] = upload_services.split_upload_files(
+                        cleaned_data["upload_files"], spreadsheet
+                    )
+                except ValueError as exc:
+                    self.add_error("upload_files", str(exc))
 
         return cleaned_data
 
@@ -1026,13 +1043,82 @@ class AnimalObservationForm(forms.ModelForm):
 
         self.fields["identity"].queryset = self.fields["identity"].queryset.order_by("name")
         self.fields["identity"].label_from_instance = format_identity_choice_label
-        self.fields["taxon"].queryset = models.Taxon.objects.order_by("name")
+        self.fields["taxon"].queryset = models.Taxon.objects.exclude(
+            Q(name="Nothing") & ~Q(pk=self.instance.taxon_id)
+        ).order_by("name")
         self.fields["identity"].widget.attrs["class"] = (
             self.fields["identity"].widget.attrs.get("class", "") + " js-searchable-select"
         ).strip()
         self.fields["taxon"].widget.attrs["class"] = (
             self.fields["taxon"].widget.attrs.get("class", "") + " js-searchable-select"
         ).strip()
+
+    def clean(self):
+        """Require a taxon for new verification and preserve historical no-detection records."""
+        data = super().clean()
+        if {"taxon", "taxon_verified"}.intersection(self.changed_data):
+            taxon = data.get("taxon")
+            if data.get("taxon_verified") and (not taxon or taxon.name == models.TAXON_NOT_CLASSIFIED):
+                self.add_error("taxon_verified", "Choose a classified taxon or use Confirm no detection.")
+        return data
+
+    def save(self, commit=True):
+        """Update the verification date when the classification or verification changes."""
+        if {"taxon", "taxon_verified"}.intersection(self.changed_data):
+            self.instance.taxon_verified_at = timezone.now() if self.instance.taxon_verified else None
+        return super().save(commit=commit)
+
+
+class TaxonReviewForm(forms.ModelForm):
+    """Edit the taxon and verification of an existing observation only."""
+
+    confirm_no_detection = forms.BooleanField(required=False, label="Confirm no detection")
+
+    class Meta:
+        model = models.AnimalObservation
+        fields = ("taxon", "taxon_verified")
+        widgets = {
+            "taxon": forms.Select(attrs={"class": "form-select"}),
+            "taxon_verified": forms.CheckboxInput(attrs={"class": "form-check-input"}),
+        }
+
+    def __init__(self, *args, can_edit, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.was_verified = self.instance.taxon_verified
+        self.original_taxon_id = self.instance.taxon_id
+        self.fields["taxon"].queryset = models.Taxon.objects.exclude(name="Nothing").order_by("name")
+        self.fields["taxon"].empty_label = "Choose a taxon"
+        self.no_detection = self.instance.is_no_detection_placeholder or (
+            self.instance.taxon_id and self.instance.taxon.name == "Nothing"
+        )
+        self.can_review = can_edit and not (self.no_detection and self.instance.taxon_verified)
+        if self.can_review and self.was_verified:
+            self.initial["taxon_verified"] = False
+        self.fields["confirm_no_detection"].disabled = not self.can_review or not self.no_detection
+        if self.no_detection and self.instance.taxon_id:
+            self.fields["taxon"].queryset = models.Taxon.objects.all().order_by("name")
+            self.fields["taxon"].disabled = True
+        if not self.can_review:
+            for field in self.fields.values():
+                field.disabled = True
+
+    def clean(self):
+        """Require a classification before allowing verification."""
+        data = super().clean()
+        if not self.can_review:
+            return data
+        taxon = data.get("taxon")
+        if data.get("confirm_no_detection"):
+            if taxon and taxon.name != "Nothing":
+                self.add_error("confirm_no_detection", "Clear the taxon to confirm no detection.")
+            else:
+                data["taxon"] = self.instance.taxon
+                data["taxon_verified"] = True
+        elif data.get("taxon_verified") and (not taxon or taxon.name in {models.TAXON_NOT_CLASSIFIED, "Nothing"}):
+            self.add_error("taxon_verified", "Choose a classified taxon before verifying.")
+        elif self.was_verified and taxon and taxon.pk == self.original_taxon_id:
+            data["taxon_verified"] = True
+        return data
 
 
 class ManualIdentityAssignmentForm(forms.ModelForm):

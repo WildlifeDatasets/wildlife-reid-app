@@ -23,6 +23,14 @@
         {% endif %}
     </header>
 
+    <form method="get" class="taxon-search">
+        <input type="hidden" name="view" value="{{ view_mode }}">
+        <input type="hidden" name="sort" value="{{ sort }}">
+        <label class="visually-hidden" for="taxon-search">Search taxa</label>
+        <input type="search" class="form-control" id="taxon-search" name="search" value="{{ search }}" placeholder="Search taxa">
+        <button class="taxon-control" type="submit">Search</button>
+    </form>
+
     {% if page_obj %}
         <div class="taxon-toolbar">
             {% with total=page_obj.paginator.count %}
@@ -73,7 +81,7 @@
                                 {% if taxon.parent %} · {{ taxon.parent }}{% endif %}
                             </small>
                         </div>
-                        <a class="taxon-media-link" href="{% url 'caidapp:media_files' %}?taxon={{ taxon.pk }}">
+                        <a class="taxon-media-link" href="{% url 'caidapp:sequences' %}?taxon={{ taxon.pk }}">
                             <i class="bi bi-images" aria-hidden="true"></i>
                             {{ taxon.mediafile_count }} media file{{ taxon.mediafile_count|pluralize }}
                             <i class="bi bi-arrow-right" aria-hidden="true"></i>
@@ -82,9 +90,7 @@
                             <a href="{% url 'caidapp:observations' %}?taxon={{ taxon.pk }}">
                                 <i class="bi bi-bounding-box" aria-hidden="true"></i> Observations
                             </a>
-                            <a href="{% url 'caidapp:sequences' %}?taxon={{ taxon.pk }}">
-                                <i class="bi bi-collection" aria-hidden="true"></i> Sequences
-                            </a>
+
                             {% if can_edit_taxa %}
                                 <a href="{% url 'caidapp:update_taxon' taxon_id=taxon.pk %}">
                                     <i class="bi bi-pencil" aria-hidden="true"></i> Edit
@@ -113,8 +119,8 @@
     {% else %}
         <div class="taxon-empty">
             <i class="bi bi-diagram-3" aria-hidden="true"></i>
-            <h2>No taxa in this collection</h2>
-            <p>Taxa appear here once they are assigned to observations.</p>
+            <h2>{% if search %}No taxa match your search{% else %}No taxa in this collection{% endif %}</h2>
+            {% if not search %}<p>Taxa appear here once they are assigned to observations.</p>{% endif %}
         </div>
     {% endif %}
 </div>

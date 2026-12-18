@@ -1,24 +1,14 @@
 FROM python:3.14.8-slim AS base
 
-# install system dependencies
-#RUN sudo add-apt-repository ppa:ubuntugis/ppa
-RUN apt-get update --yes &&  \
-    apt-get install --yes \
-    wget \
-    unzip \
-    ffmpeg \
-    curl \
-    mc \
-    gdal-bin && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        wget \
+        unzip \
+        ffmpeg \
+        curl \
+        mc \
+    && rm -rf /var/lib/apt/lists/*
 
-# This approximately follows this guide: https://hynek.me/articles/docker-uv/
-# Which creates a standalone environment with the dependencies.
-# - Silence uv complaining about not being able to use hard links,
-# - tell uv to byte-compile packages for faster application startups,
-# - prevent uv from accidentally downloading isolated Python builds,
-# - pick a Python (use `/usr/bin/python3.12` on uv 0.5.0 and later),
-# - and finally declare `/app` as the target for `uv sync`.
+# Copy packages from the mounted cache into the standalone environment.
 ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
@@ -29,16 +19,13 @@ COPY --from=ghcr.io/astral-sh/uv:0.5.2 /uv /uvx /bin/
 RUN uv venv /code/.venv
 ENV PATH="/code/.venv/bin:$PATH"
 
-COPY ./src/api/requirements-py314.lock /tmp/requirements-py314.lock
-
-# install python dependencies
 ENV APP_DIR='/api'
 WORKDIR $APP_DIR
-RUN uv pip sync --no-cache-dir --compile /tmp/requirements-py314.lock && \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=src/api/requirements-py314.lock,target=/tmp/requirements-py314.lock \
+    uv pip sync /tmp/requirements-py314.lock && \
     uv pip check && \
-    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*
-
-RUN python -c "import django; assert django.VERSION[:2] == (5, 2), django.get_version()"
+    python -c "import django; assert django.VERSION[:2] == (5, 2), django.get_version()"
 
 ENV PYTHONUNBUFFERED=1
 

@@ -152,14 +152,12 @@
                     </a>
                 </li>
 
-                {% if can_upload is not False %}
-                {% if user.is_staff or user.caiduser.workgroup_admin or user.caiduser.show_taxon_classification or user.caiduser.show_reid %}
+                {% if can_upload %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:new_upload' %}">
                         <i class="bi bi-cloud-arrow-up"></i> <span>Upload</span>
                     </a>
                 </li>
-                {% endif %}
                 {% endif %}
 
                 <!-- Taxon Section -->
@@ -207,7 +205,7 @@
                                 <a class="nav-link" href="{% url 'caidapp:uploads_identities' %}">Uploads</a>
                             </li>
                             <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:individual_identities' %}">Identities</a>
+                                <a class="nav-link" href="{% url 'caidapp:individual_identities' %}"{% if request.resolver_match.url_name == 'individual_identity_detail' or request.resolver_match.url_name == 'individual_identity_update' or request.resolver_match.url_name == 'individual_identity_create' %} data-current-section="true"{% endif %}>Identities</a>
                             </li>
                             {% if user.caiduser.workgroup and user.caiduser.workgroup_admin and user.caiduser.show_base_dataset %}
                             <li class="nav-item">

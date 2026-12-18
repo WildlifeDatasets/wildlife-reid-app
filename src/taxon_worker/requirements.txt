@@ -1,10 +1,14 @@
-celery[redis]==5.2.7
+# Celery 5.2 uses an entry point API removed in Python 3.12.
+celery[redis]==5.2.7; python_version < "3.12"
+celery[redis]==5.4.0; python_version >= "3.12"
 tzdata==2024.1
 
 # PyTorch and torchvision are installed by the worker Dockerfiles.
 speciesnet==5.0.6
 joblib
 setuptools==75.2.0
+# Keep the NumPy ABI and headless OpenCV versions used by the worker.
+numpy==1.26.4
 
 # for OCR
 pytesseract==0.3
@@ -21,5 +25,12 @@ timm==0.6.13
 # Explicit Hub dependency for the orientation model and SAM3; retain the legacy
 # Hub API used by timm 0.6.13 (including huggingface_hub.utils.EntryNotFoundError).
 huggingface-hub==0.36.0
-opencv-python-headless==4.5.5.64
+opencv-python-headless==4.8.1.78
 
+
+# Required to deserialize the MegaDetector v1000 Redwood checkpoint.
+dill==0.4.0
+
+# YOLOv9 requires opencv-python. Match the headless wheel to keep one OpenCV version.
+yolov9pip==0.0.4
+opencv-python==4.8.1.78

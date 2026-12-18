@@ -25,7 +25,7 @@
         {% for locality in localities %}
             "{{ locality.name|escapejs }}"{% if not forloop.last %},{% endif %}
         {% endfor %}
-    ]' data-max-files="{{ max_upload_files }}">
+    ]' data-max-files="{{ max_upload_files }}" data-media-suffixes="{{ upload_media_suffixes|join:',' }}">
         {% csrf_token %}
         {{ form.upload_relative_paths }}
         {{ form.directory_structure }}
@@ -55,7 +55,7 @@
                         <img src="{% static 'caidapp/public/lynx-small.webp' %}" alt="">
                     </div>
                     <h3>Drop files or a folder here</h3>
-                    <p>Images, videos or a ZIP archive</p>
+                    <p>Choose media files or one ZIP archive. You can add one CSV or XLSX.</p>
                     <div class="file-actions">
                         <label class="upload-link" for="{{ form.upload_files.id_for_label }}">
                             <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Choose files
@@ -125,6 +125,13 @@
                             <label for="{{ form.locality_check_at.id_for_label }}">Check date</label>
                             {{ form.locality_check_at|add_class:"form-control" }}
                         </div>
+                    </div>
+                    <div class="form-check mb-3">
+                        {{ form.read_timestamp_ocr|add_class:"form-check-input"|attr:"aria-describedby:timestamp-ocr-help" }}
+                        <label for="{{ form.read_timestamp_ocr.id_for_label }}" class="form-check-label">
+                            {{ form.read_timestamp_ocr.label }}
+                        </label>
+                        <div id="timestamp-ocr-help" class="form-text">{{ form.read_timestamp_ocr.help_text }}</div>
                     </div>
                     <button class="upload-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#upload-directory-panel" id="new-upload-directory-button" aria-expanded="false">
                         <span class="d-flex align-items-center justify-content-between gap-2">

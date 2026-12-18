@@ -2,7 +2,11 @@
 
 # prepare django
 # python manage.py makemigrations --noinput --verbosity 2
-python manage.py migrate --noinput --verbosity 2
+python manage.py migrate --noinput --verbosity 2 || exit $?
+
+if [ "${CAID_SEED_DEV_USERS:-0}" = "1" ]; then
+    python manage.py seed_dev_users || exit $?
+fi
 
 # Development sources are bind-mounted, so collect them at startup for nginx_dev.
 # handyhelpers bundles css-b64-images test CSS referencing an absent fixture image.

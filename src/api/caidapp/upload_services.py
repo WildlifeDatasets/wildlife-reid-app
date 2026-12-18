@@ -11,13 +11,15 @@ import pandas as pd
 from django.core.files.base import ContentFile
 from django.utils import timezone
 
+from .fs_data import IMAGE_SUFFIXES, VIDEO_SUFFIXES
 from .zip_media_times import read_zip_file_times, zip_info_with_times
 
 logger = logging.getLogger(__name__)
 
 SPREADSHEET_SUFFIXES = {".csv", ".xlsx"}
-ARCHIVE_SUFFIXES = {".zip"}
+MEDIA_SUFFIXES = IMAGE_SUFFIXES + VIDEO_SUFFIXES
 NORMALIZED_SPREADSHEET_FILENAME = "mediafile.post_update.csv"
+MULTIPLE_SPREADSHEETS_ERROR = "Keep one CSV or XLSX spreadsheet per upload."
 
 COLUMN_ALIASES = {
     "original path": "original_path",
@@ -89,9 +91,10 @@ def _safe_zip_path(path: str) -> str:
 
 def _manifest_path_for_file(manifest: list[dict[str, Any]], index: int, filename: str) -> str:
     if index < len(manifest):
-        path = manifest[index].get("relative_path") or manifest[index].get("filename")
-        if path:
-            return _safe_zip_path(path)
+        entry = manifest[index]
+        path = _safe_zip_path(entry.get("relative_path") or entry.get("filename") or "")
+        if entry.get("filename", filename) == filename and PurePosixPath(path).name == filename:
+            return path
     return _safe_zip_path(filename)
 
 
@@ -197,19 +200,35 @@ def _build_normalized_spreadsheet_csv(
     return buffer.getvalue().encode("utf-8-sig")
 
 
-def split_upload_files(upload_files):
-    """Separate the first supported spreadsheet from upload files and reject legacy XLS input."""
-    media_files = []
-    spreadsheet_file = None
+def split_upload_files(upload_files, spreadsheet_file=None):
+    """Validate the selection and separate its payload files from the external spreadsheet."""
+    payload_files = []
+    archive_count = 0
+    if spreadsheet_file is not None and PurePosixPath(spreadsheet_file.name).suffix.lower() not in SPREADSHEET_SUFFIXES:
+        raise ValueError("Only CSV and XLSX spreadsheets are supported.")
+
     for upload_file in upload_files:
         suffix = PurePosixPath(upload_file.name).suffix.lower()
         if suffix == ".xls":
             raise ValueError("XLS spreadsheets are no longer supported. Please convert them to XLSX or CSV.")
-        if suffix in SPREADSHEET_SUFFIXES and spreadsheet_file is None:
+        if suffix in SPREADSHEET_SUFFIXES:
+            if spreadsheet_file is not None:
+                raise ValueError(MULTIPLE_SPREADSHEETS_ERROR)
             spreadsheet_file = upload_file
-        else:
-            media_files.append(upload_file)
-    return media_files, spreadsheet_file
+            continue
+        if suffix == ".zip":
+            archive_count += 1
+        elif suffix not in MEDIA_SUFFIXES:
+            raise ValueError(f"Unsupported file type: {upload_file.name}. Choose media files, a ZIP, CSV, or XLSX.")
+        payload_files.append(upload_file)
+
+    if archive_count > 1:
+        raise ValueError("Choose only one ZIP archive per upload.")
+    if archive_count and len(payload_files) > 1:
+        raise ValueError("Upload a ZIP archive or individual media files. Choose one of these options.")
+    if not payload_files:
+        raise ValueError("Upload must contain a ZIP archive or at least one media file.")
+    return payload_files, spreadsheet_file
 
 
 def _preferred_zip_spreadsheet_name(names: list[str]) -> str | None:
@@ -223,27 +242,19 @@ def _preferred_zip_spreadsheet_name(names: list[str]) -> str | None:
     return None
 
 
-def read_zip_spreadsheet_source(upload_file) -> ZipSpreadsheetSource | None:
-    """Read the preferred spreadsheet from a ZIP and rewind the uploaded archive."""
+def _inspect_upload_zip(upload_file, *, read_spreadsheet: bool) -> ZipSpreadsheetSource | None:
+    """Require media entries and read the preferred spreadsheet when there is no external one."""
     upload_file.seek(0)
-    with zipfile.ZipFile(upload_file, "r") as source_zip:
-        names = [name for name in source_zip.namelist() if PurePosixPath(name).suffix.lower() in SPREADSHEET_SUFFIXES]
-        preferred_name = _preferred_zip_spreadsheet_name(names)
-        if preferred_name is None:
-            upload_file.seek(0)
-            return None
-        spreadsheet_bytes = source_zip.read(preferred_name)
-    upload_file.seek(0)
-    return ZipSpreadsheetSource(filename=preferred_name, bytes=spreadsheet_bytes)
-
-
-def read_zip_spreadsheet_summary(upload_file) -> SpreadsheetSummary:
-    """Summarize the preferred ZIP spreadsheet or return an empty summary when absent."""
-    source = read_zip_spreadsheet_source(upload_file)
-    if source is None:
-        return SpreadsheetSummary()
-    df = _read_spreadsheet_dataframe(io.BytesIO(source.bytes), source.filename, nrows=20)
-    return _build_spreadsheet_summary(source.filename, df)
+    try:
+        with zipfile.ZipFile(upload_file, "r") as source_zip:
+            names = [info.filename for info in source_zip.infolist() if not info.is_dir()]
+            if not any(PurePosixPath(name).suffix.lower() in MEDIA_SUFFIXES for name in names):
+                raise ValueError("The ZIP archive must contain at least one media file.")
+            if read_spreadsheet and (preferred_name := _preferred_zip_spreadsheet_name(names)):
+                return ZipSpreadsheetSource(filename=preferred_name, bytes=source_zip.read(preferred_name))
+    finally:
+        upload_file.seek(0)
+    return None
 
 
 def parse_json_mapping(raw_mapping: str) -> dict[str, Any]:
@@ -351,19 +362,17 @@ def build_upload_zip(
     spreadsheet_path_adjustment=None,
 ):
     """Package uploads and normalized spreadsheet metadata into a ZIP or reuse a suitable archive."""
-    upload_files = list(upload_files)
-    detected_media_files, detected_spreadsheet = split_upload_files(upload_files)
-    if spreadsheet_file is None:
-        spreadsheet_file = detected_spreadsheet
-        upload_files = detected_media_files
-
-    if not upload_files:
-        raise ValueError("Upload must contain a ZIP archive or at least one media file.")
-
+    upload_files, spreadsheet_file = split_upload_files(upload_files, spreadsheet_file)
+    has_single_zip_upload = PurePosixPath(upload_files[0].name).suffix.lower() == ".zip"
+    # The wizard sends payload-only rows. Also accept manifests that list the external spreadsheet.
     relative_path_manifest = relative_path_manifest or []
-    has_single_zip_upload = (
-        len(upload_files) == 1 and PurePosixPath(upload_files[0].name).suffix.lower() in ARCHIVE_SUFFIXES
-    )
+    if spreadsheet_file:
+        relative_path_manifest = [
+            entry
+            for entry in relative_path_manifest
+            if PurePosixPath(str(entry.get("filename") or entry.get("relative_path") or "")).suffix.lower()
+            not in SPREADSHEET_SUFFIXES
+        ]
     relative_paths = [
         _manifest_path_for_file(relative_path_manifest, index, upload_file.name)
         for index, upload_file in enumerate(upload_files)
@@ -381,11 +390,13 @@ def build_upload_zip(
 
     spreadsheet_summary = SpreadsheetSummary()
     zip_spreadsheet_source = None
+    if has_single_zip_upload:
+        zip_spreadsheet_source = _inspect_upload_zip(upload_files[0], read_spreadsheet=spreadsheet_file is None)
     if spreadsheet_file:
         spreadsheet_summary = read_spreadsheet_summary(spreadsheet_file)
-    elif has_single_zip_upload:
-        spreadsheet_summary = read_zip_spreadsheet_summary(upload_files[0])
-        zip_spreadsheet_source = read_zip_spreadsheet_source(upload_files[0])
+    elif zip_spreadsheet_source is not None:
+        df = _read_spreadsheet_dataframe(io.BytesIO(zip_spreadsheet_source.bytes), zip_spreadsheet_source.filename)
+        spreadsheet_summary = _build_spreadsheet_summary(zip_spreadsheet_source.filename, df)
 
     normalized_spreadsheet_bytes = None
     if spreadsheet_file:

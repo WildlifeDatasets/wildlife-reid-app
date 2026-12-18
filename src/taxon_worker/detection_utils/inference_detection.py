@@ -2,6 +2,7 @@ import logging
 import os
 import traceback
 from pathlib import Path
+from threading import RLock
 from typing import Any, Dict, List, Optional, Union
 
 import cv2
@@ -17,7 +18,13 @@ from tqdm import tqdm
 from wildlife_model_cache import download_sam3_checkpoint_if_missing, log_model_operation
 
 from .errors import DetectorUnavailableError
-from .model_cache import TORCH_HUB_CACHE_DIR, get_megadetector_checkpoint
+from .model_cache import (
+    MEGADETECTOR_CONFIDENCE,
+    MEGADETECTOR_IMAGE_SIZE,
+    MEGADETECTOR_MODEL,
+    TORCH_HUB_CACHE_DIR,
+    get_megadetector_checkpoint,
+)
 
 try:
     from ..infrastructure_utils import mem
@@ -36,6 +43,7 @@ logger.info("Initializing MegaDetector model and loading pre-trained checkpoint.
 
 MEDIA_DIR = Path("/shared_data/media")
 DETECTION_MODEL = None
+DETECTION_MODEL_LOCK = RLock()
 DETECTION_MODEL_WARMED_UP = False
 ORIENTATION_MODEL = None
 ORIENTATION_MODEL_SOURCE = "hf-hub:strakajk/Lynx-Orientation-ResNet10t-176"
@@ -51,6 +59,7 @@ WARM_UP_DETECTION_MODEL_ON_START = os.getenv("TAXON_WARM_UP_DETECTION_MODEL_ON_S
     "yes",
 )
 SAM3_FALLBACK_CONF = float(os.getenv("TAXON_SAM3_FALLBACK_CONF", "0.5"))
+SAM3_ENABLED = os.getenv("TAXON_SAM3_ENABLED", "true").lower() in ("1", "true", "yes")
 
 
 def pad_image(image: np.ndarray, bbox: Union[list, np.ndarray], border: float = 0.25) -> np.ndarray:
@@ -91,22 +100,29 @@ def get_detection_model(force_reload: bool = False):
     logger.debug(f"{mem.get_vram(DEVICE)}     {mem.get_ram()}")
     if DETECTION_MODEL is None:
         model_file = get_megadetector_checkpoint()
-        TORCH_HUB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        torch.hub.set_dir(str(TORCH_HUB_CACHE_DIR))
-
         logger.debug(f"Loading model from file: {model_file}. {model_file.exists()=}")
 
-        torch.hub._validate_not_a_forked_repo = lambda a, b, c: True
-        with log_model_operation("Torch Hub model load", "MegaDetector (ultralytics/yolov5:915bbf2)"):
-            DETECTION_MODEL = torch.hub.load(
-                "ultralytics/yolov5:915bbf2",
-                "custom",
-                str(model_file.expanduser()),
-                force_reload=force_reload,
-                trust_repo=True,
-                device=DEVICE,
-            )
-        DETECTION_MODEL.conf = 0.05
+        with log_model_operation("MegaDetector model load", model_file.name):
+            if MEGADETECTOR_MODEL == "cedar":
+                from . import cedar_checkpoint
+
+                checkpoint = torch.load(
+                    model_file, map_location=DEVICE, weights_only=False, pickle_module=cedar_checkpoint
+                )
+                DETECTION_MODEL = cedar_checkpoint.CedarDetector(checkpoint, DEVICE)
+            else:
+                TORCH_HUB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                torch.hub.set_dir(str(TORCH_HUB_CACHE_DIR))
+                torch.hub._validate_not_a_forked_repo = lambda a, b, c: True
+                DETECTION_MODEL = torch.hub.load(
+                    "ultralytics/yolov5:915bbf2",
+                    "custom",
+                    str(model_file.expanduser()),
+                    force_reload=force_reload,
+                    trust_repo=True,
+                    device=DEVICE,
+                )
+        DETECTION_MODEL.conf = MEGADETECTOR_CONFIDENCE
         warm_up_detection_model(DETECTION_MODEL)
 
     logger.debug("After detection model.")
@@ -123,9 +139,9 @@ def warm_up_detection_model(model):
 
     logger.debug("Warming up detection model.")
     try:
-        dummy_image = np.zeros((640, 640, 3), dtype=np.uint8)
+        dummy_image = np.zeros((MEGADETECTOR_IMAGE_SIZE, MEGADETECTOR_IMAGE_SIZE, 3), dtype=np.uint8)
         with torch.inference_mode():
-            model(dummy_image)
+            model(dummy_image, size=MEGADETECTOR_IMAGE_SIZE)
         if DEVICE.type == "cuda":
             torch.cuda.synchronize(DEVICE)
         DETECTION_MODEL_WARMED_UP = True
@@ -161,6 +177,11 @@ def _load_sam3_model(*, strict=False, on_download=None) -> Any | None:
     """Load SAM3 once and move the cached CPU model to the inference device."""
     global SAM3
     global SAM3_PREDICTOR
+
+    if not SAM3_ENABLED:
+        if strict:
+            raise DetectorUnavailableError("SAM3 is disabled for this worker. Select MegaDetector for CPU detection.")
+        return None
 
     if SAM3_PREDICTOR is not None:
         return SAM3_PREDICTOR
@@ -232,17 +253,20 @@ def del_sam3_model():
     torch.cuda.empty_cache()
 
 
-def detect_animals_with_megadetector(image_rgb: np.ndarray) -> Optional[List[Dict[str, Any]]]:
+def detect_animals_with_megadetector(
+    image_rgb: np.ndarray, *, confidence: float = MEGADETECTOR_CONFIDENCE
+) -> Optional[List[Dict[str, Any]]]:
     """Detect animals/person/vehicle with MegaDetector. Returns detection_results dicts or None."""
     global DETECTION_MODEL
 
-    if DETECTION_MODEL is None:
-        logger.debug("Detection model is not loaded. Loading the model.")
-        DETECTION_MODEL = get_detection_model()
-        results = DETECTION_MODEL(image_rgb)
-        logger.debug("Model loaded for the first time.")
-    else:
-        results = DETECTION_MODEL(image_rgb)
+    with DETECTION_MODEL_LOCK:
+        model = DETECTION_MODEL if DETECTION_MODEL is not None else get_detection_model()
+        previous_confidence = model.conf
+        try:
+            model.conf = confidence
+            results = model(image_rgb, size=MEGADETECTOR_IMAGE_SIZE)
+        finally:
+            model.conf = previous_confidence
     id2label = results.names
 
     batch_idx = 0
@@ -343,7 +367,7 @@ def detect_animals_in_one_image(image_rgb: np.ndarray, *, on_sam3_download=None)
 
     # SAM3 fallback when MegaDetector finds nothing or only low-confidence boxes
     max_conf = max(float(det["confidence"]) for det in megadetector_results) if megadetector_results else None
-    if megadetector_results is None or max_conf < SAM3_FALLBACK_CONF:
+    if SAM3_ENABLED and (max_conf is None or max_conf < SAM3_FALLBACK_CONF):
         logger.info(
             "MegaDetector empty or low-confidence (max_conf=%s, threshold=%s); trying SAM3 fallback.",
             max_conf,
@@ -378,7 +402,8 @@ def detect_animals_in_images(
         # logger.debug(f"{batch.shape=}")
 
         # here is the problem, because
-        results = DETECTION_MODEL(batch)
+        with DETECTION_MODEL_LOCK:
+            results = DETECTION_MODEL(batch, size=MEGADETECTOR_IMAGE_SIZE)
         id2label = results.names
         if pbar is not None:
             pbar.update(float(len(batch)) / len(images_rgb))

@@ -1,215 +1,114 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load i18n %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static widget_tweaks %}
+{% block title %}Identities · Wildlife ReID{% endblock %}
 {% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/collections.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_catalog.css' %}">
 {% endblock %}
 {% block body %}
-    {% if user.is_authenticated %}
-
-        <div class="pagetitle">
-{#            <h2>{% if title %}{{ title }}{% else %}{% trans 'Object list' %}{% endif %}</h2>#}
-            <h1>{% if title %}{{ title }}{% else %}{% trans 'Identities' %}{% endif %}</h1>
-
-            <nav>
-                {% include "caidapp/include_identities_tools.html" %}
-            </nav>
-        </div><!-- End Page Title -->
-        <section class="section">
-            {% include "caidapp/filter_collapse.html" %}
-
-
-
-            <div class="d-flex justify-content-between mt-2 mb-2">
-                <div>
-                    {% include "caidapp/pagination_simple_a.html" %}
-                </div>
-                <div>
-                    {%  with name_plural='identities_cards' %}
-                        {% include "caidapp/identities_order_by.html" %}
-                    {% endwith %}
-                </div>
-
+<div class="identity-catalog">
+    <header class="dashboard-title">
+        <div><h1>Identities</h1>
+            {% if request.user.caiduser.workgroup %}<p>{{ request.user.caiduser.workgroup.name }}</p>{% endif %}
+        </div>
+        {% if can_edit_identities %}
+            <a class="upload-link" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add identity</a>
+        {% endif %}
+    </header>
+    {% include 'caidapp/include_identities_tools.html' %}
+    <form method="get" class="identity-filters" aria-label="Filter identities">
+        <input type="hidden" name="view" value="{{ view_mode }}">
+        <input type="hidden" name="sort" value="{{ sort_key }}">
+        <input type="hidden" name="dir" value="{{ sort_direction }}">
+        <input type="hidden" name="per_page" value="{{ records_per_page }}">
+        <div class="identity-search">
+            <label for="{{ filter.form.search.id_for_label }}">Search identities</label>
+            {% render_field filter.form.search type="search" class="form-control" placeholder="Name, code or juvenile code" %}
+            {{ filter.form.search.errors }}
+        </div>
+        <button class="identity-control" type="submit"><i class="bi bi-search" aria-hidden="true"></i> Search</button>
+        {% if filter.form.search.value or has_active_identity_filters %}<a class="identity-control" href="{% url 'caidapp:individual_identities' %}?view={{ view_mode }}">Clear filters</a>{% endif %}
+        <details class="identity-advanced"{% if has_active_identity_filters %} open{% endif %}>
+            <summary><i class="bi bi-funnel" aria-hidden="true"></i> More filters</summary>
+            <div class="identity-advanced-fields">
+                {% for field in filter.form %}
+                    {% if field.name == 'mediafile_count' or field.name == 'last_seen' %}
+                        <fieldset>
+                            <legend>{{ field.label }}</legend>
+                            <label class="visually-hidden" for="{{ field.auto_id }}_0">Minimum {{ field.label|lower }}</label>
+                            <label class="visually-hidden" for="{{ field.auto_id }}_1">Maximum {{ field.label|lower }}</label>
+                            {% render_field field class="form-control" %}
+                            {{ field.errors }}
+                        </fieldset>
+                    {% elif field.name != 'search' and field.name != 'search_regex' %}
+                        <div>{{ field.label_tag }}{% render_field field class="form-select" %}{{ field.errors }}</div>
+                    {% endif %}
+                {% endfor %}
+                <label class="identity-check"><input class="form-check-input" type="checkbox" name="{{ filter.form.search_regex.name }}" value="true"{% if filter.form.search_regex.value %} checked{% endif %}> Use regular expression</label>
+                <button class="identity-control" type="submit">Apply filters</button>
             </div>
+        </details>
+    </form>
+    <div class="identity-toolbar">
+        <p>{% if page_obj %}Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ page_obj.paginator.count }} identit{{ page_obj.paginator.count|pluralize:"y,ies" }}</p>
+        {% include 'caidapp/identities_order_by.html' %}
+    </div>
+    {% if page_obj %}
         <form method="post" id="identity-bulk-form">
             {% csrf_token %}
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <button class="btn btn-outline-secondary" type="submit" name="bulk_action" value="open_sequences">
-                    <i class="bi bi-collection"></i> Sequences
-                </button>
-                <button class="btn btn-outline-danger" type="submit" name="bulk_action" value="confirm_delete">
-                    <i class="bi bi-trash"></i> Delete selected
-                </button>
-                <button class="btn btn-outline-secondary js-select-all-identities" type="button">
-                    Select all
-                </button>
-                <button class="btn btn-outline-secondary js-clear-identity-selection" type="button">
-                    Clear
-                </button>
+            {% if can_select_identities %}
+            <div class="identity-selection">
+                <label class="identity-check"><input class="form-check-input js-select-all-identities" type="checkbox" aria-label="Select all identities on this page"> Select page</label>
+                <span id="identity-selection-count" role="status">0 selected</span>
+                {% if can_open_identity_sequences %}<button class="identity-control" type="submit" name="bulk_action" value="open_sequences"><i class="bi bi-collection" aria-hidden="true"></i> Open sequences</button>{% endif %}
+                {% if can_edit_identities %}<button class="identity-control identity-danger" type="submit" name="bulk_action" value="confirm_delete"><i class="bi bi-trash" aria-hidden="true"></i> Delete selected</button>{% endif %}
+                <button class="identity-control js-clear-identity-selection" type="button">Clear selection</button>
             </div>
-        <div class="row" id="row-of-cards">
-
-            {% if page_obj %}
-                {% for individual_identity in page_obj %}
-                    <div
-{#                            class="col-xl-2 col-md-3 col-sm-4"#}
-                         class="col-12 col-sm-6 col-md-6 col-lg-4 col-xl-4 col-xxl-3 col-xxxl-2"
-                    >
-
-                        {#                        <div class="col" style="-ms-flex: 0 0 200; flex: 0 0 200;">#}
-                        <div class="card position-relative">
-                            <div class="position-absolute top-0 end-0 p-2" style="z-index: 2;">
-                                <input class="form-check-input js-identity-checkbox" type="checkbox"
-                                       name="selected_identity_ids" value="{{ individual_identity.id }}"
-                                       aria-label="Select identity {{ individual_identity }}">
-                            </div>
-
-                        {% with cover_mediafile=individual_identity.cover_mediafile %}
-                            <a
-                                    href="{% url 'caidapp:individual_identity_mediafiles' individual_identity.id %}"
-                            >
-                                {% if cover_mediafile and cover_mediafile.thumbnail %}
-                                <img class="card-img-top img-fluid cover-image" src="{{ cover_mediafile.thumbnail.url }}"
-                                     style="height: 300px; object-fit: cover;"
-                                     alt="Camera trap image">
-                                {% endif %}
-                            </a>
-                        {% endwith %}
-                            <div class="card-body"
-                            >
-                                <h5 class="card-title">{{ individual_identity }}</h5>
-                                {% if individual_identity.code %}
-                                    <p class="card-text text-body-secondary mb-2">
-                                        <strong>Code:</strong> {{ individual_identity.code }}
-                                    </p>
-                                {% endif %}
-                                {#                        <p>Status: {{ album.mediafiles.0.thumbnail.url }} </p>#}
-                                {#                        <p>Created At: {{ individual_identity.created_at|date:'Y-m-d H:i' }} </p>#}
-{#                                <div>#}
-{#                                    <a#}
-{#                                            class="link-secondary"#}
-{#                                            href="{% url 'caidapp:individual_identity_mediafiles' individual_identity.id %}"#}
-{#                                            data-bs-toggle="tooltip" title="Representative media files / Media files">#}
-{#                                        <i class="bi bi-images"></i>#}
-{#                                        Media files: {{ individual_identity.count_of_representative_mediafiles }} /#}
-{#                                        {{ individual_identity.count_of_mediafiles }}#}
-{#                                    </a>#}
-{#                                </div>#}
-{#                                <div>#}
-{#                                        <i class="bi bi-geo-alt"></i>#}
-{#                                        Localities: {{ individual_identity.count_of_localities }}#}
-{#                                </div>#}
-{#                                {% if individual_identity.updated_by %}#}
-{#                                    <div> Last update by: {{ individual_identity.updated_by }} </div>#}
-{#                                {% endif %}#}
-                                {#                        <p>{{ individual_identity.mediafile_set.0.mediafile.url }}</p>#}
-
-                                {#                    <p><i class="fa-light fa-calendar-image"></i>Uploaded at: {{ uploadedarchive.uploaded_at|date:'Y-m-d H:i' }} </p>#}
-                                {#                    {% if uploadedarchive.finished_at %}#}
-                                {#                        <p>Finished at: {{ uploadedarchive.finished_at|date:'Y-m-d H:i' }} </p>#}
-                                {#                    {% endif %}#}
-                                {##}
-                                {#                        <a class="btn btn-primary"#}
-                                {#                           href="{% url 'caidapp:individual_identity_update' individual_identity.hash %}">#}
-                                {#                            <i class="bi bi-images"></i> Detail#}
-                                {#                        </a>#}
-
-                                <div class="mt-2">
-                                    <a class="btn btn-secondary"
-                                       href="{% url 'caidapp:individual_identity_mediafiles' individual_identity.id %}"
-                                    >
-                                        <i class="bi bi-images"></i>
-                                    </a>
-
-                                    <a class="btn btn-secondary"
-                                       href="{% url 'caidapp:individual_identity_update' individual_identity.id %}?next={{ request.get_full_path|urlencode }}">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-{#                                dropdown button #}
-                                    <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                                       data-bs-toggle="dropdown" aria-expanded="false">
-                                        <i class="bi bi-three-dots"></i>
-                                    </a>
-                                    <ul class="dropdown-menu">
-                                        {% include 'caidapp/includes/comparison_menu_item.html' with kind='identity' source_id=individual_identity.id label=individual_identity.name %}
-                                        <li>
-                                            <a class="dropdown-item"
-                                               href="{% url 'caidapp:observations' %}?identity={{ individual_identity.id }}">
-                                                <i class="bi bi-bounding-box"></i> Observations
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a class="dropdown-item"
-                                               href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.id }}">
-                                                <i class="bi bi-collection"></i> Sequences
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a class="dropdown-item"
-                                                  href="{% url 'caidapp:merge_identities' individual_identity.id %}">
-{#                                                    <i class="bi bi-images"></i> #}
-                                                <i class="bi bi-union"></i>
-                                            Merge identities
-                                            </a>
-                                        </li>
-                                        {% if individual_identity.hash %}
-                                        <li>
-                                            <a class="dropdown-item"
-                                               href="{% url 'caidapp:shared_individual_identity' individual_identity.hash %}">
-                                                <i class="bi bi-share-fill"></i> Share
-                                            </a>
-                                        </li>
-                                        {% endif %}
-                                        <li>
-                                            <a class="dropdown-item"
-                                               href="{% url 'caidapp:delete_individual_identity' individual_identity.id %}"
-                                               onclick="return confirm('Delete identity {{ individual_identity }}?')">
-                                                <i class="bi bi-trash"></i> Delete
-                                            </a>
-                                        </li>
-                                    </ul>
-
-                                </div>
-                                <div class="position-absolute bottom-0 end-0 p-3">
-                                    <span
-                                            {#                                            data-bs-toggle="tooltip"#}
-                                            {#                                            data-toggle="tooltip"#}
-                                            title="Updated by: {{ individual_identity.updated_by }}
-{% if individual_identity.birth_date %}Birth: {{ individual_identity.birth_date }}{% endif %}
-{#{% for mf in individual_identity.mediafiles %}#}
-{#{{ mf.id }} {{ mf }} {% endfor %}#}
-{# {% if individual_identity.birth_date and individual_identity.birth_date.length > 0 %}Birth: {{ individual_identity.birth_date |date:'Y-m-d H:i' }}{% endif %}#}
-{# {% if individual_identity.death_date %}Death: {{ individual_identity.death_date |date:'Y-m-d H:i' }}{% endif %} #}
-                                    ">
-                                            <i class="bi bi-info-circle"></i>
-                                        </span>
-
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                {% endfor %}
-                <div class="mt-2">
-                    {% include "caidapp/pagination_a.html" %}
-                </div>
             {% endif %}
-        </div>
+            {% block results %}
+            <div class="collection-grid identity-grid" id="row-of-cards">
+                {% for individual_identity in page_obj %}
+                    <article class="collection-card identity-card" aria-labelledby="identity-{{ individual_identity.pk }}">
+                        {% if can_select_identities %}
+                            <label class="identity-card-select"><input class="form-check-input js-identity-checkbox" type="checkbox" name="selected_identity_ids" value="{{ individual_identity.pk }}" aria-label="Select identity {{ individual_identity }}"></label>
+                        {% endif %}
+                        <a class="identity-preview-link" href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}" aria-label="Open identity {{ individual_identity }}">
+                            <span aria-hidden="true">{% include 'caidapp/includes/collection_preview.html' with image=individual_identity.catalog_image icon='bi-fingerprint' only %}</span>
+                        </a>
+                        <div class="collection-content">
+                            <h2 id="identity-{{ individual_identity.pk }}"><a href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a></h2>
+                            {% if individual_identity.code %}<p><strong>Code:</strong> {{ individual_identity.code }}</p>{% endif %}
+                            <p>{{ individual_identity.get_sex_display }}</p>
+                            <div class="collection-counts">
+                                <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}"><strong>{{ individual_identity.mediafile_count }}</strong> Media files</a>
+                                <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}&amp;identity_is_representative=true"><strong>{{ individual_identity.representative_mediafile_count }}</strong> References</a>
+                                <span><strong>{{ individual_identity.locality_count }}</strong> Localities</span>
+                            </div>
+                            <p>Last seen {{ individual_identity.last_seen|date:'j M Y'|default:'Unknown' }}</p>
+                            <footer class="collection-actions">
+                                <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}">Observations</a>
+                                {% if can_edit_identities %}<a href="{% url 'caidapp:individual_identity_update' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>{% endif %}
+                                {% include 'caidapp/includes/identity_catalog_actions.html' %}
+                            </footer>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+            {% endblock %}
         </form>
-{#        pagination #}
-        </section>
-
+        {% if page_obj.has_other_pages %}
+            <nav class="identity-pagination" aria-label="Identity pages">
+                {% if page_obj.has_previous %}<a class="identity-control" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a>{% endif %}
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}<a class="identity-control" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <section class="collection-empty"><h2>No identities found</h2><p>Adjust your search or filters to see matching identities.</p><a class="identity-control mt-3" href="{% url 'caidapp:individual_identities' %}">Clear filters</a></section>
     {% endif %}
+</div>
 {% endblock %}
 {% block script %}
-<script>
-document.querySelectorAll(".js-select-all-identities").forEach(function(button) {
-  button.addEventListener("click", function() {
-    document.querySelectorAll(".js-identity-checkbox").forEach(function(checkbox) { checkbox.checked = true; });
-  });
-});
-document.querySelectorAll(".js-clear-identity-selection").forEach(function(button) {
-  button.addEventListener("click", function() {
-    document.querySelectorAll(".js-identity-checkbox").forEach(function(checkbox) { checkbox.checked = false; });
-  });
-});
-</script>
+    <script defer src="{% static 'caidapp/js/identity_catalog.js' %}"></script>
 {% endblock %}

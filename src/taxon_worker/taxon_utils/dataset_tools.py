@@ -918,6 +918,9 @@ class SumavaInitialProcessing:
         make_csv: bool = True,
         # n_jobs: Optional[int] = None,
         exclude: Optional[list] = None,
+        *,
+        progress=None,
+        read_timestamp_ocr: bool = True,
     ) -> pd.DataFrame:
         """Get list of paths based on EXIF in parallel way.
 
@@ -937,7 +940,7 @@ class SumavaInitialProcessing:
 
         if make_exifs:
             datetime_list, read_error_list, source_list, exifs = self.add_datetime_from_exif_in_parallel(
-                output_dict["original_path"]
+                output_dict["original_path"], progress=progress, read_timestamp_ocr=read_timestamp_ocr
             )
 
             output_dict["datetime"] = datetime_list
@@ -957,13 +960,21 @@ class SumavaInitialProcessing:
 
         return df
 
-    def add_datetime_from_exif_in_parallel(self, original_paths: list[Path]) -> Tuple[list, list, list, list]:
+    def add_datetime_from_exif_in_parallel(
+        self, original_paths: list[Path], *, progress=None, read_timestamp_ocr: bool = True
+    ) -> Tuple[list, list, list, list]:
         """Get list of datetimes from EXIF.
 
         The EXIF information is extracted in single-core way but with the help of ExifTool.
         """
         start_time = time()
-        results = add_datetime(original_paths, dataset_basedir=self.dataset_basedir, num_cores=self.num_cores)
+        results = add_datetime(
+            original_paths,
+            dataset_basedir=self.dataset_basedir,
+            num_cores=self.num_cores,
+            progress=progress,
+            ocr_suffixes=(*image_extensions, *video_extensions) if read_timestamp_ocr else (),
+        )
         end_time = time()
 
         logger.info(f"++++++++++++++++++++++++++ Datetime extraction, time taken: {end_time - start_time} seconds")
@@ -1241,6 +1252,9 @@ def analyze_dataset_directory(
     path_structure_regex: Optional[str] = None,
     path_structure_mapping: Optional[dict] = None,
     allowed_original_paths: Optional[list[str]] = None,
+    *,
+    progress=None,
+    read_timestamp_ocr: bool = True,
 ):
     """Get species, locality, datetime and sequence_id from directory with media files.
 
@@ -1260,7 +1274,9 @@ def analyze_dataset_directory(
     if num_cores is None:
         num_cores = multiprocessing.cpu_count()
     init_processing = SumavaInitialProcessing(dataset_dir_path, num_cores=num_cores)
-    df0 = init_processing.make_paths_and_exifs_parallel(mask="**/*.*", make_exifs=True, make_csv=False)
+    df0 = init_processing.make_paths_and_exifs_parallel(
+        mask="**/*.*", make_exifs=True, make_csv=False, progress=progress, read_timestamp_ocr=read_timestamp_ocr
+    )
     if allowed_original_paths is not None:
         allowed = set(allowed_original_paths)
         df0 = df0[df0["original_path"].map(lambda path: str(path).replace("\\", "/") in allowed)].reset_index(drop=True)
@@ -1407,6 +1423,9 @@ def data_preprocessing(
     sequence_time_limit_s: Optional[int] = 120,
     path_structure_regex: Optional[str] = None,
     path_structure_mapping: Optional[dict] = None,
+    *,
+    progress=None,
+    read_timestamp_ocr: bool = True,
     allowed_original_paths: Optional[list[str]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Preprocessing of data in zip file.
@@ -1442,6 +1461,8 @@ def data_preprocessing(
             sequence_time_limit_s=sequence_time_limit_s,
             path_structure_regex=path_structure_regex,
             path_structure_mapping=path_structure_mapping,
+            progress=progress,
+            read_timestamp_ocr=read_timestamp_ocr,
             allowed_original_paths=allowed_original_paths,
         )
 
@@ -1457,6 +1478,8 @@ def prepare_media_directory(
     path_structure_regex: Optional[str] = None,
     path_structure_mapping: Optional[dict] = None,
     allowed_original_paths: Optional[list[str]] = None,
+    progress=None,
+    read_timestamp_ocr: bool = True,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Prepare metadata and normalized media from an already staged directory."""
     df, duplicates = analyze_dataset_directory(
@@ -1467,6 +1490,8 @@ def prepare_media_directory(
         path_structure_regex=path_structure_regex,
         path_structure_mapping=path_structure_mapping,
         allowed_original_paths=allowed_original_paths,
+        progress=progress,
+        read_timestamp_ocr=read_timestamp_ocr,
     )
     if post_update_csv_path is not None:
         find_any_spreadsheet_and_save_as_csv(source_dir, post_update_csv_path)

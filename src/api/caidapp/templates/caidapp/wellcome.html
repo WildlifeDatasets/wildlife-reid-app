@@ -12,11 +12,13 @@
         {{ form.non_field_errors }}
         <fieldset>
             <legend>Dashboard preferences</legend>
+            {% if form.show_taxon_classification %}
             {{ form.show_taxon_classification.errors }}
             <label>
                 {{ form.show_taxon_classification }}
                 Show taxon classification on my dashboard
             </label>
+            {% endif %}
             {{ form.show_wellcome_message_on_next_login.errors }}
             <label>
                 {{ form.show_wellcome_message_on_next_login }}

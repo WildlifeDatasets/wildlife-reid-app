@@ -1,0 +1,39 @@
+<section class="identity-detail-panel identity-gallery" aria-labelledby="identity-gallery-title">
+    <div class="identity-panel-heading">
+        <h2 id="identity-gallery-title">{% if reference_count %}Reference media{% else %}Recent media{% endif %}</h2>
+        {% if mediafiles_count %}
+            <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}{% if reference_count %}&amp;identity_is_representative=true{% endif %}">View all <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        {% endif %}
+    </div>
+    {% if mediafiles %}
+        <div class="identity-gallery-grid">
+            {% for file in mediafiles %}
+                <a class="identity-gallery-item" href="{% url 'caidapp:media_file_update' file.pk %}?next={{ request.get_full_path|urlencode }}">
+                    {% if file.card_image %}
+                        <img src="{{ file.card_image.url }}" alt="" loading="lazy" decoding="async">
+                    {% else %}
+                        <span class="identity-image-empty"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>
+                    {% endif %}
+                    <span class="identity-gallery-caption">{{ file.original_filename|default:file }}{% if file.captured_at %}<small>{{ file.captured_at|date:'j M Y' }}</small>{% endif %}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="identity-empty"><i class="bi bi-fingerprint" aria-hidden="true"></i><p>No media files linked to this identity yet.</p></div>
+    {% endif %}
+</section>
+<section class="identity-detail-panel" aria-labelledby="identity-localities-title">
+    <div class="identity-panel-heading"><h2 id="identity-localities-title">Localities</h2></div>
+    {% if localities %}
+        <ul class="identity-localities">
+            {% for locality in localities %}
+                <li>
+                    <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}&amp;locality={{ locality.pk }}">
+                        <i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}
+                    </a>
+                    <span>{{ locality.identity_media_count }} media file{{ locality.identity_media_count|pluralize }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}<p class="identity-muted">No localities recorded.</p>{% endif %}
+</section>

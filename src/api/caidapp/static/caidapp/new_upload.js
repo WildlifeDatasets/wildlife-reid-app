@@ -63,6 +63,7 @@
     const localityWarning = document.getElementById("new-upload-locality-warning");
     const localities = JSON.parse(form.dataset.localities || "[]");
     const maxUploadFiles = Number.parseInt(form.dataset.maxFiles || "", 10);
+    const mediaSuffixes = new Set(form.dataset.mediaSuffixes.split(","));
     let isUploading = false;
     let currentStep = 0;
     let selectedEntries = [];
@@ -140,12 +141,28 @@
         if (isFileLimitExceeded()) {
             return `The limit is ${maxUploadFiles.toLocaleString()} files. Use a ZIP archive or split the selection into smaller batches.`;
         }
-        const spreadsheets = selectedEntries.filter(entry => isSpreadsheet(entry.file));
-        if (spreadsheets.length > 1) {
-            return "Keep one CSV or XLSX spreadsheet per upload. Remove the extra spreadsheet under Selected files.";
+        let archives = 0;
+        let spreadsheets = 0;
+        for (const {file} of selectedEntries) {
+            if (fileSuffix(file.name) === ".xls") {
+                return "XLS spreadsheets are no longer supported. Please convert them to XLSX or CSV.";
+            }
+            if (isSpreadsheet(file)) {
+                spreadsheets += 1;
+                if (spreadsheets > 1) return "Keep one CSV or XLSX spreadsheet per upload.";
+            } else if (isZip(file)) {
+                archives += 1;
+            } else if (!isMediaPath(file.name)) {
+                return `Unsupported file type: ${file.name}. Choose media files, a ZIP, CSV, or XLSX.`;
+            }
         }
-        if (spreadsheets.length && selectedEntries.length === spreadsheets.length) {
-            return "Add media files or a ZIP archive to go with your spreadsheet.";
+        const payloadCount = selectedEntries.length - spreadsheets;
+        if (archives > 1) return "Choose only one ZIP archive per upload.";
+        if (archives && payloadCount > 1) {
+            return "Upload a ZIP archive or individual media files. Choose one of these options.";
+        }
+        if (spreadsheets && !payloadCount) {
+            return "Upload must contain a ZIP archive or at least one media file.";
         }
         return "";
     }
@@ -197,10 +214,11 @@
         prevStepButton.hidden = currentStep === 0;
         prevStepButton.disabled = editFiles.disabled = isUploading;
         nextStepButton.classList.toggle("d-none", review);
-        nextStepButton.disabled = !hasFiles || readingFiles || readFailed || Boolean(selectionIssue());
+        const selectionBlocked = !hasFiles || readingFiles || readFailed || Boolean(selectionIssue());
+        nextStepButton.disabled = selectionBlocked;
         nextStepButton.querySelector("span").textContent = readingFiles ? "Reading files…" : "Continue";
         submitButton.classList.toggle("d-none", !review);
-        submitButton.disabled = !review || isUploading;
+        submitButton.disabled = !review || isUploading || selectionBlocked;
         submitButton.querySelector("span").textContent = isUploading ? "Uploading…" : "Upload media";
         stepLabel.textContent = `Step ${currentStep + 1} of ${wizardSteps.length}`;
         if (review) {
@@ -629,8 +647,9 @@
     }
 
     function fileSuffix(filename) {
-        const index = filename.lastIndexOf(".");
-        return index >= 0 ? filename.slice(index).toLowerCase() : "";
+        const basename = filename.split("/").at(-1);
+        const index = basename.lastIndexOf(".");
+        return index > 0 ? basename.slice(index).toLowerCase() : "";
     }
 
     function isSpreadsheet(file) {
@@ -642,7 +661,7 @@
     }
 
     function isMediaPath(path) {
-        return [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v"].includes(fileSuffix(path));
+        return mediaSuffixes.has(fileSuffix(path));
     }
 
     function decodeZipFilename(bytes) {
@@ -669,13 +688,15 @@
         const tailBytes = new Uint8Array(await file.slice(tailOffset).arrayBuffer());
         const eocdIndex = findEndOfCentralDirectory(tailBytes);
         if (eocdIndex < 0) {
-            return null;
+            throw new Error("File is not a ZIP archive.");
         }
 
         const view = new DataView(tailBytes.buffer);
+        const entryCount = view.getUint16(eocdIndex + 10, true);
         const centralDirectorySize = view.getUint32(eocdIndex + 12, true);
         const centralDirectoryOffset = view.getUint32(eocdIndex + 16, true);
-        if (centralDirectoryOffset + centralDirectorySize > tailOffset + eocdIndex) {
+        if (centralDirectorySize === 0xffffffff || centralDirectoryOffset === 0xffffffff ||
+                centralDirectoryOffset + centralDirectorySize > tailOffset + eocdIndex) {
             return null;
         }
         const centralDirectoryBytes = new Uint8Array(
@@ -700,7 +721,8 @@
             offset = filenameEnd + extraLength + commentLength;
         }
 
-        return filenames;
+        // Defer content validation to the server if this preview could not read the entire directory.
+        return filenames.length >= entryCount ? filenames : null;
     }
 
     function parseZipMetadata(filename) {
@@ -1360,6 +1382,7 @@
         readFailed = false;
         const issue = selectionIssue();
         setSummaryText(fileSummary, issue);
+        if (issue) relativePathsInput.value = "";
         readingFiles = true;
         updateWizardUi();
         try {
@@ -1375,7 +1398,7 @@
     }
 
     async function readMetadata(files) {
-        // The server separates the spreadsheet before looking up media paths by index.
+        // Manifest indices refer to payload files in multipart order, with the spreadsheet omitted.
         const mediaEntries = selectedEntries.filter(entry => !isSpreadsheet(entry.file));
         const manifest = mediaEntries.map((entry, index) => ({
             index: index,
@@ -1394,6 +1417,11 @@
             }
         }
         const zipMediaPaths = zipFiles.flatMap(file => (zipContents.get(file) || []).filter(isMediaPath));
+        if (zipFiles.some(file => Array.isArray(zipContents.get(file))) && !zipMediaPaths.length) {
+            readFailed = true;
+            setSummaryText(fileSummary, "The ZIP archive must contain at least one media file.");
+            return;
+        }
         currentMediaPaths = [
             ...relativePaths.filter(isMediaPath),
             ...zipMediaPaths,
@@ -1606,7 +1634,7 @@
 
     form.addEventListener("submit", function (event) {
         event.preventDefault();
-        if (isUploading || currentStep !== 2 || !selectedEntries.length || selectionIssue()) return;
+        if (submitButton.disabled || currentStep !== 2) return;
         syncSelectedEntriesToInput();
         const formData = new FormData(form);
         errorBox.hidden = true;

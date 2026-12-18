@@ -178,11 +178,13 @@
       <h2>Edit metadata</h2>
       <div class="row g-3 align-items-end">
         {% for field in form_bulk_processing %}
+        {% if can_edit_observation_taxa or field.name != 'taxon' and field.name != 'taxon_verified' %}
         <div class="col-sm-6 col-xl-3">
           <label class="form-label small mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
           {% if field.field.widget.input_type == 'checkbox' %}<div class="form-check py-2">{% render_field field class+='form-check-input' %}</div>{% else %}{% render_field field class+='form-select form-select-sm' %}{% endif %}
           <button class="btn btn-sm btn-outline-primary mt-2 js-observation-requires-selection" type="submit" name="btnBulkProcessing_{{ field.id_for_label }}" data-action-scope="observations">Apply to observations</button>
         </div>
+        {% endif %}
         {% endfor %}
       </div>
       {% include "caidapp/includes/append_mediafile_note.html" with observation_selection=True %}

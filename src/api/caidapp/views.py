@@ -1,5 +1,4 @@
 import datetime
-import io
 import json
 import logging
 import math
@@ -9,7 +8,6 @@ import re
 import traceback
 import urllib.parse
 import uuid
-import zipfile
 from functools import wraps
 from io import BytesIO
 from pathlib import Path
@@ -36,7 +34,6 @@ from django.contrib.auth.views import LoginView
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.files.base import ContentFile
 from django.core.paginator import Page, Paginator
 from django.db import transaction
 from django.db.models import (
@@ -108,6 +105,7 @@ from .models import (
     user_has_access_filter_params,
 )
 from .observation_embeddings import embedding_generation
+from .permissions import can_send_taxon_archive, user_can_use_new_upload
 from .services.home_dashboard import render_home_dashboard_context
 from .services.identification_coverage import workgroup_coverage
 from .services.identification_dashboard import identification_dashboard_context
@@ -431,8 +429,10 @@ def home_view(request):
     """Show the active workflows and the selected collection's statistics."""
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
-    context["can_upload"] = user_can_use_new_upload(request.user) and profile.can_edit("other")
     context["home_next_step"] = _home_next_step(profile)
+    context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
+        "-uploaded_at", "-pk"
+    )
     return render(request, "caidapp/home.html", context)
 
 
@@ -500,11 +500,14 @@ def _prepare_page(
     paginator: Paginator, request: Optional = None, page_number: Optional[int] = None
 ) -> Tuple[Page, List, dict]:
     if page_number is None:
-        page_number = int(request.GET.get("page", 1))
-    page_number = int(page_number)
-    # is page number in paginator range?
-    if page_number > paginator.num_pages:
-        messages.warning(request, "Page not found")
+        page_number = request.GET.get("page", 1) if request is not None else 1
+    try:
+        page_number = int(page_number)
+    except (TypeError, ValueError):
+        page_number = 1
+    if not 1 <= page_number <= paginator.num_pages:
+        if request is not None:
+            messages.warning(request, "Page not found")
         page_number = 1
 
     # logger.debug(f"{page_number=}")
@@ -538,7 +541,11 @@ def show_taxons(request):
     if sort not in TAXON_SORTS:
         sort = "name_asc"
     view_mode = "list" if request.GET.get("view") == "list" else "cards"
-    page_obj = Paginator(taxon_catalog(profile, sort), 24).get_page(request.GET.get("page"))
+    search = request.GET.get("search", "").strip()
+    catalog = taxon_catalog(profile, sort)
+    if search:
+        catalog = catalog.filter(name__icontains=search)
+    page_obj = Paginator(catalog, 24).get_page(request.GET.get("page"))
     if view_mode == "cards":
         prepare_taxon_previews(page_obj, profile)
 
@@ -546,6 +553,7 @@ def show_taxons(request):
         request,
         "caidapp/show_taxons.html",
         {
+            "search": search,
             "page_obj": page_obj,
             "view_mode": view_mode,
             "sort": sort,
@@ -642,7 +650,7 @@ class WellcomeView(View):
         """Handle the form submission for user settings."""
         form = forms.WellcomeForm(request.POST, instance=request.user.caiduser)
         if form.is_valid():
-            form.save()
+            form.save(commit=False).save(update_fields=form.changed_data)
             messages.success(request, "Settings updated successfully.")
 
             return redirect("caidapp:home")
@@ -659,7 +667,6 @@ class CaIDUserSettingsView(View):
         """Render the user settings page."""
         form = forms.CaIDUserSettingsForm(
             instance=request.user.caiduser,
-            can_edit_workflows=request.user.caiduser.workgroup_admin,
         )
         context = {
             "form": form,
@@ -680,10 +687,9 @@ class CaIDUserSettingsView(View):
         form = forms.CaIDUserSettingsForm(
             request.POST,
             instance=request.user.caiduser,
-            can_edit_workflows=request.user.caiduser.workgroup_admin,
         )
         if form.is_valid():
-            form.save()
+            form.save(commit=False).save(update_fields=form.changed_data)
             messages.success(request, "Settings updated successfully.")
             url = request.META.get("HTTP_REFERER", "/")
             return redirect(url)
@@ -1204,9 +1210,19 @@ def paginate_queryset(queryset, request):
     paginator = Paginator(queryset, per_page=records_per_page)
     _, _, page_context = _prepare_page(paginator, request=request)
 
-    views_uploads.prepare_upload_card_summaries(page_context["page_obj"], request.user.caiduser)
-    for uploadedarchive in page_context["page_obj"]:
+    archives = list(page_context["page_obj"])
+    member = request.user.caiduser
+    views_uploads.prepare_upload_card_summaries(archives, member)
+    for uploadedarchive in archives:
         uploadedarchive.update_status()
+    if archives and can_send_taxon_archive(member):
+        ready = set(
+            models.get_taxon_archives_ready_for_identification(member)
+            .filter(pk__in=[archive.pk for archive in archives])
+            .values_list("pk", flat=True)
+        )
+        for archive in archives:
+            archive._card_ready_for_identification = archive.pk in ready
 
     return page_context
 
@@ -1229,12 +1245,7 @@ def _taxon_workflow_queues(caiduser, *, include_send_to_identification=True):
     yield "annotate_missing_taxa", models.get_mediafiles_with_missing_taxon(caiduser)
     yield "verify_taxa", models.get_mediafiles_with_missing_verification(caiduser)
     if include_send_to_identification:
-        yield "send_to_identification", models.UploadedArchive.objects.filter(
-            **models.user_has_access_filter_params(caiduser, "owner"),
-            contains_single_taxon=False,
-            is_for_identification=False,
-            taxon_status__in=["TV", "TKN"],
-        )
+        yield "send_to_identification", models.get_taxon_archives_ready_for_identification(caiduser)
 
 
 def _taxon_workflow_state(caiduser) -> dict:
@@ -1255,8 +1266,8 @@ def _home_next_step(caiduser) -> dict | None:
             "annotate_missing_taxa": ("Annotate missing taxa", "missing_taxon_annotation", "", "media file"),
             "verify_taxa": (
                 "Verify taxa",
-                "sequences",
-                "?show_overview_button=true&taxon_verified=false",
+                "verify_taxa",
+                "",
                 "media file",
             ),
             "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "archive"),
@@ -1356,6 +1367,17 @@ def logout_view(request):
 #     )
 
 
+def _identity_workspace_queryset(member):
+    """Scope private identity records to the active workgroup or personal collection."""
+    identities = IndividualIdentity.objects.filter(owner_workgroup=member.workgroup)
+    if member.workgroup_id is None:
+        personal_observations = AnimalObservation.objects.filter(
+            identity_id=OuterRef("pk"), mediafile__parent__owner=member
+        )
+        identities = identities.filter(Q(updated_by=member) | Q(Exists(personal_observations)))
+    return identities
+
+
 class IdentityListView(LoginRequiredMixin, ListView):
     model = IndividualIdentity
     template_name = "caidapp/individual_identities.html"
@@ -1374,15 +1396,14 @@ class IdentityListView(LoginRequiredMixin, ListView):
             except (TypeError, ValueError):
                 continue
         return _annotate_identity_mediafile_stats(
-            IndividualIdentity.objects.filter(
-                pk__in=selected_ids,
-                owner_workgroup=self.request.user.caiduser.workgroup,
-            )
+            _identity_workspace_queryset(self.request.user.caiduser).filter(pk__in=selected_ids)
         ).order_by("name", "id")
 
     def post(self, request, *args, **kwargs):
         """Handle bulk identity actions from list and card views."""
         action = request.POST.get("bulk_action")
+        if action in {"confirm_delete", "delete_selected"} and not request.user.caiduser.can_edit("identity"):
+            raise PermissionDenied
         selected_identities = self._get_selected_identities()
         selected_ids = list(selected_identities.values_list("id", flat=True))
         if not selected_ids:
@@ -1394,6 +1415,11 @@ class IdentityListView(LoginRequiredMixin, ListView):
             return redirect(f"{reverse('caidapp:sequences')}?{query_string}")
 
         if action == "confirm_delete":
+            cancel_url = request.POST.get("cancel_url")
+            if not cancel_url or not url_has_allowed_host_and_scheme(
+                cancel_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+            ):
+                cancel_url = request.get_full_path()
             return render(
                 request,
                 "caidapp/individual_identities_bulk_delete_confirm.html",
@@ -1401,6 +1427,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
                     "identities": selected_identities,
                     "selected_identity_ids": selected_ids,
                     "return_url": request.get_full_path(),
+                    "cancel_url": cancel_url,
                 },
             )
 
@@ -1434,7 +1461,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
         class_prefix = "identities_" + self.request.GET.get("view", "cards")
 
         self.paginate_by = _get_identity_records_per_page(self.request, class_prefix, default=24)
-        qs = IndividualIdentity.objects.filter(Q(owner_workgroup=self.request.user.caiduser.workgroup) & ~Q(name="nan"))
+        qs = _identity_workspace_queryset(self.request.user.caiduser).exclude(name="nan")
         qs = _annotate_identity_mediafile_stats(qs)
 
         self.filterset = filters.IndividualIdentityFilter(self.request.GET, queryset=qs)
@@ -1462,6 +1489,39 @@ class IdentityListView(LoginRequiredMixin, ListView):
         class_prefix = "identities_" + self.request.GET.get("view", "cards")
         context["sort_key"] = self.request.session.get(f"sort_{class_prefix}", "name")
         context["sort_direction"] = self.request.session.get(f"dir_{class_prefix}", "asc")
+        context["sort_label"] = context["sort_key"].replace("_", " ").capitalize()
+        context["view_mode"] = "cards" if class_prefix == "identities_cards" else "list"
+        context["has_active_identity_filters"] = any(
+            value
+            for key, value in self.request.GET.items()
+            if key not in {"page", "view", "sort", "dir", "per_page", "search"}
+        )
+        member = self.request.user.caiduser
+        context["can_open_identity_sequences"] = member.can_edit("other")
+        context["can_edit_identities"] = member.can_edit("identity")
+        context["can_select_identities"] = context["can_open_identity_sequences"] or context["can_edit_identities"]
+        if context["view_mode"] == "cards":
+            from .services.media_previews import static_card_preview_filter
+
+            identities = list(context["page_obj"])
+            covers = (
+                AnimalObservation.objects.filter(
+                    static_card_preview_filter("mediafile__"),
+                    identity_id=OuterRef("pk"),
+                    is_no_detection_placeholder=False,
+                )
+                .order_by("-identity_is_representative", "-mediafile__captured_at", "-mediafile_id")
+                .values("mediafile_id")[:1]
+            )
+            cover_ids = dict(
+                IndividualIdentity.objects.filter(pk__in=[identity.pk for identity in identities])
+                .annotate(catalog_cover_id=Subquery(covers))
+                .values_list("pk", "catalog_cover_id")
+            )
+            previews = MediaFile.objects.in_bulk([pk for pk in cover_ids.values() if pk is not None])
+            for identity in identities:
+                cover = previews.get(cover_ids.get(identity.pk))
+                identity.catalog_image = cover.card_image if cover else None
         context["per_page_options"] = IDENTITY_PER_PAGE_OPTIONS
         context["records_per_page"] = self.paginate_by
         context = add_querystring_to_context(self.request, context)
@@ -1472,6 +1532,60 @@ def _lock_identity_pedigree(workgroup_id):
     """Serialize pedigree writes in a workgroup until the transaction commits."""
     if workgroup_id is not None:
         WorkGroup.objects.select_for_update(no_key=True).only("id").get(pk=workgroup_id)
+
+
+def _identity_return_url(request):
+    """Return a permitted navigation destination for the identity workspace."""
+    next_url = request.POST.get("next") or request.GET.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return next_url
+    return reverse("caidapp:individual_identities")
+
+
+def _identity_detail_context(request, identity):
+    """Collect observation-based summary data and a small gallery for an identity."""
+    mediafiles = MediaFile.objects.for_user(request.user.caiduser).filter(observations__identity=identity).distinct()
+    references = (
+        MediaFile.objects.for_user(request.user.caiduser)
+        .filter(observations__identity=identity, observations__identity_is_representative=True)
+        .distinct()
+    )
+    observations = AnimalObservation.objects.filter(identity=identity, mediafile__in=mediafiles)
+    localities = (
+        Locality.objects.filter(mediafiles__in=mediafiles)
+        .annotate(identity_media_count=Count("mediafiles", filter=Q(mediafiles__in=mediafiles), distinct=True))
+        .order_by("-identity_media_count", "name", "pk")
+    )
+    mediafiles_count = mediafiles.count()
+    reference_count = references.count()
+    detail_url = reverse("caidapp:individual_identity_detail", args=[identity.pk])
+    parent_ids = {identity.mother_id, identity.father_id} - {None}
+    parents = _identity_workspace_queryset(request.user.caiduser).in_bulk(parent_ids)
+    return {
+        "individual_identity": identity,
+        "mother": parents.get(identity.mother_id),
+        "father": parents.get(identity.father_id),
+        "mediafiles_count": mediafiles_count,
+        "observations_count": observations.count(),
+        "sequences_count": mediafiles.exclude(sequence_id=None).values("sequence_id").distinct().count(),
+        "reference_count": reference_count,
+        "last_seen": mediafiles.aggregate(last=Max("captured_at"))["last"],
+        "localities": localities,
+        "mediafiles": (references if reference_count else mediafiles).order_by("-captured_at", "-pk")[:6],
+        "mediafiles_url": reverse("caidapp:individual_identity_mediafiles", args=[identity.pk]),
+        "detail_url": detail_url,
+        "return_url": _identity_return_url(request),
+        "can_edit_identity": request.user.caiduser.can_edit("identity"),
+    }
+
+
+@login_required
+def individual_identity_detail(request, pk):
+    """Show an identity and its observation-linked records within the active workgroup."""
+    identity = get_object_or_404(_identity_workspace_queryset(request.user.caiduser), pk=pk)
+    return render(request, "caidapp/individual_identity_detail.html", _identity_detail_context(request, identity))
 
 
 @login_required
@@ -1486,23 +1600,21 @@ def individual_identity_create(request):
             individual_identity = form.save(commit=False)
             individual_identity.updated_by = request.user.caiduser
             individual_identity.save()
-            url = request.META.get("HTTP_REFERER", reverse("caidapp:individual_identities"))
-            next_url = request.GET.get("next") or request.POST.get("next") or url
-            if next_url and url_has_allowed_host_and_scheme(
-                next_url,
-                allowed_hosts={request.get_host()},
-                require_https=request.is_secure(),
-            ):
-                next_url = _append_created_selection_to_next_url(
-                    request, next_url, "created_identity_id", individual_identity.id
-                )
+            next_url = _identity_return_url(request)
+            next_url = _append_created_selection_to_next_url(
+                request, next_url, "created_identity_id", individual_identity.id
+            )
             return redirect(next_url)
     else:
         form = IndividualIdentityForm(workgroup=workgroup)
     return render(
         request,
-        "caidapp/update_form.html",
-        {"form": form, "headline": "New Individual Identity", "button": "Create"},
+        "caidapp/individual_identity_edit.html",
+        {
+            "form": form,
+            "return_url": _identity_return_url(request),
+            "can_edit_identity": request.user.caiduser.can_edit("identity"),
+        },
     )
 
 
@@ -1511,7 +1623,7 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
     model = IndividualIdentity
     form_class = IndividualIdentityForm
-    template_name = "caidapp/update_form.html"
+    template_name = "caidapp/individual_identity_edit.html"
     context_object_name = "individual_identity"
 
     @transaction.atomic
@@ -1522,73 +1634,12 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
     def get_queryset(self):
         """Get queryset for the view."""
-        return IndividualIdentity.objects.filter(
-            owner_workgroup=self.request.user.caiduser.workgroup,
-        )
+        return _identity_workspace_queryset(self.request.user.caiduser)
 
     def get_context_data(self, **kwargs):
-        """Get context data for the template."""
+        """Show the same collection summary as the identity overview."""
         context = super().get_context_data(**kwargs)
-        individual_identity = self.get_object()
-        mediafiles_count = individual_identity.count_of_mediafiles()
-        observations_count = AnimalObservation.objects.filter(identity=individual_identity).count()
-        sequences_count = (
-            individual_identity.observation_mediafiles()
-            .exclude(sequence_id__isnull=True)
-            .values("sequence_id")
-            .distinct()
-            .count()
-        )
-        media_files = individual_identity.observation_mediafiles().filter(
-            observations__identity=individual_identity,
-            observations__identity_is_representative=True,
-        )
-        # media_file = media_files.first()
-
-        nav_dict = {}
-        if individual_identity:
-            nav_dict[f"Observations ({observations_count})"] = (
-                f"{reverse('caidapp:observations')}?identity={individual_identity.id}"
-            )
-            nav_dict[f"Media Files ({mediafiles_count})"] = reverse_lazy(
-                "caidapp:individual_identity_mediafiles",
-                kwargs={"individual_identity_id": individual_identity.id},
-            )
-            nav_dict[f"Sequences ({sequences_count})"] = (
-                f"{reverse('caidapp:sequences')}?individual_identity_id={individual_identity.id}"
-            )
-        right_nav = {"Localities": None}
-        for locality in individual_identity.localities():
-            right_nav[locality.name] = reverse_lazy(
-                "caidapp:update_locality",
-                kwargs={"locality_id": locality.id},
-            )
-
-        context.update(
-            {
-                "headline": "Individual Identity",
-                "button": "Save",
-                # "mediafile": media_file,
-                "mediafiles": media_files[:4],
-                "mediafiles_count": mediafiles_count,
-                "observations_count": observations_count,
-                "sequences_count": sequences_count,
-                "mediafiles_url": reverse_lazy(
-                    "caidapp:individual_identity_mediafiles",
-                    kwargs={"individual_identity_id": individual_identity.id},
-                ),
-                "delete_button_url": reverse_lazy(
-                    "caidapp:delete_individual_identity",
-                    kwargs={"individual_identity_id": individual_identity.id},
-                ),
-                "merge_button_url": reverse_lazy(
-                    "caidapp:merge_identities",
-                    kwargs={"individual_identity1_id": individual_identity.id},
-                ),
-                "nav_dict": nav_dict,
-                "right_nav": right_nav,
-            }
-        )
+        context.update(_identity_detail_context(self.request, self.object))
         return context
 
     def get_success_url(self):
@@ -1613,9 +1664,8 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 def delete_individual_identity(request, individual_identity_id):
     """Delete individual identity if it belongs to the user."""
     individual_identity = get_object_or_404(
-        IndividualIdentity,
+        _identity_workspace_queryset(request.user.caiduser),
         pk=individual_identity_id,
-        owner_workgroup=request.user.caiduser.workgroup,
     )
     individual_identity.delete()
     return redirect("caidapp:individual_identities")
@@ -2967,48 +3017,6 @@ def delete_album(request, album_hash):
     return redirect("caidapp:albums")
 
 
-def _one_zip_from_request_FILES(request: HttpRequest) -> HttpRequest:
-    """Create one ZIP file from multiple uploaded files in request.FILES."""
-    files = request.FILES.getlist("archivefile")
-
-    if not files:
-        return request
-        # return JsonResponse({"error": "No files uploaded."}, status=400)
-
-    # if there is just one file and it is an archive → keep the original logic
-    if len(files) == 1 and files[0].name.lower().endswith((".zip", ".tar", ".tar.gz")):
-        # dále zpracování běží přes form.save(), viz níže
-        pass
-    else:
-        # 📦 Uživateli došlo více souborů → zabalíme je do ZIP sami
-
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for f in files:
-                zipf.writestr(f.name, f.read())
-
-        buffer.seek(0)
-        now_str = django.utils.timezone.now().strftime("%Y%m%d-%H%M%S")
-        # create pseudo file for the form
-        zipped_file = ContentFile(buffer.read(), name=f"uploaded_multiple_files.{now_str}.zip")
-
-        # substitute the original request.FILES with the zip file
-        request.FILES.setlist("archivefile", [zipped_file])
-
-    return request
-
-
-def user_can_use_new_upload(user) -> bool:
-    """Check authentication and staff, workgroup admin, or enabled upload workflow access."""
-    if not user.is_authenticated:
-        return False
-    caiduser = getattr(user, "caiduser", None)
-    return bool(
-        user.is_staff
-        or (caiduser and (caiduser.workgroup_admin or caiduser.show_taxon_classification or caiduser.show_reid))
-    )
-
-
 def user_can_manage_identification(user) -> bool:
     """Return whether the user may start or stop workgroup identification jobs."""
     if not user.is_authenticated:
@@ -3045,6 +3053,7 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
                 "headline": "Upload",
                 "localities": get_all_relevant_localities(request),
                 "max_upload_files": settings.DATA_UPLOAD_MAX_NUMBER_FILES,
+                "upload_media_suffixes": upload_services.MEDIA_SUFFIXES,
                 "path_regex_chatgpt_prompt_prefix_lines": PATH_REGEX_CHATGPT_PROMPT_PREFIX_LINES,
                 "path_regex_chatgpt_prompt_suffix": PATH_REGEX_CHATGPT_PROMPT_SUFFIX,
             },
@@ -3066,13 +3075,7 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             )
             return JsonResponse({"ok": False, "html": html, "errors": form.errors.get_json_data()}, status=400)
 
-        caiduser = request.user.caiduser
-        if not caiduser.ml_consent_given and form.cleaned_data.get("ml_consent"):
-            caiduser.ml_consent_given = True
-            caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(caiduser.timezone))
-            caiduser.save()
-
-        upload_files = request.FILES.getlist("upload_files")
+        upload_files = form.cleaned_data["upload_files"]
         spreadsheet_file = form.cleaned_data.get("spreadsheet_file")
         relative_path_manifest = upload_services.load_relative_path_manifest(
             form.cleaned_data.get("upload_relative_paths", "")
@@ -3126,6 +3129,12 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             )
             return JsonResponse({"ok": False, "html": html, "import_log": blocking_import_log}, status=400)
 
+        caiduser = request.user.caiduser
+        if not caiduser.ml_consent_given and form.cleaned_data.get("ml_consent"):
+            caiduser.ml_consent_given = True
+            caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(caiduser.timezone))
+            caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
+
         uploaded_archive = UploadedArchive(
             owner=caiduser,
             locality_at_upload=form.cleaned_data.get("locality_at_upload", ""),
@@ -3135,7 +3144,7 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             is_for_identification=form.cleaned_data.get("is_for_identification", False),
             taxon_for_identification=form.cleaned_data.get("taxon_for_identification"),
             import_log=zip_result.import_log,
-            import_mapping=zip_result.import_mapping,
+            import_mapping={**zip_result.import_mapping, "read_timestamp_ocr": form.cleaned_data["read_timestamp_ocr"]},
             path_structure_regex=zip_result.import_mapping.get("path_regex", ""),
         )
         uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
@@ -3193,6 +3202,9 @@ def upload_archive(
     contains_identities=False,
 ):
     """Process the uploaded zip file."""
+    if not user_can_use_new_upload(request.user):
+        raise PermissionDenied("You do not have permission to upload media files.")
+
     # TODO remove this legacy upload flow after the new upload has been stable in production for one month.
     text_note = ""
     next = "caidapp:uploads"
@@ -3207,10 +3219,6 @@ def upload_archive(
         next_url = reverse_lazy("caidapp:uploads_known_identities")
 
     if request.method == "POST":
-        # logger.debug(f" before: {request.FILES}")
-        request = _one_zip_from_request_FILES(request)
-        # logger.debug(f"  after: {request.FILES}")
-
         if contains_single_taxon:
             form = UploadedArchiveFormWithTaxon(
                 request.POST,
@@ -3224,12 +3232,23 @@ def upload_archive(
                 user=request.user,
             )
         if form.is_valid():
+            try:
+                zip_result = upload_services.build_upload_zip(form.cleaned_data["archivefile"])
+            except Exception as exc:
+                logger.warning("Legacy upload preparation failed: %s", exc)
+                html = render_to_string(
+                    "caidapp/partial_message.html",
+                    {"headline": "Upload preparation failed", "text": str(exc)},
+                    request=request,
+                )
+                return JsonResponse({"ok": False, "html": html}, status=400)
+
             caiduser = request.user.caiduser
             if not caiduser.ml_consent_given:
                 if form.cleaned_data.get("ml_consent"):
                     caiduser.ml_consent_given = True
                     caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(request.user.caiduser.timezone))
-                    caiduser.save()
+                    caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
                 else:
                     messages.error(
                         request,
@@ -3249,55 +3268,17 @@ def upload_archive(
                             )
                         }
                     )
-            # get uploaded archive
             uploaded_archive = form.save(commit=False)
-
-            # Získáme ZIP, který vytvořil _one_zip_from_request_FILES
-            files = request.FILES.getlist("archivefile")
-            if not files:
-                raise ValueError("No uploaded file found")
-
-            zip_file = files[0]
-
-            # uložíme ho do modelu
-            uploaded_archive.archivefile.save(zip_file.name, zip_file, save=False)
-
-            # uploaded_archive.owner = request.user.caiduser
-            # uploaded_archive.contains_identities = contains_identities
-            # uploaded_archive.contains_single_taxon = contains_single_taxon
-            uploaded_archive.save()
-            uploaded_archive_suffix = Path(uploaded_archive.archivefile.name).suffix.lower()
-            if uploaded_archive_suffix not in (".tar", ".tar.gz", ".zip"):
-                logger.warning(f"Uploaded file with extension '{uploaded_archive_suffix}' is not an archive.")
-                messages.warning(
-                    request,
-                    f"Uploaded file with extension '{uploaded_archive_suffix}' is not an archive.",
-                )
-
-            if contains_single_taxon:
-                uploaded_archive.taxon_for_identification = form.cleaned_data["taxon_for_identification"]
-                # next_url = reverse_lazy("caidapp:uploads_identities")
-            else:
-                # next_url = reverse_lazy("caidapp:uploads")
-                pass
-            counts = uploaded_archive.number_of_media_files_in_archive()
-
-            uploaded_archive.owner = request.user.caiduser
-            logger.debug(f"{uploaded_archive.contains_identities=}, {contains_identities=}")
-            logger.debug(f"{uploaded_archive.contains_single_taxon=}, {contains_single_taxon=}")
-            # log actual url
-            logger.debug(f"{request.build_absolute_uri()=}")
+            uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
+            uploaded_archive.import_log = zip_result.import_log
+            uploaded_archive.import_mapping = zip_result.import_mapping
+            uploaded_archive.owner = caiduser
             uploaded_archive.contains_identities = contains_identities
             uploaded_archive.contains_single_taxon = contains_single_taxon
             uploaded_archive.is_for_identification = contains_identities or contains_single_taxon
-            uploaded_archive.name = Path(uploaded_archive.archivefile.name).stem
-            # Done in number_of_media_files_in_archive
-            # uploaded_archive.videos_at_upload = counts["video_count"]
-            # uploaded_archive.images_at_upload = counts["image_count"]
-            # uploaded_archive.files_at_upload = counts["file_count"]
-            # uploaded_archive.mediafiles_at_upload = counts["video_count"] + counts["image_count"]
-
+            uploaded_archive.name = zip_result.archive_name
             uploaded_archive.save()
+            counts = uploaded_archive.number_of_media_files_in_archive()
             uploaded_archive.extract_locality_check_at_from_filename(commit=True)
 
             run_species_prediction_async(uploaded_archive, extract_identites=contains_identities)
@@ -3401,9 +3382,13 @@ def update_uploadedarchive(request, uploadedarchive_id):
 @login_required
 def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
     """Delete uploaded file."""
-    uploadedarchive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-
-    if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive, accept_none=True):
+    uploadedarchive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    if not request.user.caiduser.can_edit("other"):
+        raise PermissionDenied
+    if uploadedarchive.taxon_status == "TAIP":
+        messages.error(request, "Wait for processing to finish before deleting this archive.")
+        return redirect(next_page)
+    if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive):
         uploadedarchive.delete()
     else:
         messages.error(request, "Not allowed to delete this uploaded archive.")
@@ -3865,7 +3850,7 @@ def _get_filtered_mediafiles_queryset(
         filter_kwargs["observations__taxon_verified"] = taxon_verified
 
     if show_overview_button:
-        filter_kwargs["observations__taxon_verified"] = False
+        filter_kwargs.pop("observations__taxon_verified", None)
         mediafiles_name_suggestion = "taxon_not_verified"
 
     if uploadedarchive_id is not None:
@@ -4308,20 +4293,24 @@ def observations(request: HttpRequest) -> HttpResponse:
                 return redirect(request.get_full_path())
             field_name = observation_field_actions[requested_selection_action]
             field_value = form_bulk_processing.cleaned_data[field_name]
+            member = request.user.caiduser
+            is_taxon_edit = field_name in {"taxon", "taxon_verified"}
+            if is_taxon_edit and not member.can_edit("taxon"):
+                raise PermissionDenied
+            if field_name == "taxon_verified" and field_value:
+                count = edit_verifiable_taxa(selected_observations, member)
+                messages.success(request, f"Verified {count} observation{'s' if count != 1 else ''}.")
+                if selected_observations.filter(
+                    models.missing_taxon_observation_q() | Q(taxon__name="Nothing", taxon_verified=False)
+                ).exists():
+                    messages.info(request, "Review missing taxa and confirm no detection in Verify taxa.")
+                return redirect(request.get_full_path())
             updated_at = django.utils.timezone.now()
             changed_count = 0
             skipped_count = 0
             # Orientation changes need the same embedding invalidation as bbox edits.
             for observation in selected_observations.select_related("identity"):
                 if field_name == "identity_is_representative" and field_value and not observation.identity_id:
-                    skipped_count += 1
-                    continue
-                if (
-                    field_name == "taxon_verified"
-                    and field_value
-                    and observation.is_no_detection_placeholder
-                    and not observation.taxon_id
-                ):
                     skipped_count += 1
                     continue
                 previous_value = (
@@ -4351,16 +4340,11 @@ def observations(request: HttpRequest) -> HttpResponse:
             MediaFile.objects.filter(id__in=selected_observations.values("mediafile_id")).update(
                 updated_by=request.user.caiduser, updated_at=updated_at
             )
+            if is_taxon_edit:
+                _refresh_taxon_archive_statuses(selected_observations)
             messages.success(request, f"Updated {field_name.replace('_', ' ')} on {changed_count} observations.")
             if skipped_count:
-                if field_name == "taxon_verified":
-                    messages.warning(
-                        request,
-                        f"Skipped {skipped_count} no-detection placeholders without a taxon. "
-                        "Set their taxon to Nothing to confirm an empty image.",
-                    )
-                else:
-                    messages.warning(request, f"Skipped {skipped_count} observations without an identity.")
+                messages.warning(request, f"Skipped {skipped_count} observations without an identity.")
             return redirect(request.get_full_path())
 
         if "btnCreateSequence" in request.POST:
@@ -4603,6 +4587,7 @@ def observations(request: HttpRequest) -> HttpResponse:
         "number_of_observations": paginator.count,
         "number_of_mediafiles": matching_mediafiles.count(),
         "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),
+        "can_edit_observation_taxa": request.user.caiduser.can_edit("taxon"),
         "active_observation_filters": active_filter_count,
         "has_observation_query": active_filter_count > 0 or bool(observation_filter.form["search"].value()),
         "observation_display_query": display_query,
@@ -4641,31 +4626,6 @@ def _annotate_verification_taxon_groups(form_objects) -> None:
         label = _verification_taxon_group_label(mediafile_form.instance)
         mediafile_form.instance.verification_taxon_group_label = label
         mediafile_form.instance.starts_verification_taxon_group = label != previous_label
-        previous_label = label
-
-
-def _verification_sequence_taxon_group_label(sequence: models.Sequence) -> str:
-    """Return a taxon group label for a sequence based on displayed mediafiles."""
-    taxons = []
-    for mediafile in sequence.mediafile_set.all():
-        mediafile_taxons = mediafile.taxons
-        if mediafile_taxons:
-            taxons.extend(mediafile_taxons)
-    unique_taxons = models._unique_sorted_model_objects(taxons)
-    if not unique_taxons:
-        return "No taxon"
-    if len(unique_taxons) == 1:
-        return str(unique_taxons[0])
-    return "Mixed taxa: " + ", ".join(str(taxon) for taxon in unique_taxons)
-
-
-def _annotate_verification_sequence_taxon_groups(sequences: List[models.Sequence]) -> None:
-    """Mark sequence objects where a taxon group heading should be rendered."""
-    previous_label = None
-    for sequence in sequences:
-        label = _verification_sequence_taxon_group_label(sequence)
-        sequence.verification_taxon_group_label = label
-        sequence.starts_verification_taxon_group = label != previous_label
         previous_label = label
 
 
@@ -4756,6 +4716,77 @@ def _get_sequence_sort(request) -> str:
     if sort not in SEQUENCE_SORT_OPTIONS:
         return "captured_desc"
     return sort
+
+
+def _scope_taxon_verification_files(request, mediafiles, taxon):
+    """Apply observation-level verification eligibility to the media browser filters."""
+    pending = models.get_mediafiles_with_missing_verification(
+        request.user.caiduser, taxon_id=taxon.pk if taxon else None
+    )
+    return mediafiles.filter(pk__in=pending.order_by().values("pk"))
+
+
+def _next_verification_mediafile_id(mediafiles, current, sort_key):
+    """Follow the same sequence and media file order as the verification list."""
+    if current.sequence_id:
+        siblings = list(
+            mediafiles.filter(sequence_id=current.sequence_id)
+            .order_by("captured_at", "pk")
+            .values_list("pk", flat=True)
+        )
+        if current.pk in siblings:
+            index = siblings.index(current.pk)
+            if index + 1 < len(siblings):
+                return siblings[index + 1]
+
+    current_entry = (False, current.sequence_id) if current.sequence_id else (True, current.pk)
+    entries = iter(
+        _ordered_sequence_entries(mediafiles, _get_sequences_queryset_from_mediafiles(mediafiles), sort_key).iterator()
+    )
+    for standalone, entry_id, *_entry_fields in entries:
+        if (standalone, entry_id) == current_entry:
+            next_entry = next(entries, None)
+            if next_entry is None:
+                return None
+            return next_entry[1] if next_entry[0] else next_entry[3]
+    return None
+
+
+def _ordered_sequence_entries(full_mediafiles, sequence_queryset, sort_key):
+    """Order lightweight media file and sequence entries for the browser and review queue."""
+    page_fields = (
+        "is_standalone",
+        "item_id",
+        "first_captured_at",
+        "first_mediafile_id",
+        "mediafile_count",
+        "local_id",
+    )
+    sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
+    standalone_entries = (
+        full_mediafiles.filter(sequence__isnull=True)
+        .order_by()
+        .annotate(
+            is_standalone=Value(True),
+            item_id=F("pk"),
+            first_captured_at=F("captured_at"),
+            first_mediafile_id=F("pk"),
+            mediafile_count=Value(1),
+            # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
+            local_id=Cast(Value(None), output_field=IntegerField()),
+        )
+    )
+    order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
+    order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
+    if sort_key.startswith("sequence_"):
+        order_by = ("is_standalone", *order_by)
+    else:
+        order_by = (*order_by, "is_standalone")
+    return (
+        sequence_entries.values_list(*page_fields)
+        .union(standalone_entries.values_list(*page_fields), all=True)
+        .order_by(*order_by)
+    )
 
 
 def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Optional[QuerySet] = None) -> List[int]:
@@ -5382,6 +5413,13 @@ def sequences(
         taxon_verified=taxon_verified,
         extra_filter_kwargs=filter_kwargs,
     )
+    if show_overview_button:
+        filter_taxon = mediafile_filter.form.cleaned_data.get("taxon")
+        full_mediafiles = _scope_taxon_verification_files(request, full_mediafiles, filter_taxon)
+    if request.method == "POST" and (
+        "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST
+    ):
+        return verify_selected_file_taxa(request, full_mediafiles)
     if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
         return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
@@ -5398,58 +5436,7 @@ def sequences(
     active_locality = _get_active_locality_from_request(request, locality_hash)
 
     sequence_queryset = _get_sequences_queryset_from_mediafiles(full_mediafiles)
-    if show_overview_button:
-        first_observed_taxon_name = (
-            AnimalObservation.objects.filter(
-                mediafile__sequence=OuterRef("pk"),
-                mediafile__in=full_mediafiles,
-                taxon__isnull=False,
-            )
-            .order_by("taxon__name", "taxon_id", "id")
-            .values("taxon__name")[:1]
-        )
-        sequence_queryset = sequence_queryset.annotate(
-            verification_taxon_sort=Coalesce(
-                Subquery(first_observed_taxon_name),
-                Value("zzzzzz_no_taxon", output_field=CharField()),
-            )
-        ).order_by("verification_taxon_sort", "first_captured_at", "first_mediafile_id", "pk")
-        page_queryset = sequence_queryset.annotate(is_standalone=Value(False)).values_list("is_standalone", "pk")
-    else:
-        # Paginate lightweight rows before fetching cards, keeping each real sequence intact.
-        page_fields = (
-            "is_standalone",
-            "item_id",
-            "first_captured_at",
-            "first_mediafile_id",
-            "mediafile_count",
-            "local_id",
-        )
-        sequence_entries = sequence_queryset.order_by().annotate(is_standalone=Value(False), item_id=F("pk"))
-        standalone_entries = (
-            full_mediafiles.filter(sequence__isnull=True)
-            .order_by()
-            .annotate(
-                is_standalone=Value(True),
-                item_id=F("pk"),
-                first_captured_at=F("captured_at"),
-                first_mediafile_id=F("pk"),
-                mediafile_count=Value(1),
-                # PostgreSQL needs the SQL NULL typed to match Sequence.local_id in the UNION.
-                local_id=Cast(Value(None), output_field=IntegerField()),
-            )
-        )
-        order_by = SEQUENCE_SORT_OPTIONS[sort_key]["order_by"]
-        order_by = tuple({"pk": "item_id", "-pk": "-item_id"}.get(field, field) for field in order_by)
-        if sort_key.startswith("sequence_"):
-            order_by = ("is_standalone", *order_by)
-        else:
-            order_by = (*order_by, "is_standalone")
-        page_queryset = (
-            sequence_entries.values_list(*page_fields)
-            .union(standalone_entries.values_list(*page_fields), all=True)
-            .order_by(*order_by)
-        )
+    page_queryset = _ordered_sequence_entries(full_mediafiles, sequence_queryset, sort_key)
     page, _, page_context = _prepare_page(Paginator(page_queryset, per_page=records_per_page), request=request)
     page_entries = list(page.object_list)
     page_sequence_ids = [item_id for is_standalone, item_id, *_ in page_entries if not is_standalone]
@@ -5529,8 +5516,6 @@ def sequences(
         sequence.primary_locality = sequence.localities[0] if sequence.localities else None
         sequence.additional_localities = sequence.localities[1:]
         sequence.has_multiple_localities = len(sequence.localities) > 1
-    if show_overview_button:
-        _annotate_verification_sequence_taxon_groups(ordered_sequences)
     if request.method == "POST" and "btnAppendNote" in request.POST:
         return _append_mediafile_notes(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
@@ -5652,18 +5637,9 @@ def sequences(
         "number_of_sequences": sequence_queryset.count(),
         "number_of_mediafiles": full_mediafiles.count(),
         "show_overview_button": show_overview_button,
-        "verification_mediafiles_url": reverse("caidapp:media_files")
-        + "?"
-        + _build_mediafiles_scope_query_string(
-            request,
-            uploadedarchive_id=uploadedarchive_id,
-            album_hash=album_hash,
-            individual_identity_id=individual_identity_id,
-            identity_is_representative=identity_is_representative,
-            locality_hash=locality_hash,
-            show_overview_button=show_overview_button,
-            taxon_verified=taxon_verified,
-        ),
+        "verification_mediafiles_url": reverse("caidapp:sequences")
+        + (f"?uploadedarchive_id={active_uploadedarchive.pk}" if active_uploadedarchive else ""),
+        "can_verify_taxa": request.user.caiduser.can_edit("taxon"),
         "filter": mediafile_filter,
         "view_mode": view_mode,
         "records_per_page": records_per_page,
@@ -5693,6 +5669,37 @@ def sequences(
         ),
     }
     context = add_querystring_to_context(request, context)
+    if show_overview_button:
+        mediafile_filter.form.fields["taxon"].empty_label = "All taxa"
+        review_files = []
+        for entry in displayed_entries:
+            if "sequence" in entry:
+                sequence = entry["sequence"]
+                review_files.append(
+                    (sequence, [file for file in sequence.mediafile_set.all() if file.matches_current_filter])
+                )
+            elif review_files and review_files[-1][0] is None:
+                review_files[-1][1].append(entry["mediafile"])
+            else:
+                review_files.append((None, [entry["mediafile"]]))
+        for _, files in review_files:
+            for file in files:
+                file.verification_observations = sorted(file.observations.all(), key=lambda observation: observation.pk)
+                has_multiple_observations = len(file.verification_observations) > 1
+                for obs in file.verification_observations:
+                    obs.review_bbox = _identification_bbox(obs, file)
+                    obs.can_bulk_verify = (
+                        obs.taxon_id
+                        and not obs.is_no_detection_placeholder
+                        and not obs.taxon_verified
+                        and obs.taxon.name not in {models.TAXON_NOT_CLASSIFIED, "Nothing", "Animalia"}
+                        and (filter_taxon is None or obs.taxon_id == filter_taxon.pk)
+                    )
+                    obs.needs_focused_review = (
+                        obs.can_bulk_verify and has_multiple_observations and not (obs.review_bbox and file.card_image)
+                    )
+        context["verification_groups"] = review_files
+        return render(request, "caidapp/taxon_verification.html", context)
     return render(request, "caidapp/sequences.html", context)
 
 
@@ -6000,6 +6007,68 @@ def media_files_update(
     return render(request, "caidapp/media_files_update.html", context)
 
 
+def _refresh_taxon_archive_statuses(observations):
+    """Refresh archive workflow state after changing the selected observations."""
+    archives = observations.order_by().values("mediafile__parent_id")
+    for archive in UploadedArchive.objects.filter(pk__in=archives).order_by("pk"):
+        archive.update_status()
+
+
+@transaction.atomic
+def edit_verifiable_taxa(observations, member):
+    """Mark assigned taxa verified and record the reviewer and timestamp."""
+    if not member.can_edit("taxon"):
+        raise PermissionDenied
+    eligible = models.bulk_verifiable_taxon_observations(observations).filter(taxon_verified=False)
+    ids = list(eligible.values_list("pk", flat=True))
+    now = timezone.now()
+    count = eligible.filter(pk__in=ids).update(
+        taxon_verified=True, taxon_verified_at=now, updated_by=member, updated_at=now
+    )
+    if count:
+        updated = AnimalObservation.objects.filter(pk__in=ids, taxon_verified_at=now, updated_by=member)
+        MediaFile.objects.filter(pk__in=updated.order_by().values("mediafile_id")).update(
+            updated_by=member, updated_at=now
+        )
+        _refresh_taxon_archive_statuses(updated)
+    return count
+
+
+@transaction.atomic
+def verify_selected_file_taxa(request, mediafiles):
+    """Verify eligible observations explicitly selected in the queue."""
+    member = request.user.caiduser
+    if not member.can_edit("taxon"):
+        raise PermissionDenied
+    selected_files = models.get_mediafiles_with_missing_verification(member).filter(
+        pk__in=mediafiles.order_by().values("pk")
+    )
+    observations = AnimalObservation.objects.filter(mediafile__in=selected_files.order_by().values("pk"))
+    if "btnVerifyTaxonObservations" in request.POST:
+        ids = [
+            value
+            for value in request.POST.getlist("selected_taxon_observation_ids")
+            if value.isascii() and value.isdecimal()
+        ]
+        observations = observations.filter(pk__in=ids)
+    else:
+        ids = _resolve_selected_mediafile_ids_from_post(request, mediafiles)
+        observations = observations.filter(mediafile_id__in=ids)
+    taxon = request.GET.get("taxon")
+    if taxon:
+        observations = observations.filter(taxon_id=_parse_int_query_param_or_404(taxon, "taxon id"))
+    count = edit_verifiable_taxa(observations, member)
+    messages.info(
+        request,
+        (
+            f"Verified {count} observation{'s' if count != 1 else ''}."
+            if count
+            else "Select observations with taxa awaiting verification."
+        ),
+    )
+    return redirect(request.get_full_path())
+
+
 def _single_mediafile_update(request, instance, form, form_bulk_processing, selected_album_hash):
     # logger.debug(f"{instance=}")
     # logger.debug(f"{instance.id=}")
@@ -6033,12 +6102,19 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
                 instance.album_set.add(album)
                 instance.save()
     elif "btnBulkProcessing_id_taxon" in form.data:
+        if not request.user.caiduser.can_edit("taxon"):
+            raise PermissionDenied
         observation = instance.first_observation_get_or_create
-        observation.taxon = form_bulk_processing.cleaned_data["taxon"]
+        taxon = form_bulk_processing.cleaned_data["taxon"]
+        if observation.taxon != taxon:
+            observation.taxon = taxon
+            observation.taxon_verified = False
+            observation.taxon_verified_at = None
         instance.updated_by = request.user.caiduser
         instance.updated_at = django.utils.timezone.now()
         instance.save(update_fields=["updated_by", "updated_at"])
         observation.save()
+        instance.parent.update_status()
     elif "btnBulkProcessing_id_identity" in form.data:
         observations = list(instance.observations.all()[:2])
         if len(observations) > 1:
@@ -6066,30 +6142,27 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
 
         delete_user_mediafiles(MediaFile.objects.filter(pk=instance.pk))
     elif "btnBulkProcessing_id_taxon_verified" in form.data:
-        observation = instance.first_observation_get_or_create
+        member = request.user.caiduser
+        if not member.can_edit("taxon"):
+            raise PermissionDenied
+        observation = instance.observations.order_by("pk").first()
+        if observation is None:
+            return "skipped_verify_unresolved_taxon"
         requested_verified = form_bulk_processing.cleaned_data["taxon_verified"]
-        if requested_verified and observation.is_no_detection_placeholder and not observation.taxon_id:
-            return "skipped_verify_no_detection_placeholder"
-        observation.taxon_verified = requested_verified
-        instance.updated_by = request.user.caiduser
-        instance.updated_at = django.utils.timezone.now()
-        instance.save(update_fields=["updated_by", "updated_at"])
-        observation.save()
+        if requested_verified:
+            if not models.bulk_verifiable_taxon_observations(instance.observations.filter(pk=observation.pk)).exists():
+                return "skipped_verify_unresolved_taxon"
+            edit_verifiable_taxa(instance.observations.filter(pk=observation.pk), member)
+        else:
+            observation.taxon_verified = False
+            observation.taxon_verified_at = None
+            observation.updated_by = member
+            observation.updated_at = django.utils.timezone.now()
+            observation.save(update_fields=["taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
+            instance.parent.update_status()
 
     elif "btnBulkProcessing_set_taxon_verified" in form.data:
-        observations = list(instance.observations.all())
-        if not observations:
-            observations = [instance.first_observation_get_or_create]
-        for observation in observations:
-            if observation.is_no_detection_placeholder and not observation.taxon_id:
-                continue
-            observation.taxon_verified = True
-            observation.save()
-        # observation = instance.first_observation_get_or_create
-        # observation.taxon_verified = True
-        instance.updated_by = request.user.caiduser
-        instance.updated_at = django.utils.timezone.now()
-        instance.save(update_fields=["updated_by", "updated_at"])
+        edit_verifiable_taxa(instance.observations.all(), request.user.caiduser)
     elif "btnBulkProcessing_set_full_image_bbox" in form.data:
         _set_mediafile_bbox_to_full_image(instance, request.user.caiduser)
     elif "btnBulkProcessing_remove_bbox" in form.data:
@@ -6101,7 +6174,7 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
 def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
     skipped_representative = result_counts.get("skipped_representative_multiple_observations", 0)
     skipped_identity = result_counts.get("skipped_identity_multiple_observations", 0)
-    skipped_placeholder_verify = result_counts.get("skipped_verify_no_detection_placeholder", 0)
+    skipped_verification = result_counts.get("skipped_verify_unresolved_taxon", 0)
     if skipped_representative:
         messages.warning(
             request,
@@ -6116,11 +6189,11 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
             f"{skipped_identity} media files with multiple observations. "
             "Choose the animal in the media file detail instead.",
         )
-    if skipped_placeholder_verify:
+    if skipped_verification:
         messages.warning(
             request,
-            f"Skipped {skipped_placeholder_verify} no-detection placeholders without a taxon. "
-            "Set their taxon to Nothing to confirm an empty image.",
+            f"Skipped {skipped_verification} media files with observations requiring individual review. "
+            "Open Verify taxa to review missing taxa or confirm no detection.",
         )
 
 
@@ -6207,42 +6280,75 @@ def mediafiles_stats_view(request):
 
 
 @login_required
+@transaction.atomic
 def select_taxon_for_identification(request, uploadedarchive_id: int):
     """Select taxon for identification."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to edit this uploaded archive.")
-    workgroup = request.user.caiduser.workgroup
-    next_url = (
-        request.GET.get("next") or request.POST.get("next") or reverse("caidapp:uploads_ready_for_identification")
-    )
+    profile = request.user.caiduser
+    if not can_send_taxon_archive(profile):
+        raise PermissionDenied
+    next_url = request.GET.get("next") or request.POST.get("next")
+    if not url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+        next_url = reverse("caidapp:uploads_ready_for_identification")
+    scope = models.UploadedArchive.objects.filter(**models.user_has_access_filter_params(profile, "owner"))
     if request.method == "POST":
-        form = UploadedArchiveSelectTaxonForIdentificationForm(request.POST)
-        if form.is_valid():
-            taxon = form.cleaned_data["taxon_for_identification"]
-            uploaded_archive.taxon_for_identification = taxon
-            uploaded_archive.identification_status = "IR"  # Ready for identification
-            uploaded_archive.is_for_identification = True
-            uploaded_archive.save()
-            return redirect("caidapp:home")
-    else:
-        initial_taxon = uploaded_archive.taxon_for_identification
-        if initial_taxon is None and workgroup:
-            initial_taxon = workgroup.default_taxon_for_identification
-        form = UploadedArchiveSelectTaxonForIdentificationForm(initial={"taxon_for_identification": initial_taxon})
+        scope = scope.select_for_update()
+    archive = get_object_or_404(scope, pk=uploadedarchive_id)
+    if (
+        archive.is_for_identification
+        or archive.contains_single_taxon
+        or not archive.import_finished
+        or archive.taxon_status not in {"TV", "TKN"}
+    ):
+        messages.info(request, "This archive is no longer waiting to be sent to identification.")
+        return redirect(next_url)
+    if models.get_mediafiles_with_missing_taxon(profile, uploadedarchive=archive).exists():
+        messages.info(request, "Finish annotating missing taxa before sending this archive to identification.")
+        return redirect(next_url)
+    taxa = (
+        models.verifiable_taxon_observations(AnimalObservation.objects.filter(mediafile__parent=archive))
+        .values("taxon_id", "taxon__name")
+        .annotate(observation_count=Count("pk"), mediafile_count=Count("mediafile_id", distinct=True))
+        .order_by("taxon__name", "taxon_id")
+    )
+    choices = {row["taxon_id"]: row for row in taxa}
+    initial = next(
+        (
+            taxon
+            for taxon in (archive.taxon_for_identification, profile.workgroup.default_taxon_for_identification)
+            if taxon and taxon.pk in choices
+        ),
+        None,
+    )
+    if initial is None and len(choices) == 1:
+        initial = next(iter(choices))
+    form = UploadedArchiveSelectTaxonForIdentificationForm(
+        request.POST if request.method == "POST" else None,
+        initial={"taxon_for_identification": initial},
+    )
+    field = form.fields["taxon_for_identification"]
+    field.queryset = field.queryset.filter(pk__in=choices)
+
+    def label_for_taxon(taxon):
+        count = choices[taxon.pk]["observation_count"]
+        return f"{taxon.name} ({count} observation{'s' if count != 1 else ''})"
+
+    field.label_from_instance = label_for_taxon
+    if request.method == "POST" and form.is_valid():
+        taxon = form.cleaned_data["taxon_for_identification"]
+        archive.taxon_for_identification = taxon
+        archive.identification_status = "IR"
+        archive.is_for_identification = True
+        archive.save(update_fields=["taxon_for_identification", "identification_status", "is_for_identification"])
+        messages.success(request, f"Sent {archive} to identification for {taxon}.")
+        return redirect(next_url)
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/taxon_handoff.html",
         {
             "form": form,
-            "headline": "Send to identification",
-            "button": "Send to identification",
-            "text_note": (
-                "This screen sends media files with the selected taxon into the identification workflow. "
-                "Only images whose observation taxon matches this selection will be used for identification."
-            ),
-            "cancel_button_url": next_url,
-            "mediafile": uploaded_archive.mediafile_set.all().first(),
+            "archive": archive,
+            "next_url": next_url,
+            "taxon_choices": choices.values(),
         },
     )
 
@@ -9538,17 +9644,12 @@ def apply_selected_identity_code_suggestions(request, rename: bool = True):
 
 @login_required
 def uploads_status_api(request, group: str):
-    """Get JSON with ingormation about statuses.
-
-    Vrátí JSON s informacemi o statusech (např. pro všechny archivy daného uživatele).
-    """
-    species = True if group == "species" else False
-    # Můžete vrátit jen pro aktuálně přihlášeného uživatele:
+    """Return upload status and live progress for archives visible to the caller."""
+    species = group == "species"
     user = request.user
     if not user.is_authenticated:
         return JsonResponse({"error": "Unauthorized"}, status=401)
 
-    # Získat archivy usera (dle vaší logiky, v příkladu jen pro demonstraci)
     uploaded_archives = UploadedArchive.objects.filter(**user_has_access_filter_params(user.caiduser, "owner"))
     requested_ids = request.GET.get("ids", "")
     if requested_ids:
@@ -9580,6 +9681,11 @@ def uploads_status_api(request, group: str):
                         "stage": str(info.get("stage", "")),
                         "message": str(info.get("message", "Processing upload")),
                     }
+                    completed, total = info.get("completed"), info.get("total")
+                    if type(completed) is int and type(total) is int and 0 <= completed <= total and total > 0:
+                        progress.update(completed=completed, total=total)
+                    if isinstance(info.get("current_file"), str):
+                        progress["current_file"] = info["current_file"]
                 elif state in {"FAILURE", "REVOKED"} or (
                     state == "SUCCESS" and isinstance(info, dict) and info.get("status") == "ERROR"
                 ):
@@ -9612,9 +9718,7 @@ def uploads_status_api(request, group: str):
                     }
             except Exception:
                 logger.warning("Could not read taxon progress for archive %s", ua.id, exc_info=True)
-        # status = st["status"]
-        # status_message = st["status_message"]
-        data.append({"id": ua.id, **st, "progress": progress})
+        data.append({"id": ua.id, **st, "processing": ua.taxon_status == "TAIP", "progress": progress})
 
     return JsonResponse({"archives": data})
 

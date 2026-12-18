@@ -23,7 +23,7 @@ class DetectionForm(forms.Form):
         choices=[("auto", "MegaDetector + SAM3 fallback"), ("megadetector", "MegaDetector"), ("sam3", "SAM3")],
         initial="auto",
     )
-    confidence = forms.FloatField(min_value=0, max_value=1, initial=0.5, label="Minimum detection confidence")
+    confidence = forms.FloatField(min_value=0, max_value=1, initial=0.3, label="Minimum detection confidence")
 
 
 class RedetectionForm(DetectionForm):

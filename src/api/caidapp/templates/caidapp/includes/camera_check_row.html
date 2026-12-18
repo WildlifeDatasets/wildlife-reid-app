@@ -1,5 +1,7 @@
-{% with archive=uploadedarchive status=uploadedarchive.get_status count=uploadedarchive.count_of_mediafiles next_step=uploadedarchive.next_processing_step_structure %}
-<article class="check-row" aria-labelledby="check-title-{{ archive.id }}">
+{% load custom_filters %}
+{% taxon_archive_actions request.user.caiduser uploadedarchive as taxon_actions %}
+{% with archive=uploadedarchive status=uploadedarchive.get_status count=uploadedarchive.count_of_mediafiles next_step=taxon_actions.next_step %}
+<article class="check-row" data-archive-id="{{ archive.id }}" aria-labelledby="check-title-{{ archive.id }}">
     <div class="check-thumbnail" aria-hidden="true">
         <i class="bi bi-archive"></i>
         {% with cover=archive.check_preview|default:archive.thumbnail %}
@@ -10,7 +12,7 @@
         {% endwith %}
     </div>
     <div class="check-identity">
-        <h3 id="check-title-{{ archive.id }}">{{ archive }}</h3>
+        <h3 id="check-title-{{ archive.id }}"><a href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">{{ archive }}</a></h3>
         <div class="check-locality">
             <i class="bi bi-geo-alt" aria-hidden="true"></i>
             {% if archive.locality %}
@@ -52,16 +54,12 @@
 
     <div class="check-state">
         <p class="check-field-label">Processing</p>
-        <span class="check-status bg-{{ status.status_style }}" id="status-{{ archive.id }}"
-              data-bs-toggle="tooltip" title="{{ status.status_message|default_if_none:'' }}">
-            {% include "caidapp/upload_progress.html" %}
-            <span class="badge-status-text" aria-live="polite">{{ status.status }}</span>
-        </span>
+        {% include "caidapp/upload_live_status.html" with badge_class="check-status" %}
         <div class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}
             {% else %}
-                <a class="check-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.id %}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
+                <a class="check-media" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
                     <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}
                 </a>
             {% endif %}
@@ -82,7 +80,7 @@
                 <a class="check-button check-next" href="{{ next_step.1 }}">{{ next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             {% endif %}
             <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
-            <a href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>
+
         </div>
     {% endif %}
 </article>

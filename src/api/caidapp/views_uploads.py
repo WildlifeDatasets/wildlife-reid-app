@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from . import models, views
 from .models import UploadedArchive
+from .permissions import can_send_taxon_archive
 from .services.media_previews import static_card_preview_filter
 
 logger = logging.getLogger(__name__)
@@ -95,7 +96,6 @@ def taxon_processing(request):
     profile = request.user.caiduser
     state = views._taxon_workflow_state(profile)
     can_annotate = profile.show_taxon_classification and profile.can_edit("taxon")
-    can_upload = views.user_can_use_new_upload(request.user) and profile.can_edit("other")
     # An empty annotation queue has no first file to open.
     start_annotation = can_annotate and state["missing_taxa_count"] > 0
     queues = [
@@ -115,11 +115,11 @@ def taxon_processing(request):
             "icon": "bi-check2-circle",
             "count": state["missing_verification_count"],
             "unit": "media file",
-            "url": reverse("caidapp:sequences") + "?show_overview_button=true&taxon_verified=false",
+            "url": reverse("caidapp:verify_taxa"),
         },
     ]
     if profile.workgroup_id and profile.show_reid:
-        can_send = can_annotate and profile.can_edit("identity") and profile.can_edit("other")
+        can_send = can_send_taxon_archive(profile)
         queues.append(
             {
                 "action": "send_to_identification",
@@ -137,7 +137,6 @@ def taxon_processing(request):
         {
             "queues": queues,
             "next_action": state["next_action"] if can_annotate else None,
-            "can_upload": can_upload,
             "total_files": profile.number_of_media_files_general(),
             "archive_count": (profile.workgroup or profile).number_of_uploaded_archives(),
         },
@@ -149,12 +148,9 @@ def uploads_ready_for_identification(request):
     """List taxon uploads that can be sent to the identification workflow."""
     profile = request.user.caiduser
     workgroup = profile.workgroup
-    archives = UploadedArchive.objects.filter(
-        **models.user_has_access_filter_params(profile, "owner"),
-        contains_single_taxon=False,
-        is_for_identification=False,
-        taxon_status__in=["TV", "TKN"],
-    ).order_by(Case(When(taxon_status="TV", then=Value(0)), default=Value(1)), "-uploaded_at", "-pk")
+    archives = models.get_taxon_archives_ready_for_identification(profile).order_by(
+        Case(When(taxon_status="TV", then=Value(0)), default=Value(1)), "-uploaded_at", "-pk"
+    )
     page = Paginator(archives, 25).get_page(request.GET.get("page"))
     archives_on_page = list(page)
     archive_ids = [archive.pk for archive in archives_on_page]
@@ -185,14 +181,7 @@ def uploads_ready_for_identification(request):
             "page_obj": page,
             "default_taxon": workgroup.default_taxon_for_identification if workgroup else None,
             "workgroup": workgroup,
-            "can_send": (
-                workgroup is not None
-                and profile.show_taxon_classification
-                and profile.show_reid
-                and profile.can_edit("taxon")
-                and profile.can_edit("identity")
-                and profile.can_edit("other")
-            ),
+            "can_send": can_send_taxon_archive(profile),
         },
     )
 
@@ -364,7 +353,7 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
         "Localities": uarch.localities_display,
         "Locality check at": uarch.locality_check_at,
         "Status": uarch.taxon_status,
-        "Status message": uarch.status_message,
+        "Status message": uarch.processing_status_message,
         "Identification status": uarch.identification_status,
         "Owner": uarch.owner,
         "Contains single taxon": uarch.contains_single_taxon,

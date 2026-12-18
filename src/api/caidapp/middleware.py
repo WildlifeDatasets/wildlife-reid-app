@@ -44,6 +44,7 @@ TAXON_WRITE_ROUTES = {
     "missing_taxon_annotation_in_uploadedarchive",
     "missing_taxon_annotation_for_mediafile",
     "verify_taxa",
+    "verify_taxon_mediafile",
     "taxons_on_page_are_overviewed",
     "confirm_prediction",
 }
@@ -58,6 +59,8 @@ OTHER_WRITE_ROUTES = {
     "delete_album",
     "new_upload",
     "upload_archive",
+    "upload_archive_contains_single_taxon",
+    "upload_archive_contains_identities",
     "workgroup_invitation",
     "workgroup_invitation_accept",
     "workgroup_invitation_decline",
@@ -148,6 +151,9 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
         # Switching accounts is an authenticated-superuser action, not a record edit.
         if route_name == "impersonate_user":
             return None
+        # The welcome form saves personal preferences and limits workflow changes to workgroup admins.
+        if route_name == "wellcome" and request.resolver_match.namespace == "caidapp":
+            return None
         explicit_area = None
         if route_name in IDENTITY_WRITE_ROUTES:
             explicit_area = "identity"
@@ -155,6 +161,21 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
             explicit_area = "taxon"
         elif route_name in OTHER_WRITE_ROUTES:
             explicit_area = "other"
+
+        if route_name in {"sequences", "verify_taxa"} and request.method == "POST":
+            if "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST:
+                explicit_area = "taxon"
+            elif route_name == "verify_taxa":
+                explicit_area = "other"
+        if route_name == "individual_identities" and request.method == "POST":
+            if request.POST.get("bulk_action") in {"confirm_delete", "delete_selected"}:
+                explicit_area = "identity"
+        if (
+            route_name == "media_file_update"
+            and request.POST.get("save_set_taxon_sequence")
+            and not caiduser.can_edit("taxon")
+        ):
+            return _permission_denied_response(request, "You do not have permission to edit taxon records.")
 
         route_performs_write = request.method in self.unsafe_methods or route_name in GET_MUTATION_ROUTES
         if explicit_area and route_performs_write and not caiduser.can_edit(explicit_area):

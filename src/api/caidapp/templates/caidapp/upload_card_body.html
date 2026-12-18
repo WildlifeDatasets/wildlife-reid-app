@@ -7,8 +7,8 @@
 {#    {% endif %}#}
 {##}
 {#</h5>#}
-<div class="mt-2 position-relative">
-    {% if uploadedarchive.contains_identities %}
+<div class="{% if not upload_list_row %}mt-2 {% endif %}position-relative">
+    {% if uploadedarchive.contains_identities and not upload_list_row %}
         <span
             class="position-absolute top-0 end-0 text-dark "
             style="font-size: 1.6rem; width: 2rem; height: 2rem; line-height: 1; transform: translate(0.1rem, -2.45rem);"
@@ -18,11 +18,13 @@
             <i class="bi bi-star-fill"></i>
         </span>
     {% endif %}
-    <div
-{#            data-bs-toggle="tooltip" title="Filename {{ uploadedarchive }}"#}
-    >
-        <i class="bi bi-file-zip"></i>
-        {{ uploadedarchive }}
+    <div class="upload-name">
+        {% if upload_list_row %}
+            <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">{{ uploadedarchive }}</a>
+        {% else %}
+            <i class="bi bi-file-zip"></i>
+            {{ uploadedarchive }}
+        {% endif %}
     </div>
     {% if uploadedarchive.locality %}
         <span data-bs-toggle="tooltip" title="Localities: {{ uploadedarchive.localities_display }}">

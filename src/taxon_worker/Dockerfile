@@ -1,20 +1,4 @@
 FROM mjirik/wrid-mlbase:23.05
-# FROM nvcr.io/nvidia/pytorch:23.05-py3
-
-ARG DEBIAN_FRONTEND=noninteractive
-
-# Previously supplied by mjirik/wrid-mlbase:23.05; keep the worker self-contained
-# until a new shared base is validated for both ML workers.
-#RUN apt-get update && apt-get install -y --no-install-recommends \
-#    wget \
-#    git \
-#    ffmpeg \
-#    libsm6 \
-#    libxext6 \
-#    tesseract-ocr \
-#    exiftool \
-#    libwebp-dev \
-# && rm -rf /var/lib/apt/lists/*
 
 # The old NVIDIA base configures an unavailable extra pip index in several files.
 # Recheck this workaround when upgrading to a newer PyTorch/CUDA base image:
@@ -57,48 +41,32 @@ for filename in (
 PY
 
 # MegaDetector weights and YOLOv5 Hub code are cached in /shared_data at runtime.
-RUN pip install pillow==10.3.0 tqdm==4.66.3 opencv-python-headless==4.6.0.66
-
-# install python dependencies
-ENV APP_DIR='/taxon_worker'
-WORKDIR $APP_DIR
+RUN --mount=type=cache,id=wrid-taxon-pip,target=/root/.cache/pip \
+    pip install pillow==10.3.0 tqdm==4.66.3
 
 # install torch and flash-attn to match sam3 requirements
-RUN pip install torch==2.7.0 torchvision==0.22.0 torchaudio==2.7.0 --index-url https://download.pytorch.org/whl/cu128
-RUN pip uninstall -y flash-attn
-RUN pip install flash-attn --no-build-isolation
-RUN pip install git+https://github.com/facebookresearch/sam3.git@46957e47805eaa273f4aa7bbbd25a88bca9108ce
+RUN --mount=type=cache,id=wrid-taxon-pip,target=/root/.cache/pip \
+    pip install torch==2.7.0 torchvision==0.22.0 torchaudio==2.7.0 --index-url https://download.pytorch.org/whl/cu128
+RUN pip uninstall -y flash-attn && \
+    pip install --no-cache-dir flash-attn --no-build-isolation
+RUN --mount=type=cache,id=wrid-taxon-pip,target=/root/.cache/pip \
+    pip install git+https://github.com/facebookresearch/sam3.git@46957e47805eaa273f4aa7bbbd25a88bca9108ce
 # SAM3 weights are downloaded at runtime via HF_TOKEN (see download_sam3_checkpoint_if_missing)
 ENV TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
 
 COPY ./src/taxon_worker/requirements.txt /root/resources/requirements.txt
 
-#RUN pip install pytz --upgrade
-#RUN pip install tzdata --upgrade
-
-RUN pip install --no-cache-dir --upgrade pip build && \
-    pip install --no-cache-dir --compile -r /root/resources/requirements.txt && \
-    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*
-
-# RUN pip install --no-cache-dir --upgrade pip build && \
-#     pip install \
-#     opencv-python==4.5.5.64 \
-#     opencv-python-headless==4.5.5.64 && \
-#     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*
-#
-# RUN pip install timm==0.6.13
-
-RUN pip install numpy==1.26.4
+# Clear the base image's cv2 files before installing the one headless wheel.
+RUN --mount=type=cache,id=wrid-taxon-pip,target=/root/.cache/pip \
+    pip install --upgrade pip build && \
+    pip uninstall -y opencv-python opencv-python-headless opencv opencv-contrib-python opencv-contrib-python-headless cv2 && \
+    rm -rf /usr/local/lib/python3.10/dist-packages/cv2* /usr/local/lib/python3.10/site-packages/cv2* && \
+    pip install --compile -r /root/resources/requirements.txt
 
 COPY ./src/wildlife_model_cache.py /opt/wildlife/
 ENV PYTHONPATH=/opt/wildlife
 COPY ./src/taxon_worker /taxon_worker
 
-RUN pip uninstall -y opencv-python opencv-python-headless opencv opencv-contrib-python cv2 && \
-    rm -rf /usr/local/lib/python3.10/dist-packages/cv2* && \
-    rm -rf /usr/local/lib/python3.10/site-packages/cv2* && \
-    pip install --no-cache-dir opencv-python-headless==4.8.1.78
-
-# expose ports and run application
+ENV APP_DIR='/taxon_worker'
 WORKDIR $APP_DIR
 CMD C_FORCE_ROOT=false celery -A worker.taxon_worker worker --pool threads --concurrency 1 --loglevel info --queues taxon_worker

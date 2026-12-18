@@ -97,7 +97,8 @@ services:
   operations_monitor:
     image: ${API_IMAGE:-api}${TAG:-:latest}
     restart: always
-    command: ["python", "caidapp/operations_monitor.py"]
+    # Keep caidapp/celery.py from shadowing the installed Celery package.
+    command: ["python", "-P", "caidapp/operations_monitor.py"]
     env_file:
       - "src/variables.env"
       - "src/variables.prod.env"
@@ -151,9 +152,6 @@ services:
     platform: linux/amd64
     # Reuse the taxon image without loading classifiers or reserving a GPU.
     image: ${TAXON_WORKER_IMAGE:-taxon_worker}${TAG:-:latest}
-    build:
-      context: .
-      dockerfile: src/taxon_worker/Dockerfile
     restart: always
     working_dir: /taxon_worker
     command: ["celery", "-A", "duplicate_worker.duplicate_worker", "worker", "--pool=prefork", "--concurrency=1", "--hostname=duplicates@%h", "--loglevel=info", "--queues=duplicate_worker", "--max-tasks-per-child=1"]

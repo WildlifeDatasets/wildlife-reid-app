@@ -210,3 +210,6 @@
 @container (max-width: 300px) {
     .taxon-catalog .taxon-results--list .taxon-entry { grid-template-columns: minmax(0, 1fr) }
 }
+
+.taxon-search { display: flex; flex-wrap: wrap; gap: .55rem; margin-bottom: 1rem }
+.taxon-search .form-control { flex: 1 1 14rem; min-width: 0; max-width: 26rem }

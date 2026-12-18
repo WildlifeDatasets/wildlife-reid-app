@@ -1,7 +1,9 @@
+{% load custom_filters %}
+{% taxon_archive_actions request.user.caiduser uploadedarchive as taxon_actions %}
 <ul class="dropdown-menu">
-    {% if next_step %}
-        <li><a class="dropdown-item" href="{{ next_step.1 }}">
-            <i class="bi bi-arrow-right" aria-hidden="true"></i> {{ next_step.0 }}
+    {% if taxon_actions.next_step %}
+        <li><a class="dropdown-item" href="{{ taxon_actions.next_step.1 }}">
+            <i class="bi bi-arrow-right" aria-hidden="true"></i> {{ taxon_actions.next_step.0 }}
         </a></li>
     {% endif %}
     <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
@@ -10,6 +12,7 @@
     <li><a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
         <i class="bi bi-collection" aria-hidden="true"></i> Sequences
     </a></li>
+    {% if taxon_actions.manage %}
     <li><a class="dropdown-item" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.id %}">
         <i class="bi bi-pencil" aria-hidden="true"></i> Edit
     </a></li>
@@ -17,9 +20,12 @@
            href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' uploadedarchive.id %}?next={{ request.get_full_path|urlencode }}">
         <i class="bi bi-magic" aria-hidden="true"></i> Extract metadata from filenames
     </a></li>
+    {% endif %}
+    {% if taxon_actions.annotate and taxon_actions.next_step.0 != "Annotate taxa" %}
     <li><a class="dropdown-item" href="{% url 'caidapp:missing_taxon_annotation_in_uploadedarchive' uploadedarchive.id %}">
         <i class="bi bi-pencil" aria-hidden="true"></i> Annotate missing taxa
     </a></li>
+    {% endif %}
     <li><a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_csv' uploadedarchive.id %}">
         <i class="bi bi-table" aria-hidden="true"></i> Download CSV
     </a></li>
@@ -29,14 +35,17 @@
     <li><a class="dropdown-item download-mediafiles-button" data-id="{{ uploadedarchive.id }}" href="#">
         <i class="bi bi-archive" aria-hidden="true"></i> Download media files
     </a></li>
+    {% if taxon_actions.send and taxon_actions.next_step.0 != "Send to identification" %}
     <li><a class="dropdown-item" href="{% url 'caidapp:select_taxon_for_identification' uploadedarchive.id %}">
         <i class="bi bi-fingerprint" aria-hidden="true"></i> Send to identification
     </a></li>
-    <li><a class="dropdown-item"
-           href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}&amp;show_overview_button=true&amp;taxon_verified=false">
+    {% endif %}
+    {% if taxon_actions.verify and taxon_actions.next_step.0 != "Verify taxa" %}
+    <li><a class="dropdown-item" href="{% url 'caidapp:verify_taxa' uploadedarchive.id %}">
         <i class="bi bi-check" aria-hidden="true"></i> Verify taxa
     </a></li>
-    {% if request.user.is_staff or request.session.impersonate_user_id %}
+    {% endif %}
+    {% if taxon_actions.manage and request.user.is_staff or taxon_actions.manage and request.session.impersonate_user_id %}
         {% include "caidapp/reset_taxon_processing_item.html" %}
         <li><hr class="dropdown-divider"></li>
         {% if uploadedarchive.source_archive_available %}
@@ -65,10 +74,12 @@
             <i class="bi bi-pencil" aria-hidden="true"></i> Edit in admin
         </a></li>
     {% endif %}
+    {% if taxon_actions.delete %}
     <li><hr class="dropdown-divider"></li>
     <li><a class="dropdown-item text-danger"
            href="{% url 'caidapp:delete_upload' uploadedarchive.id 'caidapp:uploads' %}"
            onclick="return confirm('Delete archive {{ uploadedarchive|escapejs }}?')">
         <i class="bi bi-trash" aria-hidden="true"></i> Delete
     </a></li>
+    {% endif %}
 </ul>

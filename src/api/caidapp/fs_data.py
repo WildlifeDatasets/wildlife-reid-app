@@ -14,6 +14,9 @@ from PIL import Image
 
 logger = logging.getLogger(__file__)
 
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".png", ".webp")
+VIDEO_SUFFIXES = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v")
+
 
 # def remove_diacritics(input_str):
 #     """Removes diacritics (accents) from the given Unicode string.
@@ -230,26 +233,9 @@ def count_files_in_archive(zip_path: Union[str, Path]) -> dict:
         # Count only the files, excluding directories
         file_count = sum(1 for f in all_files if not f.endswith("/"))
         for f in all_files:
-            if (
-                f.lower().endswith(".jpg")
-                or f.lower().endswith(".jpeg")
-                or f.lower().endswith(".tif")
-                or f.lower().endswith(".tiff")
-                or f.lower().endswith(".bmp")
-                or f.lower().endswith(".png")
-                or f.lower().endswith(".webp")
-            ):
+            if f.lower().endswith(IMAGE_SUFFIXES):
                 image_count += 1
-            elif (
-                f.lower().endswith(".mp4")
-                or f.lower().endswith(".avi")
-                or f.lower().endswith(".mov")
-                or f.lower().endswith(".mkv")
-                or f.lower().endswith(".webm")
-                or f.lower().endswith(".flv")
-                or f.lower().endswith(".wmv")
-                or f.lower().endswith(".m4v")
-            ):
+            elif f.lower().endswith(VIDEO_SUFFIXES):
                 video_coung += 1
         return {"file_count": file_count, "image_count": image_count, "video_count": video_coung}
 

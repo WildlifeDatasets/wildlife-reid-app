@@ -65,16 +65,16 @@ class IndividualIdentityFilter(django_filters.FilterSet):
     search = django_filters.CharFilter(method="filter_search", label="Search")
     search_regex = django_filters.BooleanFilter(method="filter_search_regex", label="Use regex")
     orientation = django_filters.ChoiceFilter(
-        field_name="observations__orientation",
+        field_name="animalobservation__orientation",
         choices=models.ORIENTATION_CHOICES,
         label="Orientation",
     )
     identity_is_representative = django_filters.BooleanFilter(
-        field_name="observations__identity_is_representative",
+        field_name="animalobservation__identity_is_representative",
         label="Representative identity",
     )
     taxon_verified = django_filters.BooleanFilter(
-        field_name="observations__taxon_verified",
+        field_name="animalobservation__taxon_verified",
         label="Taxon verified",
     )
 

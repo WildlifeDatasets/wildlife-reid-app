@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import PurePosixPath
+from copy import copy
 from typing import Optional
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile
@@ -10,23 +11,35 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, F, FloatField, Q, When
+from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.forms import inlineformset_factory
 from django.http import FileResponse, Http404, JsonResponse, StreamingHttpResponse
+from django.http import Http404, JsonResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
-from django.urls import Resolver404, get_script_prefix, resolve, reverse, reverse_lazy
+from django.urls import Resolver404, get_script_prefix, resolve, reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import DeleteView, DetailView
 from django.views.decorators.http import require_safe
 from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
-from . import forms, model_extra, models
+from . import forms, models
 from .forms import MediaFileForm
 from .models import Album, AnimalObservation, MediaFile
-from .views import _identification_bbox, _review_items, sequences
+from .views import (
+    _get_filtered_mediafiles_queryset,
+    _get_sequence_sort,
+    _identification_bbox,
+    _next_verification_mediafile_id,
+    _parse_int_query_param_or_404,
+    _review_items,
+    _scope_taxon_verification_files,
+    edit_verifiable_taxa,
+    sequences,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,58 +129,43 @@ def stream_video(request, mediafile_id):
     return response
 
 
-def _set_taxon_for_sequence(mediafile: MediaFile, taxon, caiduser, commit=True):
-    """Set given taxon for all AnimalObservation in the same sequence as mediafile.
-
-    Uses bulk update for performance. Returns number of observations updated.
-    """
-    logger.debug(f"{taxon=}")
-    now = timezone.now()
-    # If mediafile has sequence, get all mediafiles in it; otherwise only this mediafile
-    if mediafile.sequence is not None:
-        obs_qs = AnimalObservation.objects.filter(mediafile__sequence=mediafile.sequence)
+def _set_taxon_for_sequence(mediafile: MediaFile, taxon, caiduser, commit=True, *, replace_existing=False):
+    """Propagate a selected taxon to real observations, preserving no-detection records."""
+    if not caiduser.can_edit("taxon") or taxon is None or taxon.name == "Nothing":
+        return 0
+    mediafiles = MediaFile.objects.for_user(caiduser)
+    if mediafile.sequence_id:
+        mediafiles = mediafiles.filter(sequence_id=mediafile.sequence_id)
     else:
-        obs_qs = AnimalObservation.objects.filter(mediafile=mediafile)
-
-    logger.debug(f"{len(obs_qs)=}")
-
-    # Restrict to observations user can access? We assume view permission checked earlier.
-    if taxon is not None:
-        taxon_id = taxon.id
-    else:
-        taxon_id = None
-
+        mediafiles = mediafiles.filter(pk=mediafile.pk)
+    observations = AnimalObservation.objects.filter(mediafile__in=mediafiles, is_no_detection_placeholder=False)
+    observations = observations.exclude(taxon__name="Nothing").exclude(taxon_id=taxon.pk)
+    if not replace_existing:
+        observations = observations.filter(models.missing_taxon_observation_q(), taxon_verified=False)
     with transaction.atomic():
-        # These fields leave existing feature inputs intact. If a bulk edit changes a bbox,
-        # orientation, or source, invalidate the affected embeddings and schedule a refresh.
-        update_values = {"taxon_id": taxon_id, "updated_by": caiduser, "updated_at": now}
-        update_values["taxon_confidence"] = (
-            Case(When(taxon_id=taxon_id, then=F("taxon_confidence")), default=None, output_field=FloatField())
-            if taxon_id is not None
-            else None
+        return observations.update(
+            taxon=taxon,
+            taxon_confidence=None,
+            taxon_verified=False,
+            taxon_verified_at=None,
+            updated_by=caiduser,
+            updated_at=timezone.now(),
         )
-        if taxon_id is not None:
-            update_values["is_no_detection_placeholder"] = False
-        updated_count = obs_qs.update(**update_values)
-        if taxon_id is not None:
-            # This bulk update can turn placeholders into real observations and bypasses save signals.
-            from .observation_embeddings import schedule_embeddings
-
-            workgroup_id = mediafile.parent.owner.workgroup_id
-            transaction.on_commit(lambda: schedule_embeddings(workgroup_id), robust=True)
-
-    return updated_count
 
 
-def _replace_observations_with_nothing(mediafile: MediaFile, caiduser):
-    """Replace all observations for a mediafile with a single Nothing observation."""
+def _confirm_no_detection_in_full_editor(mediafile: MediaFile, caiduser):
+    """Replace the media file’s observations with one reviewed no-detection placeholder."""
+    from .bbox_services import _invalidate_reid
+
     now = timezone.now()
-    nothing_taxon = models.get_taxon("Nothing")
 
     with transaction.atomic():
         observations = AnimalObservation.objects.select_for_update().filter(mediafile=mediafile).order_by("id")
-        observation = observations.first()
-        original_count = observations.count()
+        existing = list(observations)
+        if any(row.identity_id for row in existing) and not caiduser.can_edit("identity"):
+            raise PermissionDenied
+        _invalidate_reid(mediafile, existing)
+        observation = existing[0] if existing else None
         if observation is None:
             observation = AnimalObservation.objects.create(
                 mediafile=mediafile,
@@ -175,7 +173,8 @@ def _replace_observations_with_nothing(mediafile: MediaFile, caiduser):
             )
         observations.exclude(pk=observation.pk).delete()
 
-        observation.taxon = nothing_taxon
+        observation.taxon = None
+        observation.taxon_confidence = None
         observation.taxon_verified = True
         observation.taxon_verified_at = now
         observation.predicted_taxon = None
@@ -190,10 +189,11 @@ def _replace_observations_with_nothing(mediafile: MediaFile, caiduser):
         observation.updated_by = caiduser
         observation.updated_at = now
         observation.metadata_json = None
-        observation.is_no_detection_placeholder = False
+        observation.is_no_detection_placeholder = True
         observation.save()
-
-    return original_count
+        mediafile.updated_by = caiduser
+        mediafile.updated_at = now
+        mediafile.save(update_fields=["used_for_init_identification", "metadata_json", "updated_by", "updated_at"])
 
 
 class ObservationInline(InlineFormSetFactory):
@@ -297,13 +297,42 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
 
     def get_success_url(self):
         """After successful update, return to previous page."""
-        if self.request.POST.get("mark_empty_image"):
-            return reverse("caidapp:media_file_update", args=[self.object.id])
         return self._get_next_url()
 
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        """Confirm no detection explicitly or process the standard media editor form."""
+        if not request.POST.get("mark_empty_image"):
+            return super().post(request, *args, **kwargs)
+        member = request.user.caiduser
+        if not member.can_edit("taxon"):
+            raise PermissionDenied
+        self.object = self.get_object(self.get_queryset().select_for_update(of=("self",)))
+        _confirm_no_detection_in_full_editor(self.object, member)
+        self.object.parent.update_status()
+        messages.success(request, "Confirmed no detection for this media file.")
+        return redirect("caidapp:media_file_update", self.object.pk)
+
+    @transaction.atomic
     def forms_valid(self, form, inlines):
-        """Fall back to the review queue if saving made the return item unavailable."""
+        """Apply taxon changes and refresh the archive after saving observation inlines."""
         response = super().forms_valid(form, inlines)
+        if self.request.POST.get("save_set_taxon_sequence"):
+            taxon = self._get_taxon_from_inline_observations()
+            if taxon is None:
+                messages.info(self.request, "Choose one taxon on this media file before applying it to the sequence.")
+            else:
+                updated = _set_taxon_for_sequence(
+                    form.instance,
+                    taxon,
+                    self.request.user.caiduser,
+                    replace_existing=self.request.POST.get("replace_sequence_taxa") == "on",
+                )
+                messages.success(
+                    self.request, f"Applied {taxon} to {updated} observations. Changed taxa need verification."
+                )
+
+        self.object.parent.update_status()
         # The bbox mixin invalidates saved suggestions after the redirect is constructed.
         path = unquote(urlsplit(response.url).path)
         script_prefix = get_script_prefix().rstrip("/")
@@ -319,18 +348,16 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
         return response
 
     def _get_taxon_from_inline_observations(self):
-        """Get taxon from inline observations, prefer first non-null."""
-        total_forms = int(self.request.POST.get("observations-TOTAL_FORMS", 0) or 0)
-        for index in range(total_forms):
-            taxon_id_str = self.request.POST.get(f"observations-{index}-taxon")
-            logger.debug("observations-%s-taxon=%s", index, taxon_id_str)
-            if not taxon_id_str:
-                continue
-            try:
-                taxon_id = int(taxon_id_str)
-                return models.Taxon.objects.get(id=taxon_id)
-            except (ValueError, models.Taxon.DoesNotExist):
-                continue
+        """Use an unambiguous taxon from the saved editor form."""
+        post = self.request.POST
+        count = int(post.get("observations-TOTAL_FORMS", 0) or 0)
+        taxa = {
+            post[f"observations-{index}-taxon"]
+            for index in range(count)
+            if post.get(f"observations-{index}-taxon") and not post.get(f"observations-{index}-DELETE")
+        }
+        if len(taxa) == 1:
+            return models.Taxon.objects.filter(pk=taxa.pop()).exclude(name="Nothing").first()
         return None
 
     def form_valid(self, form):
@@ -363,51 +390,23 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
         # Save all valid inline formsets
         # inlines = self.get_inlines()
 
-        # If the user clicked "save and set taxon for sequence", set the taxon on all observations
-        if self.request.POST.get("save_set_taxon_sequence"):
-            logger.debug("User clicked save and set taxon for sequence")
-            try:
-
-                # first observation that has taxon set
-                # obs = obs_qs.filter(taxon__isnull=False).first()
-                # vezmi první observation s vyplněným taxonem
-
-                taxon = self._get_taxon_from_inline_observations()
-                # observations jsou v inlines
-                # získej taxon z první observace
-
-                logger.debug(f"{taxon=}")
-                updated = _set_taxon_for_sequence(form.instance, taxon, self.request.user.caiduser)
-                if taxon is not None:
-                    messages.success(
-                        self.request, f"Updated taxon on {updated} observations in sequence (using observation taxon)."
-                    )
-                else:
-                    messages.success(self.request, f"Cleared taxon on {updated} observations in sequence.")
-            except Exception as e:
-                logger.exception(f"Failed to set taxon for sequence, {e}")
-                messages.error(self.request, "Failed to set taxon for sequence.")
-
-        if self.request.POST.get("mark_empty_image"):
-            try:
-                deleted_count = _replace_observations_with_nothing(self.object, self.request.user.caiduser)
-                if deleted_count:
-                    messages.warning(
-                        self.request,
-                        f"Replaced {deleted_count} existing observations with a single empty-image observation.",
-                    )
-                else:
-                    messages.success(self.request, "Marked this media file as an empty image.")
-            except Exception:
-                logger.exception("Failed to mark mediafile as empty image")
-                messages.error(self.request, "Failed to mark this media file as an empty image.")
-
         return response
 
     def get_context_data(self, **kwargs):
         """Add next URL to context."""
         context = super().get_context_data(**kwargs)
         context["next"] = self._get_next_url_for_form()
+        context["can_edit_taxon"] = self.request.user.caiduser.can_edit("taxon")
+        context["can_apply_sequence_taxon"] = context["can_edit_taxon"] and self.object.sequence_id
+        if context["can_apply_sequence_taxon"]:
+            sequence_observations = AnimalObservation.objects.filter(
+                mediafile__sequence_id=self.object.sequence_id, is_no_detection_placeholder=False
+            ).exclude(taxon__name="Nothing")
+            context["sequence_object_count"] = sequence_observations.count()
+            context["sequence_verified_count"] = sequence_observations.filter(taxon_verified=True).count()
+            context["sequence_missing_count"] = sequence_observations.filter(
+                models.missing_taxon_observation_q(), taxon_verified=False
+            ).count()
         context["effective_location"] = self.object.effective_location
         context["effective_location_source"] = self.object.effective_location_source
         context["editable_albums"] = Album.objects.filter(owner=self.request.user.caiduser).order_by("name")
@@ -547,323 +546,179 @@ def start_manual_identification(request):
     return redirect(next_url)
 
 
-# @login_required
-# def missing_taxon_annotation(
-#     request,
-#     uploaded_archive_id: Optional[int] = None,
-#     # prev_mediafile_id: Optional[int] = None
-# ):
-#     """List of uploads."""
-#     # get uploadeda archive or None
-#     if uploaded_archive_id is not None:
-#         uploadedarchive = get_object_or_404(
-#             models.UploadedArchive,
-#             id=uploaded_archive_id,
-#             # **get_content_owner_filter_params(request.user.caiduser, "owner"),
-#         )
-#     else:
-#         uploadedarchive = None
-#
-#     # pick random non-classified media file
-#     mediafiles = models.get_mediafiles_with_missing_taxon(request.user.caiduser, uploadedarchive=uploadedarchive)
-#     mediafile = mediafiles.order_by("-parent__uploaded_at", "-captured_at").first()
-#     # missing_count = mediafiles.count()
-#     # last_ten_mediafiles = mediafiles.order_by("-parent__uploaded_at", "-captured_at")
-#     # #
-#     # # Select a random media file from the last 10
-#     # if len(list(last_ten_mediafiles)) > 0:
-#     #     mediafile = last_ten_mediafiles.first()
-#     # else:
-#     #     mediafile = None  # Handle the case when there are no media files
-#     #
-#     if uploadedarchive is not None:
-#         # kwargs = {"uploaded_archive_id": uploadedarchive.id}
-#         # # if mediafile:
-#         # #     kwargs["prev_mediafile_id"] = mediafile.id
-#         # next_url = reverse_lazy( "caidapp:missing_taxon_annotation", kwargs=kwargs )
-#         # if missing_count > 1:
-#         #     skip_url = reverse_lazy( "caidapp:missing_taxon_annotation", kwargs=kwargs )
-#         # else:
-#         #     skip_url = None
-#         cancel_url = reverse_lazy(
-#             "caidapp:uploadedarchive_mediafiles", kwargs={"uploadedarchive_id": uploadedarchive.id}
-#         )
-#     else:
-#         # kwargs = {"prev_mediafile_id": prev_mediafile_id}
-#         # next_url = reverse_lazy( "caidapp:missing_taxon_annotation", kwargs={})
-#         # skip_url = next_url
-#         cancel_url = reverse_lazy("caidapp:taxon_processing")
-#     #
-#     #     # Everything done
-#     if mediafile is None:
-#         if uploadedarchive is not None:
-#             message = f"All taxa known for {uploadedarchive.name}"
-#         else:
-#             message = "All taxa known"
-#         return message_view(request, message, link=cancel_url, headline="No missing taxa")
-#
-#     logger.debug(f'Redirecting to mediafile {mediafile.id} for taxon annotation')
-#     logger.debug(f'{uploaded_archive_id=}')
-#     if uploaded_archive_id:
-#         return redirect(
-#             "caidapp:missing_taxon_annotation_for_mediafile",
-#             mediafile_id=mediafile.id,
-#             uploaded_archive_id=uploaded_archive_id,
-#         )
-#     else:
-#         return redirect("caidapp:missing_taxon_annotation_for_mediafile", mediafile_id=mediafile.id)
+def _next_taxon_review_file(queue, current):
+    """Continue within an upload, then move to an older upload."""
+    uploaded_at = current.parent.uploaded_at
+    return queue.filter(
+        Q(parent__uploaded_at__lt=uploaded_at) | Q(parent__uploaded_at=uploaded_at, pk__gt=current.pk)
+    ).first()
 
 
-def get_next_in_queryset(queryset, instance):
-    """Get next instance in queryset after given instance."""
-    ids = list(queryset.values_list("id", flat=True))
-    logger.debug(f"Getting next in queryset for instance {instance.id}")
-    logger.debug(f"IDs in queryset: {ids}")
-    try:
-        idx = ids.index(instance.id)
-    except ValueError:
-        return None
-    if idx + 1 < len(ids):
-        return queryset.model.objects.get(id=ids[idx + 1])
-    return None
+TaxonReviewFormSet = inlineformset_factory(
+    MediaFile, AnimalObservation, form=forms.TaxonReviewForm, extra=0, can_delete=False, edit_only=True
+)
 
 
-def _mta_get_next_url(
-    request,
-    current_mediafile: Optional[models.MediaFile],
-    uploadedarchive: Optional[models.UploadedArchive],
-) -> Optional[str]:
-    """Get next URL for missing taxon annotation."""
-    caiduser = request.user.caiduser
-    next_mediafile = get_next_missing_taxon_mediafile(
-        caiduser,
-        uploadedarchive=uploadedarchive,
-        current=current_mediafile,
-    )
+class MediaFileGetMissingTaxonView(LoginRequiredMixin, DetailView):
+    """Review classifications individually while stepping through a media queue."""
 
-    if current_mediafile and (next_mediafile is None):
-        return None
-    if next_mediafile:
-        url_name = "caidapp:missing_taxon_annotation_for_mediafile"
-        kwargs = {"pk": next_mediafile.id}
-    else:
-        url_name = "caidapp:missing_taxon_annotation"
-        kwargs = {}
-
-    if uploadedarchive:
-        url = reverse_lazy(url_name, kwargs=kwargs) + f"?uploadedarchive_id={uploadedarchive.id}"
-    else:
-        url = reverse_lazy(url_name, kwargs=kwargs)
-
-    return url
-
-
-# class FinishMissingTaxonAnnotationView(LoginRequiredMixin, django.views.TemplateView):
-#     """View to finish missing taxon annotation process."""
-#     template_name = "caidapp/message.html"
-#
-#     def get_context_data(self, **kwargs):
-#         context = super().get_context_data(**kwargs)
-#
-#         uploadedarchive_id = self.request.GET.get("uploadedarchive_id")
-#         uploadedarchive = None
-#
-#         if uploadedarchive_id:
-#             uploadedarchive = get_object_or_404(
-#                 models.UploadedArchive, id=uploadedarchive_id
-#             )
-#
-#         if uploadedarchive:
-#             context.update({
-#                 "headline": "All taxa known",
-#                 "message": f"No missing taxa for {uploadedarchive.name}",
-#                 "link": reverse("caidapp:uploads"),
-#                 "button_label": "Ok",
-#             })
-#         else:
-#             context.update({
-#                 "headline": "All taxa known",
-#                 "message": "No missing taxa",
-#                 "link": reverse("caidapp:taxon_processing"),
-#                 "button_label": "Ok",
-#             })
-#
-#         return context
-#
-#
-# class FinishMissingTaxonAnnotationView(LoginRequiredMixin, django.views.View):
-#     template_name = "caidapp/finish_taxon_annotation.html"
-#
-#
-#     def get(self, request, *args, **kwargs):
-#         # uploadedarchive_id from GET
-#         uploadedarchive_id = request.GET.get("uploadedarchive_id")
-#
-#         if uploadedarchive_id:
-#             uploadedarchive = get_object_or_404(models.UploadedArchive, id=uploadedarchive_id)
-#         else:
-#             uploadedarchive = None
-#
-#         if uploadedarchive:
-#             return message_view(
-#                 request,
-#                 f"No missing taxa for {uploadedarchive.name}",
-#                 link=reverse_lazy("caidapp:uploads"),
-#                 headline="All taxa known",
-#             )
-#         else:
-#             return message_view(
-#                 request,
-#                 "No missing taxa",
-#                 link=reverse_lazy("caidapp:taxon_processing"),
-#                 headline="All taxa known",
-#             )
-#
-
-
-class MediaFileGetMissingTaxonView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, UpdateWithInlinesView):
-    model = MediaFile
-    form_class = MediaFileForm
-    inlines = [ObservationInline]
-    template_name = "caidapp/media_file_update.html"
+    template_name = "caidapp/taxon_review.html"
     context_object_name = "mediafile"
 
-    def get_uploadedarchive(self) -> Optional[models.UploadedArchive]:
-        """Get uploaded archive from GET parameters, or None."""
-        ua_id = self.request.GET.get("uploadedarchive_id")
-        logger.debug(f"{ua_id=}")
-        if not ua_id:
-            return None
-        return get_object_or_404(models.UploadedArchive, id=ua_id)
+    @property
+    def verifying(self):
+        """Return whether the review was opened from the verification queue."""
+        return self.request.resolver_match.url_name == "verify_taxon_mediafile"
 
-    def dispatch(self, request, *args, **kwargs):
-        """Check that mediafile has missing taxon and user has access before dispatching."""
-        return super().dispatch(request, *args, **kwargs)
+    def get_uploadedarchive(self):
+        """Resolve the optional archive within the reviewer's workgroup."""
+        archive_id = _parse_int_query_param_or_404(self.request.GET.get("uploadedarchive_id"), "upload id")
+        if archive_id:
+            return get_object_or_404(
+                models.UploadedArchive,
+                pk=archive_id,
+                **models.user_has_access_filter_params(self.request.user.caiduser, "owner"),
+            )
+        return None
+
+    def get_queryset(self):
+        """Scope editable media to completed, accessible uploads."""
+        queryset = models.taxon_review_ready_mediafiles(MediaFile.objects.for_user(self.request.user.caiduser))
+        archive = self.get_uploadedarchive()
+        return queryset.filter(parent=archive) if archive else queryset
+
+    def pending_files(self):
+        """Return the relevant queue in stable review order."""
+        member = self.request.user.caiduser
+        archive = self.get_uploadedarchive()
+        if self.verifying:
+            queue_request = copy(self.request)
+            queue_request.GET = QueryDict(urlsplit(self.queue_url()).query)
+            mediafiles, filters, _, _ = _get_filtered_mediafiles_queryset(
+                queue_request, uploadedarchive_id=archive.pk if archive else None, show_overview_button=True
+            )
+            return _scope_taxon_verification_files(queue_request, mediafiles, filters.form.cleaned_data.get("taxon"))
+        return models.get_mediafiles_with_missing_taxon(member, uploadedarchive=archive).order_by(
+            "-parent__uploaded_at", "pk"
+        )
+
+    def next_file_id(self, queue):
+        """Find the next file in the same order as the active queue."""
+        if self.verifying:
+            queue_request = copy(self.request)
+            queue_request.GET = QueryDict(urlsplit(self.queue_url()).query)
+            return _next_verification_mediafile_id(queue, self.object, _get_sequence_sort(queue_request))
+        next_file = _next_taxon_review_file(queue, self.object)
+        return next_file.pk if next_file else None
+
+    def review_url(self, mediafile_id):
+        """Build a review link that preserves the current scope."""
+        route = "verify_taxon_mediafile" if self.verifying else "missing_taxon_annotation_for_mediafile"
+        url = reverse(f"caidapp:{route}", args=[mediafile_id])
+        archive = self.get_uploadedarchive()
+        query = self.request.GET.copy()
+        if archive:
+            query["uploadedarchive_id"] = archive.pk
+        return f"{url}?{query.urlencode()}" if query else url
+
+    def queue_url(self):
+        """Return to the filtered queue or the Taxon classification dashboard."""
+        next_url = self.request.GET.get("next")
+        if self.verifying and url_has_allowed_host_and_scheme(
+            next_url, {self.request.get_host()}, require_https=self.request.is_secure()
+        ):
+            return next_url
+        if self.verifying:
+            archive = self.get_uploadedarchive()
+            return reverse("caidapp:verify_taxa", args=[archive.pk] if archive else [])
+        return reverse("caidapp:taxon_processing")
+
+    def get_formset(self, data=None, lock=False):
+        """Build one review form per observation."""
+        rows = self.object.observations.order_by("pk")
+        return TaxonReviewFormSet(
+            data,
+            instance=self.object,
+            prefix="taxa",
+            queryset=rows.select_for_update() if lock else rows.select_related("taxon", "predicted_taxon"),
+            form_kwargs={"can_edit": self.request.user.caiduser.can_edit("taxon")},
+        )
 
     def get_context_data(self, **kwargs):
-        """Add next and cancel URLs to context."""
+        """Provide review rows, preview overlays and queue navigation."""
         context = super().get_context_data(**kwargs)
-        uploadedarchive = self.get_uploadedarchive()
-        context["uploadedarchive"] = uploadedarchive
-        context["missing_taxon_annotation_mode"] = True
-
-        messages.debug(self.request, f"In get_context_data of MediaFileGetMissingTaxonView {uploadedarchive=}")
-
-        skip_url = _mta_get_next_url(
-            self.request,
-            current_mediafile=self.object,
-            uploadedarchive=uploadedarchive,
+        formset = kwargs.get("review_formset")
+        if formset is None:
+            formset = self.get_formset()
+        queue = self.pending_files()
+        next_file_id = self.next_file_id(queue)
+        rows = [
+            {"form": form, "bbox": _identification_bbox(form.instance, self.object)} for form in formset.initial_forms
+        ]
+        context.update(
+            review_formset=formset,
+            observation_rows=rows,
+            verifying=self.verifying,
+            can_review=self.request.user.caiduser.can_edit("taxon"),
+            queue_url=self.queue_url(),
+            skip_url=self.review_url(next_file_id) if next_file_id else None,
+            pending_file_count=queue.count(),
+            sequence_size=self.object.sequence.mediafile_set.count() if self.object.sequence_id else 0,
         )
-
-        if uploadedarchive:
-            cancel_url = reverse_lazy("caidapp:uploads")
-        else:
-            cancel_url = reverse_lazy("caidapp:taxon_processing")
-        logger.debug(f"{cancel_url=}")
-        logger.debug(f"{skip_url=}")
-
-        context["button"] = "Save and continue"
-        context["skip_url"] = skip_url
-        context["cancel_url"] = (cancel_url,)
-        # uploadedarchive["next_url"] = next_url,
         return context
 
-    def get_success_url(self):
-        """After successful update, return to previous page."""
-        uploadedarchive = self.get_uploadedarchive()
-        if self.request.POST.get("mark_empty_image"):
-            url = reverse("caidapp:missing_taxon_annotation_for_mediafile", args=[self.object.id])
-            if uploadedarchive:
-                url += f"?uploadedarchive_id={uploadedarchive.id}"
-            return url
-        next_url = _mta_get_next_url(
-            self.request,
-            current_mediafile=self.object,
-            uploadedarchive=uploadedarchive,
-        )
-
-        if next_url is None:
-            if uploadedarchive:
-                messages.info(self.request, f"All taxa known for {uploadedarchive.name}")
-                next_url = reverse_lazy("caidapp:uploads")
-
-                # return message_view(
-                #     request,
-                #     f"No missing taxa for {uploadedarchive.name}",
-                #     link=reverse_lazy("caidapp:uploads"),
-                #     headline="All taxa known",
-                # )
-            else:
-                messages.info(self.request, "All taxa known")
-                next_url = reverse_lazy("caidapp:taxon_processing")
-                # return message_view(
-                #     request,
-                #     "No missing taxa",
-                #     link=reverse_lazy("caidapp:taxon_processing"),
-                #     headline="All taxa known",
-                # )
-
-        return next_url
-        # return self.request.GET.get("next") or self.request.META.get("HTTP_REFERER", "/")
-
-    def form_valid(self, form):
-        """Set updated_by and updated_at on save."""
-        logger.debug("In form_valid of MediaFileUpdateView")
-        form.instance.updated_by = self.request.user.caiduser
-        form.instance.updated_at = django.utils.timezone.now()
-        response = super().form_valid(form)
-        # Save all valid inline formsets
-        inlines = self.get_inlines()
-        logger.debug(f"{len(inlines)=}")
-
-        # Handle "save and set taxon for sequence" here as well when using missing-taxons flow
-        if self.request.POST.get("save_set_taxon_sequence"):
-            try:
-                taxon = None
-                obs_with_taxon = form.instance.observations.filter(taxon__isnull=False).first()
-                if obs_with_taxon:
-                    taxon = obs_with_taxon.taxon
-
-                updated = _set_taxon_for_sequence(form.instance, taxon, self.request.user.caiduser)
-                if taxon is not None:
-                    messages.success(
-                        self.request, f"Updated taxon on {updated} observations in sequence (using observation taxon)."
-                    )
-                else:
-                    messages.success(self.request, f"Cleared taxon on {updated} observations in sequence.")
-            except Exception as e:
-                logger.exception(f"Failed to set taxon for sequence {e}")
-                messages.error(self.request, "Failed to set taxon for sequence.")
-
-        if self.request.POST.get("mark_empty_image"):
-            try:
-                deleted_count = _replace_observations_with_nothing(self.object, self.request.user.caiduser)
-                if deleted_count:
-                    messages.warning(
-                        self.request,
-                        f"Replaced {deleted_count} existing observations with a single empty-image observation.",
-                    )
-                else:
-                    messages.success(self.request, "Marked this media file as an empty image.")
-            except Exception:
-                logger.exception("Failed to mark mediafile as empty image")
-                messages.error(self.request, "Failed to mark this media file as an empty image.")
-
-        return response
-
-
-def resolve_missing_taxon_context(request):
-    """Resolve missing taxon annotation context from request parameters."""
-    uploaded_archive_id = request.POST.get("uploaded_archive_id") or request.GET.get("uploaded_archive_id")
-
-    uploadedarchive = None
-    if uploaded_archive_id:
-        uploadedarchive = get_object_or_404(
-            models.UploadedArchive,
-            id=uploaded_archive_id,
-        )
-
-    return uploadedarchive
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        """Save reviewed observations and advance the queue."""
+        if not request.user.caiduser.can_edit("taxon"):
+            raise PermissionDenied
+        self.object = self.get_object(self.get_queryset().select_for_update(of=("self",)))
+        legacy_empty_action = request.POST.get("mark_empty_image")
+        if legacy_empty_action or request.POST.get("confirm_empty_file"):
+            if self.object.observations.exclude(is_no_detection_placeholder=True).exists() or (
+                not legacy_empty_action and self.object.observations.exists()
+            ):
+                raise PermissionDenied("Use the full media editor to remove existing observations.")
+            next_file_id = self.next_file_id(self.pending_files())
+            observation = self.object.first_observation_get_or_create
+            now = timezone.now()
+            observation.taxon_verified = True
+            observation.taxon_verified_at = now
+            observation.updated_by = request.user.caiduser
+            observation.updated_at = now
+            observation.save(update_fields=["taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
+            self.object.parent.update_status()
+            if legacy_empty_action:
+                return redirect(self.review_url(self.object.pk))
+            return redirect(self.review_url(next_file_id) if next_file_id else self.queue_url())
+        formset = self.get_formset(request.POST, lock=True)
+        if not formset.is_valid():
+            return self.render_to_response(self.get_context_data(review_formset=formset))
+        member = request.user.caiduser
+        now = timezone.now()
+        queue = self.pending_files()
+        next_file_id = self.next_file_id(queue)
+        changed = formset.save(commit=False)
+        for observation in changed:
+            observation.updated_by = member
+            observation.updated_at = now
+            observation.taxon_verified_at = now if observation.taxon_verified else None
+            observation.save(update_fields=["taxon", "taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
+        if changed:
+            self.object.updated_by = member
+            self.object.updated_at = now
+            self.object.save(update_fields=["updated_by", "updated_at"])
+            self.object.parent.update_status()
+        if queue.filter(pk=self.object.pk).exists():
+            messages.info(request, "This media file still has observations awaiting review.")
+            return redirect(self.review_url(self.object.pk))
+        if next_file_id:
+            return redirect(self.review_url(next_file_id))
+        if queue.exists():
+            messages.info(request, "Some media files still need review. Resume the queue to continue.")
+        else:
+            messages.success(request, "Taxon review is complete.")
+        return redirect(self.queue_url())
 
 
 def get_next_missing_taxon_mediafile(
@@ -875,10 +730,10 @@ def get_next_missing_taxon_mediafile(
     qs: "QuerySet[models.MediaFile]" = models.get_mediafiles_with_missing_taxon(
         caiduser,
         uploadedarchive=uploadedarchive,
-    ).order_by("-parent__uploaded_at", "-captured_at")
+    ).order_by("-parent__uploaded_at", "pk")
 
     if current:
-        return get_next_in_queryset(qs, current)
+        return _next_taxon_review_file(qs, current)
 
     return qs.first()
 
@@ -890,38 +745,19 @@ def start_missing_taxon_annotation(
     # prev_mediafile_id: Optional[int] = None
 ):
     """Entry point for missing taxon annotation - redirect to first mediafile."""
-    # get uploadeda archive or None
+    uploadedarchive = None
     if uploaded_archive_id is not None:
         uploadedarchive = get_object_or_404(
             models.UploadedArchive,
-            id=uploaded_archive_id,
-            # **get_content_owner_filter_params(request.user.caiduser, "owner"),
+            pk=uploaded_archive_id,
+            **models.user_has_access_filter_params(request.user.caiduser, "owner"),
         )
-    else:
-        uploadedarchive = None
-
-    #
-    # mediafile = get_next_missing_taxon_mediafile(
-    #     request.user.caiduser,
-    #     uploadedarchive=uploadedarchive,
-    # )
-    #
-    # if mediafile is None:
-    #     return message_view(
-    #         request,
-    #         "All taxa known",
-    #         link=reverse("caidapp:taxon_processing"),
-    #     )
-
-    # if no mediafile found, show message and go back
-    url = _mta_get_next_url(
-        request,
-        None,
-        # mediafile,
-        uploadedarchive=uploadedarchive,
-    )
-
-    return redirect(url)
+    next_file = get_next_missing_taxon_mediafile(request.user.caiduser, uploadedarchive)
+    if next_file is None:
+        messages.info(request, "No media files are awaiting taxon annotation.")
+        return redirect("caidapp:taxon_processing")
+    url = reverse("caidapp:missing_taxon_annotation_for_mediafile", args=[next_file.pk])
+    return redirect(f"{url}?uploadedarchive_id={uploadedarchive.pk}" if uploadedarchive else url)
 
 
 @login_required
@@ -934,22 +770,17 @@ def verify_taxa_view(request, uploaded_archive_id: Optional[int] = None):
         uploadedarchive_id=uploaded_archive_id,
         parent__contains_single_taxon=False,
     )
-    # views.
 
 
 @login_required
 def taxons_on_page_are_verified(request):
-    """Mark taxons on page as verified."""
-    # get 'mediafiles_ids_page' from session
-    mediafile_ids = request.session.get("mediafile_ids_page", [])
-    mediafiles = MediaFile.objects.filter(id__in=mediafile_ids)
-    for mediafile in mediafiles:
-        __verify_taxon_in_observations(mediafile, request.user.caiduser, commit=True)
-
-    # get previous url
-    next_url = request.META.get("HTTP_REFERER", "/")
-
-    return redirect(next_url)
+    """Verify assigned taxa on the last page, restricted to the active workgroup."""
+    member = request.user.caiduser
+    mediafiles = models.get_mediafiles_with_missing_verification(member).filter(
+        pk__in=request.session.get("mediafile_ids_page", [])
+    )
+    edit_verifiable_taxa(AnimalObservation.objects.filter(mediafile__in=mediafiles), member)
+    return redirect("caidapp:verify_taxa")
 
 
 @login_required
@@ -968,37 +799,38 @@ def set_mediafiles_records_per_page(request, records_per_page: int):
     return redirect(request.META.get("HTTP_REFERER", "/"))
 
 
-def __verify_taxon_in_observations(mediafile: models.MediaFile, caiduser: models.CaIDUser, commit=True):
-    now = timezone.now()
-    mediafile.updated_at = now
-    for ao in mediafile.observations.all():
-        ao.taxon_verified = True
-        ao.taxon_verified_at = now
-        ao.updated_by = caiduser
-        ao.updated_at = now
-        ao.save(update_fields=["taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
-    mediafile.updated_by = caiduser
-    if commit:
-        mediafile.save(update_fields=["updated_by", "updated_at"])
-
-
 @login_required
+@transaction.atomic
 def confirm_prediction(request, mediafile_id: int) -> JsonResponse:
-    """Confirm prediction for media file with low confidence."""
-    try:
-        mediafile = get_object_or_404(MediaFile, id=mediafile_id)
-        # zkontrolovat přístup před změnami
-        if not model_extra.user_has_rw_access_to_mediafile(request.user.caiduser, mediafile, accept_none=True):
-            return JsonResponse({"success": False, "message": "No read/write access to the file"})
-
-        # nastavíme taxon mediafile i všech jeho observations na predicted_taxon
-        for ao in mediafile.observations.all():
-            if ao.predicted_taxon is None:
-                continue
-            ao.taxon = ao.predicted_taxon
-            logger.debug(f"Confirming prediction for observation {ao.id} to taxon {ao.taxon}")
-            ao.save(update_fields=["taxon"])
-        __verify_taxon_in_observations(mediafile, request.user.caiduser)
-        return JsonResponse({"success": True, "message": "Prediction confirmed."})
-    except Exception:
-        return JsonResponse({"success": False, "message": "Invalid request."})
+    """Accept unreviewed model predictions without replacing a verified classification."""
+    member = request.user.caiduser
+    media = models.get_mediafiles_with_missing_verification(member)
+    mediafile = get_object_or_404(media.select_for_update(of=("self",)), pk=mediafile_id)
+    candidates = (
+        mediafile.observations.select_for_update()
+        .filter(
+            models.missing_taxon_observation_q(),
+            taxon_verified=False,
+            is_no_detection_placeholder=False,
+            predicted_taxon__isnull=False,
+        )
+        .exclude(predicted_taxon__name__in=["Nothing", models.TAXON_NOT_CLASSIFIED])
+    )
+    now = timezone.now()
+    count = 0
+    for observation in candidates:
+        observation.taxon_id = observation.predicted_taxon_id
+        observation.taxon_verified = True
+        observation.taxon_verified_at = now
+        observation.updated_by = member
+        observation.updated_at = now
+        observation.save(update_fields=["taxon", "taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
+        count += 1
+    if count:
+        mediafile.parent.update_status()
+    return JsonResponse(
+        {
+            "success": bool(count),
+            "message": f"Confirmed {count} predictions." if count else "No unreviewed predictions to confirm.",
+        }
+    )

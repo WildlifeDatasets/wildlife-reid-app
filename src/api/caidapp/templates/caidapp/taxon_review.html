@@ -1,0 +1,145 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static custom_filters %}
+
+{% block title %}{% if verifying %}Review taxa{% else %}Annotate missing taxa{% endif %} · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/manual_identification.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/taxon_review.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="manual-identification taxon-review">
+    <a class="manual-back" href="{{ queue_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {% if verifying %}Verify taxa{% else %}Taxon classification{% endif %}</a>
+    <header class="dashboard-title">
+        <div>
+            <h1>{% if verifying %}Review taxa{% else %}Annotate missing taxa{% endif %}</h1>
+            <p><a href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent_id %}">{{ mediafile.parent }}</a></p>
+        </div>
+        <div class="manual-actions">
+            <span class="manual-muted">{{ pending_file_count }} media file{{ pending_file_count|pluralize }} awaiting review</span>
+            {% if skip_url %}<a class="manual-button" href="{{ skip_url }}">Skip file <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
+        </div>
+    </header>
+
+    <div class="manual-workspace">
+        <section class="manual-panel manual-media" aria-labelledby="taxon-media-title">
+            {% if mediafile.media_type == 'video' %}
+                <video class="manual-video" controls preload="metadata" src="{% url 'caidapp:stream_video' mediafile.pk %}"
+                       {% if mediafile.card_image %}poster="{{ mediafile.card_image.url }}"{% endif %} aria-label="Video under review"></video>
+            {% else %}
+                <div class="manual-preview bbox-preview-frame">
+                    {% with preview=mediafile.image_file|default:mediafile.card_image %}
+                        {% if preview %}
+                            <img src="{{ preview.url }}" alt="Media file under review" decoding="async">
+                            <div class="manual-overlay">
+                                {% for row in observation_rows %}
+                                    {% if row.bbox %}
+                                        <a class="manual-box" href="#taxon-observation-{{ row.form.instance.pk }}"
+                                           aria-label="Go to observation {{ forloop.counter }}"
+                                           style="--box-x:{{ row.bbox.0|mul:100|floatformat:'3u' }}%; --box-y:{{ row.bbox.1|mul:100|floatformat:'3u' }}%; --box-width:{{ row.bbox.2|mul:100|floatformat:'3u' }}%; --box-height:{{ row.bbox.3|mul:100|floatformat:'3u' }}%;">
+                                            <span aria-hidden="true">{{ forloop.counter }}</span>
+                                        </a>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <span class="manual-image-empty"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>
+                        {% endif %}
+                    {% endwith %}
+                </div>
+            {% endif %}
+            <div class="manual-card-body">
+                <h2 id="taxon-media-title">{{ mediafile.original_filename|default:mediafile }}</h2>
+                {% if mediafile.sequence_id %}
+                    <p class="manual-muted">Sequence {{ mediafile.sequence.local_id|default_if_none:mediafile.sequence_id }} · {{ sequence_size }} media file{{ sequence_size|pluralize }}</p>
+                {% endif %}
+                {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>{% endif %}
+                <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.get_full_path|urlencode }}">Open full media editor</a>
+            </div>
+        </section>
+
+        <section aria-labelledby="taxon-observations-title">
+            <div class="manual-section-title">
+                <h2 id="taxon-observations-title">Observations</h2>
+            </div>
+            {% if not can_review %}<p class="manual-notice">Taxon edit access is required to save changes.</p>{% endif %}
+            {% if mediafile.media_type == 'video' %}<p class="manual-notice">Use playback to review the video. Observation boxes have no frame timestamps.</p>{% endif %}
+            <form method="post" id="taxon-review-form">
+                {% csrf_token %}
+                {{ review_formset.management_form }}
+                {% if review_formset.non_form_errors %}<div class="manual-notice manual-error" role="alert">{{ review_formset.non_form_errors }}</div>{% endif %}
+                <div class="manual-observations">
+                    {% for row in observation_rows %}
+                        {% with form=row.form observation=row.form.instance %}
+                        <article id="taxon-observation-{{ observation.pk }}" class="manual-panel manual-observation" tabindex="-1"
+                                 aria-labelledby="taxon-observation-title-{{ observation.pk }}">
+                            {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+                            {{ form.non_field_errors }}
+                            <header class="manual-observation-heading">
+                                <span class="manual-number" aria-hidden="true">{{ forloop.counter }}</span>
+                                <div><h3 id="taxon-observation-title-{{ observation.pk }}">Observation {{ forloop.counter }}</h3>
+                                    <p>{% if form.no_detection %}No detection{% else %}{{ observation.taxon|default:"No taxon assigned" }}{% endif %}</p>
+                                </div>
+                                <span class="manual-status">
+                                    {% if form.no_detection %}{% if observation.taxon_verified %}Confirmed{% else %}Needs confirmation{% endif %}
+                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs annotation
+                                    {% elif observation.taxon_verified %}Verified
+                                    {% else %}Awaiting verification{% endif %}
+                                </span>
+                            </header>
+                            {% if form.can_review %}
+                                <div class="manual-field">
+                                    {% if not form.taxon.field.disabled %}
+                                        <div class="taxon-search" hidden>
+                                            <label for="{{ form.taxon.id_for_label }}-search">Search taxa</label>
+                                            <input id="{{ form.taxon.id_for_label }}-search" type="search" class="form-control"
+                                                   autocomplete="off" aria-controls="{{ form.taxon.id_for_label }}" data-taxon-search>
+                                            <span class="manual-muted" role="status"></span>
+                                        </div>
+                                        <label for="{{ form.taxon.id_for_label }}">Assigned taxon</label>
+                                        {{ form.taxon }}{{ form.taxon.errors }}
+                                        {% if observation.is_no_detection_placeholder %}<p class="manual-muted">Assign a taxon only if you can see an object in this media file.</p>{% endif %}
+                                    {% else %}{{ form.taxon.as_hidden }}{% endif %}
+                                    {% if observation.predicted_taxon %}
+                                        <div class="taxon-suggestion">
+                                            <p class="manual-muted">Model suggestion · <strong>{{ observation.predicted_taxon }}</strong>
+                                                {% if observation.predicted_taxon_confidence is not None %} · {{ observation.predicted_taxon_confidence|mul:100|floatformat:0 }}%{% endif %}
+                                            </p>
+                                            <button class="manual-button" hidden type="button" data-prediction="{{ observation.predicted_taxon_id }}">Use suggestion</button>
+                                        </div>
+                                    {% endif %}
+                                    {% if not form.taxon.field.disabled %}
+                                        <label class="taxon-check">{{ form.taxon_verified }} {% if form.was_verified %}Verify replacement taxon{% else %}Verify this taxon{% endif %}</label>
+                                        {{ form.taxon_verified.errors }}
+                                    {% endif %}
+                                    {% if form.no_detection %}
+                                        <label class="taxon-check">{{ form.confirm_no_detection }} Confirm no detection</label>
+                                        {{ form.confirm_no_detection.errors }}
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </article>
+                        {% endwith %}
+                    {% empty %}
+                        <p class="manual-notice">This media file has no observation records.</p>
+                    {% endfor %}
+                </div>
+                {% if can_review %}
+                    <footer class="manual-save-bar">
+                        {% if observation_rows %}
+                            <button class="manual-button is-primary" type="submit">Save and continue <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+                        {% else %}
+                            <button class="manual-button is-primary" type="submit" name="confirm_empty_file" value="1">Confirm no detection</button>
+                        {% endif %}
+                    </footer>
+                {% endif %}
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block script %}
+    <script defer src="{% static 'caidapp/js/taxon_review.js' %}"></script>
+{% endblock %}

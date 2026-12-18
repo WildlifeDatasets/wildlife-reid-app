@@ -54,9 +54,10 @@ def download_taxon_model_weights(self):
     from taxon_utils.datetime_identification_ocr import cache_english_ocr_weights
     from taxon_utils.speciesnet_classifier import prepare_speciesnet
 
-    steps = [
-        ("MegaDetector", get_megadetector_checkpoint),
-        ("SAM3", download_sam3_checkpoint_if_missing),
+    steps = [("MegaDetector", get_megadetector_checkpoint)]
+    if inference_detection.SAM3_ENABLED:
+        steps.append(("SAM3", download_sam3_checkpoint_if_missing))
+    steps += [
         ("EasyOCR (English)", cache_english_ocr_weights),
         ("Lynx orientation", partial(get_orientation_model, ORIENTATION_MODEL_SOURCE, device="cpu")),
         ("SpeciesNet", prepare_speciesnet),
@@ -228,6 +229,7 @@ def _prepare_archive_metadata(
     sequence_time_limit_s=None,
     path_structure_regex=None,
     path_structure_mapping=None,
+    read_timestamp_ocr=True,
     allowed_original_paths=None,
 ):
     output_images_dir = output_dir / "images"
@@ -235,7 +237,7 @@ def _prepare_archive_metadata(
     num_cores = 1
     logger.info("Import pipeline stage: prepare metadata")
     if do_init:
-        progress.stage("prepare_metadata", "Preparing uploaded media")
+        progress.stage("prepare_metadata", "Extracting uploaded archive")
         shutil.rmtree(output_images_dir, ignore_errors=True)
         post_update_csv_path.unlink(missing_ok=True)
         metadata, _ = data_processing_pipeline.data_preprocessing(
@@ -248,6 +250,8 @@ def _prepare_archive_metadata(
             path_structure_regex=path_structure_regex,
             path_structure_mapping=path_structure_mapping,
             allowed_original_paths=allowed_original_paths,
+            progress=progress,
+            read_timestamp_ocr=read_timestamp_ocr,
         )
         metadata, df_failing0 = data_processing_pipeline.keep_correctly_loaded_images(metadata)
         logger.debug("Prepared metadata from archive: %s rows", len(metadata))
@@ -327,6 +331,7 @@ def prepare_taxon_archive(
     output_dir.mkdir(parents=True, exist_ok=True)
     output_metadata_file = Path(output_metadata_file)
     do_init = force_init or not output_metadata_file.exists()
+    read_timestamp_ocr = (self.request.headers or {}).get("read_timestamp_ocr", True) is True
     metadata = _prepare_archive_metadata(
         Path(input_archive_file),
         output_dir,
@@ -337,6 +342,7 @@ def prepare_taxon_archive(
         path_structure_regex=path_structure_regex,
         path_structure_mapping=path_structure_mapping,
         allowed_original_paths=allowed_original_paths,
+        read_timestamp_ocr=read_timestamp_ocr,
     )
     metadata.to_csv(manifest_path, encoding="utf-8-sig")
     return {"status": "PREPARED"}

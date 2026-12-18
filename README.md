@@ -80,7 +80,7 @@ date && docker compose down && git pull && docker compose up -d --build && date
 Production static assets are collected once during the API image build and served
 by WhiteNoise through nginx. Restarts do not run `collectstatic` or read static
 assets from the SSHFS volume. After changing static assets, rebuild and recreate
-the API container (`docker compose up -d --build api`). Deploy the updated
+the API container (`./local.sh --default api` on a running local stack). Deploy the updated
 `src/nginx/nginx.conf` together with the image; if nginx is already running,
 restart it (`docker compose restart nginx`) to load the new static route.
 Development still collects bind-mounted assets at startup for `nginx_dev`.
@@ -173,9 +173,23 @@ docker build -t mjirik/wrid-mlbase:23.05 -f Dockerfile.wrid-mlbase .
 
 
 ### Development
-Run the following commands to build and start the application in the development mode.
+On a machine without an NVIDIA GPU, build and start the CPU stack:
 
+```bash
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.cpu.yml up -d --build
+```
 
+Open the [local app](http://localhost:13680/). The CPU workers use native
+PyTorch CPU wheels, MegaDetector v1000 Cedar for animal detection, and the original SAM
+model for identification masks. Species classification uses the public SpeciesNet
+v4.0.3a crop model. Its weights download on first use and are shared across
+worker restarts.
+
+Cedar uses a 640-pixel inference size and a default detection confidence of 0.30.
+Set `TAXON_MEGADETECTOR_MODEL=redwood` or `TAXON_MEGADETECTOR_MODEL=v5a` in
+`.env` and recreate the taxon worker to use Redwood at 1280 pixels or v5a at 640 pixels.
+
+For development with an NVIDIA GPU, use the standard stack:
 ```bash
 docker compose -f docker-compose.dev.yml up -d --build
 ```
@@ -184,17 +198,58 @@ This also starts `duplicate_worker_dev`, a CPU-only process using the taxon work
 image and the shared media volume. It consumes only the duplicate queue; no extra
 Compose file or GPU is required. Its health check verifies that Celery responds.
 
-Run the following commands to view the final development mode configuration with overrides from `docker-compose.dev.yml`. 
+#### Local changes
+
+After pulling changes, update the local development stack:
+
+```bash
+git pull
+./local.sh --cpu                   # CPU development stack
+./local.sh                         # NVIDIA development stack
+```
+
+The script uses Python 3 and remembers each stack's last successful update. It rebuilds images
+when their Dockerfiles or dependency inputs change, restarts affected background
+processes after bind-mounted source changes, and checks for pending database
+migrations before starting the API. It also picks up uncommitted source edits.
+The first run establishes a baseline by building the three images with Docker's
+existing cache. Subsequent runs reuse unchanged images. An existing Compose
+project for this checkout is reused automatically. Use `--project-name` to select
+a particular project if you have multiple stacks.
+
+To explicitly rebuild a single image and refresh its consumers, use:
+
+```bash
+./local.sh api                    # API and operations monitor
+./local.sh taxon_worker           # taxon and CPU duplicate workers
+./local.sh identification_worker # identification worker only
+```
+
+For the CPU stack, add `--cpu` before the service name (for example,
+`./local.sh --cpu taxon_worker`).
+
+Changes to `src/wildlife_model_cache.py` trigger both worker image builds.
+If you run `docker-compose.yml` locally, use `./local.sh --default` after a pull.
+That stack copies code into its images, so source changes trigger a rebuild too.
+When starting just the CPU duplicate worker on a fresh machine,
+build the taxon image first (`docker compose -f docker-compose.dev.yml build taxon_worker_dev`
+for development).
+
+Run the following command to view the resolved development configuration.
 ```bash
 docker compose -f docker-compose.dev.yml config
 ```
 
-Create superuser:
-```bash
-docker compose -f docker-compose.dev.yml exec api_dev python manage.py createsuperuser
-```
+#### Local sign-in
 
-In admin panel create new Workgroup and then in `ciduser` add this workgroup to user.
+After migrations, the development stack creates `dev-admin` (Django superuser)
+and `dev-user` (regular user). Both receive a personal workgroup and use the
+default password `admin`. Sign in on the local [password sign-in page](http://localhost:13680/caidapp/djangologin/).
+
+To choose passwords before the accounts are created, set `CAID_DEV_ADMIN_PASSWORD`
+and `CAID_DEV_USER_PASSWORD` in `.env`. Startup preserves existing accounts, so
+use `python manage.py changepassword dev-admin` inside `api_dev` to change a
+password afterward. Set `CAID_SEED_DEV_USERS=0` in `.env` to skip automatic setup.
 
 Make migrations and migrate, if needed:
 ```bash

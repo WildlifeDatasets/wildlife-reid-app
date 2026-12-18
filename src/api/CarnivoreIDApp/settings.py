@@ -198,6 +198,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "caidapp.context_processors.notification_status",
+                "caidapp.context_processors.upload_permissions",
             ],
         },
     },

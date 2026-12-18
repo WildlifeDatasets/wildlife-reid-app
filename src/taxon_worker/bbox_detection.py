@@ -44,7 +44,10 @@ def detect_file(relative_path, options, *, task_id=None):
     else:
         started = monotonic()
         logger.info("MegaDetector started task_id=%s", task_id)
-        detections = detection.detect_animals_with_megadetector(image) or []
+        confidence = options["confidence"]
+        if backend == "auto" and detection.SAM3_ENABLED:
+            confidence = min(confidence, detection.SAM3_FALLBACK_CONF)
+        detections = detection.detect_animals_with_megadetector(image, confidence=confidence) or []
         # This action detects animals only; people/vehicles must not suppress the fallback.
         animals = [d for d in detections if d["class"] == "animal"]
         max_confidence = max((d["confidence"] for d in animals), default=0)
@@ -57,7 +60,7 @@ def detect_file(relative_path, options, *, task_id=None):
             max_confidence,
             monotonic() - started,
         )
-        if backend == "auto" and max_confidence < detection.SAM3_FALLBACK_CONF:
+        if backend == "auto" and detection.SAM3_ENABLED and max_confidence < detection.SAM3_FALLBACK_CONF:
             started = monotonic()
             logger.info(
                 "SAM3 fallback started task_id=%s reason=max_animal_confidence_below_threshold threshold=%.3f",

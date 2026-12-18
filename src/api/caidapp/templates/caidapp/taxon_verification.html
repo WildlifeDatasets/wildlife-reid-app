@@ -1,0 +1,125 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static widget_tweaks custom_filters %}
+{% block title %}Verify taxa · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/taxon_review.css' %}">
+{% endblock %}
+{% block body %}
+<div class="taxon-verification">
+    <a class="taxon-review-back" href="{% url 'caidapp:taxon_processing' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Taxon classification</a>
+    <header class="dashboard-title">
+        <div><h1>Verify taxa</h1>
+            {% if active_uploadedarchive %}
+                <p><a href="{% url 'caidapp:uploadedarchive_detail' active_uploadedarchive.pk %}">{{ active_uploadedarchive }}</a></p>
+            {% endif %}
+        </div>
+        <a class="taxon-review-button" href="{{ verification_mediafiles_url }}">Media files view</a>
+    </header>
+    <form method="get" class="taxon-review-panel taxon-review-actions" aria-label="Filter verification queue">
+        {% for key,value in request.GET.items %}
+            {% if key != 'page' and key != 'search' and key != 'taxon' %}
+                <input type="hidden" name="{{ key }}" value="{{ value }}">
+            {% endif %}
+        {% endfor %}
+        <div><label for="{{ filter.form.search.id_for_label }}">Search media files</label>
+            {% render_field filter.form.search type="search" class="form-control" %}</div>
+        <div><label for="{{ filter.form.taxon.id_for_label }}">Taxon</label>{% render_field filter.form.taxon class="form-select" %}</div>
+        <button class="taxon-review-button" type="submit">Apply filters</button>
+    </form>
+    {% if verification_groups %}
+        <form method="post" id="taxon-verification-form">
+            {% csrf_token %}
+            <div class="taxon-review-panel taxon-review-toolbar">
+                <div>
+                    <h2>{{ number_of_mediafiles }} media file{{ number_of_mediafiles|pluralize }} awaiting review</h2>
+                    <p class="taxon-review-muted">{% if can_verify_taxa %}Bulk verification applies to assigned taxa. Open a file to resolve missing taxa and confirm no detection.{% else %}You have read-only access to this queue.{% endif %}</p>
+                </div>
+                {% if can_verify_taxa %}
+                    <div class="taxon-review-actions">
+                        <label class="taxon-check" hidden for="taxon-select-page"><input id="taxon-select-page" class="form-check-input" type="checkbox"> Select eligible observations on this page</label>
+                        <button class="taxon-review-button is-primary" type="submit" name="btnVerifyTaxonObservations" value="1">Verify selected observations</button>
+                        <span id="taxon-selected-count" class="taxon-review-muted" role="status"></span>
+                    </div>
+                {% endif %}
+            </div>
+            {% for sequence, files in verification_groups %}
+                <section class="taxon-verify-group" aria-labelledby="taxon-group-{{ forloop.counter }}">
+                    <h2 id="taxon-group-{{ forloop.counter }}">
+                        {% if sequence %}Sequence {{ sequence.local_id|default_if_none:sequence.pk }} · {{ files|length }} to review{% else %}Standalone media file{{ files|length|pluralize }}{% endif %}
+                    </h2>
+                    <div class="taxon-verify-grid">
+                        {% for file in files %}
+                            <article class="taxon-verify-card">
+                                {% url 'caidapp:verify_taxon_mediafile' file.pk as review_url %}
+                                <div class="taxon-verify-preview">
+                                    {% if file.card_image %}
+                                        <span class="taxon-verify-image">
+                                            <img src="{{ file.card_image.url }}" alt="" loading="lazy">
+                                            {% for observation in file.verification_observations %}
+                                                {% with bbox=observation.review_bbox %}
+                                                    {% if bbox %}
+                                                        <span class="taxon-verify-box" aria-hidden="true"
+                                                              style="--box-x:{{ bbox.0|mul:100|floatformat:'3u' }}%; --box-y:{{ bbox.1|mul:100|floatformat:'3u' }}%; --box-width:{{ bbox.2|mul:100|floatformat:'3u' }}%; --box-height:{{ bbox.3|mul:100|floatformat:'3u' }}%;">
+                                                            <span>{{ forloop.counter }}</span>
+                                                        </span>
+                                                    {% endif %}
+                                                {% endwith %}
+                                            {% endfor %}
+                                        </span>
+                                    {% else %}<i class="bi bi-image" aria-hidden="true"></i> Preview unavailable{% endif %}
+                                    {% if file.media_type == 'video' %}<span class="taxon-verify-video"><i class="bi bi-play-fill" aria-hidden="true"></i> Video</span>{% endif %}
+                                    <a class="taxon-verify-preview-link" href="{{ review_url }}?{% if active_uploadedarchive %}uploadedarchive_id={{ active_uploadedarchive.pk }}&amp;{% endif %}next={{ request.get_full_path|urlencode }}" aria-label="Review {{ file.original_filename|default:'media file' }}"></a>
+                                </div>
+                                <div class="taxon-verify-card-body">
+                                    <h3>{{ file.original_filename|default:file }}</h3>
+                                    <p class="taxon-review-muted">{{ file.parent }}</p>
+                                    <ul>
+                                        {% for observation in file.verification_observations %}
+                                            <li>
+                                                {% if can_verify_taxa and observation.can_bulk_verify and not observation.needs_focused_review %}
+                                                    <label class="taxon-check">
+                                                        <input class="form-check-input js-verify-taxon-observation" type="checkbox" name="selected_taxon_observation_ids" value="{{ observation.pk }}">
+                                                        <span>Observation {{ forloop.counter }} · {{ observation.taxon }}<span class="visually-hidden"> in {{ file.original_filename|default:'this media file' }}</span></span>
+                                                    </label>
+                                                {% else %}
+                                                    <span>Observation {{ forloop.counter }} · {% if observation.is_no_detection_placeholder or observation.taxon.name == 'Nothing' %}No detection{% else %}{{ observation.taxon|default:"No taxon assigned" }}{% endif %}</span>
+                                                {% endif %}
+                                                <span class="taxon-review-muted">
+                                                    {% if observation.is_no_detection_placeholder or observation.taxon.name == 'Nothing' %}
+                                                        {% if observation.taxon_verified %}Verified{% else %}Needs confirmation{% endif %}
+                                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs annotation
+                                                    {% elif observation.taxon_verified %}Verified
+                                                    {% elif observation.needs_focused_review and can_verify_taxa %}Review in media file
+                                                    {% else %}Unverified{% endif %}
+                                                </span>
+                                            </li>
+                                        {% empty %}<li>No observations recorded</li>{% endfor %}
+                                    </ul>
+                                    <a class="taxon-review-button" href="{{ review_url }}?{% if active_uploadedarchive %}uploadedarchive_id={{ active_uploadedarchive.pk }}&amp;{% endif %}next={{ request.get_full_path|urlencode }}">{% if can_verify_taxa %}Review observations{% else %}View observations{% endif %}</a>
+                                </div>
+                            </article>
+                        {% endfor %}
+                    </div>
+                </section>
+            {% endfor %}
+        </form>
+        {% if page_obj.has_other_pages %}
+            <nav class="taxon-review-pagination" aria-label="Taxon verification pages">
+                {% if page_obj.has_previous %}<a class="taxon-review-button" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a>{% endif %}
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}<a class="taxon-review-button" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <section class="taxon-review-panel">
+            <h2>No media files match this review queue</h2>
+            <p>Clear the filters or return to Taxon classification.</p>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block script %}
+    <script defer src="{% static 'caidapp/js/taxon_review.js' %}"></script>
+{% endblock %}

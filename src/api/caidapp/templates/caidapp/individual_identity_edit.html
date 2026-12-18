@@ -1,0 +1,84 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}{% if individual_identity.pk %}Edit {{ individual_identity.name }}{% else %}New identity{% endif %} · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    {% if can_edit_identity %}
+        <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+        {{ form.media }}
+    {% endif %}
+{% endblock %}
+{% block body %}
+<div class="identity-detail">
+    <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {% if individual_identity.pk %}Back{% else %}Cancel{% endif %}</a>
+    <header class="dashboard-title">
+        <div>
+            <h1>{% if individual_identity.pk %}Edit {{ individual_identity.name }}{% else %}New individual identity{% endif %}</h1>
+            {% if request.user.caiduser.workgroup %}<p>{{ request.user.caiduser.workgroup.name }}</p>{% endif %}
+        </div>
+        <div class="identity-detail-actions identity-edit-heading-actions">
+            {% if individual_identity.pk %}<a class="identity-detail-button" href="{{ detail_url }}">View identity <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>{% endif %}
+            {% if can_edit_identity %}<button class="identity-detail-button is-primary" form="identity-edit-form" type="submit">{% if individual_identity.pk %}Save changes{% else %}Create identity{% endif %}</button>{% endif %}
+        </div>
+    </header>
+    {% if individual_identity.pk %}
+        {% include 'caidapp/includes/identity_detail_actions.html' %}
+        {% include 'caidapp/includes/identity_detail_metrics.html' %}
+    {% endif %}
+    {% if can_edit_identity %}
+        <div class="identity-detail-workspace{% if not individual_identity.pk %} identity-create-workspace{% endif %}">
+            <form method="post" id="identity-edit-form" class="identity-detail-stack">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ return_url }}">
+                {% for hidden in form.hidden_fields %}{{ hidden }}{{ hidden.errors }}{% endfor %}
+                {% if form.non_field_errors %}<div class="identity-field-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                <section class="identity-detail-panel" aria-labelledby="identity-form-info">
+                    <h2 id="identity-form-info">Identity information</h2>
+                    <div class="identity-form-grid">
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.name %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.code %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.juv_code %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.sex %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.coat_type %}
+                    </div>
+                </section>
+                <section class="identity-detail-panel" aria-labelledby="identity-form-life">
+                    <h2 id="identity-form-life">Life history and pedigree</h2>
+                    <div class="identity-form-grid">
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.birth_date %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.death_date %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.mother %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.father %}
+                    </div>
+                </section>
+                <section class="identity-detail-panel" aria-labelledby="identity-form-notes">
+                    <h2 id="identity-form-notes">Notes</h2>
+                    {% include 'caidapp/includes/identity_form_field.html' with field=form.note %}
+                </section>
+                <footer class="identity-detail-save">
+                    <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
+                    <button class="identity-detail-button is-primary" type="submit">{% if individual_identity.pk %}Save changes{% else %}Create identity{% endif %}</button>
+                </footer>
+            </form>
+            {% if individual_identity.pk %}
+                <div class="identity-detail-stack">
+                    {% include 'caidapp/includes/identity_detail_summary.html' %}
+                    <section class="identity-detail-panel" aria-labelledby="identity-delete-title">
+                        <h2 id="identity-delete-title">Delete identity</h2>
+                        <p class="identity-muted">Remove this identity and unassign its observations. Media files are retained.</p>
+                        <form method="post" action="{% url 'caidapp:individual_identities' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="selected_identity_ids" value="{{ individual_identity.pk }}">
+                            <input type="hidden" name="cancel_url" value="{{ request.get_full_path }}">
+                            <button class="identity-detail-button identity-delete-button" name="bulk_action" value="confirm_delete" type="submit">Review deletion</button>
+                        </form>
+                    </section>
+                </div>
+            {% endif %}
+        </div>
+    {% else %}
+        <section class="identity-detail-panel"><p>Identity edit access is required to make changes.</p>{% if detail_url %}<a href="{{ detail_url }}">View identity</a>{% endif %}</section>
+    {% endif %}
+</div>
+{% endblock %}

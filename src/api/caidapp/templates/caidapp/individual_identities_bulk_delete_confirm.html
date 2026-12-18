@@ -1,50 +1,43 @@
-{% extends 'base.html' %}
-{% load i18n %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}Delete selected identities · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/collections.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_catalog.css' %}">
+{% endblock %}
 {% block body %}
-{% if user.is_authenticated %}
-<div class="pagetitle">
-    <h1>{% trans 'Delete selected identities' %}</h1>
-</div>
-<section class="section">
-    <div class="alert alert-warning">
-        <strong>Delete {{ identities|length }} identities?</strong>
-        Media files will not be deleted, but their identity links will be removed.
-    </div>
+<div class="identity-catalog identity-delete">
+    <a class="identity-back" href="{{ cancel_url|default:return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
+    <header class="dashboard-title">
+        <h1>Delete selected identities</h1>
+    </header>
+    <section class="identity-filters identity-delete-summary" aria-labelledby="delete-summary">
+        <div>
+            <h2 id="delete-summary">Delete {{ identities|length }} identit{{ identities|length|pluralize:"y,ies" }}?</h2>
+            <p>These identities will be removed and their observations will become unassigned. Media files are retained.</p>
+        </div>
+    </section>
     <form method="post" action="{{ return_url }}">
         {% csrf_token %}
         <input type="hidden" name="bulk_action" value="delete_selected">
         <input type="hidden" name="confirm_delete" value="yes">
         <input type="hidden" name="return_url" value="{{ return_url }}">
-        {% for identity_id in selected_identity_ids %}
-            <input type="hidden" name="selected_identity_ids" value="{{ identity_id }}">
-        {% endfor %}
-        <table class="table table-sm align-middle">
-            <thead>
-            <tr>
-                <th>{% trans 'Identity' %}</th>
-                <th>{% trans 'Media files' %}</th>
-                <th>{% trans 'Representative' %}</th>
-                <th>{% trans 'Last seen' %}</th>
-            </tr>
-            </thead>
-            <tbody>
-            {% for identity in identities %}
-                <tr>
-                    <td>{{ identity }}</td>
-                    <td>{{ identity.mediafile_count }}</td>
-                    <td>{{ identity.representative_mediafile_count }}</td>
-                    <td>{{ identity.last_seen|date:'Y-m-d' }}</td>
-                </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-        <div class="d-flex gap-2">
-            <button class="btn btn-danger" type="submit">
-                <i class="bi bi-trash"></i> Delete identities
-            </button>
-            <a class="btn btn-outline-secondary" href="{{ return_url }}">Cancel</a>
+        {% for identity_id in selected_identity_ids %}<input type="hidden" name="selected_identity_ids" value="{{ identity_id }}">{% endfor %}
+        <div class="table-responsive collection-table" tabindex="0" role="region" aria-label="Identities to delete">
+            <table class="table align-middle mb-0">
+                <thead><tr><th scope="col">Identity</th><th scope="col">Media files</th><th scope="col">Reference files</th><th scope="col">Last seen</th></tr></thead>
+                <tbody>
+                    {% for identity in identities %}
+                        <tr><th scope="row">{{ identity }}</th><td>{{ identity.mediafile_count }}</td><td>{{ identity.representative_mediafile_count }}</td><td>{{ identity.last_seen|date:'j M Y'|default:'—' }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="identity-actions mt-3">
+            <a class="identity-control" href="{{ cancel_url|default:return_url }}">Cancel</a>
+            <button type="submit" class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete identities</button>
         </div>
     </form>
-</section>
-{% endif %}
+</div>
 {% endblock %}

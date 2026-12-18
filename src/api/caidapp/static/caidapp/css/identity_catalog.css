@@ -1,0 +1,52 @@
+.identity-catalog { min-width: 0 }
+.identity-catalog .identity-toolbar, .identity-catalog .identity-controls, .identity-catalog .identity-selection,
+.identity-catalog .identity-pagination, .identity-catalog .identity-actions, .identity-catalog .identity-check {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .55rem;
+}
+.identity-catalog .identity-control {
+    display: inline-flex; align-items: center; gap: .4rem; min-height: 2.6rem; padding: .45rem .8rem;
+    color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: .6rem;
+    font-size: .9rem; font-weight: 650; text-decoration: none;
+}
+.identity-catalog .identity-control:is(:hover, [aria-current]) { background: var(--tint); color: var(--accent) }
+.identity-catalog .identity-control:disabled { opacity: .55 }
+.identity-catalog .identity-danger { color: var(--bs-danger-text-emphasis) }
+.identity-catalog .identity-filters {
+    display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; margin-block: 1rem;
+    padding: 1rem; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface);
+}
+.identity-filters > div { flex: 1 1 9rem; min-width: 0 }
+.identity-filters > .identity-search { flex-basis: 18rem }
+.identity-filters label { font-size: .9rem; font-weight: 650 }
+.identity-filters > .identity-check { flex-basis: 100% }
+.identity-catalog .identity-check input { margin: 0 }
+.identity-catalog .identity-toolbar { justify-content: space-between; margin-block: 1rem }
+.identity-catalog .identity-toolbar p, .identity-catalog .identity-pagination { color: var(--muted); font-size: .9rem }
+.identity-catalog .identity-selection { padding: .75rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; margin-bottom: 1rem }
+.identity-catalog .identity-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)) }
+.identity-catalog .identity-card { position: relative; }
+.identity-catalog .identity-card-select { position: absolute; z-index: 1; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .5rem; top: .55rem; right: .55rem; background: var(--surface); border: 1px solid var(--rule) }
+.identity-catalog .identity-card-select input { margin: 0 }
+.identity-catalog .identity-preview-link .collection-preview { object-fit: contain; background: #10251c }
+.identity-catalog .identity-preview-link .collection-preview-empty { background: var(--tint); color: var(--accent) }
+.identity-catalog .collection-counts { gap: .8rem; justify-content: space-between; flex-wrap: wrap }
+.identity-catalog .collection-counts span { display: grid; font-size: .85rem }
+.identity-catalog .identity-menu { min-height: 2.5rem }
+.identity-catalog .collection-table { overflow-x: auto }
+.identity-catalog .collection-table table { min-width: 48rem; }
+.identity-catalog .collection-table th, .identity-catalog .collection-table td { padding: .75rem; }
+.identity-catalog .collection-table small { display: block; color: var(--muted); font-weight: 400 }
+.identity-catalog .identity-pagination { justify-content: center; margin-block: 1.25rem }
+.identity-catalog .identity-advanced { flex-basis: 100%; color: var(--ink) }
+.identity-catalog .identity-advanced summary { cursor: pointer; font-weight: 650; font-size: .9rem; }
+.identity-catalog .identity-advanced-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; align-items: end; padding-top: .9rem }
+.identity-catalog .identity-advanced-fields fieldset { min-width: 0 }
+.identity-catalog .identity-advanced-fields legend { float: none; font-size: .9rem; font-weight: 650; margin-bottom: 0 }
+.identity-catalog .identity-advanced-fields input.form-control { width: 100%; }
+.identity-catalog .identity-advanced-fields .identity-check { align-self: center }
+.identity-catalog .identity-row-actions { min-width: 10rem }
+.identity-catalog.identity-delete { max-width: 62rem }
+.identity-catalog .identity-back { display: inline-flex; gap: .45rem; color: var(--accent); margin-bottom: .6rem }
+.identity-delete .identity-delete-summary h2 { font-size: 1.15rem; margin-bottom: .5rem !important }
+.identity-delete .identity-delete-summary { border-left: 4px solid var(--bs-danger-text-emphasis) }
+.identity-delete .collection-table table { min-width: 25rem }

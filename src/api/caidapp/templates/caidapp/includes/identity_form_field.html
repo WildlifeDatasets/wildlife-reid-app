@@ -1,0 +1,7 @@
+{% load widget_tweaks %}
+<div class="identity-form-field{% if field.name == 'note' %} identity-form-wide{% endif %}">
+    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span aria-hidden="true">*</span>{% endif %}</label>
+    {% if field.field.widget.input_type == 'select' %}{% render_field field class+="form-select" %}{% else %}{% render_field field class+="form-control" %}{% endif %}
+    {% if field.help_text %}<p class="identity-muted">{{ field.help_text }}</p>{% endif %}
+    {% for error in field.errors %}<p class="identity-field-error" role="alert">{{ error }}</p>{% endfor %}
+</div>
