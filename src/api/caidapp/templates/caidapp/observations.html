@@ -8,6 +8,7 @@
 {{ block.super }}
 <link href="{% static 'caidapp/css/observations.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/group-summary.css' %}" rel="stylesheet">
+<link href="{% static 'caidapp/css/grouped-cards.css' %}" rel="stylesheet">
 <script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
 <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
 <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
@@ -245,7 +246,7 @@
       {% for group in observation_groups %}
         <section id="observation-group-{{ group.id }}" class="observation-group {% if group.observations|length > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
             {% for observation in group.observations %}
-            <div class="observation-group-member {% if forloop.first %}observation-group-lead{% if group.observations|length > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% if group.observations|length > 1 and group.is_collapsible %}{% else %} observation-group-expanded-visible{% endif %}{% endif %} {% if forloop.last %}observation-group-end-card{% endif %}" data-group-id="{{ group.id }}">
+            <div class="observation-group-member {% if group.observations|length > 1 and group.is_collapsible %}grouped-card {% endif %}{% if forloop.first %}observation-group-lead{% if group.observations|length > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% if group.observations|length > 1 and group.is_collapsible %}{% else %} observation-group-expanded-visible{% endif %}{% endif %} {% if forloop.last %}observation-group-end-card{% endif %}" data-group-id="{{ group.id }}">
               {% include 'caidapp/includes/observation_card.html' with observation=observation request=request group_id=group.id preview_mode=preview_mode group=group group_lead=forloop.first only %}
               {% if forloop.first and group.observations|length > 1 and group.is_collapsible %}
               <div class="observation-group-controls">
