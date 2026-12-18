@@ -5437,6 +5437,69 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertContains(response, visible_archive.name)
         self.assertNotContains(response, "Hidden non-identification upload")
 
+    def test_archive_review_action_opens_a_review_from_that_archive(self):
+        """Show the observation count and retain each archive's own review target."""
+        first, second = UploadedArchiveFactory.create_batch(2, owner=self.caiduser, is_for_identification=True)
+        other = UploadedArchiveFactory(owner=CaidUserFactory(), is_for_identification=True)
+        reviews = [
+            models.MediafilesForIdentification.objects.create(
+                observation=AnimalObservationFactory(mediafile=MediaFileFactory(parent=archive))
+            )
+            for archive in (first, first, second, other)
+        ]
+
+        response = self.client.get(reverse("caidapp:uploads_identities"))
+
+        self.assertContains(response, "2 observations to review")
+        self.assertContains(response, "1 observation to review")
+        self.assertContains(response, reverse("caidapp:get_individual_identity", args=[reviews[0].pk]))
+        self.assertContains(response, reverse("caidapp:get_individual_identity", args=[reviews[2].pk]))
+        self.assertNotContains(response, reverse("caidapp:get_individual_identity", args=[reviews[3].pk]))
+
+    def test_identification_archive_details_use_the_list_scope_and_private_locality(self):
+        """Keep linked archive details within the collection and honor private mode."""
+        locality = LocalityFactory(owner=self.caiduser, name="Private camera location", visible_name="Hidden site")
+        own_archive = UploadedArchiveFactory(
+            owner=self.caiduser, is_for_identification=True, locality_at_upload_object=locality
+        )
+        foreign_archive = UploadedArchiveFactory(owner=CaidUserFactory(), is_for_identification=True)
+        session = self.client.session
+        session["private_mode"] = True
+        session.save()
+
+        for url in (
+            reverse("caidapp:uploads_identities"),
+            reverse("caidapp:uploadedarchive_detail", args=[own_archive.pk]),
+        ):
+            response = self.client.get(url)
+            self.assertContains(response, locality.visible_name)
+            self.assertNotContains(response, locality.name)
+        self.assertEqual(
+            self.client.get(reverse("caidapp:uploadedarchive_detail", args=[foreign_archive.pk])).status_code, 404
+        )
+
+    def test_identification_upload_lists_support_personal_collections(self):
+        """List accessible archives when the member has no workgroup model or review queue."""
+        self.caiduser.workgroup = None
+        self.caiduser.save(update_fields=["workgroup"])
+        regular = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=False)
+        references = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=True)
+
+        self.assertContains(self.client.get(reverse("caidapp:uploads_identities")), regular.name)
+        self.assertContains(self.client.get(reverse("caidapp:uploads_known_identities")), references.name)
+
+    @patch("caidapp.views.run_identification")
+    def test_archive_identification_requires_post_and_identity_permission(self, run_identification_mock):
+        """Prevent archive job submission through a link or a read-only account."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
+        url = reverse("caidapp:run_identification", args=[archive.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        self.assertEqual(self.client.post(url).status_code, 403)
+        run_identification_mock.assert_not_called()
+
     def test_uploads_identities_show_count_of_identified_individuals(self):
         """Show the number of distinct identified individuals in an identification upload."""
         archive = UploadedArchiveFactory(

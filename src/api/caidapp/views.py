@@ -683,7 +683,7 @@ def uploads_species(request) -> HttpResponse:
         contains_single_taxon=False,
         contains_identities=False,
     ).exclude(is_for_identification=True, taxon_for_identification__isnull=True)
-    page_context = views_uploads.paginate_camera_checks(queryset, request)
+    page_context = views_uploads.paginate_upload_archive_previews(queryset, request)
 
     dates = views_uploads._get_check_dates(request, contains_single_taxon=False, taxon_for_identification__isnull=None)
     sorted_grouped_dates = views_uploads._get_grouped_dates(dates)
@@ -701,45 +701,60 @@ def uploads_species(request) -> HttpResponse:
     )
 
 
-@login_required
-def uploads_known_identities(request) -> HttpResponse:
-    """View for mediafiles with contains_identities=True."""
-    queryset = get_filtered_mediafiles(
-        request.user,
-        contains_identities=True,
-        is_for_identification=True,
-    )
-    page_context = paginate_queryset(queryset, request)
+def _render_identification_uploads(request, *, base_dataset):
+    """Render the identification archive browser using the shared upload summaries."""
+    member = request.user.caiduser
+    workgroup = member.workgroup
+    filters = {"is_for_identification": True}
+    if base_dataset or not member.show_base_between_regular_uploads:
+        filters["contains_identities"] = base_dataset
+    archives = get_filtered_mediafiles(request.user, **filters)
+    page_context = views_uploads.paginate_upload_archive_previews(archives, request)
+    page = page_context["page_obj"]
+    if workgroup and page:
+        reviews = (
+            models.get_pending_identification_reviews(workgroup)
+            .filter(observation__mediafile__parent_id__in=[archive.pk for archive in page])
+            .order_by()
+            .values("observation__mediafile__parent_id")
+            .annotate(count=Count("pk"), first_review=Min("pk"))
+        )
+        reviews_by_archive = {row["observation__mediafile__parent_id"]: row for row in reviews}
+        for archive in page:
+            archive.pending_reviews = reviews_by_archive.get(archive.pk)
 
-    return render(
-        request,
-        "caidapp/uploads_known_identities.html",
-        {
-            **page_context,
-            "btn_styles": _single_species_button_style(request),
-        },
-    )
-
-
-@login_required
-def uploads_identities(request) -> HttpResponse:
-    """View for mediafiles not in other categories."""
-    filter_kwargs = {
-        "is_for_identification": True,
-    }
-    if not request.user.caiduser.show_base_between_regular_uploads:
-        filter_kwargs["contains_identities"] = False
-    queryset = get_filtered_mediafiles(request.user, **filter_kwargs)
-    page_context = paginate_queryset(queryset, request)
-
+    controls = views_uploads.camera_check_controls(request)
+    can_upload_references = forms.NewUploadForm.user_can_choose_identified_dataset(request.user)
+    can_edit_identities = bool(workgroup and member.show_reid and member.can_edit("identity"))
     return render(
         request,
         "caidapp/uploads_identities.html",
         {
             **page_context,
-            "btn_styles": _single_species_button_style(request),
+            **controls,
+            "base_dataset": base_dataset,
+            "upload_list_title": "Base Dataset" if base_dataset else "Identification Uploads",
+            "upload_list_route": "caidapp:uploads_known_identities" if base_dataset else "caidapp:uploads_identities",
+            "can_upload": controls["can_upload"] and member.show_reid and (not base_dataset or can_upload_references),
+            "show_base_dataset": base_dataset
+            or (member.workgroup_id and member.workgroup_admin and member.show_base_dataset),
+            "can_manage_archives": member.can_edit("other"),
+            "can_edit_identities": can_edit_identities,
+            "identification_model_ready": can_edit_identities and workgroup.identification_model_is_initialized(),
         },
     )
+
+
+@login_required
+def uploads_known_identities(request) -> HttpResponse:
+    """List identification archives uploaded as reference data."""
+    return _render_identification_uploads(request, base_dataset=True)
+
+
+@login_required
+def uploads_identities(request) -> HttpResponse:
+    """List archives in the identification workflow."""
+    return _render_identification_uploads(request, base_dataset=False)
 
 
 @login_required
@@ -1147,7 +1162,7 @@ def paginate_queryset(queryset, request):
     if order_field in annotations:
         queryset = queryset.annotate(**{order_field: annotations[order_field]})
     queryset = queryset.select_related("owner__workgroup", "taxon_for_identification", "locality_at_upload_object")
-    queryset = queryset.order_by(order_by)
+    queryset = queryset.order_by(order_by, "pk")
 
     records_per_page = get_item_number_uploaded_archives(request)
     paginator = Paginator(queryset, per_page=records_per_page)
@@ -2625,14 +2640,17 @@ def run_identification_on_unidentified(request):
 
 
 @login_required
+@require_POST
 def run_identification_view(request, uploadedarchive_id):
-    """Run identification of uploaded archive."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    # check if user is owner member of the workgroup
-
-    if uploaded_archive.owner.workgroup != request.user.caiduser.workgroup:
-        return HttpResponseNotAllowed("Identification is for workgroup members only.")
-    workgroup = request.user.caiduser.workgroup
+    """Start an identification run for an archive in the caller's workgroup."""
+    member = request.user.caiduser
+    workgroup = member.workgroup
+    if not workgroup or not member.can_edit("identity"):
+        raise PermissionDenied
+    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id, owner__workgroup=workgroup)
+    if uploaded_archive.taxon_status == "TAIP" or uploaded_archive.identification_status == "IAIP":
+        messages.info(request, "Wait for the current archive processing to finish.")
+        return redirect(request.META.get("HTTP_REFERER", "/"))
     if workgroup.identification_model is None:
         messages.error(request, "No identification model for workgroup. Please set it before running identification.")
         return redirect(request.META.get("HTTP_REFERER", "/"))
@@ -2640,7 +2658,7 @@ def run_identification_view(request, uploadedarchive_id):
         messages.error(request, "Identification is waiting for initialization of the selected model.")
         return redirect(request.META.get("HTTP_REFERER", "/"))
 
-    status_ok = run_identification(uploaded_archive, workgroup=request.user.caiduser.workgroup)
+    status_ok = run_identification(uploaded_archive, workgroup=workgroup)
     if status_ok:
         messages.info(request, f"Identification started for {uploaded_archive.name}.")
     else:

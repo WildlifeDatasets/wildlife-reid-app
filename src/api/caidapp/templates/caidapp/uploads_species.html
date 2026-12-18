@@ -22,29 +22,7 @@
                 {% endwith %}
             </div>
             {% if page_obj %}
-                <div class="check-controls" role="group" aria-label="List options">
-                    <div class="dropdown">
-                        <button class="check-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
-                            <span><span class="visually-hidden">Sort by </span>{{ sort_label }}</span>
-                        </button>
-                        <ul class="dropdown-menu dropdown-menu-end">
-                            {% for value, label in sort_options.items %}
-                                <li><a class="dropdown-item{% if value == sort_order %} active{% endif %}" href="{% url 'caidapp:set_sort_uploaded_archives_by' value %}"{% if value == sort_order %} aria-current="true"{% endif %}>{{ label }}</a></li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-                    <div class="dropdown">
-                        <button class="check-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            {{ page_obj.paginator.per_page }} per page
-                        </button>
-                        <ul class="dropdown-menu dropdown-menu-end">
-                            {% for size in page_sizes %}
-                                <li><a class="dropdown-item{% if size == page_obj.paginator.per_page %} active{% endif %}" href="{% url 'caidapp:set_item_number_uploaded_archives' size %}"{% if size == page_obj.paginator.per_page %} aria-current="true"{% endif %}>{{ size }} per page</a></li>
-                            {% endfor %}
-                        </ul>
-                    </div>
-                </div>
+                {% include "caidapp/includes/upload_archive_sort.html" %}
             {% endif %}
         </div>
 
@@ -55,27 +33,7 @@
                 {% endfor %}
             </ul>
             {% if page_obj.has_other_pages %}
-                <nav aria-label="Check pages" class="check-pagination">
-                    <ul>
-                        {% if page_obj.has_previous %}
-                            <li><a class="check-button" href="{% querystring request.GET page=page_obj.previous_page_number %}" rel="prev" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
-                        {% endif %}
-                        {% for number in elided_page_range %}
-                            <li>
-                                {% if number == page_obj.number %}
-                                    <span class="check-button" aria-current="page" aria-label="Page {{ number }}">{{ number }}</span>
-                                {% elif number == page_obj.paginator.ELLIPSIS %}
-                                    <span class="check-page-ellipsis" aria-hidden="true">{{ number }}</span>
-                                {% else %}
-                                    <a class="check-button" href="{% querystring request.GET page=number %}" aria-label="Page {{ number }}">{{ number }}</a>
-                                {% endif %}
-                            </li>
-                        {% endfor %}
-                        {% if page_obj.has_next %}
-                            <li><a class="check-button" href="{% querystring request.GET page=page_obj.next_page_number %}" rel="next" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
-                        {% endif %}
-                    </ul>
-                </nav>
+                {% include "caidapp/includes/upload_archive_pagination.html" with pagination_label="Check pages" %}
             {% endif %}
         {% else %}
             <div class="check-empty">
@@ -100,23 +58,6 @@
         <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
         <script src="{% static 'caidapp/download_button.js' %}"></script>
         <script src="{% static 'caidapp/uploads.js' %}"></script>
-        <script>
-            document.querySelectorAll('.camera-checks .check-thumbnail img').forEach(image => {
-                const showFallback = () => {
-                    const fallbackSrc = image.dataset.fallbackSrc;
-                    if (fallbackSrc) {
-                        delete image.dataset.fallbackSrc;
-                        image.src = fallbackSrc;
-                    } else {
-                        image.hidden = true;
-                    }
-                };
-                image.addEventListener('error', showFallback);
-                if (image.complete && !image.naturalWidth) showFallback();
-            });
-            document.querySelectorAll('.camera-checks [data-bs-toggle="tooltip"]').forEach(element => {
-                bootstrap.Tooltip.getOrCreateInstance(element, { container: 'body' });
-            });
-        </script>
+        <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
     {% endif %}
 {% endblock %}

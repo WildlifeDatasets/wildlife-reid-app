@@ -19,6 +19,7 @@ IDENTITY_WRITE_ROUTES = {
     "delete_individual_identity",
     "manual_identification",
     "manual_identification_mediafile",
+    "run_identification",
     "get_individual_identity",
     "get_individual_identity_by_media_file",
     "set_individual_identity",

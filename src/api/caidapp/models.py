@@ -1397,39 +1397,23 @@ class UploadedArchive(models.Model):
             self.save()
 
     def get_identification_status(self) -> dict:
-        """Return short status message, long message and color-style for the status."""
-        # find 'F' in self.STATUS_CHOICES[]
+        """Describe import and matching progress for identification archives."""
+        if self.taxon_status in {"C", "TAIP", "F"}:
+            return self.get_status()
+
         status = self.identification_status
-        status_message = self.processing_status_message
-        status_style = "dark"
-        if self.taxon_status == "TAID":  # "Taxons classified":
-            status_style = "dark"
-        elif self.taxon_status == "F":
-            status_style = "danger"
-        elif self.taxon_status == "TKN":
-            status_message = "All media files have taxon."
-            status_style = "secondary"
-        if self.taxon_status == "TV":
-            status_message = "All taxons are verified."
-            status_style = "secondary"
-
-        if status == "F":
-            status_style = "danger"
-
-        elif status == "U":
-            status_style = "warning"
-        elif status == "IAIP":
-            status_style = "secondary"
-        elif status == "IAID":
-            status_style = "primary"
-
-        status = UA_STATUS_CHOICES_DICT.get(status, "Unknown")
-
-        return dict(
-            status=status,
-            status_message=status_message,
-            status_style=status_style,
-        )
+        if status == "C" and self.import_finished:
+            label, style = "Imported", "secondary"
+        else:
+            label, style = {
+                "IR": ("Ready for identification", "primary"),
+                "IAIP": ("Identifying", "primary"),
+                "IAID": ("AI matching complete", "success"),
+                "ID": ("Identified", "success"),
+                "F": ("Identification failed", "danger"),
+                "U": ("Unknown", "warning"),
+            }.get(status, (UA_STATUS_CHOICES_DICT.get(status, "Unknown"), "secondary"))
+        return {"status": label, "status_message": self.processing_status_message, "status_style": style}
 
     def get_status(self) -> dict:
         """Return short status message, long message and color-style for the status."""

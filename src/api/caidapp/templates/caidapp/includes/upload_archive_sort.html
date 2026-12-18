@@ -1,0 +1,23 @@
+<div class="check-controls" role="group" aria-label="List options">
+    <div class="dropdown">
+        <button class="check-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
+            <span><span class="visually-hidden">Sort by </span>{{ sort_label }}</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+            {% for value, label in sort_options.items %}
+                <li><a class="dropdown-item{% if value == sort_order %} active{% endif %}" href="{% url 'caidapp:set_sort_uploaded_archives_by' value %}"{% if value == sort_order %} aria-current="true"{% endif %}>{{ label }}</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+    <div class="dropdown">
+        <button class="check-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            {{ page_obj.paginator.per_page }} per page
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+            {% for size in page_sizes %}
+                <li><a class="dropdown-item{% if size == page_obj.paginator.per_page %} active{% endif %}" href="{% url 'caidapp:set_item_number_uploaded_archives' size %}"{% if size == page_obj.paginator.per_page %} aria-current="true"{% endif %}>{{ size }} per page</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>

@@ -7,7 +7,7 @@ from django.core.paginator import Paginator
 from django.db.models import Case, Count, F, Q, Value, When, Window
 from django.db.models.functions import RowNumber
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
 
@@ -62,8 +62,8 @@ def prepare_upload_card_summaries(archives, caiduser):
             archive._card_localities = [archive.locality_at_upload_object]
 
 
-def paginate_camera_checks(queryset, request):
-    """Load one media file with a static preview for each visible camera check."""
+def paginate_upload_archive_previews(queryset, request):
+    """Load one static media preview for each archive on the current page."""
     page_context = views.paginate_queryset(queryset, request)
     archives = page_context["page_obj"]
     if not archives:
@@ -316,7 +316,7 @@ def camera_trap_check_date_view(
         taxon_for_identification__isnull=taxon_for_identification__isnull,
         **filter,
     )
-    page_context = paginate_camera_checks(queryset, request)
+    page_context = paginate_upload_archive_previews(queryset, request)
 
     return render(
         request,
@@ -332,18 +332,18 @@ def camera_trap_check_date_view(
 
 def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
     """View for the detail of the uploaded archive."""
-    uarch = get_object_or_404(UploadedArchive.objects.select_related("owner"), pk=uploadedarchive_id)
-    if uarch.email_import_month is not None:
-        if not request.user.is_authenticated:
-            return HttpResponse(status=404)
-        member = request.user.caiduser
-        if not uarch.owner or not member.workgroup_id or uarch.owner.workgroup_id != member.workgroup_id:
-            return HttpResponse(status=404)
+    if not request.user.is_authenticated:
+        return HttpResponse(status=404)
+    uarch = views._get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    localities = ", ".join(
+        locality.visible_name if request.session.get("private_mode") else locality.name
+        for locality in uarch.localities()
+    )
 
     # fmt: off
     dictionary = {
         "Uploaded at": uarch.uploaded_at,
-        "Localities": uarch.localities_display,
+        "Localities": localities,
         "Locality check at": uarch.locality_check_at,
         "Status": uarch.taxon_status,
         "Status message": uarch.processing_status_message,
@@ -370,8 +370,8 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
         context=dict(
             headline=(
                 uarch.name
-                if uarch.email_import_month
-                else f"Uploaded Archive {uarch.localities_display or '-'} {uarch.locality_check_at}"
+                if uarch.email_import_month or uarch.is_for_identification
+                else f"Uploaded Archive {localities or '-'} {uarch.locality_check_at}"
             ),
             dictionary=dictionary,
             uploadedarchive=uarch,
