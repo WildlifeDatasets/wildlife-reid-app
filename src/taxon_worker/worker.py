@@ -170,6 +170,53 @@ def predict_prepared_media(self, files=None, *, archive=None):
     return json.loads(results.to_json(orient="records", double_precision=15))
 
 
+@taxon_worker.task(bind=True, name="reclassify_observations")
+def reclassify_observations(self, files):
+    """Classify normalized boxes on prepared images without running detection."""
+    if not isinstance(files, list) or not files:
+        raise ValueError("At least one prepared image is required.")
+    media_root = MEDIA_DIR_PATH.resolve()
+    rows = []
+    seen = set()
+    for entry in files:
+        if not isinstance(entry, dict) or not isinstance(entry.get("image_path"), str):
+            raise ValueError("A relative prepared image path is required.")
+        relative_path = Path(entry["image_path"])
+        path = (media_root / relative_path).resolve()
+        if relative_path.is_absolute() or not path.is_relative_to(media_root) or not path.is_file():
+            raise ValueError("Missing or invalid prepared image path.")
+        observations = entry.get("observations")
+        if not isinstance(observations, list) or not observations:
+            raise ValueError("At least one observation is required per image.")
+        boxes = []
+        for observation in observations:
+            if not isinstance(observation, dict):
+                raise ValueError("Invalid observation entry.")
+            observation_id = observation.get("observation_id")
+            if type(observation_id) is not int or observation_id <= 0 or observation_id in seen:
+                raise ValueError("Observation IDs must be positive and unique.")
+            bbox = observation.get("bbox")
+            if (
+                not isinstance(bbox, (list, tuple))
+                or len(bbox) != 4
+                or any(type(value) not in (int, float) or not 0 <= value <= 1 for value in bbox)
+                or bbox[0] >= bbox[2]
+                or bbox[1] >= bbox[3]
+            ):
+                raise ValueError(f"Invalid normalized bbox for observation {observation_id}.")
+            seen.add(observation_id)
+            boxes.append({"observation_id": observation_id, "bbox": list(bbox)})
+        rows.append({"full_image_path": str(path), "detection_results": boxes})
+
+    metadata = pd.DataFrame(rows)
+    data_processing_pipeline.run_taxon_classification_inference(metadata, existing_boxes=True)
+    return [
+        {"observation_id": box["observation_id"], "classification": box["classification"]}
+        for boxes in metadata.detection_results
+        for box in boxes
+    ]
+
+
 def _prepare_archive_metadata(
     input_archive_file,
     output_dir,
@@ -181,6 +228,7 @@ def _prepare_archive_metadata(
     sequence_time_limit_s=None,
     path_structure_regex=None,
     path_structure_mapping=None,
+    allowed_original_paths=None,
 ):
     output_images_dir = output_dir / "images"
     post_update_csv_path = output_dir / "mediafile.post_update.csv"
@@ -199,6 +247,7 @@ def _prepare_archive_metadata(
             sequence_time_limit_s=sequence_time_limit_s,
             path_structure_regex=path_structure_regex,
             path_structure_mapping=path_structure_mapping,
+            allowed_original_paths=allowed_original_paths,
         )
         metadata, df_failing0 = data_processing_pipeline.keep_correctly_loaded_images(metadata)
         logger.debug("Prepared metadata from archive: %s rows", len(metadata))
@@ -220,6 +269,9 @@ def _prepare_archive_metadata(
         logger.info("Using existing metadata file: %s", output_metadata_file)
         logger.debug(f"{output_metadata_file=}, {output_metadata_file.stat().st_size=}")
         metadata = pd.read_csv(output_metadata_file, index_col=0)
+        if allowed_original_paths is not None:
+            allowed = set(allowed_original_paths)
+            metadata = metadata[metadata["original_path"].map(lambda path: str(path).replace("\\", "/") in allowed)]
         metadata["full_image_path"] = metadata["image_path"].apply(lambda x: str(output_images_dir / x))
         if "absolute_media_path" not in metadata:
             metadata["absolute_media_path"] = metadata["full_image_path"]
@@ -268,6 +320,7 @@ def prepare_taxon_archive(
     force_init=False,
     path_structure_regex=None,
     path_structure_mapping=None,
+    allowed_original_paths=None,
 ):
     """Prepare archive media and hand the manifest to the API for registration."""
     output_dir = Path(output_dir)
@@ -283,6 +336,7 @@ def prepare_taxon_archive(
         contains_identities=contains_identities,
         path_structure_regex=path_structure_regex,
         path_structure_mapping=path_structure_mapping,
+        allowed_original_paths=allowed_original_paths,
     )
     metadata.to_csv(manifest_path, encoding="utf-8-sig")
     return {"status": "PREPARED"}

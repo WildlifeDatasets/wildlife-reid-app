@@ -34,11 +34,14 @@ def append_image(
     """Store an image and schedule inference after its registration commits."""
     from caidapp.tasks import queue_added_image_inference
 
+    from .original_media import _private_original_path, _storage_path, canonical_original_name, validate_destination
+    from .sequences import schedule_upload_sequences
+
     if addition_key is not None and (not addition_key.strip() or len(addition_key) > 255):
         raise ValidationError("The addition key must contain between 1 and 255 characters.")
 
     storage = MediaFile._meta.get_field("mediafile").storage
-    saved_path = None
+    created_paths = []
     try:
         with transaction.atomic(durable=True):
             upload = UploadedArchive.objects.select_for_update().get(pk=upload_id)
@@ -80,22 +83,50 @@ def append_image(
                 # Match the ZIP worker's hash of the full original relative path.
                 hashed_name = sha256(relative_path.encode()).hexdigest() + extension
                 storage_path = (output_dir.relative_to(root) / "images" / hashed_name).as_posix()
-                saved_path = storage.save(storage_path, image_file, max_length=500)
-                if saved_path != storage_path:
-                    storage.delete(saved_path)
-                    saved_path = None
+                original_name = canonical_original_name(upload.pk, relative_path)
+                validate_destination(upload.pk, relative_path, original_name)
+                if len(storage_path) > MediaFile._meta.get_field("mediafile").max_length:
+                    raise ValidationError("The prepared image path is too long.")
+                original_path = _private_original_path(original_name)
+                prepared_path = _storage_path(storage_path)
+                if prepared_path != root / storage_path:
+                    raise ValidationError("The prepared image path contains a symbolic link.")
+                original_path.parent.mkdir(parents=True, exist_ok=True)
+                prepared_path.parent.mkdir(parents=True, exist_ok=True)
+
+                # The original and prepared image are independent files. Exclusive creation
+                # prevents a collision or a failed retry from overwriting an existing file.
+                checksum = sha256()
+                try:
+                    with original_path.open("xb") as original:
+                        created_paths.append(original_path)
+                        original_path.chmod(0o600)
+                        with prepared_path.open("xb") as prepared:
+                            created_paths.append(prepared_path)
+                            for chunk in iter(lambda: image_file.read(1024 * 1024), b""):
+                                checksum.update(chunk)
+                                original.write(chunk)
+                                prepared.write(chunk)
+                except FileExistsError:
+                    for path in created_paths:
+                        path.unlink(missing_ok=True)
+                    created_paths.clear()
                     image_file.seek(0)
                     continue
+                if storage.file_permissions_mode is not None:
+                    prepared_path.chmod(storage.file_permissions_mode)
                 media = mediafiles.create(
-                    mediafile=saved_path,
-                    image_file=saved_path,
-                    preview=saved_path,
+                    mediafile=storage_path,
+                    image_file=storage_path,
+                    preview=storage_path,
                     media_type="image",
                     original_filename=relative_path,
+                    original_file=original_name,
                     metadata_json={
                         **(metadata or {}),
                         "original_path": relative_path,
-                        "original_file_is_mediafile": True,
+                        "original_file_sha256": checksum.hexdigest(),
+                        "original_file_is_mediafile": False,
                     },
                     added_directory=directory,
                     addition_key=addition_key,
@@ -109,9 +140,10 @@ def append_image(
                     upload.save(update_fields=["earliest_captured_at", "latest_captured_at"])
                 if schedule_inference:
                     transaction.on_commit(lambda: queue_added_image_inference(media.pk), robust=True)
+                schedule_upload_sequences(upload.pk)
                 return media
             raise ValidationError("Could not allocate a unique path for the image.")
     except Exception:
-        if saved_path is not None:
-            storage.delete(saved_path)
+        for path in created_paths:
+            path.unlink(missing_ok=True)
         raise

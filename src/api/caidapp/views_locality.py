@@ -147,6 +147,7 @@ def update_locality(request, locality_id=None):
 #
 
 
+@transaction.atomic
 def _set_localities_to_mediafiles_of_uploadedarchive(request, uploaded_archive: UploadedArchive, locality: Locality):
     """Set locality to mediafiles of uploaded archive."""
     if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
@@ -619,6 +620,7 @@ def suggest_merge_localities_view(request):
 
 
 @login_required
+@transaction.atomic
 def merge_localities_view(request, locality_from_id, locality_to_id):
     """Merge localities."""
     # remove merged suggestion from the list

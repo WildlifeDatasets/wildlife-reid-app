@@ -1,22 +1,26 @@
 import logging
 import os
+from pathlib import PurePosixPath
 from typing import Optional
 from urllib.parse import unquote, urlsplit
+from zipfile import BadZipFile, ZipFile
 
 import django
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, F, FloatField, Q, When
 from django.db.models.query import QuerySet
 from django.forms import inlineformset_factory
-from django.http import Http404, JsonResponse, StreamingHttpResponse
+from django.http import FileResponse, Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
 from django.urls import Resolver404, get_script_prefix, resolve, reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import DeleteView, DetailView
+from django.views.decorators.http import require_safe
 from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
 from . import forms, model_extra, models
@@ -25,6 +29,60 @@ from .models import Album, AnimalObservation, MediaFile
 from .views import _identification_bbox, _review_items, sequences
 
 logger = logging.getLogger(__name__)
+
+
+class _ZipMemberDownload:
+    """Provide a forward-only stream so FileResponse does not decompress twice."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def read(self, size):
+        return self.stream.read(size)
+
+    def close(self):
+        self.stream.close()
+
+
+@login_required
+@require_safe
+def download_original_media(request, mediafile_id):
+    """Download a registered original from disk or its exact source ZIP entry."""
+    from .services.original_media import _private_original_path, _storage_path, archive_entries, original_relative_path
+
+    media = get_object_or_404(
+        MediaFile.objects.for_user(request.user.caiduser).select_related("parent"), pk=mediafile_id
+    )
+    try:
+        member = original_relative_path(media)
+        filename = PurePosixPath(member).name
+        if media.original_file:
+            path = _private_original_path(media.original_file)
+        elif media.mediafile and (
+            (media.metadata_json or {}).get("original_file_is_mediafile") is True or media.added_directory is not None
+        ):
+            path = _storage_path(media.mediafile.name)
+        else:
+            path = None
+        if path is not None and path.is_file():
+            return FileResponse(path.open("rb"), as_attachment=True, filename=filename)
+        if media.added_directory is None and media.parent and media.parent.archivefile:
+            with ZipFile(_storage_path(media.parent.archivefile.name)) as archive:
+                matches = archive_entries(archive).get(member, [])
+                if len(matches) == 1:
+                    info = matches[0]
+                    stream = _ZipMemberDownload(archive.open(info))
+                    return FileResponse(
+                        stream,
+                        as_attachment=True,
+                        filename=filename,
+                        headers={
+                            "Content-Length": str(info.file_size),
+                        },
+                    )
+    except (OSError, BadZipFile, ValidationError, RuntimeError, ValueError):
+        logger.warning("Original media unavailable for media ID %s", media.pk, exc_info=True)
+    raise Http404("Original media file is unavailable.")
 
 
 @login_required

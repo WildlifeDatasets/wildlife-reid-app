@@ -1,3 +1,4 @@
+from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,7 +7,17 @@ from zipfile import ZipFile, ZipInfo
 
 import pandas as pd
 from caidapp import tasks
-from caidapp.app_tests.factories import CaidUserFactory, UploadedArchiveFactory
+from caidapp.app_tests.factories import (
+    AnimalObservationFactory,
+    CaidUserFactory,
+    LocalityFactory,
+    MediaFileFactory,
+    TaxonFactory,
+    UploadedArchiveFactory,
+)
+from caidapp.models import Sequence
+from caidapp.services.media_deletion import delete_user_mediafiles
+from django.core.exceptions import ValidationError
 from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
@@ -77,6 +88,84 @@ class TaxonProgressApiTest(TestCase):
 
 
 class TaxonTaskDispatchTest(TestCase):
+    @patch("caidapp.tasks.signature")
+    def test_registration_records_originally_unregistered_paths_and_does_not_resurrect(self, signature):
+        """Keep first-registration provenance distinct from intentionally removed media across retry."""
+        with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=Path(root) / "media"):
+            media_root = Path(root) / "media"
+            output_dir = media_root / "output"
+            output_dir.mkdir(parents=True)
+            with ZipFile(media_root / "source.zip", "w") as source:
+                for name in (
+                    "camera/a.jpg",
+                    "camera/b.jpg",
+                    "note.csv",
+                    "unsupported.bin",
+                    "corrupt.jpg",
+                    "duplicate.jpg",
+                    "ambiguous.jpg",
+                    "./ambiguous.jpg",
+                ):
+                    source.writestr(name, name.encode())
+            archive = UploadedArchiveFactory(
+                outputdir=str(output_dir),
+                archivefile="source.zip",
+                taxon_status="TAIP",
+                taxon_task_id="prepare",
+                import_finished=False,
+            )
+            manifest = output_dir / "prepared.csv"
+            metadata_file = output_dir / "metadata.csv"
+
+            def register(names, task_id):
+                pd.DataFrame(
+                    [
+                        {
+                            "image_path": Path(name).stem + ".webp",
+                            "absolute_media_path": str(output_dir / "images" / (Path(name).stem + ".webp")),
+                            "datetime": "2020-03-04T09:00:00Z",
+                            "datetime_source": "EXIF",
+                            "media_type": "image",
+                            "original_path": name,
+                        }
+                        for name in names
+                    ]
+                ).to_csv(manifest)
+                tasks.register_prepared_taxon_archive(
+                    archive.pk, task_id, str(manifest), str(output_dir / "images.zip"), str(metadata_file), False
+                )
+
+            register(["camera/a.jpg", "camera/b.jpg", "ambiguous.jpg"], "prepare")
+            archive.refresh_from_db()
+            excluded = ["ambiguous.jpg", "corrupt.jpg", "duplicate.jpg", "note.csv", "unsupported.bin"]
+            self.assertEqual(archive.import_mapping["source_archive_nonregistered_paths"], excluded)
+            self.assertEqual(
+                set(archive.mediafile_set.values_list("original_filename", flat=True)), {"camera/a.jpg", "camera/b.jpg"}
+            )
+            delete_user_mediafiles(archive.mediafile_set.filter(original_filename="camera/b.jpg"))
+
+            archive.taxon_task_id = "retry"
+            archive.save(update_fields=["taxon_task_id"])
+            register(["camera/a.jpg", "camera/b.jpg", "duplicate.jpg"], "retry")
+            archive.refresh_from_db()
+            self.assertEqual(archive.import_mapping["source_archive_nonregistered_paths"], excluded)
+            self.assertEqual(archive.mediafile_set.get().original_filename, "camera/a.jpg")
+            self.assertEqual(pd.read_csv(manifest)["original_path"].tolist(), ["camera/a.jpg"])
+
+            archive.import_finished = True
+            archive.taxon_status = "TV"
+            archive.save(update_fields=["import_finished", "taxon_status"])
+            tasks.run_species_prediction_async(archive, force_init=True)
+            archive.refresh_from_db()
+            self.assertEqual(archive.import_mapping["source_archive_force_rebuild_paths"], ["camera/a.jpg"])
+            self.assertEqual(signature.call_args.kwargs["kwargs"]["allowed_original_paths"], ["camera/a.jpg"])
+            register(["camera/a.jpg", "camera/b.jpg", "duplicate.jpg"], archive.taxon_task_id)
+            archive.refresh_from_db()
+            self.assertEqual(archive.import_mapping["source_archive_nonregistered_paths"], excluded)
+            self.assertNotIn("source_archive_force_rebuild_paths", archive.import_mapping)
+            self.assertEqual(archive.import_mapping["source_archive_deleted_paths"], ["camera/b.jpg"])
+            self.assertEqual(archive.mediafile_set.get().original_filename, "camera/a.jpg")
+
     @patch("caidapp.tasks.update_metadata_csv_by_uploaded_archive")
     @patch("caidapp.tasks._run_taxon_classification_init_message")
     @patch("caidapp.tasks.signature")
@@ -87,14 +176,110 @@ class TaxonTaskDispatchTest(TestCase):
         update_metadata,
     ):
         """Persist the preparation ID and dispatch the ZIP to preparation only."""
-        archive = UploadedArchiveFactory()
-
-        tasks.run_species_prediction_async(archive)
+        with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
+            with ZipFile(Path(root) / "source.zip", "w") as source:
+                source.writestr("a.jpg", b"original JPG")
+            archive = UploadedArchiveFactory(archivefile="source.zip", import_finished=False)
+            tasks.run_species_prediction_async(archive)
 
         archive.refresh_from_db()
         dispatch = signature_mock.return_value.apply_async.call_args.kwargs
         self.assertEqual(archive.taxon_task_id, dispatch["task_id"])
         self.assertEqual(signature_mock.call_args.args, ("prepare_taxon_archive",))
+
+    @patch("caidapp.tasks.signature")
+    @patch("caidapp.services.reclassification.start_reclassification")
+    def test_completed_upload_without_source_uses_registered_predictions_only(self, reclassify, signature):
+        """Refresh a retired upload without rerunning import, deleting media or changing annotations."""
+        archive = UploadedArchiveFactory(archivefile="", import_finished=True, taxon_status="TV")
+        media = MediaFileFactory(parent=archive)
+        taxon = TaxonFactory()
+        observation = AnimalObservationFactory(mediafile=media, taxon=taxon, taxon_verified=True)
+        operator = CaidUserFactory(user__is_staff=True)
+
+        run = tasks.run_species_prediction_async(archive, requested_by=operator)
+
+        self.assertIs(run, reclassify.return_value)
+        reclassify.assert_called_once_with(archive.pk, requested_by=operator)
+        signature.assert_not_called()
+        archive.refresh_from_db()
+        observation.refresh_from_db()
+        self.assertTrue(archive.import_finished)
+        self.assertEqual(archive.taxon_status, "TV")
+        self.assertEqual(observation.taxon_id, taxon.pk)
+        self.assertTrue(observation.taxon_verified)
+        self.assertEqual(archive.mediafile_set.get().pk, media.pk)
+
+    @patch("caidapp.tasks.signature")
+    @patch("caidapp.services.reclassification.start_reclassification")
+    def test_missing_source_disallows_force_and_unfinished_import(self, reclassify, signature):
+        """Preserve media and archive state when ZIP-dependent operations cannot run."""
+        archive = UploadedArchiveFactory(archivefile="missing.zip", import_finished=True)
+        media = MediaFileFactory(parent=archive)
+        with self.assertRaisesMessage(ValidationError, "Force initialization requires the source ZIP"):
+            tasks.run_species_prediction_async(archive, force_init=True)
+        archive.refresh_from_db()
+        self.assertTrue(archive.import_finished)
+        self.assertEqual(archive.mediafile_set.get().pk, media.pk)
+        archive.import_finished = False
+        archive.save(update_fields=["import_finished"])
+        with self.assertRaisesMessage(ValidationError, "The source ZIP is required to finish importing"):
+            tasks.run_species_prediction_async(archive)
+        reclassify.assert_not_called()
+        signature.assert_not_called()
+
+    def test_retired_upload_counts_and_display_name_remain_available(self):
+        """Preserve historical ZIP counts and expose the retired source filename."""
+        archive = UploadedArchiveFactory(
+            archivefile="",
+            name="",
+            import_mapping={"source_archive_retirement": {"original_name": "camera/source.zip"}},
+            files_at_upload=4,
+            images_at_upload=2,
+            videos_at_upload=1,
+            mediafiles_at_upload=3,
+        )
+        self.assertFalse(archive.source_archive_available)
+        self.assertEqual(archive.get_name(), "source.zip")
+        self.assertEqual(str(archive), "source")
+        self.assertEqual(
+            archive.number_of_media_files_in_archive(), {"file_count": 4, "image_count": 2, "video_count": 1}
+        )
+
+    def test_retired_upload_without_historical_counts_uses_current_media(self):
+        """Derive a count estimate from registered media without changing historical fields."""
+        archive = UploadedArchiveFactory(archivefile="")
+        MediaFileFactory(parent=archive, media_type="image")
+        MediaFileFactory(parent=archive, media_type="video")
+        self.assertEqual(
+            archive.number_of_media_files_in_archive(), {"file_count": 2, "image_count": 1, "video_count": 1}
+        )
+        archive.refresh_from_db()
+        self.assertEqual(archive.mediafiles_at_upload, 0)
+        self.assertEqual(archive.files_at_upload, 0)
+
+    @patch("caidapp.services.reclassification.start_reclassification")
+    def test_staff_run_route_remains_available_after_source_retirement(self, reclassify):
+        """Keep registered-media reclassification and exports while hiding unavailable source actions."""
+        operator = CaidUserFactory(user__is_staff=True)
+        archive = UploadedArchiveFactory(owner=operator, archivefile="")
+        self.client.force_login(operator.user)
+        detail = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+        force = reverse("caidapp:run_taxon_classification_force_init", args=[archive.pk])
+        response = self.client.get(detail)
+        self.assertContains(response, reverse("caidapp:export_original_media", args=[archive.pk]))
+        self.assertContains(response, reverse("caidapp:start_reclassification", args=[archive.pk]))
+        self.assertNotContains(response, force)
+        self.assertContains(response, "Force initialization requires the source ZIP")
+        self.assertRedirects(
+            self.client.get(reverse("caidapp:run_processing", args=[archive.pk])),
+            detail,
+            fetch_redirect_response=False,
+        )
+        reclassify.assert_called_once_with(archive.pk, requested_by=operator)
+        reclassify.reset_mock()
+        self.assertRedirects(self.client.get(force, HTTP_REFERER=detail), detail, fetch_redirect_response=False)
+        reclassify.assert_not_called()
 
     @patch("caidapp.tasks.signature")
     @patch("caidapp.tasks.make_thumbnail_for_uploaded_archive")
@@ -125,6 +310,7 @@ class TaxonTaskDispatchTest(TestCase):
                         "datetime_source": "File system",
                         "media_type": "image",
                         "original_path": "camera/a.jpg",
+                        "locality_name": "Prepared camera",
                     }
                 ]
             ).to_csv(manifest_path)
@@ -138,6 +324,9 @@ class TaxonTaskDispatchTest(TestCase):
             )
 
             media = archive.mediafile_set.get()
+            self.assertEqual(media.captured_at.year, 2020)
+            self.assertEqual(media.locality.name, "Prepared camera")
+            self.assertIsNotNone(media.sequence_id)
             placeholder_id = media.observations.get().pk
             self.assertTrue(media.observations.get().is_no_detection_placeholder)
             prepared = pd.read_csv(manifest_path, index_col=0)
@@ -150,6 +339,17 @@ class TaxonTaskDispatchTest(TestCase):
             self.assertNotIn("input_archive_file", signature.call_args.kwargs["kwargs"]["archive"])
 
             archive.refresh_from_db()
+            self.assertEqual(archive.earliest_captured_at, media.captured_at)
+            self.assertEqual(archive.latest_captured_at, media.captured_at)
+            # Editing registered metadata and manually changing a sequence while
+            # inference is running must survive the subsequent result callback.
+            changed_time = media.captured_at + timedelta(days=1)
+            changed_locality = LocalityFactory(owner=archive.owner)
+            changed_sequence = Sequence.objects.create(uploaded_archive=archive, local_id=500)
+            media.captured_at = changed_time
+            media.locality = changed_locality
+            media.sequence = changed_sequence
+            media.save(update_fields=["captured_at", "locality", "sequence"])
             prepared["predicted_category"] = "Canis lupus"
             prepared["detection_results"] = repr(
                 [
@@ -169,11 +369,82 @@ class TaxonTaskDispatchTest(TestCase):
             self.assertEqual(archive.taxon_status, "TAID", archive.status_message)
             self.assertEqual(archive.mediafile_set.count(), 1)
             media.refresh_from_db()
-            self.assertEqual(media.captured_at.year, 2020)
+            self.assertEqual(media.captured_at, changed_time)
+            self.assertEqual(media.locality_id, changed_locality.pk)
+            self.assertEqual(media.sequence_id, changed_sequence.pk)
             self.assertEqual(media.metadata_json["original_file_times"]["modified"]["source"], "zip_dos")
             observation = media.observations.get()
             self.assertEqual(observation.pk, placeholder_id)
             self.assertEqual(observation.taxon.name, "Canis lupus")
+
+    @patch("caidapp.tasks.signature")
+    def test_zip_capture_times_group_before_inference_even_if_classification_fails(self, signature):
+        """Use corrected dates for initial grouping and keep it across a failed classification and retry."""
+        with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=Path(root) / "media"):
+            media_root = Path(root) / "media"
+            output_dir = media_root / "output"
+            output_dir.mkdir(parents=True)
+            with ZipFile(media_root / "source.zip", "w") as source:
+                source.writestr(ZipInfo("a.jpg", date_time=(2020, 3, 4, 9, 0, 0)), b"first original")
+                source.writestr(ZipInfo("b.jpg", date_time=(2020, 3, 4, 9, 1, 0)), b"second original")
+            archive = UploadedArchiveFactory(
+                outputdir=str(output_dir),
+                archivefile="source.zip",
+                import_finished=False,
+                taxon_status="TAIP",
+                taxon_task_id="prepare",
+                auto_recalculate_sequences=True,
+            )
+            manifest_path = output_dir / "prepared.csv"
+            pd.DataFrame(
+                [
+                    {
+                        "image_path": f"{letter}.webp",
+                        "absolute_media_path": str(output_dir / "images" / f"{letter}.webp"),
+                        "datetime": f"2026-11-{day}T14:32:08Z",
+                        "datetime_source": "File system",
+                        "media_type": "image",
+                        "original_path": f"{letter}.jpg",
+                        "locality_name": "Camera",
+                    }
+                    for letter, day in (("a", 19), ("b", 20))
+                ]
+            ).to_csv(manifest_path)
+            registration_args = (
+                str(manifest_path),
+                str(output_dir / "images.zip"),
+                str(output_dir / "metadata.csv"),
+                False,
+            )
+            tasks.register_prepared_taxon_archive(archive.pk, "prepare", *registration_args)
+
+            first, second = archive.mediafile_set.order_by("original_filename")
+            self.assertEqual(second.captured_at - first.captured_at, timedelta(minutes=1))
+            self.assertIsNotNone(first.sequence_id)
+            self.assertEqual(first.sequence_id, second.sequence_id)
+            self.assertEqual(first.locality_id, second.locality_id)
+
+            archive.refresh_from_db()
+            tasks.on_success_predict_taxon(
+                {"status": "FAILED"},
+                uploaded_archive_id=archive.pk,
+                zip_file="",
+                csv_file="",
+                expected_taxon_task_id=archive.taxon_task_id,
+            )
+            archive.refresh_from_db()
+            self.assertEqual(archive.taxon_status, "F")
+            second.refresh_from_db()
+            self.assertEqual(second.sequence_id, first.sequence_id)
+
+            archive.taxon_status = "TAIP"
+            archive.taxon_task_id = "retry"
+            archive.save(update_fields=["taxon_status", "taxon_task_id"])
+            with patch("caidapp.models.UploadedArchive.make_sequences") as make_sequences:
+                tasks.register_prepared_taxon_archive(archive.pk, "retry", *registration_args)
+                make_sequences.assert_not_called()
+            self.assertEqual(archive.mediafile_set.count(), 2)
+            self.assertEqual(signature.call_args.args, ("predict_prepared_media",))
 
 
 class TaxonProgressTemplateTest(TestCase):

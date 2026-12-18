@@ -351,6 +351,13 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
         if not uarch.owner or not member.workgroup_id or uarch.owner.workgroup_id != member.workgroup_id:
             return HttpResponse(status=404)
 
+    has_upload_access = (
+        request.user.is_authenticated
+        and UploadedArchive.objects.filter(
+            pk=uarch.pk, **models.user_has_access_filter_params(request.user.caiduser, "owner")
+        ).exists()
+    )
+
     # fmt: off
     dictionary = {
         "Uploaded at": uarch.uploaded_at,
@@ -386,5 +393,7 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
             ),
             dictionary=dictionary,
             uploadedarchive=uarch,
+            can_start_reclassification=has_upload_access and views.can_use_staff_actions(request),
+            reclassification_status=uarch.reclassification_status if has_upload_access else {},
         ),
     )

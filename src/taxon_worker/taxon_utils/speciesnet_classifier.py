@@ -111,7 +111,7 @@ class _Taxonomy:
                     return name, min(1.0, level[name])
         return None
 
-    def prediction(self, result, detection):
+    def prediction(self, result, detection=None):
         """Keep the original top class alongside the accepted or aggregated taxon."""
         label = result["classes"][0]
         score = float(result["scores"][0])
@@ -120,13 +120,13 @@ class _Taxonomy:
         raw = taxon_name(label)
         name, confidence, class_id = raw, score, self.label_ids[label]
         if score < MIN_CONFIDENCE or raw in {"Nothing", "Not classified"}:
-            kind = detection["class"]
-            aggregate = self.roll_up(result) if kind == "animal" and label in self.ranks else None
+            kind = detection["class"] if detection is not None else None
+            aggregate = self.roll_up(result) if kind in {None, "animal"} and label in self.ranks else None
             if aggregate is not None:
                 name, confidence = aggregate
             else:
                 name = DETECTOR_TAXA.get(kind, "Not classified")
-                confidence = float(detection["confidence"])
+                confidence = float(detection["confidence"]) if detection is not None else None
             class_id = self.taxon_ids[name]
         return {
             "predicted_class_id": class_id,
@@ -139,21 +139,25 @@ class _Taxonomy:
         }
 
 
-def _preprocess(classifier, path, detections):
+def _preprocess(classifier, path, detections, *, existing_boxes=False):
     from speciesnet.utils import BBox
 
-    # Match the EXIF-corrected pixels used by OpenCV during detection.
+    # Stored observation boxes and UI previews use the raw raster orientation.
+    # New detector results use the EXIF-corrected orientation and pixel coordinates.
     with Image.open(path) as source:
-        image = ImageOps.exif_transpose(source).convert("RGB")
+        image = (source if existing_boxes else ImageOps.exif_transpose(source)).convert("RGB")
     width, height = image.size
     boxes = []
     for detection in detections:
         x1, y1, x2, y2 = detection["bbox"]
-        boxes.append(BBox(x1 / width, y1 / height, (x2 - x1) / width, (y2 - y1) / height))
+        if existing_boxes:
+            boxes.append(BBox(x1, y1, x2 - x1, y2 - y1))
+        else:
+            boxes.append(BBox(x1 / width, y1 / height, (x2 - x1) / width, (y2 - y1) / height))
     return classifier.preprocess(image, boxes)
 
 
-def run_taxon_classification_inference(metadata, progress_callback=None):
+def run_taxon_classification_inference(metadata, progress_callback=None, *, existing_boxes=False):
     """Attach independent crop results and retain the first result for the legacy media CSV and ZIP."""
     logger.info("Classifying detections in %d media files with %s", len(metadata), MODEL)
     if metadata["detection_results"].isna().any():
@@ -177,12 +181,14 @@ def run_taxon_classification_inference(metadata, progress_callback=None):
                 taxonomy = _Taxonomy(classifier.labels)
             # SpeciesNet keys results by filepath. Use unique keys even for repeated input paths.
             keys = [str(i) for i in range(len(rows))]
-            crops = [_preprocess(classifier, path, detections) for path, detections in rows]
+            crops = [
+                _preprocess(classifier, path, detections, existing_boxes=existing_boxes) for path, detections in rows
+            ]
             # A top-k cutoff would discard support from less likely related species.
             results = classifier.batch_predict(keys, crops, num_classes=None)
             for (_, detections), result in zip(rows, results, strict=True):
                 for detection, prediction in zip(detections, result["classifications_list"], strict=True):
-                    detection["classification"] = taxonomy.prediction(prediction, detection)
+                    detection["classification"] = taxonomy.prediction(prediction, None if existing_boxes else detection)
         summaries.extend(
             detections[0]["classification"] if detections else empty for detections in batch.detection_results
         )

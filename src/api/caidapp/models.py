@@ -14,8 +14,8 @@ import numpy as np
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.core.exceptions import SuspiciousFileOperation, ValidationError
+from django.db import models, router, transaction
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.db.models.query import QuerySet
 from django.db.models.signals import post_save
@@ -1061,6 +1061,7 @@ class UploadedArchive(models.Model):
         "Archive File",
         upload_to=get_zip_path_in_unique_folder,
         max_length=500,
+        blank=True,
     )
     preview = models.ImageField(blank=True, null=True)
     outputdir = models.CharField(max_length=255, blank=True, default=get_output_dir)
@@ -1095,6 +1096,7 @@ class UploadedArchive(models.Model):
     contains_single_taxon = models.BooleanField(default=False)
     taxon_for_identification_at_upload = models.CharField(max_length=255, blank=True, default="")
     taxon_for_identification = models.ForeignKey(Taxon, on_delete=models.SET_NULL, null=True, blank=True)
+    auto_recalculate_sequences = models.BooleanField(default=True, editable=False)
     import_finished = models.BooleanField(
         "Media Files Import Finished Correctly", default=False
     )  # TODO rename to import_finished
@@ -1117,6 +1119,44 @@ class UploadedArchive(models.Model):
                 fields=["email_import_workgroup", "email_import_month"], name="unique_email_upload_month"
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        """Preserve source archive provenance managed by explicit transactional updates."""
+        update_fields = kwargs.get("update_fields", args[3] if len(args) > 3 else None)
+        if self._state.adding or update_fields is not None or "import_mapping" in self.get_deferred_fields():
+            return super().save(*args, **kwargs)
+        using = (
+            kwargs.get("using")
+            or (args[2] if len(args) > 2 else None)
+            or router.db_for_write(type(self), instance=self)
+        )
+        with transaction.atomic(using=using):
+            previous = (
+                type(self)
+                .objects.using(using)
+                .select_for_update()
+                .filter(pk=self.pk)
+                .values_list("import_mapping", "archivefile")
+                .first()
+            )
+            previous_mapping, previous_archivefile = previous or ({}, "")
+            mapping = dict(self.import_mapping or {})
+            for key in (
+                "source_archive_deleted_paths",
+                "source_archive_reviewed_retained_paths",
+                "source_archive_auxiliary_files",
+                "source_archive_retirement",
+                "source_archive_nonregistered_paths",
+                "source_archive_force_rebuild_paths",
+            ):
+                if key in (previous_mapping or {}):
+                    mapping[key] = previous_mapping[key]
+                else:
+                    mapping.pop(key, None)
+            self.import_mapping = mapping
+            if not previous_archivefile and mapping.get("source_archive_retirement", {}).get("state") == "deleted":
+                self.archivefile = ""
+            return super().save(*args, **kwargs)
 
     def refresh_status_after_migration(self, request: Optional[object] = None):
         """Refresh possible old setup of object to 'migrated' one."""
@@ -1175,7 +1215,7 @@ class UploadedArchive(models.Model):
         """Extract location check at from filename."""
         logger.debug(f"{self.locality_check_at=}")
         if self.locality_check_at is None:
-            archive_name = Path(self.archivefile.name).stem
+            archive_name = Path(self.get_name()).stem
             logger.debug(f"{archive_name=}")
             # find date in archive_name {YYYY-MM-DD}
             date_match = re.search(r"\d{4}-\d{2}-\d{2}", archive_name)
@@ -1187,6 +1227,13 @@ class UploadedArchive(models.Model):
                 self.locality_check_at = datetime.strptime(date_match, "%Y-%m-%d")
                 if commit:
                     self.save()
+
+    @property
+    def reclassification_status(self):
+        """Return the latest web prediction refresh progress on the upload detail."""
+        from .services.reclassification import reclassification_status
+
+        return reclassification_status(self.pk)
 
     def count_of_mediafiles(self):
         """Return number of mediafiles in the archive."""
@@ -1214,6 +1261,7 @@ class UploadedArchive(models.Model):
             MediaFile.objects.filter(parent=self, observations__taxon=self.taxon_for_identification).distinct().count()
         )
 
+    @transaction.atomic
     def update_location_in_mediafiles(self, location: Union[str, Locality]):
         """Update location in mediafiles."""
         if isinstance(location, str):
@@ -1280,14 +1328,23 @@ class UploadedArchive(models.Model):
 
     def get_name(self):
         """Return name of the archive."""
-        return str(Path(self.archivefile.name).name)
+        retirement = (self.import_mapping or {}).get("source_archive_retirement", {})
+        archive_name = self.archivefile.name or retirement.get("original_name")
+        return Path(archive_name).name if archive_name else self.name or f"Upload {self.pk or ''}".strip()
+
+    @property
+    def source_archive_available(self):
+        """Return whether the original upload ZIP is still available on disk."""
+        try:
+            return bool(self.archivefile and Path(self.archivefile.path).is_file())
+        except (OSError, SuspiciousFileOperation, ValueError):
+            return False
 
     def __str__(self):
         if self.name:
             return str(self.name)
         else:
-            self.name = Path(self.archivefile.name).stem
-            return str(self.name)
+            return Path(self.get_name()).stem
 
     def taxons_are_verified(self):
         """Return True if all taxons are verified."""
@@ -1359,6 +1416,28 @@ class UploadedArchive(models.Model):
 
     def number_of_media_files_in_archive(self) -> dict:
         """Return number of media files in the archive and update UploadedArchive."""
+        if not self.source_archive_available:
+            if not self.import_finished:
+                raise ValidationError("The source ZIP is unavailable for this unfinished upload.")
+            if self.files_at_upload or self.images_at_upload or self.videos_at_upload:
+                return {
+                    "file_count": self.files_at_upload,
+                    "image_count": self.images_at_upload,
+                    "video_count": self.videos_at_upload,
+                }
+            # The original ZIP counts cannot be reconstructed if they were never recorded.
+            # Use the registered media for estimates without altering historical upload counters.
+            counts = dict(
+                self.mediafile_set.order_by()
+                .values("media_type")
+                .annotate(total=Count("pk"))
+                .values_list("media_type", "total")
+            )
+            return {
+                "file_count": sum(counts.values()),
+                "image_count": counts.get("image", 0),
+                "video_count": counts.get("video", 0),
+            }
         counts = fs_data.count_files_in_archive(self.archivefile.path)
         if self.files_at_upload != counts["file_count"]:
             self.images_at_upload = counts["image_count"]
@@ -1795,7 +1874,7 @@ class MediaFile(models.Model):
         choices=MEDIA_TYPE_CHOICES,
     )
     original_filename = models.CharField(max_length=512, blank=True, default="")
-    original_file = models.CharField(blank=True, default="", max_length=500, editable=False)
+    original_file = models.CharField(blank=True, default="", max_length=4096, editable=False)
     added_directory = models.CharField(max_length=40, null=True, blank=True, editable=False)
     addition_key = models.CharField(max_length=255, null=True, blank=True, editable=False)
 

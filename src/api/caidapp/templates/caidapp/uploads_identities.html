@@ -83,7 +83,7 @@
                                                     <li>
                                                         <hr class="dropdown-divider">
                                                     </li>
-                                                    {% if uploadedarchive.archivefile %}
+                                                    {% if uploadedarchive.source_archive_available %}
                                                         <li><a class="dropdown-item"
                                                                href="{{ uploadedarchive.archivefile.url }}"><i
                                                                 class="bi bi-download"></i> Download uploaded
@@ -116,7 +116,7 @@
                                                     <li>
                                                         <hr class="dropdown-divider">
                                                     </li>
-                                                    {% if uploadedarchive.archivefile %}
+                                                    {% if uploadedarchive.source_archive_available %}
                                                         <li><a class="dropdown-item"
                                                                href="{{ uploadedarchive.archivefile.url }}"><i
                                                                 class="bi bi-download"></i> Download uploaded
@@ -129,6 +129,7 @@
                                                         </li>
                                                     {% endif %}
                                                     {% if not uploadedarchive.email_import_month %}
+                                                    {% if uploadedarchive.source_archive_available %}
                                                     <li><a class="dropdown-item"
                                                            href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
                                                         <i class="fa-solid fa-hippo"></i>
@@ -139,6 +140,9 @@
                                                         <i class="fa-solid fa-hippo"></i>
                                                         Run taxon classification (force init)
                                                     </a></li>
+                                                    {% elif uploadedarchive.import_finished %}
+                                                    <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">Reclassify existing observations</a></li>
+                                                    {% endif %}
                                                     {% endif %}
                                                     {% include "caidapp/reset_taxon_processing_item.html" %}
                                                     <li>

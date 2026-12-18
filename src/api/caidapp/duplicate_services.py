@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from . import models
 from .duplicate_metadata import comparable_metadata
+from .services.media_deletion import delete_user_mediafiles, lock_media_uploads
 from .services.note_mentions import preserve_combined_mentions
 
 logger = logging.getLogger(__name__)
@@ -648,6 +649,7 @@ def apply_bulk(user, token, allowed_proposal_ids, *, preview_max_age=1800):
     if not {plan["id"] for plan in plans}.issubset(set(allowed_proposal_ids)):
         raise ValueError("Access or proposal status changed. Review the list again.")
     ids = sorted({member for plan in plans for member in plan["members"]})
+    lock_media_uploads(models.MediaFile.objects.filter(pk__in=ids))
     # A single global lock order avoids deadlocks with overlapping individual reviews.
     list(models.MediaFile.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
     for plan in plans:
@@ -886,6 +888,7 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
     """Apply opt-in edits and delete the reviewed counterparts atomically, preserving survivor geometry."""
     signed = signing.loads(token, salt="duplicate-delete-v2", max_age=preview_max_age)
     proposal = models.DuplicateProposal.objects.get(pk=proposal_id)
+    lock_media_uploads(models.MediaFile.objects.filter(pk__in=proposal.members.values("mediafile_id")))
     # Acquire media locks before proposal locks: deleting media also invalidates
     # other proposals and must not deadlock with a concurrent overlapping merge.
     proposal_media(proposal, user, lock=True)
@@ -983,7 +986,7 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
     proposal.save()
     names = set().union(*(owned_file_names(media) for media in removed))
     cleanup_ids = [models.DuplicateFileCleanup.objects.create(storage_name=name).pk for name in sorted(names)]
-    models.MediaFile.objects.filter(pk__in=plan["remove_ids"]).delete()
+    delete_user_mediafiles(models.MediaFile.objects.filter(pk__in=plan["remove_ids"]))
     from .tasks import cleanup_duplicate_files
 
     transaction.on_commit(partial(cleanup_duplicate_files.delay, cleanup_ids), robust=True)

@@ -107,6 +107,7 @@ class MediaFileLocationFallbackTest(TestCase):
         mediafile = MediaFileFactory(
             parent=archive,
             media_type="image",
+            mediafile="",
             image_file="output/test-image/images/missing.webp",
             static_thumbnail=static_thumbnail_relpath,
         )
@@ -125,6 +126,7 @@ class MediaFileLocationFallbackTest(TestCase):
         mediafile = MediaFileFactory(
             parent=archive,
             media_type="image",
+            mediafile="",
             image_file=image_relpath,
             static_thumbnail="output/test-image/static_thumbnails/missing.webp",
             preview="output/test-image/previews/missing.webp",
@@ -142,6 +144,7 @@ class MediaFileLocationFallbackTest(TestCase):
         mediafile = MediaFileFactory(
             parent=archive,
             media_type="image",
+            mediafile="",
             image_file="output/test-image/images/missing.webp",
             static_thumbnail="output/test-image/static_thumbnails/missing.webp",
             preview="output/test-image/previews/missing.webp",

@@ -451,7 +451,11 @@ def review(request, proposal_uuid):
     )
     cards = []
     for media in chosen:
-        real = media.observations.filter(is_no_detection_placeholder=False).select_related("identity", "taxon")
+        real = (
+            media.observations.filter(is_no_detection_placeholder=False)
+            .select_related("identity", "taxon")
+            .order_by("pk")
+        )
         identities = ", ".join(sorted({str(obs.identity) for obs in real if obs.identity_id}))
         taxa = ", ".join(sorted({str(obs.taxon) for obs in real if obs.taxon_id}))
         differences = {warning["field"] for warning in plan["warnings"]} if plan else set()

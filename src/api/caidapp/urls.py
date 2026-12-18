@@ -172,6 +172,16 @@ urlpatterns = [
         name="run_processing",
     ),
     path(
+        "<int:uploadedarchive_id>/reclassify/",
+        views.start_upload_reclassification,
+        name="start_reclassification",
+    ),
+    path(
+        "<int:uploadedarchive_id>/reclassify/status/",
+        views.upload_reclassification_status,
+        name="reclassification_status",
+    ),
+    path(
         "<int:uploadedarchive_id>/run_taxon_classification_force_init/",
         views.run_taxon_classification_force_init,
         name="run_taxon_classification_force_init",
@@ -221,6 +231,11 @@ urlpatterns = [
         "mediafile/<int:pk>/update/",
         views_mediafile.MediaFileUpdateView.as_view(),
         name="media_file_update",
+    ),
+    path(
+        "mediafile/<int:mediafile_id>/original/",
+        views_mediafile.download_original_media,
+        name="download_original_media",
     ),
     path(
         "manual_identification/",

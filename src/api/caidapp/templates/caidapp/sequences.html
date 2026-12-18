@@ -189,6 +189,9 @@
               <li>
                 <button class="dropdown-item js-requires-selection" name="btnRedetectBboxes" type="submit">Detect bounding boxes again…</button>
                 <button class="dropdown-item js-requires-selection" name="btnFillMissingBboxes" type="submit">Fill missing bboxes…</button>
+                {% if can_start_reclassification %}
+                  <button class="dropdown-item js-requires-selection" name="btnReclassifyTaxa" type="submit" data-require-explicit-selection="true" data-selection-warning="Select at least one media file to reclassify." data-confirm-message="Reclassify existing bounding boxes in the selected images? This updates predicted taxa and confidence only. Select media files from one upload.">Reclassify existing observations…</button>
+                {% endif %}
                 <button class="dropdown-item js-requires-selection" name="btnExtractFilenameMetadata" type="submit">
                   <i class="bi bi-regex" aria-hidden="true"></i> Extract metadata from filenames
                 </button>
@@ -699,7 +702,7 @@ document.addEventListener("DOMContentLoaded", function() {
     }
     event.preventDefault();
     if(button.dataset.requireExplicitSelection){
-      window.alert("Select at least one media file to delete.");
+      window.alert(button.dataset.selectionWarning || "Select at least one media file to delete.");
       return;
     }
     const selectAllAndContinue=window.confirm("No media files are selected. Select all media files on this page and continue?");

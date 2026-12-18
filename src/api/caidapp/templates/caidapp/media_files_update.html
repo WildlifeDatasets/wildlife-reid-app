@@ -361,6 +361,9 @@
                                             Set bbox to full image
                                         </button>
                                     </li>
+                                    {% if can_start_reclassification %}
+                                        <li><button class="dropdown-item js-reclassify-mediafiles" name="btnReclassifyTaxa" type="submit">Reclassify existing observations…</button></li>
+                                    {% endif %}
                                     <li><hr class="dropdown-divider"></li>
                                     <li>
                                         <button class="dropdown-item text-danger js-delete-mediafiles"
@@ -791,6 +794,20 @@
             const selectPageButton = document.querySelector(".js-select-page-mediafiles");
             const clearSelectionButton = document.querySelector(".js-clear-mediafile-selection");
             const deleteButton = document.querySelector(".js-delete-mediafiles");
+            const reclassifyButton = document.querySelector(".js-reclassify-mediafiles");
+
+            if (reclassifyButton) {
+                reclassifyButton.addEventListener("click", function (event) {
+                    if (!selectAllInput.checked && !mediafileCheckboxes.some(checkbox => checkbox.checked)) {
+                        event.preventDefault();
+                        window.alert("Select at least one media file to reclassify.");
+                        return;
+                    }
+                    if (!window.confirm("Reclassify existing bounding boxes in the selected images? This updates predicted taxa and confidence only. Select media files from one upload.")) {
+                        event.preventDefault();
+                    }
+                });
+            }
 
             if (deleteButton) {
                 deleteButton.addEventListener("click", function (event) {

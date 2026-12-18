@@ -305,6 +305,11 @@ class DuplicateReviewTest(TestCase):
         self.assertFalse(models.MediaFile.objects.filter(pk__in=[b.pk, c.pk]).exists())
         self.assertEqual(proposal.members.filter(mediafile__isnull=True).count(), 2)
         self.assertTrue(proposal.decision["merges"][0]["before"]["observations"])
+        self.archive.refresh_from_db()
+        self.assertEqual(
+            self.archive.import_mapping["source_archive_deleted_paths"],
+            sorted([b.original_filename, c.original_filename]),
+        )
 
     def test_partial_triplicate_keeps_remaining_proposal_open(self):
         """Removing one member preserves the remaining exact group for the next action."""

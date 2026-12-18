@@ -3,7 +3,9 @@ from datetime import date, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
+from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -42,7 +44,8 @@ class EmailImportTest(TestCase):
     def setUp(self):
         """Create a workgroup with a receiving mailbox and known camera locality."""
         root = self.enterContext(TemporaryDirectory())
-        self.enterContext(self.settings(EMAIL_IMPORT_ENCRYPTION_KEY=Fernet.generate_key(), MEDIA_ROOT=root))
+        self.media_root = Path(root) / "media"
+        self.enterContext(self.settings(EMAIL_IMPORT_ENCRYPTION_KEY=Fernet.generate_key(), MEDIA_ROOT=self.media_root))
         self.admin = CaidUserFactory(admin=True)
         self.locality = LocalityFactory(owner=self.admin, name="podyji1")
         self.config = EmailImport.objects.create(
@@ -74,6 +77,9 @@ class EmailImportTest(TestCase):
         self.assertTrue(image.original_filename.endswith("/IMAG0257.jpg"))
         with image.mediafile.open("rb") as saved:
             self.assertEqual(saved.read(), original_bytes)
+        private_original = self.media_root.parent / "media_originals" / image.original_file
+        self.assertEqual(private_original.read_bytes(), original_bytes)
+        self.assertEqual(image.metadata_json["original_file_sha256"], sha256(original_bytes).hexdigest())
         queue.assert_called_once_with(image.pk)
         self.config.refresh_from_db()
         self.assertIn("Message UID 537", self.config.last_rejection)

@@ -11,6 +11,9 @@
 {% endblock %}
 
 {% block content %}
+  {% if not request.session.impersonate_user_id %}
+    <p><a href="{% url 'original_media_admin' %}">Original media audit and restoration</a></p>
+  {% endif %}
   <div id="operations-monitor" data-source="{% url 'operations_data' %}">
     <p id="operations-status" role="status">Waiting for the first sample.</p>
 

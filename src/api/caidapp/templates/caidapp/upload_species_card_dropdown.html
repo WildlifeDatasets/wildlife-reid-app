@@ -39,7 +39,7 @@
     {% if request.user.is_staff or request.session.impersonate_user_id %}
         {% include "caidapp/reset_taxon_processing_item.html" %}
         <li><hr class="dropdown-divider"></li>
-        {% if uploadedarchive.archivefile %}
+        {% if uploadedarchive.source_archive_available %}
             <li><a class="dropdown-item" href="{{ uploadedarchive.archivefile.url }}">
                 <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
             </a></li>
@@ -48,12 +48,18 @@
             <li><a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
                 <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
             </a></li>
+            {% if uploadedarchive.source_archive_available %}
             <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
                 <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
             </a></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.id %}">
                 <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification (force_init)
             </a></li>
+            {% elif uploadedarchive.import_finished %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reclassify existing observations
+            </a></li>
+            {% endif %}
         {% endif %}
         <li><a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.id %}">
             <i class="bi bi-pencil" aria-hidden="true"></i> Edit in admin

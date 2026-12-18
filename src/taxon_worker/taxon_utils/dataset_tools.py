@@ -1240,6 +1240,7 @@ def analyze_dataset_directory(
     sequence_time_limit_s: Optional[int] = 120,
     path_structure_regex: Optional[str] = None,
     path_structure_mapping: Optional[dict] = None,
+    allowed_original_paths: Optional[list[str]] = None,
 ):
     """Get species, locality, datetime and sequence_id from directory with media files.
 
@@ -1260,6 +1261,11 @@ def analyze_dataset_directory(
         num_cores = multiprocessing.cpu_count()
     init_processing = SumavaInitialProcessing(dataset_dir_path, num_cores=num_cores)
     df0 = init_processing.make_paths_and_exifs_parallel(mask="**/*.*", make_exifs=True, make_csv=False)
+    if allowed_original_paths is not None:
+        allowed = set(allowed_original_paths)
+        df0 = df0[df0["original_path"].map(lambda path: str(path).replace("\\", "/") in allowed)].reset_index(drop=True)
+        if df0.empty:
+            raise ValueError("No source media found in the selected upload scope.")
     logger.debug(f"{path_structure_regex=}")
     logger.debug(f"{path_structure_mapping=}")
 
@@ -1401,6 +1407,7 @@ def data_preprocessing(
     sequence_time_limit_s: Optional[int] = 120,
     path_structure_regex: Optional[str] = None,
     path_structure_mapping: Optional[dict] = None,
+    allowed_original_paths: Optional[list[str]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Preprocessing of data in zip file.
 
@@ -1435,6 +1442,7 @@ def data_preprocessing(
             sequence_time_limit_s=sequence_time_limit_s,
             path_structure_regex=path_structure_regex,
             path_structure_mapping=path_structure_mapping,
+            allowed_original_paths=allowed_original_paths,
         )
 
 
@@ -1448,6 +1456,7 @@ def prepare_media_directory(
     sequence_time_limit_s: Optional[int] = None,
     path_structure_regex: Optional[str] = None,
     path_structure_mapping: Optional[dict] = None,
+    allowed_original_paths: Optional[list[str]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Prepare metadata and normalized media from an already staged directory."""
     df, duplicates = analyze_dataset_directory(
@@ -1457,6 +1466,7 @@ def prepare_media_directory(
         sequence_time_limit_s=sequence_time_limit_s,
         path_structure_regex=path_structure_regex,
         path_structure_mapping=path_structure_mapping,
+        allowed_original_paths=allowed_original_paths,
     )
     if post_update_csv_path is not None:
         find_any_spreadsheet_and_save_as_csv(source_dir, post_update_csv_path)
@@ -1483,7 +1493,8 @@ def find_any_spreadsheet_and_save_as_csv(tmp_dir, csv_path):
     post_update_path = sorted(
         list(tmp_dir.glob("**/*.csv")) + list(tmp_dir.glob("**/*.xls")) + list(tmp_dir.glob("**/*.xlsx"))
     )
-    post_update_path = post_update_path[-1] if len(post_update_path) > 0 else None
+    normalized = [path for path in post_update_path if path.name == "mediafile.post_update.csv"]
+    post_update_path = (normalized or post_update_path)[-1] if post_update_path else None
     logger.debug(f"{post_update_path=}")
     if post_update_path is not None:
         if post_update_path.suffix == ".csv":
@@ -1520,6 +1531,10 @@ def make_zipfile_with_categories(
     tmp_dir = Path(tempfile.gettempdir()) / str(uuid.uuid4())
     tmp_dir.mkdir(exist_ok=False, parents=True)
     metadata = metadata.copy(deep=True)
+    available = metadata["image_path"].map(lambda name: (Path(media_dir_path) / name).is_file())
+    if not available.all():
+        logger.warning("Omitting %d missing prepared media files from the category ZIP.", int((~available).sum()))
+        metadata = metadata.loc[available].copy()
 
     # create category subdirectories and move images based on prediction
     new_image_paths = []

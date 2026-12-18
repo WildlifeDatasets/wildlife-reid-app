@@ -32,10 +32,13 @@ class Command(BaseCommand):
 
         # --- PART 1: Taxon Classification Healthcheck ---
         self.stdout.write("\n--- [PART 1] Taxon Classification Healthcheck ---")
-        ua_taxon = (
-            UploadedArchive.objects.filter(owner=caiduser, contains_single_taxon=False).order_by("-uploaded_at").first()
+        taxon_uploads = UploadedArchive.objects.filter(owner=caiduser, contains_single_taxon=False).order_by(
+            "-uploaded_at"
         )
+        ua_taxon = next((archive for archive in taxon_uploads.iterator() if archive.source_archive_available), None)
         if not ua_taxon:
+            if taxon_uploads.exists():
+                raise InferenceHealthcheckError("Error: No source ZIP is available for the taxon healthcheck uploads.")
             self.stdout.write(
                 self.style.WARNING(
                     "Warning: No archive for Taxon Classification found (contains_single_taxon=False). Skipping Part 1."
