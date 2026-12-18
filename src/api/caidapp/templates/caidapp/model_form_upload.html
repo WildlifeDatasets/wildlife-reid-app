@@ -34,7 +34,7 @@
             </nav>
         </div><!-- End Page Title -->
         <div class="section">
-            <p class="text-danger">{{ error_text }}</p>
+            <p class="text-danger" id="legacy-upload-error" role="alert">{{ error_text }}</p>
             <p class="text"> {{ text_note }}</p>
 
             <form method="post" enctype="multipart/form-data" id="upload_form">
@@ -93,6 +93,7 @@
         const uploadForm = document.getElementById('upload_form');
         const input_file = document.getElementById('id_archivefile');
         const progress_bar = document.getElementById('progress');
+        const uploadError = document.getElementById('legacy-upload-error');
 
         var src = [
             {%  for locality in localities %}
@@ -116,6 +117,7 @@
         });
         $("#upload_form").submit(function (e) {
             e.preventDefault();
+            uploadError.textContent = "";
             $form = $(this)
             var formData = new FormData(this);
             const media_data = input_file.files[0];
@@ -155,11 +157,11 @@
                     container.innerHTML = response.html;
                 },
                 error: function (response) {
-                    console.log(response);
-                    isUploading = false;  // Reset uploading flag to false on error
-                    const container = document.getElementById('appbody');
-                    container.innerHTML = response.html;
-
+                    isUploading = false;
+                    progress_bar.classList.add('not-visible');
+                    const message = new DOMParser().parseFromString(response.responseJSON?.html || "", "text/html");
+                    uploadError.textContent = message.querySelector("p")?.textContent.trim()
+                        || "Upload failed. Check your files and try again.";
                 },
                 cache: false,
                 contentType: false,

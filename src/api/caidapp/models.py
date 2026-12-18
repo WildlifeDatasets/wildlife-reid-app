@@ -1374,7 +1374,7 @@ class UploadedArchive(models.Model):
         """Return short status message, long message and color-style for the status."""
         # find 'F' in self.STATUS_CHOICES[]
         status = self.identification_status
-        status_message = self.status_message
+        status_message = self.processing_status_message
         status_style = "dark"
         if self.taxon_status == "TAID":  # "Taxons classified":
             status_style = "dark"
@@ -1409,7 +1409,7 @@ class UploadedArchive(models.Model):
         """Return short status message, long message and color-style for the status."""
         # find 'F' in self.STATUS_CHOICES[]
         status = self.taxon_status
-        status_message = self.status_message
+        status_message = self.processing_status_message
         status_style = "dark"
         if self.taxon_status == "TAID":  # "Taxons classified":
             status_style = "secondary"
@@ -1432,6 +1432,12 @@ class UploadedArchive(models.Model):
             status_message=status_message,
             status_style=status_style,
         )
+
+    @property
+    def processing_status_message(self):
+        if self.taxon_status == "TAIP" and self.status_message.startswith("Processing will be done "):
+            return "Processing upload"
+        return self.status_message
 
     def make_sequences(self):
         """Recalculate sequences from current capture times and localities."""

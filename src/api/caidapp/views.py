@@ -1,5 +1,4 @@
 import datetime
-import io
 import json
 import logging
 import math
@@ -9,7 +8,6 @@ import re
 import traceback
 import urllib.parse
 import uuid
-import zipfile
 from functools import wraps
 from io import BytesIO
 from pathlib import Path
@@ -36,7 +34,6 @@ from django.contrib.auth.views import LoginView
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.files.base import ContentFile
 from django.core.paginator import Page, Paginator
 from django.db import transaction
 from django.db.models import (
@@ -108,6 +105,7 @@ from .models import (
     user_has_access_filter_params,
 )
 from .observation_embeddings import embedding_generation
+from .permissions import user_can_use_new_upload
 from .services.home_dashboard import render_home_dashboard_context
 from .services.identification_coverage import workgroup_coverage
 from .services.identification_dashboard import identification_dashboard_context
@@ -375,8 +373,10 @@ def home_view(request):
     """Show the active workflows and the selected collection's statistics."""
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
-    context["can_upload"] = user_can_use_new_upload(request.user) and profile.can_edit("other")
     context["home_next_step"] = _home_next_step(profile)
+    context["processing_uploads"] = (
+        get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by("-uploaded_at", "-pk")
+    )
     return render(request, "caidapp/home.html", context)
 
 
@@ -586,7 +586,7 @@ class WellcomeView(View):
         """Handle the form submission for user settings."""
         form = forms.WellcomeForm(request.POST, instance=request.user.caiduser)
         if form.is_valid():
-            form.save()
+            form.save(commit=False).save(update_fields=form.changed_data)
             messages.success(request, "Settings updated successfully.")
 
             return redirect("caidapp:home")
@@ -603,7 +603,6 @@ class CaIDUserSettingsView(View):
         """Render the user settings page."""
         form = forms.CaIDUserSettingsForm(
             instance=request.user.caiduser,
-            can_edit_workflows=request.user.caiduser.workgroup_admin,
         )
         context = {
             "form": form,
@@ -624,10 +623,9 @@ class CaIDUserSettingsView(View):
         form = forms.CaIDUserSettingsForm(
             request.POST,
             instance=request.user.caiduser,
-            can_edit_workflows=request.user.caiduser.workgroup_admin,
         )
         if form.is_valid():
-            form.save()
+            form.save(commit=False).save(update_fields=form.changed_data)
             messages.success(request, "Settings updated successfully.")
             url = request.META.get("HTTP_REFERER", "/")
             return redirect(url)
@@ -2903,48 +2901,6 @@ def delete_album(request, album_hash):
     return redirect("caidapp:albums")
 
 
-def _one_zip_from_request_FILES(request: HttpRequest) -> HttpRequest:
-    """Create one ZIP file from multiple uploaded files in request.FILES."""
-    files = request.FILES.getlist("archivefile")
-
-    if not files:
-        return request
-        # return JsonResponse({"error": "No files uploaded."}, status=400)
-
-    # if there is just one file and it is an archive → keep the original logic
-    if len(files) == 1 and files[0].name.lower().endswith((".zip", ".tar", ".tar.gz")):
-        # dále zpracování běží přes form.save(), viz níže
-        pass
-    else:
-        # 📦 Uživateli došlo více souborů → zabalíme je do ZIP sami
-
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for f in files:
-                zipf.writestr(f.name, f.read())
-
-        buffer.seek(0)
-        now_str = django.utils.timezone.now().strftime("%Y%m%d-%H%M%S")
-        # create pseudo file for the form
-        zipped_file = ContentFile(buffer.read(), name=f"uploaded_multiple_files.{now_str}.zip")
-
-        # substitute the original request.FILES with the zip file
-        request.FILES.setlist("archivefile", [zipped_file])
-
-    return request
-
-
-def user_can_use_new_upload(user) -> bool:
-    """Check authentication and staff, workgroup admin, or enabled upload workflow access."""
-    if not user.is_authenticated:
-        return False
-    caiduser = getattr(user, "caiduser", None)
-    return bool(
-        user.is_staff
-        or (caiduser and (caiduser.workgroup_admin or caiduser.show_taxon_classification or caiduser.show_reid))
-    )
-
-
 def user_can_manage_identification(user) -> bool:
     """Return whether the user may start or stop workgroup identification jobs."""
     if not user.is_authenticated:
@@ -2981,6 +2937,7 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
                 "headline": "Upload",
                 "localities": get_all_relevant_localities(request),
                 "max_upload_files": settings.DATA_UPLOAD_MAX_NUMBER_FILES,
+                "upload_media_suffixes": upload_services.MEDIA_SUFFIXES,
                 "path_regex_chatgpt_prompt_prefix_lines": PATH_REGEX_CHATGPT_PROMPT_PREFIX_LINES,
                 "path_regex_chatgpt_prompt_suffix": PATH_REGEX_CHATGPT_PROMPT_SUFFIX,
             },
@@ -3002,13 +2959,7 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             )
             return JsonResponse({"ok": False, "html": html, "errors": form.errors.get_json_data()}, status=400)
 
-        caiduser = request.user.caiduser
-        if not caiduser.ml_consent_given and form.cleaned_data.get("ml_consent"):
-            caiduser.ml_consent_given = True
-            caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(caiduser.timezone))
-            caiduser.save()
-
-        upload_files = request.FILES.getlist("upload_files")
+        upload_files = form.cleaned_data["upload_files"]
         spreadsheet_file = form.cleaned_data.get("spreadsheet_file")
         relative_path_manifest = upload_services.load_relative_path_manifest(
             form.cleaned_data.get("upload_relative_paths", "")
@@ -3062,6 +3013,12 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             )
             return JsonResponse({"ok": False, "html": html, "import_log": blocking_import_log}, status=400)
 
+        caiduser = request.user.caiduser
+        if not caiduser.ml_consent_given and form.cleaned_data.get("ml_consent"):
+            caiduser.ml_consent_given = True
+            caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(caiduser.timezone))
+            caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
+
         uploaded_archive = UploadedArchive(
             owner=caiduser,
             locality_at_upload=form.cleaned_data.get("locality_at_upload", ""),
@@ -3071,7 +3028,7 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             is_for_identification=form.cleaned_data.get("is_for_identification", False),
             taxon_for_identification=form.cleaned_data.get("taxon_for_identification"),
             import_log=zip_result.import_log,
-            import_mapping=zip_result.import_mapping,
+            import_mapping={**zip_result.import_mapping, "read_timestamp_ocr": form.cleaned_data["read_timestamp_ocr"]},
             path_structure_regex=zip_result.import_mapping.get("path_regex", ""),
         )
         uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
@@ -3129,6 +3086,9 @@ def upload_archive(
     contains_identities=False,
 ):
     """Process the uploaded zip file."""
+    if not user_can_use_new_upload(request.user):
+        raise PermissionDenied("You do not have permission to upload media files.")
+
     # TODO remove this legacy upload flow after the new upload has been stable in production for one month.
     text_note = ""
     next = "caidapp:uploads"
@@ -3143,10 +3103,6 @@ def upload_archive(
         next_url = reverse_lazy("caidapp:uploads_known_identities")
 
     if request.method == "POST":
-        # logger.debug(f" before: {request.FILES}")
-        request = _one_zip_from_request_FILES(request)
-        # logger.debug(f"  after: {request.FILES}")
-
         if contains_single_taxon:
             form = UploadedArchiveFormWithTaxon(
                 request.POST,
@@ -3160,12 +3116,23 @@ def upload_archive(
                 user=request.user,
             )
         if form.is_valid():
+            try:
+                zip_result = upload_services.build_upload_zip(form.cleaned_data["archivefile"])
+            except Exception as exc:
+                logger.warning("Legacy upload preparation failed: %s", exc)
+                html = render_to_string(
+                    "caidapp/partial_message.html",
+                    {"headline": "Upload preparation failed", "text": str(exc)},
+                    request=request,
+                )
+                return JsonResponse({"ok": False, "html": html}, status=400)
+
             caiduser = request.user.caiduser
             if not caiduser.ml_consent_given:
                 if form.cleaned_data.get("ml_consent"):
                     caiduser.ml_consent_given = True
                     caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(request.user.caiduser.timezone))
-                    caiduser.save()
+                    caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
                 else:
                     messages.error(
                         request,
@@ -3185,55 +3152,17 @@ def upload_archive(
                             )
                         }
                     )
-            # get uploaded archive
             uploaded_archive = form.save(commit=False)
-
-            # Získáme ZIP, který vytvořil _one_zip_from_request_FILES
-            files = request.FILES.getlist("archivefile")
-            if not files:
-                raise ValueError("No uploaded file found")
-
-            zip_file = files[0]
-
-            # uložíme ho do modelu
-            uploaded_archive.archivefile.save(zip_file.name, zip_file, save=False)
-
-            # uploaded_archive.owner = request.user.caiduser
-            # uploaded_archive.contains_identities = contains_identities
-            # uploaded_archive.contains_single_taxon = contains_single_taxon
-            uploaded_archive.save()
-            uploaded_archive_suffix = Path(uploaded_archive.archivefile.name).suffix.lower()
-            if uploaded_archive_suffix not in (".tar", ".tar.gz", ".zip"):
-                logger.warning(f"Uploaded file with extension '{uploaded_archive_suffix}' is not an archive.")
-                messages.warning(
-                    request,
-                    f"Uploaded file with extension '{uploaded_archive_suffix}' is not an archive.",
-                )
-
-            if contains_single_taxon:
-                uploaded_archive.taxon_for_identification = form.cleaned_data["taxon_for_identification"]
-                # next_url = reverse_lazy("caidapp:uploads_identities")
-            else:
-                # next_url = reverse_lazy("caidapp:uploads")
-                pass
-            counts = uploaded_archive.number_of_media_files_in_archive()
-
-            uploaded_archive.owner = request.user.caiduser
-            logger.debug(f"{uploaded_archive.contains_identities=}, {contains_identities=}")
-            logger.debug(f"{uploaded_archive.contains_single_taxon=}, {contains_single_taxon=}")
-            # log actual url
-            logger.debug(f"{request.build_absolute_uri()=}")
+            uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
+            uploaded_archive.import_log = zip_result.import_log
+            uploaded_archive.import_mapping = zip_result.import_mapping
+            uploaded_archive.owner = caiduser
             uploaded_archive.contains_identities = contains_identities
             uploaded_archive.contains_single_taxon = contains_single_taxon
             uploaded_archive.is_for_identification = contains_identities or contains_single_taxon
-            uploaded_archive.name = Path(uploaded_archive.archivefile.name).stem
-            # Done in number_of_media_files_in_archive
-            # uploaded_archive.videos_at_upload = counts["video_count"]
-            # uploaded_archive.images_at_upload = counts["image_count"]
-            # uploaded_archive.files_at_upload = counts["file_count"]
-            # uploaded_archive.mediafiles_at_upload = counts["video_count"] + counts["image_count"]
-
+            uploaded_archive.name = zip_result.archive_name
             uploaded_archive.save()
+            counts = uploaded_archive.number_of_media_files_in_archive()
             uploaded_archive.extract_locality_check_at_from_filename(commit=True)
 
             run_species_prediction_async(uploaded_archive, extract_identites=contains_identities)
@@ -9461,17 +9390,12 @@ def apply_selected_identity_code_suggestions(request, rename: bool = True):
 
 @login_required
 def uploads_status_api(request, group: str):
-    """Get JSON with ingormation about statuses.
-
-    Vrátí JSON s informacemi o statusech (např. pro všechny archivy daného uživatele).
-    """
-    species = True if group == "species" else False
-    # Můžete vrátit jen pro aktuálně přihlášeného uživatele:
+    """Return upload status and live progress for archives visible to the caller."""
+    species = group == "species"
     user = request.user
     if not user.is_authenticated:
         return JsonResponse({"error": "Unauthorized"}, status=401)
 
-    # Získat archivy usera (dle vaší logiky, v příkladu jen pro demonstraci)
     uploaded_archives = UploadedArchive.objects.filter(**user_has_access_filter_params(user.caiduser, "owner"))
     requested_ids = request.GET.get("ids", "")
     if requested_ids:
@@ -9503,6 +9427,11 @@ def uploads_status_api(request, group: str):
                         "stage": str(info.get("stage", "")),
                         "message": str(info.get("message", "Processing upload")),
                     }
+                    completed, total = info.get("completed"), info.get("total")
+                    if type(completed) is int and type(total) is int and 0 <= completed <= total and total > 0:
+                        progress.update(completed=completed, total=total)
+                    if isinstance(info.get("current_file"), str):
+                        progress["current_file"] = info["current_file"]
                 elif state in {"FAILURE", "REVOKED"} or (
                     state == "SUCCESS" and isinstance(info, dict) and info.get("status") == "ERROR"
                 ):
@@ -9535,9 +9464,7 @@ def uploads_status_api(request, group: str):
                     }
             except Exception:
                 logger.warning("Could not read taxon progress for archive %s", ua.id, exc_info=True)
-        # status = st["status"]
-        # status_message = st["status_message"]
-        data.append({"id": ua.id, **st, "progress": progress})
+        data.append({"id": ua.id, **st, "processing": ua.taxon_status == "TAIP", "progress": progress})
 
     return JsonResponse({"archives": data})
 

@@ -60,6 +60,28 @@
     </div>
 {% endif %}
 
+{% if processing_uploads %}
+    <section class="upload-activity" aria-labelledby="upload-activity-title">
+        <div class="overview-heading">
+            <h2 id="upload-activity-title">Upload activity</h2>
+            <a href="{% url 'caidapp:uploads' %}">View uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        <ul class="upload-list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'species' %}" data-active-only>
+            {% for uploadedarchive in processing_uploads %}
+                <li class="upload-list-row upload-activity-row" data-archive-id="{{ uploadedarchive.id }}">
+                    <div class="upload-list-info">
+                        <div class="upload-name"><a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">{{ uploadedarchive }}</a></div>
+                        <div>{{ uploadedarchive.mediafiles_at_upload }} media file{{ uploadedarchive.mediafiles_at_upload|pluralize }}</div>
+                    </div>
+                    <div class="upload-list-status">
+                        {% include "caidapp/upload_live_status.html" %}
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+{% endif %}
+
 <section id="overview" aria-labelledby="overview-title">
     <div class="overview-heading">
         <h2 id="overview-title">Collection overview</h2>
@@ -134,4 +156,7 @@
         <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     {% endif %}
     <script defer src="{% static 'caidapp/js/home.js' %}"></script>
+    {% if processing_uploads %}
+        <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-activity"></script>
+    {% endif %}
 {% endblock %}

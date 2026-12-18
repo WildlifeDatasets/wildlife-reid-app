@@ -58,6 +58,8 @@ OTHER_WRITE_ROUTES = {
     "delete_album",
     "new_upload",
     "upload_archive",
+    "upload_archive_contains_single_taxon",
+    "upload_archive_contains_identities",
     "workgroup_invitation",
     "workgroup_invitation_accept",
     "workgroup_invitation_decline",
@@ -147,6 +149,9 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
         route_name = request.resolver_match.url_name if request.resolver_match else None
         # Switching accounts is an authenticated-superuser action, not a record edit.
         if route_name == "impersonate_user":
+            return None
+        # The welcome form saves personal preferences and limits workflow changes to workgroup admins.
+        if route_name == "wellcome" and request.resolver_match.namespace == "caidapp":
             return None
         explicit_area = None
         if route_name in IDENTITY_WRITE_ROUTES:

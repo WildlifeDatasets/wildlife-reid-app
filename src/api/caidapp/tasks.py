@@ -1411,6 +1411,8 @@ def run_species_prediction_async(uploaded_archive: UploadedArchive, *, extract_i
             },
         ).apply_async(
             task_id=prepare_id,
+            # Older workers can still consume preparation tasks during a rolling update.
+            headers={"read_timestamp_ocr": archive.import_mapping.get("read_timestamp_ocr") is True},
             link=register_prepared_taxon_archive.si(
                 archive.pk,
                 prepare_id,
@@ -1464,13 +1466,9 @@ def reset_taxon_processing(upload_id, expected_task_id):
 
 
 def _run_taxon_classification_init_message(uploaded_archive: UploadedArchive, commit: bool = False):
-    expected_time_message = timedelta_to_human_readable(
-        _estimate_time_for_taxon_classification_of_uploaded_archive(uploaded_archive)
-    )
-    logger.debug(f"{expected_time_message=}")
     uploaded_archive.taxon_status = "TAIP"
     uploaded_archive.identification_status = "TAIP"
-    uploaded_archive.status_message = "Processing will be done " + expected_time_message
+    uploaded_archive.status_message = "Processing upload"
 
     if commit:
         uploaded_archive.save()
@@ -1486,47 +1484,6 @@ def _run_taxon_classification_init(uploaded_archive, commit: bool = False):
     if commit:
         uploaded_archive.save()
     return output_archive_file, output_dir, output_metadata_file
-
-
-def _estimate_time_for_taxon_classification_of_uploaded_archive(
-    uploaded_archive: UploadedArchive,
-) -> datetime.timedelta:
-    """Estimate time to process archive."""
-    # count files in archive
-    # file_count_dict = count_files_in_archive(uploaded_archive.archivefile.path)
-    file_count_dict = uploaded_archive.number_of_media_files_in_archive()
-    # file_count = file_count_dict["file_count"]
-    image_count = file_count_dict["image_count"]
-    video_count = file_count_dict["video_count"]
-    # estimate time to process
-    # it is time for taxon classification + detection + segmentation
-    # on CPU 22s per image, 0.1s per image on GPU
-    time_per_image = datetime.timedelta(seconds=0.5)  # detection 0.1, exif 0.25, taxon 0.01
-    time_per_video = datetime.timedelta(seconds=60)
-
-    time_to_process = datetime.timedelta(seconds=10) + ((time_per_image * image_count) + (time_per_video * video_count))
-    logger.debug(f"{time_to_process=}, {file_count_dict=}")
-    return time_to_process
-
-
-def timedelta_to_human_readable(timedelta: datetime.timedelta) -> str:
-    """Convert timedelta to human readable string."""
-    # Convert time_to_process into a human-readable format
-    total_seconds = timedelta.total_seconds()
-    if total_seconds < 60:
-        return "in a few seconds"
-    elif total_seconds < 3600:
-        minutes = int(total_seconds / 60)
-        if minutes == 1:
-            return "in a minute"
-        else:
-            return f"in {minutes} minutes"
-    else:
-        hours = int(total_seconds / 3600)
-        if hours == 1:
-            return "in an hour"
-        else:
-            return f"in {hours} hours"
 
 
 def _get_rel_and_abs_paths_based_on_csv_row(row: dict, output_dir: Path):
@@ -1756,6 +1713,8 @@ def _sync_observations_from_detection_results_atomic(
         # Older manifests only carry a media-level prediction. Preserve that fallback
         # and any explicit taxon, but always retain the raw prediction for each box.
         classification = detection_result.get("classification")
+        if classification is None and "predicted_category_raw" in detection_result:
+            classification = detection_result
         if classification:
             observation.predicted_taxon = resolve_taxon(classification["predicted_category_raw"])
             observation.predicted_taxon_confidence = _classification_confidence(classification["predicted_prob_raw"])

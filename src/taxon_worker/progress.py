@@ -10,7 +10,10 @@ class ProgressReporter:
     """Map progress within pipeline stages to throttled Celery updates."""
 
     INIT_STAGE_WEIGHTS = (
-        ("prepare_metadata", 30),
+        ("prepare_metadata", 5),
+        ("read_exif", 3),
+        ("read_ocr", 18),
+        ("normalize_media", 4),
         ("video_previews", 15),
         ("detection", 20),
         ("classification", 15),
@@ -45,7 +48,7 @@ class ProgressReporter:
         """Start a named stage and publish its initial progress."""
         self.stage_name = name
         self.message = message
-        self.update(0, 1, force=True)
+        self.update(0, 0, force=True)
 
     def callback(self, message: str):
         """Return a progress callback for work inside the current stage."""
@@ -53,9 +56,9 @@ class ProgressReporter:
 
     def report_sam3_download(self):
         """Show why progress may remain at the current detection percentage."""
-        self.update(0, 1, message="Downloading SAM3 model weights", force=True)
+        self.update(0, 0, message="Downloading SAM3 model weights", force=True)
 
-    def update(self, completed, total, message: str = None, force: bool = False):
+    def update(self, completed, total, message: str = None, force: bool = False, *, current_file=None):
         """Check for cancellation and publish progress when due."""
         if self.cancellation_marker is not None and self.cancellation_marker.exists():
             raise Ignore("Taxon processing was reset by an administrator.")
@@ -73,6 +76,9 @@ class ProgressReporter:
                     "percent": max(percent, self.last_percent),
                     "stage": self.stage_name,
                     "message": self.message,
+                    "completed": completed,
+                    "total": total,
+                    "current_file": current_file,
                 },
             )
         except Exception:

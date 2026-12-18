@@ -1,6 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from celery.exceptions import Ignore
 from progress import ProgressReporter
@@ -70,3 +70,47 @@ def test_sam3_download_explains_why_detection_progress_is_waiting():
     payload = task.update_state.call_args.kwargs["meta"]
     assert payload["percent"] == percentage
     assert payload["message"] == "Downloading SAM3 model weights"
+
+
+def test_ocr_progress_counts_attempts_and_reports_current_file():
+    from taxon_utils.sequence_identification import get_datetime_from_ocr
+
+    task = Mock()
+    reporter = ProgressReporter(task, do_init=True)
+    reporter.stage("read_ocr", "Reading timestamps with OCR")
+    paths = [Path("camera/a.jpg"), Path("camera/b.jpg")]
+    with patch("taxon_utils.sequence_identification.get_datetime_from_easyocr") as read_timestamp:
+        read_timestamp.side_effect = [ValueError("Invalid date"), ("2026-01-02 12:00:00", "OCR")]
+        timestamps, errors, _ = get_datetime_from_ocr(paths, progress=reporter)
+
+    updates = [call.kwargs["meta"] for call in task.update_state.call_args_list]
+    assert updates[1]["current_file"] == "a.jpg"
+    assert updates[1]["completed"] == 0
+    assert updates[-1]["completed"] == updates[-1]["total"] == 2
+    assert updates[-1]["current_file"] is None
+    assert timestamps == ["", "2026-01-02 12:00:00"]
+    assert errors == ["OCR failed", ""]
+
+
+def test_optional_ocr_preserves_embedded_timestamps_and_only_scans_media():
+    from taxon_utils.sequence_identification import add_datetime
+
+    paths = [Path("metadata.csv"), Path("camera.JPG")]
+    exif_dates = ["2026-01-02 12:00:00", "2026-01-03 12:00:00"]
+    exif_sources = ["EXIF:CreateDate", "EXIF:DateTimeOriginal"]
+    with (
+        patch("taxon_utils.sequence_identification.get_datetime_from_exif",
+              return_value=(exif_dates, ["", ""], exif_sources, [{}, {}])),
+        patch("taxon_utils.sequence_identification.get_datetime_from_ocr") as read_ocr,
+    ):
+        reporter = ProgressReporter(Mock(), do_init=True)
+        dates, _, sources, _ = add_datetime(paths, ocr_suffixes=(), progress=reporter)
+        read_ocr.assert_not_called()
+        assert dates == exif_dates
+        assert sources == exif_sources
+
+        read_ocr.return_value = (["2026-01-04 12:00:00"], [""], ["OCR"])
+        dates, _, sources, _ = add_datetime(paths, ocr_suffixes=(".jpg",), progress=reporter)
+        read_ocr.assert_called_once_with([paths[1]], progress=reporter)
+        assert dates == [exif_dates[0], "2026-01-04 12:00:00"]
+        assert sources == [exif_sources[0], "OCR"]

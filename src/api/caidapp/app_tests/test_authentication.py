@@ -73,10 +73,11 @@ class AuthenticationTest(TestCase):
         self.assertNotIn(SESSION_KEY, self.client.session)
 
     def test_optional_welcome_preferences_lead_to_dashboard(self):
-        """Apply the workflow selection and clear the optional welcome prompt on save."""
+        """Clear the optional welcome prompt without changing workflow access."""
         user = get_user_model().objects.create_user(username="welcome", password="test-password-52")
+        user.caiduser.workgroup_admin = False
         user.caiduser.show_wellcome_message_on_next_login = True
-        user.caiduser.save(update_fields=["show_wellcome_message_on_next_login"])
+        user.caiduser.save(update_fields=["workgroup_admin", "show_wellcome_message_on_next_login"])
         response = self.client.post(
             reverse("caidapp:djangologin"),
             {"username": user.username, "password": "test-password-52"},
@@ -86,9 +87,10 @@ class AuthenticationTest(TestCase):
         self.assertFalse(response.context["form"]["show_wellcome_message_on_next_login"].value())
         response = self.client.post(reverse("caidapp:wellcome"), {}, follow=True)
         self.assertTemplateUsed(response, "caidapp/home.html")
-        self.assertNotContains(response, reverse("caidapp:taxon_processing"))
+        self.assertContains(response, reverse("caidapp:taxon_processing"))
         user.caiduser.refresh_from_db()
         self.assertFalse(user.caiduser.show_wellcome_message_on_next_login)
+        self.assertTrue(user.caiduser.show_taxon_classification)
 
     def test_invalid_password_does_not_create_authenticated_session(self):
         """Keep the session anonymous when password authentication fails."""

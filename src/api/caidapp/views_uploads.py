@@ -95,7 +95,6 @@ def taxon_processing(request):
     profile = request.user.caiduser
     state = views._taxon_workflow_state(profile)
     can_annotate = profile.show_taxon_classification and profile.can_edit("taxon")
-    can_upload = views.user_can_use_new_upload(request.user) and profile.can_edit("other")
     # An empty annotation queue has no first file to open.
     start_annotation = can_annotate and state["missing_taxa_count"] > 0
     queues = [
@@ -137,7 +136,6 @@ def taxon_processing(request):
         {
             "queues": queues,
             "next_action": state["next_action"] if can_annotate else None,
-            "can_upload": can_upload,
             "total_files": profile.number_of_media_files_general(),
             "archive_count": (profile.workgroup or profile).number_of_uploaded_archives(),
         },
@@ -357,7 +355,7 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
         "Localities": uarch.localities_display,
         "Locality check at": uarch.locality_check_at,
         "Status": uarch.taxon_status,
-        "Status message": uarch.status_message,
+        "Status message": uarch.processing_status_message,
         "Identification status": uarch.identification_status,
         "Owner": uarch.owner,
         "Contains single taxon": uarch.contains_single_taxon,

@@ -701,7 +701,10 @@ def get_datetime_from_exif(
         error_list.append(error)
         source_list.append(dt_source)
 
-    logger.info(f"Datetimes from EXIF collected for {len(datetime_list)} files with errors: {len(error_list)}.")
+    logger.info(
+        "Embedded timestamps found for %d/%d files (%d read errors).",
+        sum(bool(value) for value in datetime_list), len(datetime_list), sum(bool(error) for error in error_list),
+    )
     return datetime_list, error_list, source_list, exifs
 
 
@@ -710,6 +713,8 @@ def get_datetime_from_ocr(
     dataset_basedir: Optional[Path] = None,
     use_loader: bool = False,
     num_workers: int = 4,
+    *,
+    progress=None,
 ) -> Tuple[list, list, list]:
     """Extract datetimes from images using OCR for a list of files.
 
@@ -742,7 +747,11 @@ def get_datetime_from_ocr(
     source_list = []
 
     iterator = dataloader if use_loader else full_paths
-    for file in tqdm(iterator, desc="OCR"):
+    for completed, file in enumerate(tqdm(iterator, desc="OCR")):
+        if progress is not None:
+            progress.update(
+                completed, len(full_paths), current_file=Path(full_paths[completed]).name, force=completed == 0
+            )
         if use_loader:
             file = file[0]
 
@@ -762,7 +771,12 @@ def get_datetime_from_ocr(
         error_list.append(error)
         source_list.append(dt_source)
 
-    logger.info(f"Datetimes from OCR collected for {len(datetime_list)} files with errors: {len(error_list)}.")
+    if progress is not None:
+        progress.update(len(full_paths), len(full_paths), force=True)
+    logger.info(
+        "OCR timestamps found for %d/%d files (%d read errors).",
+        sum(bool(value) for value in datetime_list), len(datetime_list), sum(bool(error) for error in error_list),
+    )
     return datetime_list, error_list, source_list
 
 
@@ -771,6 +785,9 @@ def add_datetime(
     dataset_basedir: Optional[Path] = None,
     exiftool_executable=None,
     num_cores: int = 1,
+    *,
+    progress=None,
+    ocr_suffixes=None,
 ) -> Tuple[list, list, list, list]:
     # get full paths
     """Collect and reconcile EXIF and OCR capture times for the supplied media files."""
@@ -779,11 +796,25 @@ def add_datetime(
     else:
         full_paths = original_paths
 
-    # Extract datetimes using both EXIF and OCR methods
+    if progress is not None:
+        progress.stage("read_exif", "Reading embedded timestamps")
     exif_datetime_list, exif_error_list, exif_source_list, exifs = get_datetime_from_exif(
         original_paths, dataset_basedir, exiftool_executable
     )
-    ocr_datetime_list, ocr_error_list, ocr_source_list = get_datetime_from_ocr(original_paths, dataset_basedir)
+    ocr_indexes = [
+        index for index, path in enumerate(full_paths)
+        if ocr_suffixes is None or Path(path).suffix.lower() in ocr_suffixes
+    ]
+    ocr_results = {}
+    if ocr_indexes:
+        if progress is not None:
+            progress.stage("read_ocr", "Reading timestamps with OCR")
+        ocr_dates, ocr_errors, ocr_sources = get_datetime_from_ocr(
+            [full_paths[index] for index in ocr_indexes], progress=progress
+        )
+        ocr_results = dict(zip(ocr_indexes, zip(ocr_dates, ocr_errors, ocr_sources)))
+    if progress is not None:
+        progress.stage("normalize_media", "Preparing media and grouping sequences")
 
     # Prepare final output lists
     datetime_list = []
@@ -791,15 +822,10 @@ def add_datetime(
     source_list = []
 
     # Iterate over results and combine: prefer OCR, then EXIF, else file system
-    for path, exif_dt, exif_err, exif_src, ocr_dt, ocr_err, ocr_src in zip(
-        full_paths,
-        exif_datetime_list,
-        exif_error_list,
-        exif_source_list,
-        ocr_datetime_list,
-        ocr_error_list,
-        ocr_source_list,
+    for index, (path, exif_dt, exif_err, exif_src) in enumerate(
+        zip(full_paths, exif_datetime_list, exif_error_list, exif_source_list)
     ):
+        ocr_dt, ocr_err, ocr_src = ocr_results.get(index, ("", "", ""))
         if ocr_dt:
             datetime_list.append(ocr_dt)
             error_list.append(ocr_err)

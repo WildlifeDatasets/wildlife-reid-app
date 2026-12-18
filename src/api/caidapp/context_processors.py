@@ -1,4 +1,10 @@
 from .models import NotificationRecipient
+from .permissions import user_can_use_new_upload
+
+
+def upload_permissions(request):
+    """Expose the upload endpoint's access rule to navigation templates."""
+    return {"can_upload": user_can_use_new_upload(request.user)}
 
 
 def notification_status(request):

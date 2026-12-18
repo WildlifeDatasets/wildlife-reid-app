@@ -61,6 +61,77 @@ class WorkgroupMemberManagementTest(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_member_cannot_change_workflows_through_personal_forms(self):
+        self.member.show_taxon_classification = False
+        self.member.show_reid = True
+        self.member.save(update_fields=["show_taxon_classification", "show_reid"])
+        self.client.force_login(self.member.user)
+
+        for route in ("wellcome", "update_caiduser"):
+            with self.subTest(route=route):
+                url = reverse(f"caidapp:{route}")
+                page = self.client.get(url)
+                self.assertNotContains(page, 'name="show_taxon_classification"')
+                self.assertNotContains(page, 'name="show_reid"')
+                response = self.client.post(url, {
+                    "show_taxon_classification": "on", "show_reid": "",
+                    "workgroup_admin": "on", "show_wellcome_message_on_next_login": "on", "timezone": "UTC",
+                })
+                self.assertEqual(response.status_code, 302)
+                self.member.refresh_from_db()
+                self.assertFalse(self.member.show_taxon_classification)
+                self.assertTrue(self.member.show_reid)
+                self.assertFalse(self.member.workgroup_admin)
+                self.assertTrue(self.member.show_wellcome_message_on_next_login)
+
+    def test_admin_can_change_permitted_workflow_preferences(self):
+        self.client.force_login(self.admin.user)
+        welcome = reverse("caidapp:wellcome")
+        page = self.client.get(welcome)
+        self.assertContains(page, 'name="show_taxon_classification"')
+        self.assertNotContains(page, 'name="show_reid"')
+        self.assertRedirects(self.client.post(welcome, {"show_reid": ""}), reverse("caidapp:home"))
+        self.admin.refresh_from_db()
+        self.assertFalse(self.admin.show_taxon_classification)
+        self.assertTrue(self.admin.show_reid)
+
+        settings = reverse("caidapp:update_caiduser")
+        page = self.client.get(settings)
+        self.assertContains(page, 'name="show_taxon_classification"')
+        self.assertContains(page, 'name="show_reid"')
+        response = self.client.post(settings, {"show_taxon_classification": "on", "timezone": "UTC"})
+        self.assertEqual(response.status_code, 302)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.show_taxon_classification)
+        self.assertFalse(self.admin.show_reid)
+
+    def test_observer_can_save_and_dismiss_welcome_with_no_record_edit_permissions(self):
+        self.member.is_observer = True
+        self.member.can_edit_other_records = False
+        self.member.show_taxon_classification = False
+        self.member.show_reid = False
+        self.member.save()
+        self.client.force_login(self.member.user)
+
+        welcome = reverse("caidapp:wellcome")
+        self.assertContains(self.client.get(welcome), "Save and continue")
+        for show_again in ("on", ""):
+            with self.subTest(show_again=show_again):
+                response = self.client.post(welcome, {
+                    "show_wellcome_message_on_next_login": show_again, "show_taxon_classification": "on",
+                    "show_reid": "on", "can_edit_other_records": "on", "is_observer": "",
+                })
+                self.assertRedirects(response, reverse("caidapp:home"))
+                self.member.refresh_from_db()
+                self.assertEqual(self.member.show_wellcome_message_on_next_login, bool(show_again))
+                self.assertFalse(self.member.show_taxon_classification)
+                self.assertFalse(self.member.show_reid)
+                self.assertTrue(self.member.is_observer)
+                self.assertFalse(self.member.can_edit_other_records)
+                for area in ("taxon", "identity", "other"):
+                    self.assertFalse(self.member.can_edit(area))
+        self.assertEqual(self.client.post(reverse("caidapp:update_caiduser"), {"timezone": "UTC"}).status_code, 403)
+
     def test_admin_can_update_member_workflow_access(self):
         """Allow an admin to change another member's visible workflows."""
         self.client.force_login(self.admin.user)

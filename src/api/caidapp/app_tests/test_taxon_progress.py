@@ -41,6 +41,45 @@ class TaxonProgressApiTest(TestCase):
         async_result.assert_called_once_with("taxon-task-1")
 
     @patch("caidapp.views.AsyncResult")
+    def test_returns_ocr_counts_and_current_file(self, async_result):
+        async_result.return_value = Mock(
+            state="PROGRESS",
+            info={
+                "percent": 11, "stage": "read_ocr", "message": "Reading timestamps with OCR",
+                "completed": 17, "total": 107, "current_file": "camera-018.jpg",
+            },
+        )
+        self.archive.status_message = "Processing will be done in a minute"
+        self.archive.save(update_fields=["status_message"])
+
+        item = self.client.get(self.url, {"ids": self.archive.id}).json()["archives"][0]
+
+        self.assertTrue(item["processing"])
+        self.assertEqual(item["status_message"], "Processing upload")
+        self.assertEqual(item["progress"]["stage"], "read_ocr")
+        self.assertEqual(item["progress"]["completed"], 17)
+        self.assertEqual(item["progress"]["total"], 107)
+        self.assertEqual(item["progress"]["current_file"], "camera-018.jpg")
+
+    def test_upload_and_dashboard_render_live_progress_for_visible_jobs(self):
+        self.archive.name = "Active camera upload"
+        self.archive.status_message = "Processing will be done in a minute"
+        self.archive.save(update_fields=["name", "status_message"])
+        UploadedArchiveFactory(owner=self.caiduser, name="Completed camera upload", taxon_status="TAID")
+        UploadedArchiveFactory(owner=CaidUserFactory(), name="Private camera upload", taxon_status="TAIP")
+
+        for page in ("uploads", "home"):
+            with self.subTest(page=page):
+                response = self.client.get(reverse(f"caidapp:{page}"))
+                self.assertContains(response, f'data-archive-id="{self.archive.pk}"')
+                self.assertContains(response, "Active camera upload")
+                self.assertContains(response, "data-upload-meter")
+                self.assertNotContains(response, "Processing will be done in a minute")
+                self.assertNotContains(response, "Private camera upload")
+                if page == "home":
+                    self.assertNotContains(response, "Completed camera upload")
+
+    @patch("caidapp.views.AsyncResult")
     def test_successful_worker_waiting_for_import_reports_99_percent(self, async_result):
         """Report 99 percent while a successful worker result is still awaiting import."""
         async_result.return_value = Mock(state="SUCCESS", info={"status": "DONE"})
@@ -87,14 +126,17 @@ class TaxonTaskDispatchTest(TestCase):
         update_metadata,
     ):
         """Persist the preparation ID and dispatch the ZIP to preparation only."""
-        archive = UploadedArchiveFactory()
+        for mapping, expected in (({}, False), ({"read_timestamp_ocr": True}, True)):
+            with self.subTest(mapping=mapping):
+                archive = UploadedArchiveFactory(import_mapping=mapping)
 
-        tasks.run_species_prediction_async(archive)
+                tasks.run_species_prediction_async(archive)
 
-        archive.refresh_from_db()
-        dispatch = signature_mock.return_value.apply_async.call_args.kwargs
-        self.assertEqual(archive.taxon_task_id, dispatch["task_id"])
-        self.assertEqual(signature_mock.call_args.args, ("prepare_taxon_archive",))
+                archive.refresh_from_db()
+                dispatch = signature_mock.return_value.apply_async.call_args.kwargs
+                self.assertEqual(archive.taxon_task_id, dispatch["task_id"])
+                self.assertEqual(dispatch["headers"], {"read_timestamp_ocr": expected})
+                self.assertEqual(signature_mock.call_args.args, ("prepare_taxon_archive",))
 
     @patch("caidapp.tasks.signature")
     @patch("caidapp.tasks.make_thumbnail_for_uploaded_archive")
@@ -151,11 +193,18 @@ class TaxonTaskDispatchTest(TestCase):
 
             archive.refresh_from_db()
             prepared["predicted_category"] = "Canis lupus"
-            prepared["detection_results"] = repr(
-                [
-                    {"bbox": [1, 1, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0},
-                ]
-            )
+            prepared["detection_results"] = repr([
+                {
+                    "bbox": [1, 1, 4, 4], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
+                    "predicted_category": "Canis lupus", "predicted_prob": 0.9,
+                    "predicted_category_raw": "Canis lupus", "predicted_prob_raw": 0.9,
+                },
+                {
+                    "bbox": [4, 4, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
+                    "predicted_category": "Vulpes vulpes", "predicted_prob": 0.8,
+                    "predicted_category_raw": "Vulpes vulpes", "predicted_prob_raw": 0.8,
+                },
+            ])
             prepared.to_csv(metadata_file)
             with patch("caidapp.models.MediaFile.make_thumbnail_for_mediafile_if_necessary"):
                 tasks.on_success_predict_taxon(
@@ -171,9 +220,10 @@ class TaxonTaskDispatchTest(TestCase):
             media.refresh_from_db()
             self.assertEqual(media.captured_at.year, 2020)
             self.assertEqual(media.metadata_json["original_file_times"]["modified"]["source"], "zip_dos")
-            observation = media.observations.get()
-            self.assertEqual(observation.pk, placeholder_id)
-            self.assertEqual(observation.taxon.name, "Canis lupus")
+            observations = list(media.observations.order_by("pk"))
+            self.assertEqual(observations[0].pk, placeholder_id)
+            self.assertEqual([obs.taxon.name for obs in observations], ["Canis lupus", "Vulpes vulpes"])
+            self.assertEqual([obs.predicted_taxon.name for obs in observations], ["Canis lupus", "Vulpes vulpes"])
 
 
 class TaxonProgressTemplateTest(TestCase):

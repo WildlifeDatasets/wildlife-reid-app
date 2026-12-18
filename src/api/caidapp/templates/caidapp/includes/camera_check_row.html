@@ -1,5 +1,5 @@
 {% with archive=uploadedarchive status=uploadedarchive.get_status count=uploadedarchive.count_of_mediafiles next_step=uploadedarchive.next_processing_step_structure %}
-<article class="check-row" aria-labelledby="check-title-{{ archive.id }}">
+<article class="check-row" data-archive-id="{{ archive.id }}" aria-labelledby="check-title-{{ archive.id }}">
     <div class="check-thumbnail" aria-hidden="true">
         <i class="bi bi-archive"></i>
         {% with cover=archive.check_preview|default:archive.thumbnail %}
@@ -52,11 +52,7 @@
 
     <div class="check-state">
         <p class="check-field-label">Processing</p>
-        <span class="check-status bg-{{ status.status_style }}" id="status-{{ archive.id }}"
-              data-bs-toggle="tooltip" title="{{ status.status_message|default_if_none:'' }}">
-            {% include "caidapp/upload_progress.html" %}
-            <span class="badge-status-text" aria-live="polite">{{ status.status }}</span>
-        </span>
+        {% include "caidapp/upload_live_status.html" %}
         <div class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}

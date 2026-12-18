@@ -8,14 +8,61 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
-from caidapp import models
+from caidapp import models, upload_services
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings, tag
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
 
 from .factories import CaidUserFactory
 
 WRAP_TEST_DATA_DIR = os.getenv("WRAP_TEST_DATA_DIR")
+
+
+def make_zip_file(filename, entries):
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path, content in entries.items():
+            archive.writestr(path, content)
+    return SimpleUploadedFile(filename, buffer.getvalue(), content_type="application/zip")
+
+
+class UploadZipServiceTest(SimpleTestCase):
+    def test_explicit_and_inline_spreadsheets_cannot_be_combined(self):
+        with self.assertRaisesMessage(ValueError, "Keep one CSV or XLSX spreadsheet per upload."):
+            upload_services.build_upload_zip(
+                [SimpleUploadedFile("photo.jpg", b"photo"), SimpleUploadedFile("inside.csv", b"original_path\n")],
+                spreadsheet_file=SimpleUploadedFile("outside.csv", b"original_path\n"),
+            )
+
+    def test_full_selection_manifests_skip_the_spreadsheet_at_any_position(self):
+        media = [("north/camera.jpg", b"north"), ("south/camera.jpg", b"south")]
+        spreadsheet = ("dataset/metadata.csv", b"original_path\nnorth/camera.jpg\nsouth/camera.jpg\n")
+        for position in range(3):
+            with self.subTest(position=position):
+                selection = media.copy()
+                selection.insert(position, spreadsheet)
+                files = [SimpleUploadedFile(Path(path).name, content) for path, content in selection]
+                manifest = [
+                    {"filename": file.name, "relative_path": path, "index": index}
+                    for index, (file, (path, _)) in enumerate(zip(files, selection))
+                ]
+
+                result = upload_services.build_upload_zip(files, relative_path_manifest=manifest)
+
+                with zipfile.ZipFile(result.file) as archive:
+                    self.assertEqual(archive.namelist()[:2], [path for path, _ in media])
+                    for path, content in media:
+                        self.assertEqual(archive.read(path), content)
+                    self.assertEqual(archive.read("metadata.csv"), spreadsheet[1])
+
+    def test_manifest_cannot_assign_another_filename_to_media(self):
+        result = upload_services.build_upload_zip(
+            [SimpleUploadedFile("photo.jpg", b"photo")],
+            relative_path_manifest=[{"filename": "photo.jpg", "relative_path": "camera/metadata.csv"}],
+        )
+        with zipfile.ZipFile(result.file) as archive:
+            self.assertEqual(archive.namelist(), ["photo.jpg"])
+            self.assertEqual(archive.read("photo.jpg"), b"photo")
 
 
 class NewUploadViewTest(TestCase):
@@ -57,8 +104,7 @@ class NewUploadViewTest(TestCase):
             "upload_target": "taxon_processing",
             "directory_structure": "",
             "ml_consent": "on",
-            "upload_files": files
-            or [
+            "upload_files": files if files is not None else [
                 SimpleUploadedFile("first.jpg", b"fake image 1", content_type="image/jpeg"),
                 SimpleUploadedFile("second.jpg", b"fake image 2", content_type="image/jpeg"),
             ],
@@ -77,21 +123,54 @@ class NewUploadViewTest(TestCase):
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
-    def test_get_requires_upload_capability(self):
-        """Deny upload form access to users without an enabled upload workflow."""
-        regular_caiduser = CaidUserFactory()
-        regular_caiduser.workgroup_admin = False
-        regular_caiduser.show_taxon_classification = False
-        regular_caiduser.show_reid = False
-        regular_caiduser.save()
-        regular_caiduser.user.is_staff = False
-        regular_caiduser.user.save()
-        self.client.logout()
-        self.client.force_login(regular_caiduser.user)
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_upload_endpoints_and_navigation_require_effective_permissions(self, run_processing):
+        routes = (
+            "new_upload",
+            "upload_archive",
+            "upload_archive_contains_single_taxon",
+            "upload_archive_contains_identities",
+        )
+        for profile in (
+            {"show_taxon_classification": False, "show_reid": False},
+            {"can_edit_other_records": False},
+            {"is_observer": True},
+            {"is_observer": True, "staff": True},
+        ):
+            with self.subTest(profile=profile):
+                member = CaidUserFactory()
+                member.workgroup_admin = False
+                for field, value in profile.items():
+                    if field != "staff":
+                        setattr(member, field, value)
+                member.save()
+                if profile.get("staff"):
+                    member.user.is_staff = True
+                    member.user.save(update_fields=["is_staff"])
+                self.client.force_login(member.user)
+                for route in routes:
+                    url = reverse(f"caidapp:{route}")
+                    self.assertEqual(self.client.get(url).status_code, 403, url)
+                    self.assertEqual(self.client.post(url).status_code, 403, url)
+                upload_href = f'href="{reverse("caidapp:new_upload")}'
+                for route in ("home", "taxon_processing", "observations", "dash_identities"):
+                    response = self.client.get(reverse(f"caidapp:{route}"))
+                    self.assertNotContains(response, upload_href)
+        self.assertFalse(models.UploadedArchive.objects.exists())
+        run_processing.assert_not_called()
 
-        response = self.client.get(reverse("caidapp:new_upload"))
-
-        self.assertEqual(response.status_code, 403)
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_staff_and_workgroup_admin_keep_upload_access_without_workflow_flags(self, run_processing):
+        for group_admin in (False, True):
+            with self.subTest(workgroup_admin=group_admin):
+                self._set_capabilities(
+                    show_taxon_classification=False, show_reid=False, workgroup_admin=group_admin,
+                    is_staff=not group_admin,
+                )
+                self.assertContains(self.client.get(reverse("caidapp:observations")), 'class="bi bi-cloud-arrow-up"')
+                self.assertEqual(self.client.get(reverse("caidapp:new_upload")).status_code, 200)
+                self.assertEqual(self._post_upload().status_code, 200)
+        self.assertEqual(run_processing.call_count, 2)
 
     def test_get_renders_for_workgroup_admin(self):
         """Show workflow routing and representative-dataset choices to a workgroup admin."""
@@ -110,21 +189,23 @@ class NewUploadViewTest(TestCase):
         """Hide workflow and base-dataset choices when only taxon processing is available."""
         self._set_capabilities(show_taxon_classification=True, show_reid=False)
 
-        response = self.client.get(reverse("caidapp:new_upload"))
+        response = self.client.get(reverse("caidapp:new_upload"), {"upload_target": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
         self.assertNotContains(response, "base dataset")
+        self.assertEqual(response.context["form"]["upload_target"].value(), "taxon_processing")
 
     def test_reid_only_non_admin_does_not_see_base_dataset_choice(self):
         """Hide workflow and base-dataset choices from a regular ReID-only member."""
         self._set_capabilities(show_taxon_classification=False, show_reid=True, workgroup_admin=False)
 
-        response = self.client.get(reverse("caidapp:new_upload"))
+        response = self.client.get(reverse("caidapp:new_upload"), {"upload_target": "taxon_processing"})
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
         self.assertNotContains(response, "base dataset")
+        self.assertEqual(response.context["form"]["upload_target"].value(), "identification")
 
     def test_reid_only_admin_with_dataset_access_sees_base_dataset_choice(self):
         """Offer a base-dataset choice to a ReID-only admin with dataset access."""
@@ -201,8 +282,185 @@ class NewUploadViewTest(TestCase):
         self.assertRegex(uploaded_archive.name, r"^upload_\d{8}-\d{6}$")
         with zipfile.ZipFile(uploaded_archive.archivefile.path) as archive:
             self.assertEqual(sorted(archive.namelist()), ["first.jpg", "second.jpg"])
+            self.assertEqual(archive.read("first.jpg"), b"fake image 1")
+            self.assertEqual(archive.read("second.jpg"), b"fake image 2")
         self.assertEqual(uploaded_archive.files_at_upload, 2)
+        self.assertIs(uploaded_archive.import_mapping["read_timestamp_ocr"], False)
         run_processing.assert_called_once_with(uploaded_archive, extract_identites=False)
+
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_upload_saves_timestamp_ocr_opt_in(self, run_processing):
+        response = self._post_upload(extra_data={"read_timestamp_ocr": "on"})
+
+        self.assertEqual(response.status_code, 200)
+        archive = models.UploadedArchive.objects.get()
+        self.assertIs(archive.import_mapping["read_timestamp_ocr"], True)
+        run_processing.assert_called_once()
+
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_browser_manifest_preserves_media_paths_and_bytes_at_each_spreadsheet_position(self, run_processing):
+        media = [("dataset/north/photo.JPG", b"north photo"), ("dataset/south/clip.mp4", b"south clip")]
+        spreadsheet = b"original_path\ndataset/north/photo.JPG\ndataset/south/clip.mp4\n"
+        manifest = [
+            {"index": index, "filename": Path(path).name, "relative_path": path}
+            for index, (path, _) in enumerate(media)
+        ]
+        for position in range(3):
+            with self.subTest(position=position):
+                files = [SimpleUploadedFile(Path(path).name, content) for path, content in media]
+                files.insert(position, SimpleUploadedFile("metadata.csv", spreadsheet))
+
+                response = self._post_upload({"upload_relative_paths": json.dumps(manifest)}, files=files)
+
+                self.assertEqual(response.status_code, 200, response.content)
+                upload = models.UploadedArchive.objects.get(pk=response.json()["uploaded_archive_id"])
+                self.assertEqual(upload.name, "dataset")
+                self.assertEqual(upload.mediafiles_at_upload, 2)
+                with zipfile.ZipFile(upload.archivefile.path) as archive:
+                    self.assertEqual(archive.namelist(), [
+                        *(path for path, _ in media), "metadata.csv", "mediafile.post_update.csv",
+                    ])
+                    for path, content in media:
+                        self.assertEqual(archive.read(path), content)
+                    self.assertEqual(archive.read("metadata.csv"), spreadsheet)
+                    self.assertEqual(
+                        archive.read("mediafile.post_update.csv").decode("utf-8-sig"), spreadsheet.decode()
+                    )
+        self.assertEqual(run_processing.call_count, 3)
+
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_zip_upload_with_optional_external_spreadsheet(self, run_processing):
+        media = {"camera/first.jpg": b"first", "camera/second.webp": b"second"}
+        internal = b"original_path,taxon\ncamera/first.jpg,Felis\n"
+        external = b"original_path,taxon\ncamera/first.jpg,Lynx\n"
+        for placement in ("none", "first", "last", "separate field"):
+            with self.subTest(placement=placement):
+                source_entries = {**media, "internal.csv": internal} if placement != "none" else media
+                source = make_zip_file("camera.zip", source_entries)
+                source_bytes = source.read()
+                source.seek(0)
+                files = [source]
+                extra_data = {}
+                if placement != "none":
+                    spreadsheet = SimpleUploadedFile("external.csv", external)
+                    if placement == "separate field":
+                        extra_data["spreadsheet_file"] = spreadsheet
+                    else:
+                        files.insert(0 if placement == "first" else 1, spreadsheet)
+
+                response = self._post_upload(extra_data, files=files)
+
+                self.assertEqual(response.status_code, 200, response.content)
+                upload = models.UploadedArchive.objects.get(pk=response.json()["uploaded_archive_id"])
+                self.assertEqual(upload.mediafiles_at_upload, 2)
+                if placement == "none":
+                    self.assertEqual(Path(upload.archivefile.path).read_bytes(), source_bytes)
+                with zipfile.ZipFile(upload.archivefile.path) as archive:
+                    for path, content in source_entries.items():
+                        self.assertEqual(archive.read(path), content)
+                    if placement != "none":
+                        self.assertEqual(archive.read("external.csv"), external)
+                        self.assertEqual(
+                            archive.read("mediafile.post_update.csv").decode("utf-8-sig"), external.decode()
+                        )
+        self.assertEqual(run_processing.call_count, 4)
+
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_zip_with_external_xlsx_applies_column_mapping(self, run_processing):
+        source = make_zip_file("camera.zip", {"camera/first.jpg": b"first"})
+        spreadsheet = self._make_xlsx_file("metadata.xlsx", [{"file_ref": "camera/first.jpg", "species": "Lynx"}])
+        spreadsheet_bytes = spreadsheet.read()
+        spreadsheet.seek(0)
+
+        response = self._post_upload(
+            {"spreadsheet_column_mapping": json.dumps({"original_path": "file_ref", "taxon": "species"})},
+            files=[spreadsheet, source],
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        upload = models.UploadedArchive.objects.get(pk=response.json()["uploaded_archive_id"])
+        with zipfile.ZipFile(upload.archivefile.path) as archive:
+            self.assertEqual(archive.read("camera/first.jpg"), b"first")
+            self.assertEqual(archive.read("metadata.xlsx"), spreadsheet_bytes)
+            self.assertEqual(
+                archive.read("mediafile.post_update.csv").decode("utf-8-sig"),
+                "original_path,taxon\ncamera/first.jpg,Lynx\n",
+            )
+        run_processing.assert_called_once_with(upload, extract_identites=False)
+
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_invalid_selections_create_no_archive_and_dispatch_no_jobs(self, run_processing):
+        def zip_upload(name):
+            return make_zip_file(name, {"camera/photo.jpg": b"photo"})
+
+        def csv_upload():
+            return SimpleUploadedFile("metadata.csv", b"original_path\nphoto.jpg\n")
+
+        def media_upload():
+            return SimpleUploadedFile("photo.jpg", b"photo")
+
+        for files, separate, error in (
+            ([zip_upload("a.zip"), zip_upload("b.ZIP")], [], "Choose only one ZIP archive"),
+            ([media_upload(), zip_upload("a.zip")], [], "Upload a ZIP archive or individual media files"),
+            ([media_upload(), csv_upload(), self._make_xlsx_file("metadata.xlsx", [{"original_path": "photo.jpg"}])],
+             [], "Keep one CSV or XLSX spreadsheet"),
+            ([zip_upload("a.zip"), csv_upload()], [csv_upload()], "Keep one CSV or XLSX spreadsheet"),
+            ([media_upload()], [csv_upload(), csv_upload()], "Keep one CSV or XLSX spreadsheet"),
+            ([csv_upload()], [], "Upload must contain a ZIP archive or at least one media file"),
+            ([], [csv_upload()], "Upload must contain a ZIP archive or at least one media file"),
+            ([SimpleUploadedFile("legacy.xls", b"xls"), media_upload()], [], "XLS spreadsheets"),
+            ([SimpleUploadedFile("notes.txt", b"notes")], [], "Unsupported file type"),
+            (
+                [make_zip_file("nested.zip", {"inner.zip": b"nested archive"})],
+                [],
+                "must contain at least one media file",
+            ),
+            ([SimpleUploadedFile("broken.zip", b"not a zip")], [], "File is not a zip file"),
+        ):
+            with self.subTest(error=error, files=[file.name for file in files]):
+                response = self._post_upload({"spreadsheet_file": separate}, files=files)
+                self.assertEqual(response.status_code, 400, response.content)
+                payload = response.json()
+                self.assertFalse(payload["ok"])
+                self.assertIn(error, json.dumps(payload))
+                self.assertFalse(models.UploadedArchive.objects.exists())
+                run_processing.assert_not_called()
+        self.assertFalse(any(Path(self.media_root).iterdir()))
+        self.caiduser.refresh_from_db()
+        self.assertFalse(self.caiduser.ml_consent_given)
+
+    @patch("caidapp.views.run_species_prediction_async")
+    def test_legacy_upload_validates_before_packaging_and_preserves_zip_metadata(self, run_processing):
+        url = reverse("caidapp:upload_archive")
+        zip_entries = {"camera/first.jpg": b"first"}
+        invalid = self.client.post(url, {
+            "archivefile": [make_zip_file("first.zip", zip_entries), make_zip_file("second.zip", zip_entries)],
+            "locality_check_at": "2026-05-01",
+            "ml_consent": "on",
+        })
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("Choose only one ZIP archive", invalid.json()["html"])
+        self.assertFalse(models.UploadedArchive.objects.exists())
+        run_processing.assert_not_called()
+
+        valid = self.client.post(url, {
+            "archivefile": [
+                SimpleUploadedFile("metadata.csv", b"original_path\ncamera/first.jpg\n"),
+                make_zip_file("Brdy_2026-05-01.zip", zip_entries),
+            ],
+            "locality_at_upload": "Brdy",
+            "locality_check_at": "2026-05-01",
+            "ml_consent": "on",
+        })
+        self.assertEqual(valid.status_code, 200, valid.content)
+        upload = models.UploadedArchive.objects.get()
+        self.assertEqual(upload.name, "Brdy_2026-05-01")
+        self.assertEqual(upload.locality_at_upload, "Brdy")
+        self.assertEqual(upload.mediafiles_at_upload, 1)
+        with zipfile.ZipFile(upload.archivefile.path) as archive:
+            self.assertEqual(archive.read("camera/first.jpg"), b"first")
+            self.assertIn("mediafile.post_update.csv", archive.namelist())
+        run_processing.assert_called_once_with(upload, extract_identites=False)
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_more_than_django_default_file_count_can_be_uploaded(self, run_processing):

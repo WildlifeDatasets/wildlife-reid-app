@@ -1,0 +1,15 @@
+{% with status=uploadedarchive.get_status %}
+<div class="upload-live-status">
+    <span class="badge rounded-pill bg-{{ status.status_style }}" id="status-{{ uploadedarchive.id }}"
+          title="{{ status.status_message }}"><span class="badge-status-text">{{ status.status }}</span></span>
+    <div class="upload-live-progress{% if uploadedarchive.taxon_status != 'TAIP' %} d-none{% endif %}"
+         data-upload-progress>
+        <div class="upload-live-stage">
+            <span data-upload-stage aria-live="polite">{{ uploadedarchive.processing_status_message|default:"Processing upload" }}</span>
+            <span data-upload-count></span>
+        </div>
+        <progress aria-label="Current stage progress" data-upload-meter hidden></progress>
+        <div class="upload-live-file" data-upload-file hidden></div>
+    </div>
+</div>
+{% endwith %}
