@@ -19,6 +19,7 @@ def taxon_catalog(profile, sort):
             animalobservation__is_no_detection_placeholder=False,
             **user_has_access_filter_params(profile, "animalobservation__mediafile__parent__owner"),
         )
+        .select_related("rank", "parent")
         .annotate(mediafile_count=Count("animalobservation__mediafile", distinct=True))
         .order_by(*TAXON_SORTS[sort][1])
     )

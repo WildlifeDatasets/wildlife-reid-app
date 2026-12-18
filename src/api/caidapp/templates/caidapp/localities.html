@@ -1,178 +1,49 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
+{% block title %}Localities · Wildlife ReID{% endblock %}
 {% block head %}
-    <style>
-        /* Custom breakpoint for screens larger than 1920px (you can adjust the value as needed) */
-        @media (min-width: 1920px) {
-            .col-xxxl-1 {
-                flex: 0 0 auto;
-                width: 8.33%; /* 1/12th of the width */
-            }
-            .col-xxxl-2 {
-                flex: 0 0 auto;
-                width: 16.66%; /* 2/12th of the width */
-            }
-            .col-xxxl-3 {
-                flex: 0 0 auto;
-                width: 25%; /* 3/12th of the width */
-            }
-            .col-xxxl-4 {
-                flex: 0 0 auto;
-                width: 33.33%; /* 4/12th of the width */
-            }
-            .col-xxxl-6 {
-                flex: 0 0 auto;
-                width: 50%; /* 6/12th of the width */
-            }
-        }
-
-
-
-        .card {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .card-body {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .image-container-300 {
-            width: 300px;
-            height: 225px;
-        }
-
-        .image-container-300 img {
-            width: 300px;
-            height: 225px;
-            object-fit: cover;
-        }
-
-        .card.width-300 {
-            width: 300px;
-        }
-    </style>
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'caidapp/css/collections.css' %}">
 {% endblock %}
 {% block body %}
-    {% if user.is_authenticated %}
-
-
-        <div class="pagetitle">
-            <h1>Localities</h1>
-        <nav>
-            {% include 'caidapp/localities_include_menu.html' %}
-        </nav>
-
-        </div><!-- End Page Title -->
-        <section class="section">
-        {% include "caidapp/filter_collapse.html" %}
-        <div class="d-flex justify-content-between mt-3">
-            <div>
-                {% include 'caidapp/pagination_simple_a.html' %}
+  <header class="dashboard-title"><h1>Localities</h1></header>
+  <nav class="collection-actions mb-3" aria-label="Locality tools">
+    {% include 'caidapp/localities_include_menu.html' %}
+  </nav>
+  {% include 'caidapp/filter_collapse.html' %}
+  <div class="collection-toolbar">
+    {% include 'caidapp/pagination_simple_a.html' %}
+    <div>{% include 'caidapp/localities_order_by.html' with name_plural='localities' %}</div>
+  </div>
+  {% if localities %}
+    {% block results %}
+      <div class="collection-grid" id="row-of-cards">
+        {% for locality in localities %}
+          {% url 'caidapp:update_locality' locality.pk as edit_url %}
+          <article class="collection-card" id="card{{ locality.pk }}">
+            <a href="{{ edit_url }}" aria-label="Edit locality" {% include 'caidapp/includes/locality_edit_guard.html' %}>
+              {% include 'caidapp/includes/collection_preview.html' with image=locality.mediafiles.first_card_image icon='bi-geo-alt' only %}
+            </a>
+            <div class="collection-content">
+              <h2><a href="{{ edit_url }}" {% include 'caidapp/includes/locality_edit_guard.html' %}>{% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}</a>
+                {% if locality.location %}<i class="bi bi-geo-alt" title="GPS location set" aria-label="GPS location set"></i>{% endif %}
+              </h2>
+              {% if locality.area %}<p>{{ locality.area }}</p>{% endif %}
+              <div class="collection-counts">
+                <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}"><strong>{{ locality.uploadedarchive_set.count }}</strong> Camera trap checks</a>
+                <a href="{% url 'caidapp:media_files_locality' locality.hash %}"><strong>{{ locality.mediafile_count }}</strong> Media files</a>
+              </div>
+              <footer class="collection-actions">
+                <a href="{% url 'caidapp:sequences' %}?locality_hash={{ locality.hash }}">Sequences</a>
+                <a href="{% url 'caidapp:observations' %}?locality={{ locality.pk }}">Observations</a>
+                <a class="ms-auto" href="{{ edit_url }}" {% include 'caidapp/includes/locality_edit_guard.html' %}>Edit</a>
+              </footer>
             </div>
-            <div>
-                {% with name_plural='localities' %}
-                    {% include 'caidapp/localities_order_by.html' %}
-                {% endwith %}
-
-
-            </div>
-
-        </div>
-{#        {{ localities|length }} localities#}
-{#        {{ page_obj.paginator.count }} localities#}
-        <div class="row" id="row-of-cards">
-
-            {% if localities %}
-                {% for locality in localities %}
-                    <div class="col-auto" id="card{{ locality.id }}">
-                        <div class="card width-300">
-                            <div class="image-container-300">
-
-                            {% with cover=locality.cover %}
-                            {% if cover and cover.image_file  %}
-                                    <a href="{% url 'caidapp:update_locality' locality.id %}" class=""
-                                            {%  if request.session.private_mode %}
-                                       onclick="return confirm('You are in private mode. In edit view you will reveal the locality. Do you want to continue?')"
-                                            {% endif %}
-                                    >
-                                    <img
-                                            class="card-img-top"
-{#                                            src="{{ locality.uploadedarchive_set.all.0.thumbnail.url }}"#}
-{#                                            src="{{ locality.mediafiles.all.0.image_file.url }}"#}
-                                            src="{{ cover.get_static_thumbnail.url }}"
-                                            alt="Camera trap image"
-                                    >
-                                    </a>
-                            {% else %}
-                                <div class="card-img-top placeholder" style="width: 300px; height: 225px; background-color: #898c8f;"></div>
-                            {% endif %}
-                            {% endwith %}
-                            </div>
-
-                            <div class="card-body">
-                                <h5 class="card-title">
-                                <a href="{% url 'caidapp:update_locality' locality.id %}" class=""
-                                        {%  if request.session.private_mode %}
-                                   onclick="return confirm('You are in private mode. In edit view you will reveal the locality. Do you want to continue?')"
-                                        {% endif %}
-                                >
-                                    {%  if request.session.private_mode %}
-                                        {{ locality.visible_name }}
-                                    {% else %}
-                                        {{ locality.name }}
-                                    {% endif %}
-                                    {% if locality.location %}
-                                        <i class="fas fa-map-marker-alt" data-bs-toggle="tooltip" title="The GPS location is set"></i>
-                                    {% endif %}
-
-                                </a>
-
-                                </h5>
-                             {% if locality.area %}
-    <h6 class="card-subtitle mb-2 text-muted">{{ locality.area }}</h6>
+          </article>
+        {% endfor %}
+      </div>
+    {% endblock %}
+  {% else %}
+    <p class="collection-empty">No localities found.</p>
   {% endif %}
-                                <p class="card-text">
-
-                                    <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}" class="link-secondary"
-                                       data-bs-toggle="tooltip" title="Camera Trap Checks"
-                                    >
-                                        <i class="fas fa-camera"></i>
-                                    Camera trap checks: {{ locality.uploadedarchive_set.count }}
-                                    </a>
-                                    <br>
-                                    <a href="{% url 'caidapp:media_files_locality' locality.hash %}" class="link-secondary" >
-                                        <i class="fas fa-images"></i> Media files: {{ locality.mediafile_count }}
-                                    </a>
-                                    <br>
-                                    <a href="{% url 'caidapp:sequences' %}?locality_hash={{ locality.hash }}" class="link-secondary">
-                                        <i class="bi bi-collection"></i> Sequences
-                                    </a>
-                                    <br>
-                                    <a href="{% url 'caidapp:observations' %}?locality={{ locality.id }}" class="link-secondary">
-                                        <i class="bi bi-bounding-box"></i> Observations
-                                    </a>
-
-                                </p>
-                            </div>
-                            <div class="card-footer">
-                                <a href="{% url 'caidapp:update_locality' locality.id %}" class="btn btn-secondary"
-                                        {%  if request.session.private_mode %}
-                                            onclick="return confirm('You are in private mode. In edit view you will reveal the locality. Do you want to continue?')"
-                                        {% endif %}
-                                >
-                                    <i class="fas fa-edit"></i> Edit
-                                    </a>
-                            </div>
-
-                        </div>
-                    </div>
-                {% endfor %}
-            {% endif %}
-        </div>
-        </section>
-
-    {% endif %}
 {% endblock %}

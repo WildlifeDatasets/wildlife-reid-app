@@ -137,7 +137,6 @@
 }
 .sequence-grid .sequence-extra-card { display: none }
 .sequence-grid .sequence-extra-card.sequence-expanded-visible { display: flex }
-.sequence-collapsed-card { box-shadow: 3px 3px 0 var(--paper), 4px 4px 0 var(--rule), 7px 7px 0 var(--paper), 8px 8px 0 var(--rule) }
 .sequence-grid .sequence-mediafile-card:has(.form-check-input:checked), .sequence-grid .sequence-hover-highlight { border-color: var(--accent) }
 .sequence-nonmatching-mediafile:not(.sequence-collapsed-card) :is(.bbox-preview-frame, .sequence-mediafile-image-placeholder) { filter: saturate(.65) }
 .sequence-mediafile-card .card-body { display: flex; flex-direction: column; min-width: 0; padding: .9rem; overflow-wrap: anywhere }

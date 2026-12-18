@@ -3300,7 +3300,7 @@ def albums(request):
     albums = (
         Album.objects.filter(Q(albumsharerole__user=request.user.caiduser) | Q(owner=request.user.caiduser))
         .distinct()
-        .all()
+        .select_related("cover")
         .order_by("created_at")
     )
     return render(request, "caidapp/albums.html", {"albums": albums})

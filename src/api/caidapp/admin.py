@@ -151,7 +151,6 @@ class IdentificationWorkerGpuHeartbeatAdmin(admin.ModelAdmin):
 admin.site.register(models.CaIDUser)
 admin.site.register(models.UploadedArchive)
 admin.site.register(models.MediaFile)
-admin.site.register(models.Taxon)
 admin.site.register(models.Locality)
 admin.site.register(models.Album)
 admin.site.register(models.AlbumShareRoleType)
@@ -159,6 +158,25 @@ admin.site.register(models.IndividualIdentity)
 admin.site.register(models.MediafilesForIdentification)
 admin.site.register(models.WorkGroup)
 admin.site.register(models.ArchiveCollection)
+
+
+@admin.register(models.TaxonRank)
+class TaxonRankAdmin(admin.ModelAdmin):
+    list_display = ("name", "code", "sort_order")
+
+    def get_readonly_fields(self, request, obj=None):
+        """Keep codes used by classifier imports stable."""
+        return ("code",) if obj else ()
+
+
+@admin.register(models.Taxon)
+class TaxonAdmin(admin.ModelAdmin):
+    list_display = ("name", "rank", "parent")
+    list_filter = ("rank",)
+    list_select_related = ("rank", "parent")
+    search_fields = ("name",)
+
+
 admin.site.register(MigrationRecorder.Migration)
 admin.site.register(models.Sequence)
 admin.site.register(models.MediafileIdentificationSuggestion)

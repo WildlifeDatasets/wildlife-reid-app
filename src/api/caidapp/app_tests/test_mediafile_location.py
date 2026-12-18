@@ -15,9 +15,11 @@ from caidapp.app_tests.factories import (
     TaxonFactory,
     UploadedArchiveFactory,
 )
-from caidapp.models import MediafileIdentificationSuggestion
+from caidapp.models import Album, MediafileIdentificationSuggestion
 from django.conf import settings
 from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 
@@ -359,6 +361,32 @@ class LocalityCoverTest(TestCase):
         first_mediafile = MediaFileFactory(parent__owner=self.caiduser, locality=locality)
 
         self.assertEqual(locality.cover, first_mediafile)
+
+    def test_collection_pages_render_missing_and_available_previews(self):
+        """Skip files without previews and show a placeholder until a preview exists."""
+        self.client.force_login(self.caiduser.user)
+        locality = LocalityFactory(owner=self.caiduser)
+        album = Album.objects.create(owner=self.caiduser, name="Meadow", created_at=timezone.now())
+        locality_url = reverse("caidapp:localities")
+        pages = [locality_url, locality_url + "?view=list", reverse("caidapp:albums")]
+        for page in pages:
+            response = self.client.get(page)
+            self.assertContains(response, "No preview available")
+            self.assertNotContains(response, 'src=""')
+
+        unavailable = MediaFileFactory(locality=locality, parent__owner=self.caiduser, image_file="", preview="")
+        album.mediafiles.add(unavailable)
+        self.assertIsNone(locality.mediafiles.first_card_image())
+        available = MediaFileFactory(locality=locality, parent=unavailable.parent, static_thumbnail="cover.webp")
+        album.mediafiles.add(available)
+        for page in pages:
+            self.assertContains(self.client.get(page), available.static_thumbnail.url, count=1)
+
+        selected = MediaFileFactory(parent=unavailable.parent, static_thumbnail="selected.webp")
+        album.mediafiles.add(selected)
+        album.cover = selected
+        album.save(update_fields=["cover"])
+        self.assertContains(self.client.get(reverse("caidapp:albums")), selected.static_thumbnail.url, count=1)
 
 
 class SpreadsheetMetadataImportTest(TestCase):

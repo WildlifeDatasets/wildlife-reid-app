@@ -173,9 +173,35 @@ def human_readable_hash():
     return codenamize.codenamize(get_hash(), number_of_words - 1, 0, " ", True)
 
 
+class TaxonRank(models.Model):
+    """Named rank independent of a taxon's depth in the tree."""
+
+    code = models.SlugField(unique=True)
+    name = models.CharField(max_length=50)
+    sort_order = models.PositiveIntegerField(default=100)
+
+    class Meta:
+        ordering = ("sort_order", "name")
+
+    def __str__(self):
+        return self.name
+
+
 class Taxon(models.Model):
     name = models.CharField(max_length=50)
     parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True)
+    rank = models.ForeignKey(TaxonRank, on_delete=models.PROTECT, null=True, blank=True)
+
+    def clean(self):
+        """Allow skipped and repeated ranks but reject parent cycles."""
+        super().clean()
+        seen = {self.pk}
+        parent_id = self.parent_id
+        while parent_id is not None:
+            if parent_id in seen:
+                raise ValidationError({"parent": "A taxon cannot be its own ancestor."})
+            seen.add(parent_id)
+            parent_id = Taxon.objects.filter(pk=parent_id).values_list("parent_id", flat=True).first()
 
     def __str__(self):
         return str(self.name)
@@ -1688,6 +1714,21 @@ class WorkgroupAccessQuerySet(models.QuerySet):
 
 
 class MediaFileManager(models.Manager):
+    def first_card_image(self):
+        """Find a displayable preview among the related media files."""
+        candidate = (
+            self.filter(
+                Q(static_thumbnail__gt="")
+                | Q(image_file__gt="")
+                | Q(media_type__in=["image", "video"], thumbnail__gt="")
+                | Q(media_type="image", preview__gt="")
+            )
+            .only("media_type", "static_thumbnail", "thumbnail", "preview", "image_file")
+            .order_by("pk")
+            .first()
+        )
+        return candidate.card_image if candidate else None
+
     def get_queryset(self):
         """Return queryset with workgroup access filtering."""
         return WorkgroupAccessQuerySet(self.model, using=self._db)
@@ -2521,6 +2562,13 @@ class Album(models.Model):
 
     def __str__(self):
         return str(self.name)
+
+    @property
+    def cover_image(self):
+        """Prefer the selected album cover when it has a usable image."""
+        if self.cover_id and (image := self.cover.card_image):
+            return image
+        return self.mediafiles.first_card_image()
 
     def get_absolute_url(self):
         """Return absolute url."""

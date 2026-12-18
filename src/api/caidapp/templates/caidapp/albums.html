@@ -1,71 +1,37 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
+{% block title %}Albums · Wildlife ReID{% endblock %}
 {% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'caidapp/css/collections.css' %}">
 {% endblock %}
 {% block body %}
-    {% if user.is_authenticated %}
-
-        <div class="pagetitle">
-            <h1>{{ page_title }}</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>
-                </ol>
-            </nav>
-        </div><!-- End Page Title -->
-        <section class="section">
-        <div class="row" id="row-of-cards">
-
-        {% if albums %}
-            {% for album in albums %}
-                <div class="col-xl-3">
-                {#                        <div class="col" style="-ms-flex: 0 0 200; flex: 0 0 200;">#}
-                {% with cover_mediafile=album.mediafiles.all.0 %}
-                <div class="card"
-                        {% if cover_mediafile and cover_mediafile.thumbnail %}
-                     style="
-
-                             background-image: linear-gradient(to left, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 1.0)), url({{ cover_mediafile.thumbnail.url }});
-                             background-repeat: no-repeat;
-                             background-position-x: right;
-                             background-position-y: center;
-                             background-size: cover;
-                             "
-
-                        {% endif %}
-                >
-                    <div class="card-body"
-                    >
-                        <h5 class="card-title">{{ album }}</h5>
-                        {% include 'caidapp/includes/comparison_button.html' with kind='album' source_id=album.hash label=album.name %}
-                        {#                        <p>Status: {{ album.mediafiles.0.thumbnail.url }} </p>#}
-                        <p>Created At: {{ album.created_at|date:'Y-m-d H:i' }} </p>
-                        <p>{{ album.description }} </p>
-
-                        {#                    <p><i class="fa-light fa-calendar-image"></i>Uploaded at: {{ uploadedarchive.uploaded_at|date:'Y-m-d H:i' }} </p>#}
-                        {#                    {% if uploadedarchive.finished_at %}#}
-                        {#                        <p>Finished at: {{ uploadedarchive.finished_at|date:'Y-m-d H:i' }} </p>#}
-                        {#                    {% endif %}#}
-                        {##}
-                        <a class="btn btn-primary"
-                           href="{% url 'caidapp:album' album.hash %}">
-                            <i class="bi bi-images"></i> Detail
-                        </a>
-                        <a class="btn btn-secondary"
-                           href="{% url 'caidapp:album_update' album.hash %}">
-                            <i class="bi bi-images"></i> Edit
-                        </a>
-                        <a class="btn btn-secondary"
-                           href="{% url 'caidapp:sequences' %}?album_hash={{ album.hash }}">
-                            <i class="bi bi-collection"></i> Sequences
-                        </a>
-                    </div>
-                </div>
-                {% endwith %}
-                </div>
-            {% endfor %}
-        {% endif %}
-    </div>
-
-    {% endif %}
+  <header class="dashboard-title">
+    <h1>Albums</h1><a href="{% url 'caidapp:uploads' %}">Uploads</a>
+  </header>
+  <div class="collection-grid" id="row-of-cards">
+    {% for album in albums %}
+      {% url 'caidapp:album' album.hash as detail_url %}
+      <article class="collection-card">
+        <a href="{{ detail_url }}" aria-label="Open {{ album.name }}">
+          {% include 'caidapp/includes/collection_preview.html' with image=album.cover_image icon='bi-collection' only %}
+        </a>
+        <div class="collection-content">
+          <div class="d-flex align-items-start justify-content-between gap-2">
+            <h2><a href="{{ detail_url }}">{{ album.name }}</a></h2>
+            {% include 'caidapp/includes/comparison_button.html' with kind='album' source_id=album.hash label=album.name %}
+          </div>
+          <p>Created {{ album.created_at|date:'Y-m-d H:i' }}</p>
+          {% if album.description %}<p>{{ album.description }}</p>{% endif %}
+          <footer class="collection-actions">
+            <a href="{{ detail_url }}">Detail</a>
+            <a href="{% url 'caidapp:sequences' %}?album_hash={{ album.hash }}">Sequences</a>
+            <a class="ms-auto" href="{% url 'caidapp:album_update' album.hash %}">Edit</a>
+          </footer>
+        </div>
+      </article>
+    {% empty %}
+      <p class="collection-empty">No albums found.</p>
+    {% endfor %}
+  </div>
 {% endblock %}

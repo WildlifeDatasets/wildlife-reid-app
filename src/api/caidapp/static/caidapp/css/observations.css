@@ -161,7 +161,6 @@
 }
 .observation-group-extra { display: none }
 .observation-group-expanded-visible { display: flex }
-.observation-group-collapsed-card { box-shadow: 3px 3px 0 var(--paper), 4px 4px 0 var(--rule), 7px 7px 0 var(--paper), 8px 8px 0 var(--rule) }
 .observation-group-member:has(.js-observation-checkbox:checked),
 .observation-group-member:has(.js-observation-group-checkbox:is(:checked,:indeterminate)),
 .observation-group-hover-highlight { border-color: var(--accent) }
