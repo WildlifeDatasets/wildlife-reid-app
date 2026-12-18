@@ -25,12 +25,32 @@ User = get_user_model()
 
 class UrlSmokeTest(TestCase):
     MUTATING_NAMES = {
+        "accept_identification_outlier_suggestion",
+        "apply_note_review",
+        "bbox_fill_missing_start",
         "bbox_proposal",
         "bbox_redetection_start",
         "clear_identity_suggestions",
+        "confirm_prediction",
+        "duplicate_bulk_review",
+        "duplicate_scan_start",
+        "download_model_weights",
+        "embedding_run_start",
         "exclude_merge_identity_suggestion",
+        "exclude_similar_identity_pairs",
+        "export_original_media",
+        "group_observation_pair",
+        "manage_workgroup_embeddings",
+        "merge_similar_identity_pairs",
         "notifications-mark-all-as-read",
+        "remove_foridentification",
+        "reset_taxon_processing",
+        "retry_duplicate_job",
+        "retry_embedding_run",
         "run_similar_identity_pairs",
+        "set_individual_identity",
+        "start_observation_comparison",
+        "start_reclassification",
         "toggle_identity_representative",
     }
     SKIPPED_VIEWS = {
@@ -41,6 +61,8 @@ class UrlSmokeTest(TestCase):
         "download_run_identification_csv",
         # A ZIP export requires an explicit sequence selection in the request.
         "download_zip_for_sequences",
+        # The factory media file has no registered original on disk.
+        "download_original_media",
     }
 
     def setUp(self):

@@ -7,20 +7,20 @@ from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
 
+from caidapp.zip_media_times import read_zip_file_times
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from caidapp.zip_media_times import read_zip_file_times
 from .original_media import (
     _private_original_path,
     _sha256_file,
     _storage_path,
-    safe_member_path,
     canonical_original_name,
-    validate_private_name,
-    validate_destination,
-    install_verified_copy,
     delete_unreferenced_original,
+    install_verified_copy,
+    safe_member_path,
+    validate_destination,
+    validate_private_name,
 )
 
 KEY = "source_archive_auxiliary_files"
@@ -87,6 +87,7 @@ def classify_unregistered(upload, entries, registered_paths):
 def review_legacy_member(upload_id, member, disposition):
     """Record a staff decision for an otherwise ambiguous source entry."""
     from caidapp.models import UploadedArchive
+
     from .media_deletion import DELETED_PATHS_KEY
     from .original_media import archive_entries, original_relative_path
 
@@ -154,8 +155,8 @@ def migrate_auxiliary_record(upload, member, record):
 
 def inspect_auxiliary(upload, stream, archive, member, info, reason, *, restore=False):
     """Check bytes and timestamp metadata; optionally persist the original entry."""
-    from .original_media_audit import _digest_member, free_original_bytes
     from .original_media import has_source_zip_times
+    from .original_media_audit import _digest_member, free_original_bytes
 
     checksum = _digest_member(archive, info)
     times = read_zip_file_times(stream, info) if has_source_zip_times(upload) else {}

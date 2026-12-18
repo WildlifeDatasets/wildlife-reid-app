@@ -4,12 +4,12 @@ import logging
 from datetime import timedelta
 from functools import partial
 
+from caidapp.models import TaskRun, UploadedArchive
 from celery import shared_task
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from caidapp.models import TaskRun, UploadedArchive
 from .archive_retirement import delete_verified_archive
 from .original_media_audit import COUNTERS, audit_upload, free_original_bytes
 from .original_media_layout import migrate_upload_layout

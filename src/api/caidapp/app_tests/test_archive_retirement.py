@@ -124,6 +124,7 @@ class ArchiveRetirementTest(TestCase):
         self.assertEqual(delete_verified_archive(self.upload.pk)["deleted_archives"], 1)
         self.upload.refresh_from_db()
         from zipfile import ZipFile as OriginalZip
+
         from caidapp.services.original_media import write_original_export
 
         output = self.root / "export.zip"

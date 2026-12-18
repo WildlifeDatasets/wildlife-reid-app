@@ -8,7 +8,7 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from .factories import CaidUserFactory
+from .factories import CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
 
 
 class BaseTemplateStaticAssetsTest(SimpleTestCase):
@@ -37,9 +37,11 @@ class BaseTemplateStaticAssetsTest(SimpleTestCase):
 class SignedInLayoutTest(TestCase):
     def test_existing_page_inherits_shared_shell_and_legacy_libraries(self):
         """Apply the shared shell to signed-in pages that use the base template directly."""
-        self.client.force_login(CaidUserFactory().user)
+        user = CaidUserFactory()
+        self.client.force_login(user.user)
+        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=user))
 
-        response = self.client.get(reverse("caidapp:individual_identities"))
+        response = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.pk]))
 
         self.assertTemplateUsed(response, "base.html")
         self.assertContains(response, 'class="dashboard ')

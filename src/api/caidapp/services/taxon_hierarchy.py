@@ -1,8 +1,7 @@
 """Import SpeciesNet paths inside the observation transaction."""
 
-from django.core.exceptions import ValidationError
-
 from caidapp.models import Taxon, TaxonRank
+from django.core.exceptions import ValidationError
 
 
 def import_taxon_paths(paths):

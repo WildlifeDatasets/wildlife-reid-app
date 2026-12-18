@@ -7,25 +7,27 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('caidapp', '0205_observation_taxon_confidence'),
+        ("caidapp", "0205_observation_taxon_confidence"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='TaxonRank',
+            name="TaxonRank",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('code', models.SlugField(unique=True)),
-                ('name', models.CharField(max_length=50)),
-                ('sort_order', models.PositiveIntegerField(default=100)),
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("code", models.SlugField(unique=True)),
+                ("name", models.CharField(max_length=50)),
+                ("sort_order", models.PositiveIntegerField(default=100)),
             ],
             options={
-                'ordering': ('sort_order', 'name'),
+                "ordering": ("sort_order", "name"),
             },
         ),
         migrations.AddField(
-            model_name='taxon',
-            name='rank',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, to='caidapp.taxonrank'),
+            model_name="taxon",
+            name="rank",
+            field=models.ForeignKey(
+                blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, to="caidapp.taxonrank"
+            ),
         ),
     ]

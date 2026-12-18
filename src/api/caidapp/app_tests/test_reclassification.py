@@ -6,8 +6,8 @@ from caidapp.app_tests.factories import AnimalObservationFactory, UploadedArchiv
 from caidapp.models import AnimalObservation, MediaFile
 from caidapp.reclassification_tasks import fail_reclassification, prepare_reclassification, store_reclassification
 from caidapp.services.reclassification import start_reclassification
-from django.core.exceptions import ValidationError
 from caidapp.views import _create_sequence_from_mediafiles, _dissolve_mediafiles_into_singleton_sequences
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase

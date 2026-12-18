@@ -21,9 +21,7 @@ def seed_ranks(apps, schema_editor):
         if not taxa.filter(name=name).exists():
             taxa.create(name=name)
     for index, (code, names) in enumerate(known.items(), start=1):
-        rank, _ = ranks.get_or_create(
-            code=code, defaults={"name": code.capitalize(), "sort_order": index * 10}
-        )
+        rank, _ = ranks.get_or_create(code=code, defaults={"name": code.capitalize(), "sort_order": index * 10})
         taxa.filter(name__in=names, rank__isnull=True).update(rank=rank)
 
     technology = taxa.filter(name="Technology", parent__isnull=True)

@@ -6,12 +6,12 @@ from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
 
+from caidapp.models import UploadedArchive
+from caidapp.zip_media_times import read_zip_file_times
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from caidapp.models import UploadedArchive
-from caidapp.zip_media_times import read_zip_file_times
 from .original_media import (
     _private_original_path,
     _sha256_file,

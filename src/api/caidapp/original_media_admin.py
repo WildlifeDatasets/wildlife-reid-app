@@ -67,6 +67,7 @@ def dashboard(request):
     review = LegacyMemberReviewForm(request.POST if review_post else None, prefix="review")
     if review_post and review.is_valid():
         from zipfile import BadZipFile
+
         from .services.original_media_auxiliary import review_legacy_member
 
         try:

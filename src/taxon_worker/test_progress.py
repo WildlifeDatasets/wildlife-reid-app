@@ -73,6 +73,7 @@ def test_sam3_download_explains_why_detection_progress_is_waiting():
 
 
 def test_ocr_progress_counts_attempts_and_reports_current_file():
+    """Report each OCR attempt with the corresponding media filename."""
     from taxon_utils.sequence_identification import get_datetime_from_ocr
 
     task = Mock()
@@ -93,14 +94,17 @@ def test_ocr_progress_counts_attempts_and_reports_current_file():
 
 
 def test_optional_ocr_preserves_embedded_timestamps_and_only_scans_media():
+    """Skip OCR when disabled while retaining embedded timestamp extraction."""
     from taxon_utils.sequence_identification import add_datetime
 
     paths = [Path("metadata.csv"), Path("camera.JPG")]
     exif_dates = ["2026-01-02 12:00:00", "2026-01-03 12:00:00"]
     exif_sources = ["EXIF:CreateDate", "EXIF:DateTimeOriginal"]
     with (
-        patch("taxon_utils.sequence_identification.get_datetime_from_exif",
-              return_value=(exif_dates, ["", ""], exif_sources, [{}, {}])),
+        patch(
+            "taxon_utils.sequence_identification.get_datetime_from_exif",
+            return_value=(exif_dates, ["", ""], exif_sources, [{}, {}]),
+        ),
         patch("taxon_utils.sequence_identification.get_datetime_from_ocr") as read_ocr,
     ):
         reporter = ProgressReporter(Mock(), do_init=True)

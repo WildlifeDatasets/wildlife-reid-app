@@ -29,9 +29,8 @@ from django.utils.timezone import now
 from PIL import Image
 
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
-from . import sequence_tasks  # noqa: F401  (register sequence recalculation on the API worker)
 from . import reclassification_tasks  # noqa: F401  (register prediction callbacks on the API worker)
-from .services import original_media_jobs  # noqa: F401 (register original media maintenance on the API worker)
+from . import sequence_tasks  # noqa: F401  (register sequence recalculation on the API worker)
 from . import model_tools, models
 from .fs_data import make_thumbnail_from_file
 from .log_tools import StatusCounts
@@ -48,6 +47,7 @@ from .models import (
     get_unique_code,
     get_unique_name,
 )
+from .services import original_media_jobs  # noqa: F401 (register original media maintenance on the API worker)
 from .services.identity_review import input_version, model_version
 
 # from joblib import Parallel, delayed

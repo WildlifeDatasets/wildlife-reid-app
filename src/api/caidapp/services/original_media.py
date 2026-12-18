@@ -6,10 +6,10 @@ import os
 import shutil
 from collections import defaultdict
 from datetime import datetime
+from functools import partial
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
-from functools import partial
 from zipfile import ZIP_STORED, ZipFile
 
 from caidapp.zip_media_times import read_zip_file_times, zip_info_with_times

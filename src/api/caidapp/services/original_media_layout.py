@@ -1,9 +1,9 @@
 """Migrate previously stored originals to their original directory structure."""
 
+from caidapp.models import UploadedArchive
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from caidapp.models import UploadedArchive
 from .original_media import (
     _sha256_file,
     canonical_original_name,

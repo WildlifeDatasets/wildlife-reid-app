@@ -53,11 +53,16 @@ class TaxonProgressApiTest(TestCase):
 
     @patch("caidapp.views.AsyncResult")
     def test_returns_ocr_counts_and_current_file(self, async_result):
+        """Return OCR counters and the currently processed file through the progress API."""
         async_result.return_value = Mock(
             state="PROGRESS",
             info={
-                "percent": 11, "stage": "read_ocr", "message": "Reading timestamps with OCR",
-                "completed": 17, "total": 107, "current_file": "camera-018.jpg",
+                "percent": 11,
+                "stage": "read_ocr",
+                "message": "Reading timestamps with OCR",
+                "completed": 17,
+                "total": 107,
+                "current_file": "camera-018.jpg",
             },
         )
         self.archive.status_message = "Processing will be done in a minute"
@@ -73,6 +78,7 @@ class TaxonProgressApiTest(TestCase):
         self.assertEqual(item["progress"]["current_file"], "camera-018.jpg")
 
     def test_upload_and_dashboard_render_live_progress_for_visible_jobs(self):
+        """Show live processing progress for uploads visible to the current user."""
         self.archive.name = "Active camera upload"
         self.archive.status_message = "Processing will be done in a minute"
         self.archive.save(update_fields=["name", "status_message"])
@@ -215,22 +221,20 @@ class TaxonTaskDispatchTest(TestCase):
         update_metadata,
     ):
         """Persist the preparation ID and dispatch the ZIP to preparation only."""
-        for mapping, expected in (({}, False), ({"read_timestamp_ocr": True}, True)):
-            with self.subTest(mapping=mapping):
-                archive = UploadedArchiveFactory(import_mapping=mapping)
-
-                tasks.run_species_prediction_async(archive)
         with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
             with ZipFile(Path(root) / "source.zip", "w") as source:
                 source.writestr("a.jpg", b"original JPG")
-            archive = UploadedArchiveFactory(archivefile="source.zip", import_finished=False)
-            tasks.run_species_prediction_async(archive)
-
-                archive.refresh_from_db()
-                dispatch = signature_mock.return_value.apply_async.call_args.kwargs
-                self.assertEqual(archive.taxon_task_id, dispatch["task_id"])
-                self.assertEqual(dispatch["headers"], {"read_timestamp_ocr": expected})
-                self.assertEqual(signature_mock.call_args.args, ("prepare_taxon_archive",))
+            for mapping, expected in (({}, False), ({"read_timestamp_ocr": True}, True)):
+                with self.subTest(mapping=mapping):
+                    archive = UploadedArchiveFactory(
+                        archivefile="source.zip", import_finished=False, import_mapping=mapping
+                    )
+                    tasks.run_species_prediction_async(archive)
+                    archive.refresh_from_db()
+                    dispatch = signature_mock.return_value.apply_async.call_args.kwargs
+                    self.assertEqual(archive.taxon_task_id, dispatch["task_id"])
+                    self.assertEqual(dispatch["headers"], {"read_timestamp_ocr": expected})
+                    self.assertEqual(signature_mock.call_args.args, ("prepare_taxon_archive",))
 
     @patch("caidapp.tasks.signature")
     @patch("caidapp.services.reclassification.start_reclassification")
@@ -396,18 +400,30 @@ class TaxonTaskDispatchTest(TestCase):
             media.sequence = changed_sequence
             media.save(update_fields=["captured_at", "locality", "sequence"])
             prepared["predicted_category"] = "Canis lupus"
-            prepared["detection_results"] = repr([
-                {
-                    "bbox": [1, 1, 4, 4], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
-                    "predicted_category": "Canis lupus", "predicted_prob": 0.9,
-                    "predicted_category_raw": "Canis lupus", "predicted_prob_raw": 0.9,
-                },
-                {
-                    "bbox": [4, 4, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
-                    "predicted_category": "Vulpes vulpes", "predicted_prob": 0.8,
-                    "predicted_category_raw": "Vulpes vulpes", "predicted_prob_raw": 0.8,
-                },
-            ])
+            prepared["detection_results"] = repr(
+                [
+                    {
+                        "bbox": [1, 1, 4, 4],
+                        "size": [8, 8],
+                        "orientation": "unknown",
+                        "orientation_score": 0,
+                        "predicted_category": "Canis lupus",
+                        "predicted_prob": 0.9,
+                        "predicted_category_raw": "Canis lupus",
+                        "predicted_prob_raw": 0.9,
+                    },
+                    {
+                        "bbox": [4, 4, 7, 7],
+                        "size": [8, 8],
+                        "orientation": "unknown",
+                        "orientation_score": 0,
+                        "predicted_category": "Vulpes vulpes",
+                        "predicted_prob": 0.8,
+                        "predicted_category_raw": "Vulpes vulpes",
+                        "predicted_prob_raw": 0.8,
+                    },
+                ]
+            )
             prepared.to_csv(metadata_file)
             with patch("caidapp.models.MediaFile.make_thumbnail_for_mediafile_if_necessary"):
                 tasks.on_success_predict_taxon(

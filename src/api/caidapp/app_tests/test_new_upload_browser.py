@@ -27,9 +27,7 @@ class NewUploadBrowserTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
         # Use the actual wizard markup and script without CDN dependencies.
-        document = re.sub(
-            r'<script\b(?![^>]*type="application/json")[^>]*>.*?</script>', "", response.text, flags=re.S
-        )
+        document = re.sub(r'<script\b(?![^>]*type="application/json")[^>]*>.*?</script>', "", response.text, flags=re.S)
         document = re.sub(r"<link\b[^>]*>", "", document)
         wizard = Path(finders.find("caidapp/new_upload.js")).read_text()
         tests = Path(__file__).with_name("new_upload_browser.js").read_text()
@@ -78,8 +76,14 @@ class NewUploadBrowserTest(TestCase):
             try:
                 result = subprocess.run(
                     [
-                        browser, "--headless", "--disable-gpu", "--disable-background-networking", "--no-first-run",
-                        f"--user-data-dir={directory}/profile", "--dump-dom", f"http://127.0.0.1:{server.server_port}/",
+                        browser,
+                        "--headless",
+                        "--disable-gpu",
+                        "--disable-background-networking",
+                        "--no-first-run",
+                        f"--user-data-dir={directory}/profile",
+                        "--dump-dom",
+                        f"http://127.0.0.1:{server.server_port}/",
                     ],
                     capture_output=True,
                     text=True,

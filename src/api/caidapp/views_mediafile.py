@@ -1,7 +1,7 @@
 import logging
 import os
-from pathlib import PurePosixPath
 from copy import copy
+from pathlib import PurePosixPath
 from typing import Optional
 from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile
@@ -10,20 +10,18 @@ import django
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import ValidationError
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.forms import inlineformset_factory
-from django.http import FileResponse, Http404, JsonResponse, StreamingHttpResponse
-from django.http import Http404, JsonResponse, QueryDict, StreamingHttpResponse
+from django.http import FileResponse, Http404, JsonResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
 from django.urls import Resolver404, get_script_prefix, resolve, reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.generic import DeleteView, DetailView
 from django.views.decorators.http import require_safe
+from django.views.generic import DeleteView, DetailView
 from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
 from . import forms, models

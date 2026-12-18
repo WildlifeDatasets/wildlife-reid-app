@@ -257,8 +257,6 @@ def detect_animals_with_megadetector(
     image_rgb: np.ndarray, *, confidence: float = MEGADETECTOR_CONFIDENCE
 ) -> Optional[List[Dict[str, Any]]]:
     """Detect animals/person/vehicle with MegaDetector. Returns detection_results dicts or None."""
-    global DETECTION_MODEL
-
     with DETECTION_MODEL_LOCK:
         model = DETECTION_MODEL if DETECTION_MODEL is not None else get_detection_model()
         previous_confidence = model.conf
