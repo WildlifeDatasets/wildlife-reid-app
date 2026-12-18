@@ -1,5 +1,6 @@
-"""Persistent MegaDetector weights and YOLOv5 code for the taxon worker."""
+"""Persistent MegaDetector weights and Torch Hub cache for the taxon worker."""
 
+import os
 import shutil
 
 from wildlife_model_cache import (
@@ -10,9 +11,19 @@ from wildlife_model_cache import (
     has_checkpoint,
 )
 
-MEGADETECTOR_CHECKPOINT_PATH = WEIGHTS_DIR / "megadetector" / "md_v5a.0.0.pt"
 TORCH_HUB_CACHE_DIR = SHARED_DATA_DIR / "cache" / "torch" / "hub"
-MEGADETECTOR_URL = "https://github.com/ecologize/CameraTraps/releases/download/v5.0/md_v5a.0.0.pt"
+MEGADETECTOR_MODELS = {
+    "redwood": ("https://github.com/agentmorris/MegaDetector/releases/download/v1000.0/md_v1000.0.0-redwood.pt", 1280),
+    "cedar": ("https://github.com/agentmorris/MegaDetector/releases/download/v1000.0/md_v1000.0.0-cedar.pt", 640),
+    "v5a": ("https://github.com/ecologize/CameraTraps/releases/download/v5.0/md_v5a.0.0.pt", 640),
+}
+MEGADETECTOR_MODEL = os.getenv("TAXON_MEGADETECTOR_MODEL", "cedar").strip().lower()
+MEGADETECTOR_CONFIDENCE = 0.30
+if MEGADETECTOR_MODEL not in MEGADETECTOR_MODELS:
+    raise ValueError(f"Unknown TAXON_MEGADETECTOR_MODEL {MEGADETECTOR_MODEL!r}. Choose redwood, cedar, or v5a.")
+
+MEGADETECTOR_URL, MEGADETECTOR_IMAGE_SIZE = MEGADETECTOR_MODELS[MEGADETECTOR_MODEL]
+MEGADETECTOR_CHECKPOINT_PATH = WEIGHTS_DIR / "megadetector" / MEGADETECTOR_URL.rsplit("/", 1)[-1]
 
 
 def get_megadetector_checkpoint():

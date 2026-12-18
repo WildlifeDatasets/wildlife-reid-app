@@ -15,6 +15,7 @@ class DetectionContractTest(unittest.TestCase):
     def setUp(self):
         """Prepare a temporary shared media directory for detector tests."""
         self.detector = SimpleNamespace(
+            SAM3_ENABLED=True,
             SAM3_FALLBACK_CONF=0.5,
             detect_animals_with_megadetector=Mock(return_value=None),
             detect_animals_with_sam3=Mock(return_value=None),
@@ -82,6 +83,15 @@ class DetectionContractTest(unittest.TestCase):
     def test_megadetector_only_does_not_run_sam(self):
         """Skip SAM when only MegaDetector was requested."""
         detect_file("example.jpg", {**self.options, "detector": "megadetector"})
+        self.detector.detect_animals_with_sam3.assert_not_called()
+
+    def test_auto_on_cpu_keeps_a_successful_empty_megadetector_result(self):
+        """The CPU profile can report that no animals were detected."""
+        self.detector.SAM3_ENABLED = False
+        result = detect_file("example.jpg", self.options)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["detector"], "megadetector")
+        self.assertEqual(result["detections"], [])
         self.detector.detect_animals_with_sam3.assert_not_called()
 
     def test_path_outside_shared_media_is_rejected(self):

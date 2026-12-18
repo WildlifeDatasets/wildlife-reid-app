@@ -14,7 +14,6 @@ services:
       dockerfile: Dockerfile.workers-cpu
       target: taxon
     environment:
-      WANDB_API_KEY: ${WANDB_API_KEY:-}
       TAXON_SAM3_ENABLED: "false"
       OMP_NUM_THREADS: "2"
       OPENBLAS_NUM_THREADS: "2"
