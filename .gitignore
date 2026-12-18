@@ -60,6 +60,8 @@ coverage.xml
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+/wildlife_reid.db
+/wildlife_reid.db-*
 
 # Flask stuff:
 instance/
@@ -104,6 +106,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
+.venv.*/
 env/
 venv/
 ENV/
@@ -161,7 +164,7 @@ cache.json
 src/api/static
 caid_import
 
-node_modules/*
+node_modules/
 prompts/*
 .codex_tmp/*
 temp_data/*
