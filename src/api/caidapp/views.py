@@ -88,7 +88,6 @@ from .model_extra import (
     user_has_rw_acces_to_uploadedarchive,
     user_has_rw_access_to_mediafile,
 )
-from .model_tools import timesince_now
 from .models import (
     Album,
     AnimalObservation,
@@ -7361,8 +7360,8 @@ def _prepare_merged_individual_identity_object(
         birth_date=individual_to.birth_date or individual_from.birth_date,
         death_date=individual_to.death_date or individual_from.death_date,
         note=f"{individual_to.note}\n{individual_from.note}\n" + differences_str,
-        code=f"{individual_to.code}",
-        juv_code=f"{individual_to.juv_code}",
+        code=individual_to.code,
+        juv_code=individual_to.juv_code,
     )
     for field in IndividualIdentity.PARENT_FIELDS:
         id_field = f"{field}_id"
@@ -7385,15 +7384,14 @@ def generate_differences(individual1, individual2):
 
 def get_individuals(request, id1, id2) -> Tuple[models.IndividualIdentity, models.IndividualIdentity]:
     """Fetch the individual identities."""
+    identities = _identity_workspace_queryset(request.user.caiduser)
     individual_identity1 = get_object_or_404(
-        IndividualIdentity,
+        identities,
         pk=id1,
-        owner_workgroup=request.user.caiduser.workgroup,
     )
     individual_identity2 = get_object_or_404(
-        IndividualIdentity,
+        identities,
         pk=id2,
-        owner_workgroup=request.user.caiduser.workgroup,
     )
     return individual_identity1, individual_identity2
 
@@ -7495,8 +7493,46 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
             return_url = reverse("caidapp:individual_identities")
         return return_url
 
+    @classmethod
+    def _merge_success_url(cls, request, source_id, target_id):
+        """Return to the review list or the surviving identity when the source was open."""
+        return_url = cls._return_url(request)
+        path = urllib.parse.urlsplit(return_url).path
+        source_paths = {
+            reverse("caidapp:individual_identity_detail", args=[source_id]),
+            reverse("caidapp:individual_identity_update", args=[source_id]),
+            reverse("caidapp:individual_identity_mediafiles", args=[source_id]),
+        }
+        if path not in source_paths:
+            return return_url
+        target_url = reverse("caidapp:individual_identity_detail", args=[target_id])
+        parent_url = urllib.parse.parse_qs(urllib.parse.urlsplit(return_url).query).get("next", [""])[0]
+        if parent_url and url_has_allowed_host_and_scheme(
+            parent_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            target_url += "?" + urllib.parse.urlencode({"next": parent_url})
+        return target_url
+
     def _render_preview(self, request, individual_from, individual_to, form):
         differences = generate_differences(individual_to, individual_from)
+        difference_rows = []
+        for field in differences:
+            display = f"get_{field}_display"
+            difference_rows.append(
+                {
+                    "label": form.fields[field].label,
+                    "source": (
+                        getattr(individual_from, display)()
+                        if hasattr(individual_from, display)
+                        else getattr(individual_from, field)
+                    ),
+                    "target": (
+                        getattr(individual_to, display)()
+                        if hasattr(individual_to, display)
+                        else getattr(individual_to, field)
+                    ),
+                }
+            )
         return_url = self._return_url(request)
         review_queue = self._review_queue(request, individual_from, individual_to)
         from_mediafiles = self._mediafiles_for_preview(individual_from, request.GET.get("from_mediafile_id"))
@@ -7519,6 +7555,12 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
             swap_url += "&" + urllib.parse.urlencode(
                 {"review_result": review_queue["result"].pk, "review_index": review_queue["index"]}
             )
+        observation_counts = dict(
+            AnimalObservation.objects.filter(identity_id__in=[individual_from.pk, individual_to.pk])
+            .values("identity_id")
+            .annotate(total=Count("pk"))
+            .values_list("identity_id", "total")
+        )
         return render(
             request,
             "caidapp/merge_identities_preview.html",
@@ -7533,6 +7575,10 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
                 "from_mediafiles_count": individual_from.count_of_mediafiles(),
                 "to_mediafiles_count": individual_to.count_of_mediafiles(),
                 "differences": differences,
+                "difference_rows": difference_rows,
+                "from_observations_count": observation_counts.get(individual_from.pk, 0),
+                "to_observations_count": observation_counts.get(individual_to.pk, 0),
+                "can_merge": request.user.caiduser.can_edit("identity"),
                 "swap_url": swap_url,
                 "cancel_button_url": return_url,
                 "return_url": return_url,
@@ -7578,12 +7624,13 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
                 form.add_error(None, " ".join(exc.messages))
                 return self._render_preview(request, individual_from, individual_to, form)
 
+            messages.success(request, f"Merged {individual_from.name} into {individual_identity.name}.")
             if request.POST.get("action") == "merge_next" and review_queue:
                 next_url = self._next_review_url(request, review_queue, self._return_url(request))
                 if next_url:
                     return redirect(next_url)
                 messages.success(request, "Identity merged. No further unresolved suggestions in this search.")
-            return redirect(self._return_url(request))
+            return redirect(self._merge_success_url(request, individual_identity_from_id, individual_identity_to_id))
 
         # On failure, re-render the form with errors
         return self._render_preview(request, individual_from, individual_to, form)
@@ -7591,7 +7638,14 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
 
 class MergeIdentitiesNoPreview(LoginRequiredMixin, View):
     def get(self, request, individual_identity_from_id, individual_identity_to_id):
-        """Merge two individual identities without preview."""
+        """Open the merge preview when following a legacy direct-merge link."""
+        if not request.user.caiduser.workgroup_admin or request.user.caiduser.workgroup_id is None:
+            raise PermissionDenied
+        url = reverse("caidapp:merge_identities", args=[individual_identity_from_id, individual_identity_to_id])
+        return redirect(url + "?" + urllib.parse.urlencode({"next": MergeIdentitiesWithPreview._return_url(request)}))
+
+    def post(self, request, individual_identity_from_id, individual_identity_to_id):
+        """Merge two individual identities after an explicit administrator action."""
         if not request.user.caiduser.workgroup_admin or request.user.caiduser.workgroup_id is None:
             raise PermissionDenied
         individual_from, individual_to = get_individuals(
@@ -7600,11 +7654,15 @@ class MergeIdentitiesNoPreview(LoginRequiredMixin, View):
 
         try:
             merge_identities_helper(request, individual_from, individual_to)
+            messages.success(request, f"Merged {individual_from.name} into {individual_to.name}.")
         except ValidationError as exc:
             messages.error(request, " ".join(exc.messages))
-
-        # go back to prev page
-        return redirect(request.META.get("HTTP_REFERER", "/"))
+            return redirect(MergeIdentitiesWithPreview._return_url(request))
+        return redirect(
+            MergeIdentitiesWithPreview._merge_success_url(
+                request, individual_identity_from_id, individual_identity_to_id
+            )
+        )
 
 
 @transaction.atomic
@@ -8053,23 +8111,23 @@ class PygWalkerLocalitiesView(PygWalkerView):
 
 @login_required
 def select_second_id_for_identification_merge(request, individual_identity1_id: int):
-    """Select taxon for identification."""
+    """Choose the identity that will survive the merge."""
+    identities = _identity_workspace_queryset(request.user.caiduser)
     individual_identity1 = get_object_or_404(
-        IndividualIdentity,
+        identities,
         pk=individual_identity1_id,
-        owner_workgroup=request.user.caiduser.workgroup,
     )
 
-    identities = IndividualIdentity.objects.filter(owner_workgroup=request.user.caiduser.workgroup).exclude(
-        pk=individual_identity1_id
-    )
+    identities = identities.exclude(pk=individual_identity1_id).order_by("name", "code", "pk")
+    return_url = MergeIdentitiesWithPreview._return_url(request)
     if request.method == "POST":
         form = forms.IndividualIdentitySelectSecondForMergeForm(request.POST, identities=identities)
         logger.debug("we are in POST")
         if form.is_valid():
             logger.debug("form is valid")
             identity = form.cleaned_data["identity"]
-            return redirect("caidapp:merge_identities", individual_identity1_id, identity.pk)
+            url = reverse("caidapp:merge_identities", args=[individual_identity1_id, identity.pk])
+            return redirect(url + "?" + urllib.parse.urlencode({"next": return_url}))
     else:
         candidate = best_identity_merge_candidate(individual_identity1, identities)
         form = forms.IndividualIdentitySelectSecondForMergeForm(
@@ -8078,15 +8136,14 @@ def select_second_id_for_identification_merge(request, individual_identity1_id: 
         )
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/merge_identity_select.html",
         {
             "form": form,
-            "headline": "Select identity for merge",
-            "button": "Select",
-            "text_note": "The selected identity will be merged into the first one and then deleted.",
-            # "next": "caidapp:uploads_identities",
+            "individual_from": individual_identity1,
+            "source_mediafiles_count": individual_identity1.count_of_mediafiles(),
             "mediafile": individual_identity1.cover_mediafile(),
-            "select2_enabled": True,
+            "return_url": return_url,
+            "can_merge": request.user.caiduser.can_edit("identity"),
         },
     )
 
@@ -8094,10 +8151,13 @@ def select_second_id_for_identification_merge(request, individual_identity1_id: 
 @login_required
 def refresh_identities_suggestions_view(request):
     """Refresh identity suggestions view."""
+    if not request.user.caiduser.can_edit("identity") or not request.user.caiduser.workgroup_id:
+        raise PermissionDenied
     state = get_merge_identity_suggestions_state(request)
     if state["status"] in {"pending", "progress"}:
         messages.info(request, "Merge suggestion generation is already running.")
     else:
+        request.session.pop("merge_suggestions_paused", None)
         refresh_identities_suggestions(request)
         messages.info(request, "Merge suggestion generation has started.")
     return redirect("caidapp:suggest_merge_identities")
@@ -8271,6 +8331,7 @@ def get_merge_identity_suggestions_state(request):
     if result.state in {"FAILURE", "REVOKED"}:
         status = "error" if result.state == "FAILURE" else "cancelled"
         _clear_merge_identity_suggestions_job(request)
+        request.session["merge_suggestions_paused"] = True
         return {
             "status": status,
             "suggestions": suggestions,
@@ -8311,6 +8372,8 @@ def merge_identity_suggestions_status(request):
 @login_required
 def start_merge_identity_suggestions(request):
     """Start merge-suggestion generation on POST unless a job is already running."""
+    if not request.user.caiduser.can_edit("identity") or not request.user.caiduser.workgroup_id:
+        raise PermissionDenied
     if request.method != "POST":
         messages.error(request, "Invalid request method.")
         return redirect("caidapp:suggest_merge_identities")
@@ -8319,6 +8382,7 @@ def start_merge_identity_suggestions(request):
     if state["status"] in {"pending", "progress"}:
         messages.info(request, "Merge suggestion generation is already running.")
     else:
+        request.session.pop("merge_suggestions_paused", None)
         refresh_identities_suggestions(request)
         messages.info(request, "Merge suggestion generation has started.")
     return redirect("caidapp:suggest_merge_identities")
@@ -8327,6 +8391,8 @@ def start_merge_identity_suggestions(request):
 @login_required
 def cancel_merge_identity_suggestions(request):
     """Revoke the session's merge-suggestion job on POST and clear its session state."""
+    if not request.user.caiduser.can_edit("identity") or not request.user.caiduser.workgroup_id:
+        raise PermissionDenied
     if request.method != "POST":
         messages.error(request, "Invalid request method.")
         return redirect("caidapp:suggest_merge_identities")
@@ -8335,6 +8401,7 @@ def cancel_merge_identity_suggestions(request):
     if job_id:
         current_app.control.revoke(job_id, terminate=True)
         _clear_merge_identity_suggestions_job(request)
+        request.session["merge_suggestions_paused"] = True
         messages.info(request, "Merge suggestion generation cancel requested.")
     else:
         messages.info(request, "No merge suggestion generation is running.")
@@ -8388,8 +8455,22 @@ def exclude_merge_identity_suggestion(request):
 @login_required
 def suggest_merge_identities_view(request, limit: int = 100):
     """Suggest merge identities."""
+    member = request.user.caiduser
+    can_manage = member.can_edit("identity") and member.workgroup_id is not None
+    context = {
+        "can_manage": can_manage,
+        "can_direct_merge": can_manage and member.workgroup_admin,
+        "start_url": reverse("caidapp:start_merge_identity_suggestions"),
+    }
+    if not member.workgroup_id:
+        return render(request, "caidapp/suggest_merge_identities.html", context)
     response = get_merge_identity_suggestions_state(request)
-    if response["status"] == "idle" and response["suggestions"] is None:
+    if (
+        can_manage
+        and response["status"] == "idle"
+        and response["suggestions"] is None
+        and not request.session.get("merge_suggestions_paused")
+    ):
         refresh_identities_suggestions(request)
         response = get_merge_identity_suggestions_state(request)
 
@@ -8398,6 +8479,7 @@ def suggest_merge_identities_view(request, limit: int = 100):
             request,
             "caidapp/suggest_merge_identities.html",
             {
+                **context,
                 "suggestions": [],
                 "job_running": True,
                 "job_progress": response["progress"],
@@ -8406,26 +8488,9 @@ def suggest_merge_identities_view(request, limit: int = 100):
             },
         )
 
-    if "started_at" in response and response["started_at"]:
-        started_at = datetime.datetime.fromisoformat(response["started_at"])
-        messages.info(request, f"Suggestion refreshed {timesince_now(started_at)} ago.")
-    if "created_at" in response and response["created_at"]:
-        created_at = response["created_at"]
-        messages.info(request, f"This data created {timesince_now(created_at)} ago.")
+    context["generated_at"] = response.get("created_at")
     if response["suggestions"] is None:
-        messages.info(
-            request,
-            "No suggestions available. Check if they are generated now or regenerate suggestions.",
-        )
-        return message_view(
-            request,
-            "No suggestions found. Check if the job is",
-            link=reverse_lazy("caidapp:suggest_merge_identities"),
-            button_label="Check now",
-            headline="No suggestions found",
-            link_secondary=reverse_lazy("caidapp:refresh_merge_identities_suggestions"),
-            button_label_secondary="Regenerate suggestions",
-        )
+        return render(request, "caidapp/suggest_merge_identities.html", context)
     suggestions_ids = response["suggestions"]
     try:
         # assert "merge_identity_suggestions_ids" in request.session
@@ -8484,6 +8549,10 @@ def suggest_merge_identities_view(request, limit: int = 100):
                 cover_mediafile_ids.setdefault(identity_id, mediafile_id)
             for identity in identities_by_id.values():
                 identity.merge_preview_mediafile_id = cover_mediafile_ids.get(identity.id)
+            previews = MediaFile.objects.in_bulk(list(cover_mediafile_ids.values()))
+            for identity in identities_by_id.values():
+                mediafile = previews.get(identity.merge_preview_mediafile_id)
+                identity.merge_preview_image = mediafile.card_image if mediafile else None
             suggestions = []
             for identity_a_id, identity_b_id, distance in page_obj.object_list:
                 try:
@@ -8511,10 +8580,10 @@ def suggest_merge_identities_view(request, limit: int = 100):
             request,
             "caidapp/suggest_merge_identities.html",
             {
+                **context,
                 "suggestions": suggestions,
                 "page_obj": page_obj,
                 "job_running": False,
-                "start_url": reverse("caidapp:start_merge_identity_suggestions"),
             },
         )
     except Exception as e:
@@ -9177,6 +9246,7 @@ def merge_selected_identities_view(request):
         excluded_pairs = models.MergeIdentitySuggestionExclusion.excluded_pair_ids(request.user.caiduser.workgroup)
         merged_count = 0
         excluded_count = 0
+        skipped_count = 0
         for suggestion in selected_suggestions:
             try:
                 id1, id2 = suggestion.split("|")
@@ -9201,8 +9271,10 @@ def merge_selected_identities_view(request):
                 # merge_identities_no_preview(request, identity_a.id, identity_b.id)
 
             except ValidationError as exc:
+                skipped_count += 1
                 messages.warning(request, " ".join(exc.messages))
             except Exception:
+                skipped_count += 1
                 logger.debug(f"{suggestion=}")
                 logger.debug(traceback.format_exc())
                 logger.warning("Skipping this suggestion. Probably the identities were already merged.")
@@ -9218,6 +9290,13 @@ def merge_selected_identities_view(request):
             messages.success(request, f"Merged {merged_count} selected identity pairs.")
         if excluded_count:
             messages.info(request, f"Skipped {excluded_count} pairs marked Never suggest.")
+        if skipped_count:
+            messages.info(request, f"Skipped {skipped_count} pairs that could not be merged.")
+        return_url = request.POST.get("next")
+        if return_url and url_has_allowed_host_and_scheme(
+            return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            return redirect(return_url)
         return redirect("caidapp:suggest_merge_identities")
     else:
         messages.error(request, "Invalid request method.")

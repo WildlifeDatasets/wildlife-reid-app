@@ -1,94 +1,109 @@
-{% extends 'base.html' %}
-{% load widget_tweaks static %}
-
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}Review identity merge · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
-    {{ form.media }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/bbox_preview.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_merge.css' %}">
+    {% if can_merge %}
+        <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+        {{ form.media }}
+    {% endif %}
 {% endblock %}
-
-{% block content %}
-    <div class="pagetitle"><h1>Merge Individual Identities</h1>{% include 'caidapp/include_breadcrumb_nav.html' %}</div>
-    <div class="alert alert-info">Observations from <strong>{{ individual_from.name }}</strong> will be assigned to <strong>{{ individual_to.name }}</strong>. The source identity will then be deleted.</div>
-    <p><a class="btn btn-outline-primary btn-sm" href="{% url 'caidapp:comparison' %}?a_kind=identity&amp;a_id={{ individual_from.id }}&amp;b_kind=identity&amp;b_id={{ individual_to.id }}" target="_blank" rel="noopener"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare identities</a></p>
-    {% include 'caidapp/includes/bbox_zoom_button.html' %}
-    <div class="row g-3 align-items-stretch mb-4">
-        <div class="col-lg">
-            {% include 'caidapp/merge_identity_media_carousel.html' with identity=individual_from mediafiles=from_mediafiles mediafiles_count=from_mediafiles_count role='Merge from' side='from' carousel_id='merge-from-carousel' %}
+{% block body %}
+<div class="identity-detail identity-merge">
+    <a class="identity-detail-back" href="{{ cancel_button_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
+    <header class="dashboard-title">
+        <div><h1>Review identity merge</h1><p>{{ request.user.caiduser.workgroup }}{% if review_queue %} · Pair {{ review_queue.index|add:1 }} of {{ review_queue.pairs|length }}{% endif %}</p></div>
+        <div class="identity-detail-actions merge-heading-actions">
+            <a class="identity-detail-button" href="{% url 'caidapp:comparison' %}?a_kind=identity&amp;a_id={{ individual_from.id }}&amp;b_kind=identity&amp;b_id={{ individual_to.id }}" target="_blank" rel="noopener"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare identities</a>
+            {% if can_merge %}<a class="identity-detail-button" href="#merge-record-title">Review fields <i class="bi bi-arrow-down" aria-hidden="true"></i></a>{% endif %}
         </div>
-        <div class="col-lg-auto d-flex flex-column align-items-center justify-content-center gap-2">
-            <span class="fs-2" aria-hidden="true">&rarr;</span>
-            <a id="swap-merge-direction" class="btn btn-outline-secondary btn-sm" href="{{ swap_url }}" aria-label="Swap merge direction"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Swap direction</a>
-        </div>
-        <div class="col-lg">
-            {% include 'caidapp/merge_identity_media_carousel.html' with identity=individual_to mediafiles=to_mediafiles mediafiles_count=to_mediafiles_count role='Keep as' side='to' carousel_id='merge-to-carousel' %}
-        </div>
+    </header>
+    <div class="merge-impact" role="note">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        <p><strong>{{ individual_from.name }}</strong> will be removed. Its {{ from_observations_count }} observation{{ from_observations_count|pluralize }} will be reassigned to <strong>{{ individual_to.name }}</strong>, which will survive the merge.</p>
     </div>
-    <div class="row g-4">
-        <div class="col-lg-7">
-            <h2 class="h4">Merged identity details</h2>
-            <p class="text-body-secondary">Review the suggested values before merging.</p>
-            <form method="post" id="merge-identities-form" onsubmit="return confirm('Merge {{ individual_from.name|escapejs }} into {{ individual_to.name|escapejs }}?');">
+    {% include 'caidapp/includes/bbox_zoom_button.html' %}
+    <div class="merge-preview-grid">
+        {% include 'caidapp/merge_identity_media_carousel.html' with identity=individual_from mediafiles=from_mediafiles mediafiles_count=from_mediafiles_count observations_count=from_observations_count role='Merge from' side='from' carousel_id='merge-from-carousel' %}
+        <div class="merge-direction">
+            <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            <a id="swap-merge-direction" class="identity-detail-button" href="{{ swap_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Swap direction</a>
+        </div>
+        {% include 'caidapp/merge_identity_media_carousel.html' with identity=individual_to mediafiles=to_mediafiles mediafiles_count=to_mediafiles_count observations_count=to_observations_count role='Keep as' side='to' carousel_id='merge-to-carousel' %}
+    </div>
+
+    <div class="merge-metadata-workspace">
+        <section class="identity-detail-panel merge-differences" aria-labelledby="merge-differences-title">
+            <h2 id="merge-differences-title">Differences</h2>
+            {% if difference_rows %}
+                <p class="identity-muted">Compare conflicting values before editing the merged record.</p>
+                <div class="merge-difference-table">
+                    <div class="merge-difference-header"><span>Field</span><strong>Merge from</strong><strong>Keep as</strong></div>
+                    {% for row in difference_rows %}
+                        <div class="merge-difference-row"><strong>{{ row.label }}</strong><span>{{ row.source|default_if_none:"—"|default:"—" }}</span><span>{{ row.target|default_if_none:"—"|default:"—" }}</span></div>
+                    {% endfor %}
+                </div>
+            {% else %}<p class="identity-muted">No differences in the compared fields.</p>{% endif %}
+        </section>
+        {% if can_merge %}
+            <form method="post" id="merge-identities-form" class="identity-detail-stack" data-merge-confirm="Merge {{ individual_from.name }} into {{ individual_to.name }}? This will remove {{ individual_from.name }}.">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ return_url }}">
                 {% if review_queue %}
                     <input type="hidden" name="review_result" value="{{ review_queue.result.id }}">
                     <input type="hidden" name="review_index" value="{{ review_queue.index }}">
                 {% endif %}
-                {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
-                {% for field in form %}
-                    <div class="mb-3">
-                        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                        {{ field.errors }}
-                        {% if field.field.widget.input_type == 'checkbox' %}{{ field|add_class:'form-check-input' }}{% else %}{{ field|add_class:'form-control' }}{% endif %}
-                        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                {% if form.non_field_errors %}<div class="identity-field-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                <section class="identity-detail-panel" aria-labelledby="merge-record-title">
+                    <h2 id="merge-record-title">Merged identity details</h2>
+                    <p class="identity-muted mb-3">Review or edit the suggested values for the surviving identity.</p>
+                    <div class="identity-form-grid">
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.name %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.code %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.juv_code %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.sex %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.coat_type %}
                     </div>
-                {% endfor %}
-                <div class="d-flex flex-wrap gap-2">
-                    {% if review_queue %}<button type="submit" class="btn btn-primary" name="action" value="merge_next">Merge and review next</button>{% endif %}
-                    <button type="submit" class="btn {% if review_queue %}btn-outline-primary{% else %}btn-primary{% endif %}">Merge into {{ individual_to.name }}</button>
-                    <a class="btn btn-secondary" href="{{ cancel_button_url }}">Cancel</a>
-                    <button type="submit" form="exclude-merge-identities-form" class="btn btn-outline-warning">Never suggest</button>
-                </div>
+                </section>
+                <section class="identity-detail-panel">
+                    <h2>Life history and pedigree</h2>
+                    <div class="identity-form-grid">
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.birth_date %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.death_date %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.mother %}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.father %}
+                    </div>
+                </section>
+                <section class="identity-detail-panel">
+                    <h2>Notes</h2>
+                    {% include 'caidapp/includes/identity_form_field.html' with field=form.note %}
+                </section>
+                <footer class="identity-detail-save">
+                    <a class="identity-detail-button" href="{{ cancel_button_url }}">Cancel</a>
+                    <button class="identity-detail-button" type="submit" form="exclude-merge-identities-form">Never suggest</button>
+                    {% if review_queue %}
+                        <button class="identity-detail-button" type="submit">Merge into {{ individual_to.name }}</button>
+                        <button class="identity-detail-button is-primary" type="submit" name="action" value="merge_next">Merge and review next</button>
+                    {% else %}<button class="identity-detail-button is-primary" type="submit">Merge into {{ individual_to.name }}</button>{% endif %}
+                </footer>
             </form>
-            <form method="post" id="exclude-merge-identities-form" action="{% url 'caidapp:exclude_merge_identity_suggestion' %}" onsubmit="return confirm('Never suggest merging these two identities again, in either direction?');">
-                {% csrf_token %}
-                <input type="hidden" name="excluded_suggestion" value="{{ individual_from.id }}|{{ individual_to.id }}">
-                <input type="hidden" name="next" value="{{ return_url }}">
-            </form>
-        </div>
-        <div class="col-lg-5">
-            <div class="card"><div class="card-body">
-                <h2 class="h5 mt-1">Differences</h2>
-                {% if differences %}
-                    <dl class="row mb-0">
-                        {% for field, values in differences.items %}
-                            <dt class="col-sm-4">{{ field }}</dt><dd class="col-sm-8">{{ values }}</dd>
-                        {% endfor %}
-                    </dl>
-                {% else %}<p class="text-body-secondary mb-0">No differences in the compared fields.</p>{% endif %}
-            </div></div>
-        </div>
+        {% else %}
+            <section class="identity-detail-panel"><p>Identity edit access is required to merge records.</p></section>
+        {% endif %}
     </div>
+    {% if can_merge %}
+        <form method="post" id="exclude-merge-identities-form" action="{% url 'caidapp:exclude_merge_identity_suggestion' %}" data-merge-confirm="Never suggest merging these two identities again, in either direction?">
+            {% csrf_token %}
+            <input type="hidden" name="excluded_suggestion" value="{{ individual_from.id }}|{{ individual_to.id }}">
+            <input type="hidden" name="next" value="{{ return_url }}">
+        </form>
+    {% endif %}
+</div>
 {% endblock %}
-
 {% block script %}
-    {{ block.super }}
-    <script src="{% static 'caidapp/js/bbox_preview.js' %}"></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            const swap = document.getElementById('swap-merge-direction');
-            function updateSwapUrl() {
-                const from = document.querySelector('#merge-from-carousel .carousel-item.active');
-                const to = document.querySelector('#merge-to-carousel .carousel-item.active');
-                const url = new URL(swap.href, window.location.href);
-                url.searchParams.set('from_mediafile_id', to ? to.dataset.mediafileId : '');
-                url.searchParams.set('to_mediafile_id', from ? from.dataset.mediafileId : '');
-                swap.href = url.pathname + url.search;
-            }
-            document.querySelectorAll('[data-merge-side]').forEach(function (carousel) {
-                carousel.addEventListener('slid.bs.carousel', updateSwapUrl);
-            });
-        });
-    </script>
+    <script defer src="{% static 'caidapp/js/bbox_preview.js' %}"></script>
+    <script defer src="{% static 'caidapp/js/identity_merge.js' %}"></script>
 {% endblock %}

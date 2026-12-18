@@ -1,0 +1,50 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}Choose identity to merge · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_merge.css' %}">
+    {% if can_merge %}
+        <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+        <link rel="stylesheet" href="{% static 'admin/css/vendor/select2/select2.min.css' %}">
+        <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
+        <script defer src="{% static 'caidapp/js/identity_parents.js' %}"></script>
+    {% endif %}
+{% endblock %}
+{% block body %}
+<div class="identity-detail identity-merge">
+    <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
+    <header class="dashboard-title">
+        <div><h1>Choose identity to merge</h1><p>{{ request.user.caiduser.workgroup }}</p></div>
+    </header>
+    <div class="merge-select-workspace">
+        <section class="identity-detail-panel merge-select-source" aria-labelledby="merge-select-source">
+            <span class="merge-role is-source">Merge from</span>
+            <h2 id="merge-select-source"><a href="{% url 'caidapp:individual_identity_detail' individual_from.pk %}">{{ individual_from.name }}</a></h2>
+            <p class="identity-muted">{{ individual_from.code|default:"No code" }} · {{ source_mediafiles_count }} media file{{ source_mediafiles_count|pluralize }}</p>
+            {% if mediafile.card_image %}<img class="merge-select-cover" src="{{ mediafile.card_image.url }}" alt="Reference media for {{ individual_from.name }}">
+            {% else %}<div class="identity-empty"><i class="bi bi-fingerprint" aria-hidden="true"></i><p>No preview available</p></div>{% endif %}
+        </section>
+        <section class="identity-detail-panel" aria-labelledby="merge-select-target">
+            <span class="merge-role is-target">Keep as</span>
+            <h2 id="merge-select-target">Choose the surviving identity</h2>
+            <p>Observations from {{ individual_from.name }} will be reassigned to the selected identity when you confirm the merge.</p>
+            {% if can_merge %}
+                {% if form.fields.identity.queryset %}
+                    <form method="post" class="merge-select-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ return_url }}">
+                        {{ form.non_field_errors }}
+                        {% include 'caidapp/includes/identity_form_field.html' with field=form.identity %}
+                        <div class="identity-detail-actions">
+                            <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
+                            <button class="identity-detail-button is-primary" type="submit">Review merge <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+                        </div>
+                    </form>
+                {% else %}<p class="identity-muted mt-3">There are no other identities available in this collection.</p>{% endif %}
+            {% else %}<p class="identity-muted mt-3">Identity edit access is required to merge records.</p>{% endif %}
+        </section>
+    </div>
+</div>
+{% endblock %}
