@@ -2535,6 +2535,11 @@ class SequenceViewTest(TestCase):
 
         self.assertContains(response, "Download sequences")
         self.assertContains(response, reverse("caidapp:download_zip_for_sequences"))
+        self.assertEqual(
+            {column for _, group in response.context["export_column_groups"] for column, _ in group},
+            {column for column, _ in views.SEQUENCE_EXPORT_COLUMNS},
+        )
+        self.assertContains(response, "Restore defaults")
 
     def test_dissolve_selected_sequences_splits_mediafiles_into_singletons(self):
         """Split selected sequences into singleton sequences and leave unselected sequences untouched."""
@@ -4708,7 +4713,7 @@ class ObservationViewTest(TestCase):
 
         self.assertRedirects(response, reverse("caidapp:download_observations"))
         download_response = self.client.get(reverse("caidapp:download_observations"))
-        self.assertContains(download_response, "Export 1 media files")
+        self.assertContains(download_response, "Export 1 media file")
         self.assertContains(download_response, reverse("caidapp:download_zip_for_observations"))
         self.assertNotContains(download_response, "Import observation metadata")
         self.assertNotContains(download_response, "Download sequences")

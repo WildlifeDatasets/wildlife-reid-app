@@ -6815,39 +6815,105 @@ def _get_sequence_export_columns(request: HttpRequest) -> List[str]:
     return selected_columns or SEQUENCE_EXPORT_DEFAULT_COLUMNS
 
 
-@login_required
-def download_sequences_view(request) -> HttpResponse:
-    """Configure downloads created from the current Sequences selection."""
-    mediafiles = _get_sequence_download_mediafiles(request)
-    mediafile_count = mediafiles.count()
-    return_url = request.session.get(SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY) or reverse_lazy("caidapp:sequences")
-    if mediafile_count == 0:
-        return message_view(
-            request,
-            "No media files were selected for download.",
-            headline="Download sequences",
-            link=return_url,
-            button_label="Back to sequences",
-        )
+def _export_column_groups():
+    """Present all existing metadata columns in domain-specific groups."""
+    groups = [
+        ("Identity", {"unique_name", "code", "juv_code", "identity_id", "identity_is_representative"}),
+        (
+            "Taxon and detection",
+            {
+                "taxon_id",
+                "predicted_category",
+                "taxon_verified",
+                "predicted_taxon",
+                "predicted_taxon_id",
+                "predicted_taxon_confidence",
+                "orientation",
+                "bbox_cx",
+                "bbox_cy",
+                "bbox_w",
+                "bbox_h",
+            },
+        ),
+        (
+            "Location",
+            {
+                "locality name",
+                "locality_id",
+                "mediafile_location",
+                "locality_location",
+                "location_source",
+                "locality coordinates",
+                "latitude",
+                "longitude",
+            },
+        ),
+        (
+            "Media file and observation",
+            {
+                "original_path",
+                "export_path",
+                "datetime",
+                "uploaded_archive",
+                "locality_check_at",
+                "mediafile_id",
+                "sequence_id",
+                "observation_id",
+                "media_type",
+                "mediafile_note",
+                "note",
+            },
+        ),
+    ]
+    return [
+        (title, [(column, label) for column, label in SEQUENCE_EXPORT_COLUMNS if column in names])
+        for title, names in groups
+    ]
 
+
+def _render_export_configuration(request, mediafiles, *, observations=False):
+    """Render the shared export workspace without changing the saved selection."""
+    if observations:
+        collection = "Observations"
+        return_key = OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY
+        route = "caidapp:observations"
+        csv_route = "caidapp:download_csv_for_observations_selection"
+        xlsx_route = "caidapp:download_xlsx_for_observations_selection"
+        zip_route = "caidapp:download_zip_for_observations"
+    else:
+        collection = "Sequences"
+        return_key = SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY
+        route = "caidapp:sequences"
+        csv_route = "caidapp:download_csv_for_sequences"
+        xlsx_route = "caidapp:download_xlsx_for_sequences"
+        zip_route = "caidapp:download_zip_for_sequences"
+    return_url = request.session.get(return_key) or reverse(route)
     return render(
         request,
         "caidapp/sequences_download.html",
         {
-            "mediafile_count": mediafile_count,
+            "mediafile_count": mediafiles.count(),
             "return_url": return_url,
-            "export_columns": SEQUENCE_EXPORT_COLUMNS,
+            "export_column_groups": _export_column_groups(),
             "default_export_columns": SEQUENCE_EXPORT_DEFAULT_COLUMNS,
             "export_schemas": MEDIAFILE_EXPORT_SCHEMAS,
-            "download_title": "Download sequences",
-            "breadcrumb_url": "caidapp:sequences",
-            "breadcrumb_label": "Sequences",
-            "download_csv_url_name": "caidapp:download_csv_for_sequences",
-            "download_xlsx_url_name": "caidapp:download_xlsx_for_sequences",
-            "download_zip_url_name": "caidapp:download_zip_for_sequences",
-            "show_import_link": True,
+            "download_title": f"Download {collection.lower()}",
+            "breadcrumb_label": collection,
+            "download_csv_url_name": csv_route,
+            "download_xlsx_url_name": xlsx_route,
+            "download_zip_url_name": zip_route,
+            "show_import_link": not observations,
+            "show_beta_stability_export": observations,
+            "observation_selection": observations
+            and OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY in request.session,
         },
     )
+
+
+@login_required
+def download_sequences_view(request) -> HttpResponse:
+    """Configure downloads created from the current Sequences selection."""
+    return _render_export_configuration(request, _get_sequence_download_mediafiles(request))
 
 
 @login_required
@@ -6926,39 +6992,8 @@ def download_zip_for_sequences_view(request) -> JsonResponse:
 
 @login_required
 def download_observations_view(request: HttpRequest) -> HttpResponse:
-    """Configure the image and metadata export prepared from Observations."""
-    mediafiles = _get_observation_download_mediafiles(request)
-    mediafile_count = mediafiles.count()
-    return_url = request.session.get(OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY) or reverse_lazy(
-        "caidapp:observations"
-    )
-    if mediafile_count == 0:
-        return message_view(
-            request,
-            "No media files matched the current observation filter.",
-            headline="Download observations",
-            link=return_url,
-            button_label="Back to observations",
-        )
-    return render(
-        request,
-        "caidapp/sequences_download.html",
-        {
-            "mediafile_count": mediafile_count,
-            "return_url": return_url,
-            "export_columns": SEQUENCE_EXPORT_COLUMNS,
-            "default_export_columns": SEQUENCE_EXPORT_DEFAULT_COLUMNS,
-            "export_schemas": MEDIAFILE_EXPORT_SCHEMAS,
-            "download_title": "Download observations",
-            "show_beta_stability_export": True,
-            "breadcrumb_url": "caidapp:observations",
-            "breadcrumb_label": "Observations",
-            "download_csv_url_name": "caidapp:download_csv_for_observations_selection",
-            "download_xlsx_url_name": "caidapp:download_xlsx_for_observations_selection",
-            "download_zip_url_name": "caidapp:download_zip_for_observations",
-            "show_import_link": False,
-        },
-    )
+    """Configure the media-file and metadata export prepared from Observations."""
+    return _render_export_configuration(request, _get_observation_download_mediafiles(request), observations=True)
 
 
 @login_required
