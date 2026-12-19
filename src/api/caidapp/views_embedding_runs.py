@@ -236,8 +236,9 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
     )
     if run.status == "failed" and not include_items:
         payload["result_summary"] = run.message
-    if include_items and run.kind == "embedding":
+    if run.kind == "embedding" and (include_items or run.status in {"running", "finalizing"}):
         payload["observation_progress"] = embedding_runs.observation_progress(run, payload["counts"])
+    if include_items and run.kind == "embedding":
         payload["diagnostics"] = embedding_runs.run_diagnostics(run)
         if run.manifest_path and (manifest_access or run.status == "attention"):
             try:
@@ -415,7 +416,7 @@ def manage_workgroup_embeddings(request):
     return redirect("caidapp:task_list")
 
 
-def _task_page(request, state, page_number=None, *, per_page=25):
+def _task_page(request, state, page_number=None, *, per_page=25, finished_exports_only=False):
     """Page the same visible task sources for the Dashboard and full history."""
     runs = _runs_for(request)
     if state == "active":
@@ -424,6 +425,8 @@ def _task_page(request, state, page_number=None, *, per_page=25):
         runs = runs.filter(status__in=TERMINAL_STATUSES)
     elif state == "downloads":
         runs = runs.filter(kind="export")
+        if finished_exports_only:
+            runs = runs.filter(status__in=TERMINAL_STATUSES)
     sources = {"task": runs}
     group_id = request.user.caiduser.workgroup_id
     if group_id and state != "downloads":
@@ -472,10 +475,14 @@ def _task_schedule(request):
 def dashboard_tasks(request):
     """Return a bounded preview without loading the complete task history."""
     active_page, active = _task_page(request, "active", per_page=4)
-    _, exports = _task_page(request, "downloads", per_page=3)
+    # Refreshing an active run can finish it before the export query below.
+    active = [run for run in active if not run.get("is_terminal")]
+    _, exports = _task_page(request, "downloads", per_page=3, finished_exports_only=True)
+    active_urls = {run["detail_url"] for run in active}
+    exports = [run for run in exports if run["detail_url"] not in active_urls]
     return {
         "dashboard_active_tasks": active,
-        "dashboard_active_task_count": active_page.paginator.count,
+        "dashboard_active_task_count": active_page.paginator.count - len(active_page) + len(active),
         "dashboard_recent_exports": exports,
         "schedule": _task_schedule(request),
     }

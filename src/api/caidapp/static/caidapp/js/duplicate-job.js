@@ -10,7 +10,7 @@
     async function refresh() {
         if (!document.hidden && !job.contains(document.activeElement)) {
             try {
-                const response = await fetch(url, {headers: {Accept: 'application/json'}, cache: 'no-store'});
+                const response = await fetch(url, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout?.(20000), cache: 'no-store'});
                 if (!response.ok || response.redirected) throw new Error('Refresh failed');
                 const data = await response.json();
                 if (['succeeded', 'failed', 'cancelled'].includes(data.status) && !job.contains(document.activeElement)) {
@@ -22,7 +22,7 @@
                 if (message.textContent !== data.message) message.textContent = data.message;
                 warning.hidden = true;
             } catch {
-                warning.textContent = 'The job status could not be refreshed. Retrying shortly.';
+                if (warning.hidden) warning.textContent = 'The job status could not be refreshed. Retrying shortly.';
                 warning.hidden = false;
             }
         }

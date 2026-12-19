@@ -47,6 +47,17 @@ class EmbeddingRunViewsTests(TestCase):
         data.update(overrides)
         return self.client.post(self.start_url, data, HTTP_ACCEPT="application/json")
 
+    def test_active_export_appears_once_on_home_and_stays_in_export_history(self):
+        """Reserve recent exports for finished work without narrowing export history."""
+        run = models.TaskRun.objects.create(
+            kind="export", workgroup=self.workgroup, requested_by=self.member, status="queued"
+        )
+        models.ExportArtifact.objects.create(run=run, filename="pending.zip", path="pending.zip")
+        page = self.client.get(reverse("caidapp:home"), {"fragment": "tasks"})
+        self.assertContains(page, "pending.zip", count=1)
+        self.assertNotContains(page, "Recent exports")
+        self.assertContains(self.client.get(reverse("caidapp:task_list"), {"state": "downloads"}), "pending.zip")
+
     def test_dashboard_task_preview_respects_requester_scope_and_links_to_history(self):
         """Show active duplicate work and private exports only to their requester."""
         colleague = CaidUserFactory(workgroup=self.workgroup)
@@ -122,6 +133,8 @@ class EmbeddingRunViewsTests(TestCase):
         client.force_login(self.member.user)
         detail = client.get(reverse("caidapp:task_detail", kwargs={"run_uuid": run.uuid}))
         self.assertContains(detail, 'name="csrfmiddlewaretoken"')
+        html = detail.content.decode()
+        self.assertLess(html.index('id="embedding-retry"'), html.index('id="task-items"'))
         payload = client.get(reverse("caidapp:task_status", kwargs={"run_uuid": run.uuid})).json()
         self.assertEqual(payload["retry_ids"], [self.first.pk])
         retry = client.post(
@@ -196,6 +209,8 @@ class EmbeddingRunViewsTests(TestCase):
         progress = self.client.get(child_status_url, {"summary": 1}).json()["observation_progress"]
         self.assertEqual(progress, {"completed": 2, "total": 4, "skipped": 1, "phase": backend.info})
         self.assertEqual(self.client.get(parent_status_url).json()["steps"][0]["observation_progress"], progress)
+        active = self.client.get(reverse("caidapp:task_list"), {"state": "active"})
+        self.assertContains(active, "2 / 4 observations processed · 1 skipped")
         for task in (parent, child):
             detail = self.client.get(reverse("caidapp:task_detail", args=[task.uuid]))
             self.assertContains(detail, "2 / 4 observations processed · 1 skipped")

@@ -4,7 +4,7 @@
 {% block title %}Tasks · Wildlife ReID{% endblock %}
 
 {% block workspace %}
-<a class="identity-detail-back" href="{% url 'caidapp:home' %}#dashboard-tasks"><i class="bi bi-arrow-left" aria-hidden="true"></i> Dashboard</a>
+<a class="identity-detail-back" href="{% url 'caidapp:home' %}#dashboard-tasks"><i class="bi bi-arrow-left" aria-hidden="true"></i> Home</a>
 <header class="dashboard-title">
     <div>
         <h1>Task history</h1>
@@ -30,8 +30,8 @@
 <nav class="workspace-filters" aria-label="Task filters">
     <a class="identity-detail-button" href="{% url 'caidapp:task_list' %}"{% if state == 'all' %} aria-current="page"{% endif %}>All tasks</a>
     <a class="identity-detail-button" href="?state=active"{% if state == 'active' %} aria-current="page"{% endif %}>Active</a>
-    <a class="identity-detail-button" href="?state=history"{% if state == 'history' %} aria-current="page"{% endif %}>History</a>
-    <a class="identity-detail-button" href="?state=downloads"{% if state == 'downloads' %} aria-current="page"{% endif %}>Downloads</a>
+    <a class="identity-detail-button" href="?state=history"{% if state == 'history' %} aria-current="page"{% endif %}>Finished</a>
+    <a class="identity-detail-button" href="?state=downloads"{% if state == 'downloads' %} aria-current="page"{% endif %}>Exports</a>
 </nav>
 
 <p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
@@ -41,8 +41,12 @@
     {% endif %}
     <section aria-labelledby="task-list-heading">
         <div class="workspace-list-heading">
-            <h2 id="task-list-heading">{% if state == 'active' %}Active tasks{% elif state == 'history' %}Task history{% elif state == 'downloads' %}Exports{% else %}Recent tasks{% endif %}</h2>
-            <p class="identity-muted">{{ page_obj.paginator.count }} task{{ page_obj.paginator.count|pluralize }}</p>
+            {% if runs %}
+            <h2 id="task-list-heading">{{ page_obj.paginator.count }} task{{ page_obj.paginator.count|pluralize }}</h2>
+            <span class="identity-muted small">Updates automatically</span>
+            {% else %}
+            <h2 id="task-list-heading" class="visually-hidden">Tasks</h2>
+            {% endif %}
         </div>
         {% if runs %}
             <ul class="workspace-list task-list" role="list">
@@ -50,7 +54,7 @@
                     <li class="task-list-row">
                         <div>
                             <h3><a href="{{ run.detail_url }}">{{ run.operation_label }}</a></h3>
-                            {% if run.scope_label %}<p class="identity-muted">{{ run.scope_label }}</p>{% endif %}
+                            {% if run.scope_label and not run.observation_progress %}<p class="identity-muted">{{ run.scope_label }}</p>{% endif %}
                         </div>
                         <div>
                             <span class="task-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
@@ -59,7 +63,13 @@
                             {% endwith %}
                         </div>
                         <div class="task-list-result">
-                            {% if run.result_summary %}<p>{{ run.result_summary }}</p>{% endif %}
+                            {% if run.observation_progress %}
+                                {% include 'caidapp/includes/observation_task_progress.html' with progress=run.observation_progress only %}
+                            {% elif run.result_summary and not run.download_url %}
+                                <p>{{ run.result_summary }}</p>
+                            {% elif run.message and not run.download_url %}
+                                <p>{{ run.message }}</p>
+                            {% endif %}
                             {% if run.download_url %}
                                 <a class="identity-detail-button" href="{{ run.download_url }}"><i class="bi bi-download" aria-hidden="true"></i> Download</a>
                                 {% if run.expires_at_display %}<p class="identity-muted">Available until {{ run.expires_at_display|date:"j M Y, H:i" }}</p>{% endif %}
@@ -72,7 +82,7 @@
             <div class="identity-empty">
                 <i class="bi bi-list-task" aria-hidden="true"></i>
                 <h3>{% if state == 'active' %}No active tasks{% elif state == 'history' %}No completed tasks{% elif state == 'downloads' %}No exports requested{% else %}No tasks yet{% endif %}</h3>
-                {% if state == 'downloads' %}<p>Exports will appear here after you request them.</p>{% endif %}
+
             </div>
         {% endif %}
         {% if page_obj.has_other_pages %}

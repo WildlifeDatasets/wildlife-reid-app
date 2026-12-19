@@ -60,8 +60,10 @@ class BasicFlowTest(TestCase):
 
         response = self.client.get(reverse("caidapp:home"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Dashboard")
-        self.assertContains(response, "Monthly Images vs Videos")
+        self.assertContains(response, "<h1>Home</h1>")
+        self.assertContains(response, "Task history")
+        self.assertNotContains(response, "Monthly Images vs Videos")
+        self.assertNotContains(response, "No active tasks.")
 
 
 class HomeDashboardSnapshotTest(TestCase):
@@ -193,11 +195,11 @@ class HomeDashboardSnapshotTest(TestCase):
         self.assertContains(response, reverse("caidapp:manual_identification"))
 
     def test_user_menu_uses_personal_settings_label(self):
-        """Use the Personal Settings label in the user menu."""
+        """Use the Personal settings label in the user menu."""
         response = self.client.get(reverse("caidapp:home"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Personal Settings")
+        self.assertContains(response, "Personal settings")
         self.assertNotContains(response, "User Settings")
 
     def test_workgroup_settings_shows_add_model_from_huggingface_only_for_workgroup_admin_with_admin_access(self):
@@ -228,7 +230,7 @@ class HomeDashboardSnapshotTest(TestCase):
         response = self.client.get(reverse("caidapp:workgroup-update", args=[self.caiduser.workgroup.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Personal Settings")
+        self.assertContains(response, "Personal settings")
         self.assertContains(response, reverse("caidapp:update_caiduser"))
 
     def test_personal_settings_shows_link_to_workgroup_settings_only_for_workgroup_admin(self):
@@ -238,14 +240,14 @@ class HomeDashboardSnapshotTest(TestCase):
         response = self.client.get(reverse("caidapp:update_caiduser"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn("Workgroup Settings", response.context["nav_dict"])
+        self.assertNotIn("Workgroup settings", response.context["nav_dict"])
 
         self.caiduser.workgroup_admin = True
         self.caiduser.save(update_fields=["workgroup_admin"])
 
         response = self.client.get(reverse("caidapp:update_caiduser"))
 
-        self.assertIn("Workgroup Settings", response.context["nav_dict"])
+        self.assertIn("Workgroup settings", response.context["nav_dict"])
         self.assertContains(response, reverse("caidapp:workgroup-update", args=[self.caiduser.workgroup.id]))
 
 

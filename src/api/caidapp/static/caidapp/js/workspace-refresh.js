@@ -10,7 +10,7 @@
     async function refresh() {
         if (!document.hidden && !hasInteraction()) {
             try {
-                const response = await fetch(current.dataset.refreshUrl || window.location.href, {headers: {Accept: 'text/html'}, cache: 'no-store'});
+                const response = await fetch(current.dataset.refreshUrl || window.location.href, {headers: {Accept: 'text/html'}, signal: AbortSignal.timeout?.(20000), cache: 'no-store'});
                 if (!response.ok || response.redirected) throw new Error('Refresh failed');
                 const html = new DOMParser().parseFromString(await response.text(), 'text/html');
                 const next = html.getElementById(current.id);
@@ -22,7 +22,7 @@
                 }
                 notice.hidden = true;
             } catch {
-                notice.textContent = current.dataset.refreshError;
+                if (notice.hidden) notice.textContent = current.dataset.refreshError;
                 notice.hidden = false;
             }
         }

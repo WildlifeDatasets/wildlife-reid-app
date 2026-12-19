@@ -378,7 +378,8 @@ def home_view(request):
 
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
-    context["home_next_step"] = _home_next_step(profile)
+    context["home_next_step"] = _home_next_step(profile, refresh_scheduled=bool(task_context["schedule"]))
+    context["first_upload"] = not (context["personal_scope"] or context["archive_count"] or context["home_next_step"])
     context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
         "-uploaded_at", "-pk"
     )
@@ -1202,7 +1203,7 @@ def _taxon_workflow_state(caiduser) -> dict:
     }
 
 
-def _home_next_step(caiduser) -> dict | None:
+def _home_next_step(caiduser, *, refresh_scheduled=False) -> dict | None:
     """Suggest a task only when the corresponding workflow and edit rights are enabled."""
     can_identify = caiduser.workgroup_id and caiduser.show_reid and caiduser.can_edit("identity")
     if caiduser.show_taxon_classification and caiduser.can_edit("taxon"):
@@ -1214,7 +1215,7 @@ def _home_next_step(caiduser) -> dict | None:
                 "",
                 "media file",
             ),
-            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "archive"),
+            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "upload"),
         }
         for action, queue in _taxon_workflow_queues(
             caiduser, include_send_to_identification=can_identify and caiduser.can_edit("other")
@@ -1229,9 +1230,15 @@ def _home_next_step(caiduser) -> dict | None:
 
     workgroup = caiduser.workgroup
     pending_mediafiles = models.get_mediafiles_with_missing_identity(caiduser)
-    has_pending = pending_mediafiles.exists()
-    manual_identification = {"label": "Manual identification", "url": reverse("caidapp:manual_identification")}
-    if has_pending:
+    pending = pending_mediafiles.aggregate(total=Count("pk"), images=Count("pk", filter=Q(media_type="image")))
+    pending_count = pending["total"]
+    manual_identification = {
+        "label": "Manual identification",
+        "url": reverse("caidapp:manual_identification"),
+        "count": pending_count,
+        "unit": "media file",
+    }
+    if pending_count:
         identified = models.filter_observations_for_identification(
             AnimalObservation.objects.filter(
                 mediafile__parent__owner__workgroup=workgroup,
@@ -1253,10 +1260,19 @@ def _home_next_step(caiduser) -> dict | None:
             "url": reverse("caidapp:get_individual_identity"),
         }
 
-    if not has_pending:
+    if not pending_count:
         return None
-    if not user_can_manage_identification(caiduser.user) or not pending_mediafiles.filter(media_type="image").exists():
+    if not user_can_manage_identification(caiduser.user) or not pending["images"]:
         return manual_identification
+
+    from . import embedding_runs, identification_refresh
+
+    runs = models.IdentificationRunStatistic.objects.filter(workgroup=workgroup, finished_at__isnull=True)
+    refreshes = models.TaskRun.objects.filter(workgroup=workgroup, kind=identification_refresh.KIND).exclude(
+        status__in=embedding_runs.TERMINAL
+    )
+    if refresh_scheduled or runs.order_by().values("pk").union(refreshes.order_by().values("pk"), all=True).exists():
+        return None
 
     if workgroup.identification_model_is_initialized():
         return {"label": "Run identification", "url": reverse("caidapp:pre_identify")}
@@ -10751,7 +10767,10 @@ class NotificationDetailView(LoginRequiredMixin, DetailView):
         """Mark the notification as read for the current recipient before rendering."""
         self.object = self.get_object()
         self.object.recipients.filter(user=request.user.caiduser, read=False).update(read=True, read_at=timezone.now())
-        return self.render_to_response(self.get_context_data(object=self.object))
+        context = self.get_context_data(object=self.object)
+        if request.GET.get("open") == "related" and context["link_url"]:
+            return redirect(context["link_url"])
+        return self.render_to_response(context)
 
     def get_context_data(self, **kwargs):
         """Expose the resolved internal link to the related record."""

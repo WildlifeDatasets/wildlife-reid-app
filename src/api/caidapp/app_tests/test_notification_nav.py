@@ -62,7 +62,9 @@ class NotificationNavbarTest(TestCase):
         self.assertFalse(other_unread.read)
 
     def test_notification_list_includes_mark_all_as_read_button(self):
-        """Offer a mark-all-read action on the notification list."""
+        """Only offer the action when the inbox contains unread messages."""
+        self.assertNotContains(self.client.get(reverse("caidapp:notifications")), "Mark all as read")
+        NotificationRecipientFactory(notification=NotificationFactory(), user=self.caiduser, read=False)
         response = self.client.get(reverse("caidapp:notifications"))
 
         self.assertContains(response, "Mark all as read")
@@ -102,3 +104,18 @@ class NotificationNavbarTest(TestCase):
             self.client.get(reverse("caidapp:notification-detail", args=[foreign.notification_id])).status_code, 404
         )
         self.assertContains(self.client.get(inbox, {"state": "unread"}), "You're all caught up")
+
+    def test_related_action_opens_record_and_marks_only_this_receipt_read(self):
+        """Keep the original message accessible while linking directly to its destination."""
+        note = NotificationFactory(message="Review ready", link_url_name="caidapp:home", link_label="Open dashboard")
+        own = NotificationRecipientFactory(notification=note, user=self.caiduser, read=False)
+        other = NotificationRecipientFactory(notification=note, read=False)
+        detail = reverse("caidapp:notification-detail", args=[note.pk])
+        page = self.client.get(reverse("caidapp:notifications"))
+        self.assertContains(page, f'href="{detail}?open=related"')
+        self.assertContains(page, f'href="{detail}"')
+        self.assertRedirects(self.client.get(detail + "?open=related"), reverse("caidapp:home"), fetch_redirect_response=False)
+        own.refresh_from_db()
+        other.refresh_from_db()
+        self.assertTrue(own.read)
+        self.assertFalse(other.read)

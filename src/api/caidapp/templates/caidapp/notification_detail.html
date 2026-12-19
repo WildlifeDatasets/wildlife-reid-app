@@ -7,7 +7,7 @@
 {% endblock %}
 {% block workspace_class %}notification-workspace{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% url 'caidapp:notifications' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Notifications</a>
+<a class="identity-detail-back" href="{% url 'caidapp:notifications' %}{% if request.GET.state == 'unread' %}?state=unread{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Notifications</a>
 <header class="dashboard-title">
     <div><h1>Notification</h1><p><time datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"j M Y, H:i" }}</time></p></div>
 </header>
@@ -15,7 +15,6 @@
     <div class="notification-meta">
         <span class="notification-icon" aria-hidden="true">{% include "caidapp/includes/notification_icon.html" %}</span>
         <span class="notification-level">{{ notification.get_level_display }}</span>
-        <span class="identity-muted"><i class="bi bi-check2" aria-hidden="true"></i> Read</span>
     </div>
     <p class="notification-detail-message">{{ notification.message|default:"Notification" }}</p>
     {% if link_url %}
