@@ -74,6 +74,7 @@ from tqdm import tqdm
 from . import (
     identity_changes,
     observation_review,
+    spreadsheet_review,
     workflow_selection,
     record_review,
     bulk_review,
@@ -231,6 +232,8 @@ SEQUENCE_EXPORT_COLUMNS = [
     ("mediafile_id", "Media file ID"),
     ("sequence_id", "Sequence ID"),
     ("observation_id", "Observation ID"),
+    ("record_revision", "Record revision for reimport"),
+    ("detection_status", "Detection status"),
     ("taxon_id", "Taxon ID"),
     ("predicted_category", "Taxon"),
     ("media_type", "Media type"),
@@ -268,6 +271,8 @@ SEQUENCE_EXPORT_DEFAULT_COLUMNS = [
     "mediafile_id",
     "sequence_id",
     "observation_id",
+    "record_revision",
+    "detection_status",
     "taxon_id",
     "predicted_category",
     "media_type",
@@ -6721,17 +6726,19 @@ def _build_sequence_observation_export_records(
 
     records = []
     for mediafile in mediafiles:
-        observations = [
-            observation for observation in mediafile.observations.all() if not observation.is_no_detection_placeholder
-        ] or [None]
+        all_rows = list(mediafile.observations.all())
+        observations = [row for row in all_rows if not row.is_no_detection_placeholder] or all_rows or [None]
         mediafile_location_values = _location_export_values(mediafile)
-        for observation in observations:
+        for exported_row in observations:
+            observation = exported_row if exported_row and not exported_row.is_no_detection_placeholder else None
             taxon = observation.taxon if observation else None
             predicted_taxon = observation.predicted_taxon if observation else None
             identity = observation.identity if observation else None
             row = {
                 "mediafile_id": mediafile.id,
                 "observation_id": observation.id if observation else "",
+                "record_revision": spreadsheet_review.revision(mediafile, exported_row),
+                "detection_status": spreadsheet_review.detection_status(exported_row),
                 "taxon_id": taxon.id if taxon else "",
                 "original_path": mediafile.original_filename or mediafile.mediafile.name,
                 "export_path": mediafile_export_paths.get(mediafile.id, ""),
@@ -6790,6 +6797,7 @@ def _export_column_groups():
                 "taxon_id",
                 "predicted_category",
                 "taxon_verified",
+                "detection_status",
                 "predicted_taxon",
                 "predicted_taxon_id",
                 "predicted_taxon_confidence",
@@ -6824,6 +6832,7 @@ def _export_column_groups():
                 "mediafile_id",
                 "sequence_id",
                 "observation_id",
+                "record_revision",
                 "media_type",
                 "mediafile_note",
                 "note",
@@ -10405,6 +10414,7 @@ def _import_observation_dataframe(
     created = updated = 0
 
     with transaction.atomic():
+        spreadsheet_review.validate_rows(df, accessible_mediafiles, _spreadsheet_strict_id, _spreadsheet_cell_has_value)
         total_rows = len(df.index)
         for row_number, series in enumerate(df.to_dict(orient="records"), start=2):
             try:

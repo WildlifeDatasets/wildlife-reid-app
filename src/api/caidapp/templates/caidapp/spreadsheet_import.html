@@ -46,7 +46,9 @@
     <aside class="identity-detail-panel workgroup-fields spreadsheet-guide" aria-labelledby="spreadsheet-guide">
         <h2 id="spreadsheet-guide">Column guide</h2>
         {% if import_kind == "observations" %}
-            <p>Start from an Observation export so existing records have the correct IDs.</p>
+            <p>Start with a fresh Observations export. Keep the IDs and <code>record_revision</code> unchanged. If a record has changed, the entire import stops. Export again and reapply your edits.</p>
+            <p><code>detection_status</code> is read-only. A confirmed absence records a completed review. Pending means the file still needs review. Use the observation editor to change that decision.</p>
+            <p>Custom spreadsheets without revisions cannot detect intervening edits. Include only the fields you intend to change.</p>
             <dl class="spreadsheet-columns">
                 <div><dt><code>mediafile_id</code></dt><dd>Required. Identifies the media file for each row.</dd></div>
                 <div><dt><code>observation_id</code></dt><dd>Update the specified observation. Leave blank to create one; a completely blank observation row from an export preserves the media file without adding an observation.</dd></div>
