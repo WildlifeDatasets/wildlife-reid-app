@@ -5158,6 +5158,8 @@ def _apply_filename_metadata_to_mediafile(
                 force_rewrite_filled_data,
             )
             if observation_changed:
+                observation.taxon_verified = False
+                observation.taxon_verified_at = None
                 changed_fields.append("taxon")
 
     locality_name = groups.get("locality")
@@ -5202,6 +5204,8 @@ def _apply_filename_metadata_to_mediafile(
 
     mediafile.save()
     if observation is not None and ("identity" in changed_fields or "taxon" in changed_fields):
+        observation.updated_by = caiduser
+        observation.updated_at = timezone.now()
         observation.save()
     if skipped_observation_metadata:
         return "updated_skipped_multiple_observations"
@@ -5365,6 +5369,8 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                     )
                     status_counts[status] = status_counts.get(status, 0) + 1
 
+                if "taxon" in regex.groupindex or identity_plan:
+                    _refresh_taxon_archive_statuses(AnimalObservation.objects.filter(mediafile_id__in=mediafile_ids))
                 if identity_plan and identity_plan.skipped:
                     messages.warning(request, f"Skipped unclear identity matches for {len(identity_plan.skipped)} media files.")
                 selection.delete()

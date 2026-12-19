@@ -2334,9 +2334,15 @@ class AnimalObservation(models.Model):
             self.taxon_confidence = taxon_confidence if self.taxon_id is not None else None
             if update_fields is not None:
                 update_fields.add("taxon_confidence")
+        reopened_absence = False
         if self.is_no_detection_placeholder and self.has_object_data:
             self.is_no_detection_placeholder = False
+            # A confirmed absence never verifies the first object found in its place.
+            reopened_absence = self.taxon_verified or self.taxon_verified_at is not None
+            self.taxon_verified = False
+            self.taxon_verified_at = None
             if update_fields is not None:
+                update_fields.update({"taxon_verified", "taxon_verified_at"})
                 update_fields.add("is_no_detection_placeholder")
 
         representative_changed = False
@@ -2356,6 +2362,8 @@ class AnimalObservation(models.Model):
         if update_fields is not None:
             kwargs["update_fields"] = update_fields
         super().save(*args, **kwargs)
+        if reopened_absence and self.mediafile.parent_id:
+            UploadedArchive.objects.get(pk=self.mediafile.parent_id).update_status()
         if representative_changed:
             from .tasks import schedule_init_identification_for_workgroup
 
