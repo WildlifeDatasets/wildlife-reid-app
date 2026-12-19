@@ -71,7 +71,7 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
-from . import record_review, bulk_review, filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
+from . import workflow_selection, record_review, bulk_review, filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -194,11 +194,6 @@ MEDIAFILE_EXPORT_SCHEMAS = {
     "flat": "{hash}_{species}_{identity}{dotext}",
 }
 
-SEQUENCE_DOWNLOAD_SESSION_KEY = "sequence_download_mediafile_ids"
-SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY = "sequence_download_return_url"
-OBSERVATION_DOWNLOAD_SESSION_KEY = "observation_download_mediafile_ids"
-OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY = "observation_download_observation_ids"
-OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY = "observation_download_return_url"
 OBSERVATION_PER_PAGE_OPTIONS = (24, 48, 96, 192)
 
 SEQUENCE_EXPORT_COLUMNS = [
@@ -4077,7 +4072,6 @@ def download_xlsx_for_observations_view(request: HttpRequest) -> HttpResponse:
 def prepare_observation_download(request: HttpRequest) -> HttpResponse:
     """Prepare selected observations, falling back to the current filter without a selection."""
     mediafiles = _get_mediafiles_for_observation_export(request)
-    from .views_beta_stability import BETA_STABILITY_SELECTION_KEY
 
     export_observations, _ = _get_observations_queryset(request)
     export_observations = export_observations.filter(mediafile_id__in=mediafiles.values("id"))
@@ -4094,19 +4088,20 @@ def prepare_observation_download(request: HttpRequest) -> HttpResponse:
         editable_files = MediaFile.objects.for_user(request.user.caiduser)
         export_observations = export_observations.filter(mediafile_id__in=editable_files.values("pk"))
     observation_ids = list(export_observations.values_list("pk", flat=True))
-    request.session[BETA_STABILITY_SELECTION_KEY] = observation_ids
     if selected:
-        request.session[OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY] = observation_ids
         mediafiles = mediafiles.filter(observations__id__in=observation_ids).distinct()
-    else:
-        request.session.pop(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY, None)
     mediafile_ids = list(mediafiles.values_list("id", flat=True))
-    request.session[OBSERVATION_DOWNLOAD_SESSION_KEY] = mediafile_ids
     return_url = reverse("caidapp:observations")
     if request.GET:
         return_url = f"{return_url}?{request.GET.urlencode()}"
-    request.session[OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY] = return_url
-    return redirect("caidapp:download_observations")
+    return workflow_selection.start(
+        request,
+        "observations",
+        mediafile_ids,
+        return_url,
+        observations=observation_ids if selected else None,
+        beta_ids=observation_ids,
+    )
 
 
 @login_required
@@ -4350,7 +4345,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             return redirect(request.get_full_path())
 
         if "btnExtractFilenameMetadata" in request.POST:
-            return _start_filename_metadata_session(
+            return _start_filename_metadata(
                 request,
                 selected_mediafile_ids,
                 request.get_full_path(),
@@ -4358,13 +4353,10 @@ def observations(request: HttpRequest) -> HttpResponse:
             )
 
         if "btnDownloadObservations" in request.POST:
-            from .views_beta_stability import BETA_STABILITY_SELECTION_KEY
-
-            request.session[BETA_STABILITY_SELECTION_KEY] = selected_observation_ids
-            request.session.pop(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY, None)
-            request.session[OBSERVATION_DOWNLOAD_SESSION_KEY] = selected_mediafile_ids
-            request.session[OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY] = request.get_full_path()
-            return redirect("caidapp:download_observations")
+            return workflow_selection.start(
+                request, "observations", selected_mediafile_ids, request.get_full_path(),
+                observations=None, beta_ids=selected_observation_ids,
+            )
 
     group_ordering = []
     if group_by != "none":
@@ -5214,28 +5206,22 @@ def _directory_parts_from_path(path: str) -> List[Tuple[int, str]]:
     return list(enumerate(path_parts[:-1]))
 
 
-def _start_filename_metadata_session(
+def _start_filename_metadata(
     request: HttpRequest,
     mediafile_ids: List[int],
     return_url: str,
     source_label: str,
 ) -> HttpResponse:
-    request.session["filename_metadata_mediafile_ids"] = mediafile_ids
-    request.session["filename_metadata_return_url"] = return_url
-    request.session["filename_metadata_source_label"] = source_label
-    return redirect("caidapp:apply_filename_metadata_to_mediafiles")
+    return workflow_selection.start(request, "metadata", mediafile_ids, return_url, source=source_label)
 
 
 @login_required
 def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int) -> HttpResponse:
     """Start filename/path metadata extraction for all media files in one upload."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to work with this upload.")
-
+    uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
     return_url = request.GET.get("next") or reverse("caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.pk])
     mediafile_ids = list(uploaded_archive.mediafile_set.values_list("id", flat=True))
-    return _start_filename_metadata_session(
+    return _start_filename_metadata(
         request,
         mediafile_ids,
         return_url,
@@ -5244,31 +5230,49 @@ def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int)
 
 
 @login_required
+@transaction.atomic
 def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     """Configure and apply filename/path metadata extraction to a selected mediafile set."""
     caiduser = request.user.caiduser
-    mediafile_ids = request.session.get("filename_metadata_mediafile_ids", [])
-    return_url = request.session.get("filename_metadata_return_url")
+    applying = request.method == "POST" and request.POST.get("action") == "apply"
+    selection = workflow_selection.resolve(request, "metadata", lock=applying)
+    payload = selection.payload if selection else {}
+    mediafile_ids = payload.get("files", [])
+    return_url = payload.get("return_url")
     if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
         return_url = reverse("caidapp:sequences")
-    source_label = request.session.get("filename_metadata_source_label") or "Sequences"
+    source_label = payload.get("source") or "Sequences"
     mediafiles = (
         MediaFile.objects.for_user(caiduser).filter(id__in=mediafile_ids).select_related("updated_by", "parent")
     )
+    if applying:
+        # Lock in the same order across overlapping previews, before validating any inputs.
+        list(mediafiles.order_by("pk").select_for_update(of=("self",)).values_list("pk", flat=True))
+        list(
+            AnimalObservation.objects.filter(mediafile_id__in=mediafiles)
+            .order_by("pk")
+            .select_for_update()
+            .values_list("pk", flat=True)
+        )
     mediafile_count = mediafiles.count()
+    if not mediafile_count or mediafile_count != len(mediafile_ids):
+        return render(
+            request,
+            "caidapp/mediafiles_filename_metadata.html",
+            {
+                "mediafile_count": 0,
+                "return_url": return_url,
+                "source_label": source_label,
+                "unavailable": bool(request.GET.get("selection")),
+            },
+        )
     multiple_observation_mediafile_count = (
         mediafiles.annotate(filename_metadata_observation_count=Count("observations"))
         .filter(filename_metadata_observation_count__gt=1)
         .count()
     )
-
-    if mediafile_count == 0:
-        return render(
-            request,
-            "caidapp/mediafiles_filename_metadata.html",
-            {"mediafile_count": 0, "return_url": return_url, "source_label": source_label},
-        )
-
+    preview_token = None
+    snapshot = workflow_selection.metadata_digest(mediafiles) if request.method == "POST" else None
     sample_mediafiles = list(mediafiles.order_by("id")[:10])
     sample_paths = [_filename_metadata_path(mediafile) for mediafile in sample_mediafiles]
     example_path = sample_paths[0] if sample_paths else ""
@@ -5292,8 +5296,21 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             else:
                 form.add_error("path_regex", "Choose path parts to extract, or enter an advanced regex.")
 
-            if request.POST.get("action") == "preview":
+            options = (
+                path_regex,
+                sorted(directory_mapping.items()),
+                form.cleaned_data["apply_to_manually_updated"],
+                form.cleaned_data["force_rewrite_filled_data"],
+            )
+            scope = bulk_review.review_scope(request, "filename-metadata", options, snapshot)
+            if request.POST.get("action") == "preview" and regex is not None:
                 preview_regex = regex
+                preview_token = bulk_review.SIGNER.sign(scope)
+            elif regex is not None and not (applying and bulk_review.confirmed(request, scope, "preview_token")):
+                form.add_error(
+                    None,
+                    "This preview expired or no longer matches the settings or records. Nothing was saved. Preview again.",
+                )
             elif regex is not None:
                 status_counts = {
                     "updated": 0,
@@ -5314,9 +5331,7 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                     )
                     status_counts[status] = status_counts.get(status, 0) + 1
 
-                request.session.pop("filename_metadata_mediafile_ids", None)
-                request.session.pop("filename_metadata_return_url", None)
-                request.session.pop("filename_metadata_source_label", None)
+                selection.delete()
                 updated_count = status_counts["updated"] + status_counts["updated_skipped_multiple_observations"]
                 skipped_multiple_observations = (
                     status_counts["skipped_multiple_observations"]
@@ -5355,7 +5370,10 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             "return_url": return_url,
             "source_label": source_label,
             "sample_paths": sample_paths,
+            "first_file_id": sample_mediafiles[0].pk,
+            "expires_at": selection.expires_at,
             "preview": preview,
+            "preview_token": preview_token,
             "directory_mapping": directory_mapping,
             "example_filename": example_filename,
             "example_directory_parts": example_directory_parts,
@@ -5608,7 +5626,7 @@ def sequences(
         if not selected_mediafile_ids:
             messages.warning(request, "Select media files before extracting metadata from filenames.")
             return redirect(request.get_full_path())
-        return _start_filename_metadata_session(
+        return _start_filename_metadata(
             request,
             selected_mediafile_ids,
             request.get_full_path(),
@@ -5620,9 +5638,7 @@ def sequences(
             selected_mediafile_ids = list(full_mediafiles.values_list("id", flat=True))
         else:
             selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
-        request.session[SEQUENCE_DOWNLOAD_SESSION_KEY] = selected_mediafile_ids
-        request.session[SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY] = request.get_full_path()
-        return redirect("caidapp:download_sequences")
+        return workflow_selection.start(request, "sequences", selected_mediafile_ids, request.get_full_path())
 
     totals = full_mediafiles.order_by().values("pk", "sequence_id").aggregate(
         files=Count("pk", distinct=True), sequences=Count("sequence_id", distinct=True)
@@ -6593,48 +6609,18 @@ def _build_export_mediafiles_data(request: HttpRequest, mediafiles: QuerySet) ->
     return mediafiles_data
 
 
-def _get_sequence_download_mediafiles(request: HttpRequest) -> QuerySet:
-    """Return mediafiles selected for the sequence download workflow."""
-    mediafile_ids = request.session.get(SEQUENCE_DOWNLOAD_SESSION_KEY, [])
-    return (
-        MediaFile.objects.for_user(request.user.caiduser)
-        .filter(id__in=mediafile_ids)
-        .select_related("parent", "locality", "sequence")
-        .prefetch_related(
-            Prefetch(
-                "observations",
-                queryset=AnimalObservation.objects.select_related("taxon", "predicted_taxon", "identity").order_by(
-                    "id"
-                ),
-            )
-        )
-        .order_by("sequence_id", "captured_at", "id")
-    )
-
-
-def _get_observation_download_mediafiles(request: HttpRequest) -> QuerySet:
-    """Return mediafiles captured by the current Observations export scope."""
-    mediafile_ids = request.session.get(OBSERVATION_DOWNLOAD_SESSION_KEY, [])
-    observation_ids = request.session.get(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY)
+def _download_mediafiles(request: HttpRequest) -> QuerySet:
+    """Use the same file scope and observation subset for counts, spreadsheets and ZIPs."""
+    selection = request.workflow
+    files = workflow_selection.visible_files(request.user.caiduser, selection.kind)
     observations = AnimalObservation.objects.select_related("taxon", "predicted_taxon", "identity").order_by("id")
-    if observation_ids is not None:
-        observations = observations.filter(id__in=observation_ids)
-        mediafile_ids = observations.filter(mediafile_id__in=mediafile_ids).values("mediafile_id")
-    caiduser = request.user.caiduser
+    ids = selection.payload.get("observations")
+    if ids is not None:
+        observations = observations.filter(pk__in=ids)
     return (
-        MediaFile.objects.filter(
-            Q(album__albumsharerole__user=caiduser)
-            | Q(**models.user_has_access_filter_params(caiduser, "parent__owner")),
-            id__in=mediafile_ids,
-        )
-        .distinct()
+        files.filter(pk__in=selection.payload["files"])
         .select_related("parent", "locality", "sequence")
-        .prefetch_related(
-            Prefetch(
-                "observations",
-                queryset=observations,
-            )
-        )
+        .prefetch_related(Prefetch("observations", queryset=observations))
         .order_by("sequence_id", "captured_at", "id")
     )
 
@@ -6809,20 +6795,18 @@ def _render_export_configuration(request, mediafiles, *, observations=False):
     """Render the shared export workspace without changing the saved selection."""
     if observations:
         collection = "Observations"
-        return_key = OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY
         route = "caidapp:observations"
         csv_route = "caidapp:download_csv_for_observations_selection"
         xlsx_route = "caidapp:download_xlsx_for_observations_selection"
         zip_route = "caidapp:download_zip_for_observations"
     else:
         collection = "Sequences"
-        return_key = SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY
         route = "caidapp:sequences"
         csv_route = "caidapp:download_csv_for_sequences"
         xlsx_route = "caidapp:download_xlsx_for_sequences"
         zip_route = "caidapp:download_zip_for_sequences"
-    return_url = request.session.get(return_key) or reverse(route)
-    selected_ids = request.session.get(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY) if observations else None
+    return_url = request.workflow.payload["return_url"] or reverse(route)
+    selected_ids = request.workflow.payload["observations"] if observations else None
     # Match the spreadsheet writer, including a blank row for a file without detections.
     rows = Q(observations__is_no_detection_placeholder=False)
     if selected_ids is not None:
@@ -6850,22 +6834,27 @@ def _render_export_configuration(request, mediafiles, *, observations=False):
             "download_zip_url_name": zip_route,
             "show_import_link": not observations,
             "show_beta_stability_export": observations,
-            "observation_selection": observations
-            and OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY in request.session,
+            "observation_selection": selected_ids is not None,
+            "selection": request.workflow.pk,
+            "expires_at": request.workflow.expires_at,
+            "sample_files": list(mediafiles.values_list("pk", "original_filename")[:5]),
+            "sample_observations": selected_ids[:5] if selected_ids else [],
         },
     )
 
 
 @login_required
+@workflow_selection.export("sequences", configuration=True)
 def download_sequences_view(request) -> HttpResponse:
     """Configure downloads created from the current Sequences selection."""
-    return _render_export_configuration(request, _get_sequence_download_mediafiles(request))
+    return _render_export_configuration(request, _download_mediafiles(request))
 
 
 @login_required
+@workflow_selection.export("sequences")
 def download_csv_for_sequences_view(request) -> HttpResponse:
     """Download observation-level CSV from the current sequence download selection."""
-    mediafiles = _get_sequence_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     columns = _get_sequence_export_columns(request)
     df = _sequence_export_dataframe(mediafiles, request, columns)
     if df.empty:
@@ -6877,9 +6866,10 @@ def download_csv_for_sequences_view(request) -> HttpResponse:
 
 
 @login_required
+@workflow_selection.export("sequences")
 def download_xlsx_for_sequences_view(request) -> HttpResponse:
     """Download observation-level XLSX from the current sequence download selection."""
-    mediafiles = _get_sequence_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     columns = _get_sequence_export_columns(request)
     df = _sequence_export_dataframe(mediafiles, request, columns)
     if df.empty:
@@ -6897,9 +6887,10 @@ def download_xlsx_for_sequences_view(request) -> HttpResponse:
 
 
 @login_required
+@workflow_selection.export("sequences")
 def download_zip_for_sequences_view(request) -> JsonResponse:
     """Prepare ZIP with selected sequence media files and observation-level metadata."""
-    mediafiles = _get_sequence_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     if not mediafiles.exists():
         return JsonResponse({"message": "No media files were selected for download."}, status=400)
 
@@ -6908,7 +6899,6 @@ def download_zip_for_sequences_view(request) -> JsonResponse:
     except ValueError as exc:
         return JsonResponse({"message": str(exc)}, status=400)
 
-    mediafiles = _get_sequence_download_mediafiles(request)
     export_path_by_mediafile_id = {}
     for mediafile_data, mediafile in zip(mediafiles_data, mediafiles):
         export_path_by_mediafile_id[mediafile.id] = mediafile_data["output_name"]
@@ -6937,15 +6927,17 @@ def download_zip_for_sequences_view(request) -> JsonResponse:
 
 
 @login_required
+@workflow_selection.export("observations", configuration=True)
 def download_observations_view(request: HttpRequest) -> HttpResponse:
     """Configure the media-file and metadata export prepared from Observations."""
-    return _render_export_configuration(request, _get_observation_download_mediafiles(request), observations=True)
+    return _render_export_configuration(request, _download_mediafiles(request), observations=True)
 
 
 @login_required
+@workflow_selection.export("observations")
 def download_csv_for_observations_selection_view(request) -> HttpResponse:
     """Export metadata for the observation selection as a downloadable CSV response."""
-    mediafiles = _get_observation_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     df = _sequence_export_dataframe(mediafiles, request, _get_sequence_export_columns(request))
     if df.empty:
         return HttpResponse("No data available to export.", content_type="text/plain")
@@ -6955,9 +6947,10 @@ def download_csv_for_observations_selection_view(request) -> HttpResponse:
 
 
 @login_required
+@workflow_selection.export("observations")
 def download_xlsx_for_observations_selection_view(request) -> HttpResponse:
     """Export metadata for the observation selection as an XLSX with timezone-naive dates."""
-    mediafiles = _get_observation_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     df = _sequence_export_dataframe(mediafiles, request, _get_sequence_export_columns(request))
     if df.empty:
         return HttpResponse("No data available to export.", content_type="text/plain")
@@ -6971,9 +6964,10 @@ def download_xlsx_for_observations_selection_view(request) -> HttpResponse:
 
 
 @login_required
+@workflow_selection.export("observations")
 def download_zip_for_observations_view(request) -> JsonResponse:
     """Prepare a ZIP with images and observation-level metadata."""
-    mediafiles = _get_observation_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     if not mediafiles.exists():
         return JsonResponse({"message": "No media files were selected for download."}, status=400)
     try:
@@ -6981,7 +6975,6 @@ def download_zip_for_observations_view(request) -> JsonResponse:
     except ValueError as exc:
         return JsonResponse({"message": str(exc)}, status=400)
 
-    mediafiles = _get_observation_download_mediafiles(request)
     export_path_by_mediafile_id = {
         mediafile.id: mediafile_data["output_name"] for mediafile_data, mediafile in zip(mediafiles_data, mediafiles)
     }

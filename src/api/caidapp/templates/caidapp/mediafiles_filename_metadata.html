@@ -1,7 +1,7 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static widget_tweaks %}
 
-{% block title %}Extract metadata from filenames · Wildlife ReID{% endblock %}
+{% block title %}{% if first_file_id %}Media file #{{ first_file_id }} · {% endif %}Extract metadata from filenames · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
@@ -16,13 +16,14 @@
     <header class="dashboard-title">
         <div>
             <h1>Extract metadata from filenames</h1>
-            {% if mediafile_count %}<p>{{ mediafile_count }} media file{{ mediafile_count|pluralize }} selected</p>{% endif %}
+            {% if mediafile_count %}<p>{{ mediafile_count }} media file{{ mediafile_count|pluralize }} selected · Selection expires {{ expires_at|date:"M j, H:i T" }}</p>{% endif %}
         </div>
     </header>
 
     {% if mediafile_count %}
     <form method="post" id="filename-metadata-form">
         {% csrf_token %}
+        {% if preview_token %}<input type="hidden" name="preview_token" value="{{ preview_token }}">{% endif %}
         {{ form.directory_mapping }}
         {{ directory_mapping|json_script:"filename-directory-roles" }}
         <div class="filename-workspace">
@@ -131,7 +132,7 @@
         {% endif %}
 
         <div class="identity-detail-save">
-            {% if preview %}<p class="identity-muted filename-preview-notice" data-filename-preview-notice aria-live="polite"></p>{% endif %}
+            {% if preview %}<p class="identity-muted filename-preview-notice" data-filename-preview-notice aria-live="polite">Apply within 10 minutes of previewing.</p>{% endif %}
             <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
             <button type="submit" name="action" value="preview" class="identity-detail-button{% if not preview %} is-primary{% endif %}">Preview sample</button>
             {% if preview %}
@@ -143,7 +144,10 @@
     </form>
     {% else %}
         <section class="identity-detail-panel">
-            <h2>No media files were selected</h2>
+            {% if unavailable %}
+                <h2>Selection unavailable</h2>
+                <p>This extraction was completed, expired or changed. No further changes were made.</p>
+            {% else %}<h2>No media files were selected</h2>{% endif %}
             <p class="identity-muted">Return to the collection to choose media files for extraction.</p>
         </section>
     {% endif %}

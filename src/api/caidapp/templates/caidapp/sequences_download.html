@@ -1,6 +1,6 @@
 {% extends "caidapp/task_workspace_base.html" %}
 {% load static %}
-{% block title %}{{ download_title }} · Wildlife ReID{% endblock %}
+{% block title %}{% if sample_observations %}Observation #{{ sample_observations.0 }} · {% elif sample_files %}Media file #{{ sample_files.0.0 }} · {% endif %}{{ download_title }} · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/export_workspace.css' %}">
@@ -13,7 +13,7 @@
     {% if mediafile_count %}
         <div class="workspace-actions">
             {% if show_beta_stability_export %}
-                <a class="identity-detail-button" href="{% url 'caidapp:beta_stability_export' %}">Export for beta-stability <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <a class="identity-detail-button" href="{% url 'caidapp:beta_stability_export' %}?selection={{ selection }}">Export for beta-stability <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             {% endif %}
             {% if show_import_link %}
                 <a class="identity-detail-button" href="{% url 'caidapp:import_observations' %}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> Import observation metadata</a>
@@ -29,6 +29,19 @@
         {% else %}
             Metadata includes all observations in these media files, even those outside the filter. Media files without detections retain an empty observation row.
         {% endif %}
+        <details class="mt-2 text-break">
+            <summary>Check selection</summary>
+            {% if sample_observations %}
+                <p>Observation IDs{% if metadata_row_count > 5 %} (first 5){% endif %} · #{{ sample_observations|join:", #" }}</p>
+            {% endif %}
+            <ul class="mb-1">
+                {% for id, filename in sample_files %}
+                    <li>Media file #{{ id }}{% if not request.session.private_mode %} {{ filename }}{% endif %}</li>
+                {% endfor %}
+            </ul>
+            {% if mediafile_count > 5 %}<p>Showing 5 of {{ mediafile_count }} media files.</p>{% endif %}
+            <span>Selection expires {{ expires_at|date:"M j, H:i T" }}.</span>
+        </details>
     </div>
     <div class="export-grid">
         <section class="identity-detail-panel" aria-labelledby="metadata-export">
@@ -38,6 +51,7 @@
             </div>
             <p class="identity-muted">Choose the columns to include in a CSV or XLSX file.</p>
             <form method="get" id="sequence-download-form">
+                <input type="hidden" name="selection" value="{{ selection }}">
                 <div class="export-column-actions workspace-actions">
                     <button class="identity-detail-button" type="button" data-export-columns="all">Select all</button>
                     <button class="identity-detail-button" type="button" data-export-columns="defaults">Restore defaults</button>
@@ -101,7 +115,7 @@
                 </details>
             </div>
             <button type="button" class="identity-detail-button is-primary download-mediafiles-button"
-                    data-base-url="{% url download_zip_url_name %}" data-query-string="">
+                    data-base-url="{% url download_zip_url_name %}" data-query-string="selection={{ selection }}">
                 <i class="bi bi-file-earmark-zip" aria-hidden="true"></i> Prepare and download ZIP
             </button>
             <p class="identity-muted">ZIP preparation runs in the background. You can also find the completed download in Task history.</p>

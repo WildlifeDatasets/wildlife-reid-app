@@ -2008,6 +2008,15 @@ class IdentityListBulkActionsTest(TestCase):
         self.assertEqual(response.context["sequences_count"], 1)
 
 
+def selection_payload(response):
+    return models.WorkflowSelection.objects.get(pk=response.url.split("selection=")[1]).payload
+
+
+def apply_preview(client, url, data):
+    preview = client.post(url, {**data, "action": "preview"})
+    return client.post(url, {**data, "action": "apply", "preview_token": preview.context["preview_token"]})
+
+
 class SequenceViewTest(TestCase):
     def setUp(self):
         """Authenticate an archive owner for sequence grouping, bulk actions, and import/export tests."""
@@ -2080,8 +2089,8 @@ class SequenceViewTest(TestCase):
             {"btnDownloadSequences": "1", "selected_mediafile_ids": [str(mediafiles[0].id)]},
         )
 
-        self.assertRedirects(response, reverse("caidapp:download_sequences"), fetch_redirect_response=False)
-        self.assertEqual(self.client.session["sequence_download_mediafile_ids"], [mediafiles[0].id])
+        self.assertTrue(response.url.startswith(reverse("caidapp:download_sequences") + "?selection="))
+        self.assertEqual(selection_payload(response)["files"], [mediafiles[0].id])
 
     def test_sequence_view_sorts_and_filters_standalone_files_alongside_sequences(self):
         """Apply shared ordering and keep complete sequences visible under a filename filter."""
@@ -2563,10 +2572,10 @@ class SequenceViewTest(TestCase):
         archive = UploadedArchiveFactory(owner=self.caiduser)
         mediafile = MediaFileFactory(parent=archive)
         url = reverse("caidapp:sequences")
-        self.client.post(url, {"btnDownloadSequences": "selected"})
-        self.assertEqual(self.client.session["sequence_download_mediafile_ids"], [])
-        self.client.post(url, {"btnDownloadSequences": "matching"})
-        self.assertEqual(self.client.session["sequence_download_mediafile_ids"], [mediafile.pk])
+        response = self.client.post(url, {"btnDownloadSequences": "selected"})
+        self.assertEqual(selection_payload(response)["files"], [])
+        response = self.client.post(url, {"btnDownloadSequences": "matching"})
+        self.assertEqual(selection_payload(response)["files"], [mediafile.pk])
 
     def test_sequence_download_starts_from_selected_sequences(self):
         """Prepare downloads from selected sequences without including unrelated media files."""
@@ -2587,19 +2596,22 @@ class SequenceViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, reverse("caidapp:download_sequences"))
-        self.assertEqual(self.client.session["sequence_download_mediafile_ids"], [selected_mediafile.id])
-        self.assertNotIn(other_mediafile.id, self.client.session["sequence_download_mediafile_ids"])
+        self.assertTrue(response.url.startswith(reverse("caidapp:download_sequences") + "?selection="))
+        self.assertEqual(selection_payload(response)["files"], [selected_mediafile.id])
+        self.assertNotIn(other_mediafile.id, selection_payload(response)["files"])
 
     def test_sequence_download_configuration_uses_sequence_urls(self):
         """Use sequence-specific configuration and ZIP download endpoints."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
         mediafile = MediaFileFactory(parent=archive, original_filename="selected.jpg")
-        session = self.client.session
-        session["sequence_download_mediafile_ids"] = [mediafile.id]
-        session.save()
-
-        response = self.client.get(reverse("caidapp:download_sequences"))
+        start = self.client.post(
+            reverse("caidapp:sequences"),
+            {
+                "btnDownloadSequences": "selected",
+                "selected_mediafile_ids": [mediafile.id],
+            },
+        )
+        response = self.client.get(reverse("caidapp:download_sequences") + "?" + start.url.split("?")[1])
 
         self.assertContains(response, "Download sequences")
         self.assertContains(response, reverse("caidapp:download_zip_for_sequences"))
@@ -3004,11 +3016,14 @@ class SequenceViewTest(TestCase):
         empty_mediafile = MediaFileFactory(parent=archive, sequence=sequence, original_filename="empty.jpg")
         AnimalObservationFactory(mediafile=observed_mediafile, taxon=taxon_wolf)
         AnimalObservationFactory(mediafile=observed_mediafile, taxon=taxon_lynx)
-        session = self.client.session
-        session["sequence_download_mediafile_ids"] = [observed_mediafile.id, empty_mediafile.id]
-        session.save()
-
-        response = self.client.get(reverse("caidapp:download_csv_for_sequences"))
+        start = self.client.post(
+            reverse("caidapp:sequences"),
+            {
+                "btnDownloadSequences": "selected",
+                "selected_mediafile_ids": [observed_mediafile.id, empty_mediafile.id],
+            },
+        )
+        response = self.client.get(reverse("caidapp:download_csv_for_sequences") + "?" + start.url.split("?")[1])
 
         self.assertEqual(response.status_code, 200)
         df = pd.read_csv(StringIO(response.content.decode()))
@@ -3389,8 +3404,8 @@ class SequenceViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(set(self.client.session["sequence_download_mediafile_ids"]), set(selected_ids))
-        self.assertNotIn(excluded.id, self.client.session["sequence_download_mediafile_ids"])
+        self.assertEqual(set(selection_payload(response)["files"]), set(selected_ids))
+        self.assertNotIn(excluded.id, selection_payload(response)["files"])
 
     def test_sequence_view_accepts_uploadedarchive_filter_alias(self):
         """Accept the alternate uploadedarchive query parameter for sequence filtering."""
@@ -3725,10 +3740,13 @@ class SequenceViewTest(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse("caidapp:apply_filename_metadata_to_mediafiles"))
+        self.assertTrue(
+            response.url.startswith(reverse("caidapp:apply_filename_metadata_to_mediafiles") + "?selection=")
+        )
 
-        response = self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        response = apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
             },
@@ -3751,15 +3769,16 @@ class SequenceViewTest(TestCase):
             original_filename="Brdy/Lynx/Charles/first.jpg",
         )
 
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "selected_mediafile_ids": [str(mediafile.id)],
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        response = self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        response = apply_preview(
+            self.client,
+            response.url,
             {
                 "directory_mapping": '{"locality": 0, "taxon": 1, "unique_name": 2}',
                 "path_regex": "",
@@ -3781,8 +3800,7 @@ class SequenceViewTest(TestCase):
         manually_updated = MediaFileFactory(
             parent=archive, original_filename="Brdy/Aria/second.jpg", updated_by=self.caiduser
         )
-        self.client.get(reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[archive.pk]))
-        url = reverse("caidapp:apply_filename_metadata_to_mediafiles")
+        url = self.client.get(reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[archive.pk])).url
         mapping = '{"locality": 0, "unique_name": 1}'
         locality_only = self.client.post(url, {"directory_mapping": '{"locality": 0}', "action": "preview"})
         self.assertEqual(locality_only.context["preview"][0]["captures"], [("Locality", "Brdy")])
@@ -3800,12 +3818,14 @@ class SequenceViewTest(TestCase):
         self.assertFalse(models.Locality.objects.filter(name="Brdy").exists())
         self.assertFalse(models.IndividualIdentity.objects.filter(name="Charles").exists())
 
-        response = self.client.post(url, {"directory_mapping": mapping, "action": "apply"})
+        response = self.client.post(
+            url, {"directory_mapping": mapping, "action": "apply", "preview_token": response.context["preview_token"]}
+        )
         self.assertRedirects(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.pk]))
         matching.refresh_from_db()
         self.assertEqual(matching.locality.name, "Brdy")
         self.assertEqual(matching.observations.get().identity.name, "Charles")
-        self.assertContains(self.client.get(url), "No media files were selected")
+        self.assertContains(self.client.get(url), "Selection unavailable")
 
     def test_sequence_filename_metadata_chatgpt_prompt_includes_sample_paths(self):
         """Include five sample paths and supported named-group guidance in the regex consultation prompt."""
@@ -3816,14 +3836,14 @@ class SequenceViewTest(TestCase):
             for index in range(6)
         ]
 
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "selected_mediafile_ids": [str(mediafile.id) for mediafile in mediafiles],
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        response = self.client.get(reverse("caidapp:apply_filename_metadata_to_mediafiles"))
+        response = self.client.get(response.url)
 
         self.assertEqual(response.status_code, 200)
         prompt = response.context["regex_chatgpt_prompt"]
@@ -3843,16 +3863,18 @@ class SequenceViewTest(TestCase):
         multiple_observation_mediafile = MediaFileFactory(parent=archive, sequence=sequence)
         AnimalObservationFactory(mediafile=multiple_observation_mediafile)
         AnimalObservationFactory(mediafile=multiple_observation_mediafile)
-        session = self.client.session
-        session["filename_metadata_mediafile_ids"] = [
-            single_observation_mediafile.id,
-            multiple_observation_mediafile.id,
-        ]
-        session["filename_metadata_return_url"] = reverse("caidapp:sequences")
-        session["filename_metadata_source_label"] = "Sequences"
-        session.save()
+        response = self.client.post(
+            reverse("caidapp:sequences"),
+            {
+                "btnExtractFilenameMetadata": "1",
+                "selected_mediafile_ids": [
+                    single_observation_mediafile.id,
+                    multiple_observation_mediafile.id,
+                ],
+            },
+        )
 
-        response = self.client.get(reverse("caidapp:apply_filename_metadata_to_mediafiles"))
+        response = self.client.get(response.url)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["multiple_observation_mediafile_count"], 1)
@@ -3870,15 +3892,16 @@ class SequenceViewTest(TestCase):
             updated_by=self.caiduser,
         )
 
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "selected_mediafile_ids": [str(mediafile.id)],
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
             },
@@ -3888,15 +3911,16 @@ class SequenceViewTest(TestCase):
         self.assertIsNone(mediafile.locality)
         self.assertTrue(mediafile.observations.get().is_no_detection_placeholder)
 
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "selected_mediafile_ids": [str(mediafile.id)],
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
                 "apply_to_manually_updated": "on",
@@ -3921,15 +3945,16 @@ class SequenceViewTest(TestCase):
         )
         observation = AnimalObservationFactory(mediafile=mediafile, identity=old_identity)
 
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "selected_mediafile_ids": [str(mediafile.id)],
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
             },
@@ -3940,15 +3965,16 @@ class SequenceViewTest(TestCase):
         self.assertEqual(mediafile.locality, old_locality)
         self.assertEqual(observation.identity, old_identity)
 
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "selected_mediafile_ids": [str(mediafile.id)],
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
                 "force_rewrite_filled_data": "on",
@@ -3974,15 +4000,16 @@ class SequenceViewTest(TestCase):
         response = self.client.post(url, {"btnExtractFilenameMetadata": "1"})
         self.assertRedirects(response, url, fetch_redirect_response=False)
         self.assertNotIn("filename_metadata_mediafile_ids", self.client.session)
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:sequences"),
             {
                 "select_all_filtered": "on",
                 "btnExtractFilenameMetadata": "1",
             },
         )
-        self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r'r"^(?P<taxon>[^/]+)/(?P<identity>[^/]+)/[^/]+$"',
             },
@@ -4004,14 +4031,17 @@ class SequenceViewTest(TestCase):
         )
         first_observation = AnimalObservationFactory(mediafile=mediafile, taxon=None, identity=None)
         second_observation = AnimalObservationFactory(mediafile=mediafile, taxon=None, identity=None)
-        session = self.client.session
-        session["filename_metadata_mediafile_ids"] = [mediafile.id]
-        session["filename_metadata_return_url"] = reverse("caidapp:sequences")
-        session["filename_metadata_source_label"] = "Sequences"
-        session.save()
-
         response = self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+            reverse("caidapp:sequences"),
+            {
+                "btnExtractFilenameMetadata": "1",
+                "selected_mediafile_ids": [mediafile.id],
+            },
+        )
+
+        response = apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?P<locality>[^/]+)/(?P<taxon>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
             },
@@ -4737,8 +4767,8 @@ class ObservationViewTest(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse("caidapp:download_observations"))
-        self.assertEqual(self.client.session["observation_download_mediafile_ids"], [selected_mediafile.id])
+        self.assertTrue(response.url.startswith(reverse("caidapp:download_observations") + "?selection="))
+        self.assertEqual(selection_payload(response)["files"], [selected_mediafile.id])
 
     def test_identity_filter_does_not_include_sibling_observation_from_same_image(self):
         """Exclude sibling observations with another identity from an identity-filtered observation view."""
@@ -4811,10 +4841,11 @@ class ObservationViewTest(TestCase):
             reverse("caidapp:prepare_observation_download"),
             {"selected_observation_ids": [selected.id, selected_sibling.id, inaccessible.id]},
         )
-        self.assertRedirects(response, reverse("caidapp:download_observations"))
-        self.assertEqual(self.client.session["observation_download_mediafile_ids"], [mediafile.id])
+        self.assertTrue(response.url.startswith(reverse("caidapp:download_observations") + "?selection="))
+        self.assertEqual(selection_payload(response)["files"], [mediafile.id])
+        query = response.url.split("?")[1]
         for endpoint in ("download_csv_for_observations_selection", "download_xlsx_for_observations_selection"):
-            response = self.client.get(reverse(f"caidapp:{endpoint}"))
+            response = self.client.get(reverse(f"caidapp:{endpoint}") + "?" + query)
             if "xlsx" in endpoint:
                 df = pd.read_excel(BytesIO(response.content))
             else:
@@ -4826,7 +4857,7 @@ class ObservationViewTest(TestCase):
             patch.object(views, "_build_export_mediafiles_data", return_value=[{"output_name": "selected.jpg"}]),
             patch("caidapp.export_runs.start_export", wraps=start_export) as create_zip,
         ):
-            response = self.client.get(reverse("caidapp:download_zip_for_observations"))
+            response = self.client.get(reverse("caidapp:download_zip_for_observations") + "?" + query)
             self.assertEqual(response.status_code, 200)
             records = create_zip.call_args.args[2][3]
             self.assertEqual({row["observation_id"] for row in records}, {selected.id, selected_sibling.id})
@@ -4861,13 +4892,17 @@ class ObservationViewTest(TestCase):
         sibling = AnimalObservationFactory(mediafile=mediafile)
         second = AnimalObservationFactory(mediafile=MediaFileFactory(parent=archive), identity=identity)
         url = f'{reverse("caidapp:prepare_observation_download")}?identity={identity.id}'
-        self.client.post(url, {"select_all_filtered": "on", "selected_observation_ids": [selected.id]})
-        response = self.client.get(reverse("caidapp:download_csv_for_observations_selection"))
+        start = self.client.post(url, {"select_all_filtered": "on", "selected_observation_ids": [selected.id]})
+        response = self.client.get(
+            reverse("caidapp:download_csv_for_observations_selection") + "?" + start.url.split("?")[1]
+        )
         df = pd.read_csv(StringIO(response.content.decode()))
         self.assertEqual(set(df["observation_id"]), {selected.id, second.id})
-        self.client.post(url)
+        start = self.client.post(url)
         self.assertNotIn("observation_download_observation_ids", self.client.session)
-        response = self.client.get(reverse("caidapp:download_csv_for_observations_selection"))
+        response = self.client.get(
+            reverse("caidapp:download_csv_for_observations_selection") + "?" + start.url.split("?")[1]
+        )
         df = pd.read_csv(StringIO(response.content.decode()))
         self.assertEqual(set(df["observation_id"]), {selected.id, sibling.id, second.id})
 
@@ -4882,8 +4917,8 @@ class ObservationViewTest(TestCase):
 
         response = self.client.get(reverse("caidapp:prepare_observation_download"), {"identity": selected_identity.id})
 
-        self.assertRedirects(response, reverse("caidapp:download_observations"))
-        download_response = self.client.get(reverse("caidapp:download_observations"))
+        self.assertTrue(response.url.startswith(reverse("caidapp:download_observations") + "?selection="))
+        download_response = self.client.get(response.url)
         self.assertContains(download_response, "Export 1 media file")
         self.assertContains(download_response, reverse("caidapp:download_zip_for_observations"))
         self.assertNotContains(download_response, "Import observation metadata")
@@ -5712,9 +5747,12 @@ class IdentificationUploadsViewTest(TestCase):
             {"next": reverse("caidapp:uploads_identities")},
         )
 
-        self.assertRedirects(response, reverse("caidapp:apply_filename_metadata_to_mediafiles"))
-        response = self.client.post(
-            reverse("caidapp:apply_filename_metadata_to_mediafiles"),
+        self.assertTrue(
+            response.url.startswith(reverse("caidapp:apply_filename_metadata_to_mediafiles") + "?selection=")
+        )
+        response = apply_preview(
+            self.client,
+            response.url,
             {
                 "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
             },

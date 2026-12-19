@@ -3082,3 +3082,14 @@ class HomeDashboardSnapshot(models.Model):
     def __str__(self):
         scope = self.workgroup.name if self.workgroup else "global"
         return f"Home dashboard snapshot for {scope} at {self.updated_at}"
+
+
+class WorkflowSelection(models.Model):
+    """Short-lived, private selection shared only by requests carrying its UUID."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(CaIDUser, on_delete=models.CASCADE)
+    workgroup = models.ForeignKey(WorkGroup, null=True, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=24)
+    payload = models.JSONField()
+    expires_at = models.DateTimeField(db_index=True)

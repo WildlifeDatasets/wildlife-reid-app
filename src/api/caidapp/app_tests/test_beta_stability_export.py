@@ -10,10 +10,9 @@ from unittest.mock import patch
 
 import numpy as np
 from caidapp.beta_stability_export import BetaExportError, export_beta_stability
-from caidapp.models import AnimalObservation, EmbeddingProfile, ObservationEmbedding
+from caidapp.models import AnimalObservation, EmbeddingProfile, ObservationEmbedding, WorkflowSelection
 from caidapp.observation_embeddings import snapshot, snapshot_database_input
 from caidapp.tasks import create_beta_stability_export
-from caidapp.views_beta_stability import BETA_STABILITY_SELECTION_KEY
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import TestCase
@@ -62,11 +61,15 @@ class BetaStabilityExportTests(TestCase):
         )
 
     def login(self):
-        """Select the observations through the existing web download session."""
+        """Start an observation export and retain its private URL."""
         self.client.force_login(self.user.user)
-        session = self.client.session
-        session[BETA_STABILITY_SELECTION_KEY] = [self.first.pk, self.second.pk]
-        session.save()
+        response = self.client.post(
+            reverse("caidapp:prepare_observation_download"),
+            {
+                "selected_observation_ids": [self.first.pk, self.second.pk],
+            },
+        )
+        self.selection = response.url.split("selection=")[1]
 
     def test_zip_contains_aligned_profiles_pixel_boxes_and_one_copy_of_source(self):
         """Keep multiple observations per image and align each matrix with public UUIDs."""
@@ -189,13 +192,18 @@ class BetaStabilityExportTests(TestCase):
     def test_web_configuration_and_enqueue_use_exact_selection(self):
         """Expose profile choice in the web workflow and queue the saved observation IDs."""
         self.login()
-        response = self.client.get(reverse("caidapp:beta_stability_export"))
+        response = self.client.get(reverse("caidapp:beta_stability_export"), {"selection": self.selection})
         self.assertContains(response, str(self.profiles[0].uuid))
         with patch("caidapp.export_runs.signature") as publish:
             with self.captureOnCommitCallbacks(execute=True):
                 response = self.client.get(
                     reverse("caidapp:beta_stability_export"),
-                    {"download": "1", "profile": str(self.profiles[0].uuid), "include_images": "1"},
+                    {
+                        "selection": self.selection,
+                        "download": "1",
+                        "profile": str(self.profiles[0].uuid),
+                        "include_images": "1",
+                    },
                 )
         run_id, task_name, args, options = publish.call_args.kwargs["args"]
         self.assertEqual(task_name, "create_beta_stability_export")
@@ -215,6 +223,7 @@ class BetaStabilityExportTests(TestCase):
                 response = self.client.get(
                     reverse("caidapp:beta_stability_export"),
                     {
+                        "selection": self.selection,
                         "download": "1",
                         "profile": str(self.profiles[0].uuid),
                     },
@@ -234,14 +243,13 @@ class BetaStabilityExportTests(TestCase):
         self.assertTrue(b"".join(download.streaming_content).startswith(b"PK"))
 
     def test_web_rejects_foreign_observations_and_unavailable_profiles(self):
-        """Session IDs and profile UUIDs must not bypass workgroup access checks."""
+        """Selection IDs and profile UUIDs must not bypass workgroup access checks."""
         self.login()
         foreign = MediaFileFactory().observations.first()
-        session = self.client.session
-        session[BETA_STABILITY_SELECTION_KEY] = [foreign.pk]
-        session.save()
+        self.client.force_login(foreign.mediafile.parent.owner.user)
         response = self.client.get(
-            reverse("caidapp:beta_stability_export"), {"download": "1", "profile": str(self.profiles[0].uuid)}
+            reverse("caidapp:beta_stability_export"),
+            {"selection": self.selection, "download": "1", "profile": str(self.profiles[0].uuid)},
         )
         self.assertEqual(response.status_code, 400)
         self.login()
@@ -249,7 +257,8 @@ class BetaStabilityExportTests(TestCase):
             dimension=2, specification={"dimension": 2, "model_source": "foreign"}
         )
         response = self.client.get(
-            reverse("caidapp:beta_stability_export"), {"download": "1", "profile": str(unreferenced.uuid)}
+            reverse("caidapp:beta_stability_export"),
+            {"selection": self.selection, "download": "1", "profile": str(unreferenced.uuid)},
         )
         self.assertEqual(response.status_code, 400)
 
@@ -271,18 +280,22 @@ class BetaStabilityExportTests(TestCase):
     def test_filter_capture_keeps_observation_scope(self):
         """Capturing a filtered download scope must not add other objects from the same image."""
         self.login()
-        self.client.post(
+        response = self.client.post(
             reverse("caidapp:prepare_observation_download"), {"selected_observation_ids": [str(self.first.pk)]}
         )
-        self.assertEqual(self.client.session[BETA_STABILITY_SELECTION_KEY], [self.first.pk])
+        self.assertEqual(
+            WorkflowSelection.objects.get(pk=response.url.split("selection=")[1]).payload["beta_ids"], [self.first.pk]
+        )
 
     def test_filter_without_explicit_selection_keeps_observation_scope(self):
         """A filtered export must not expand to every observation in matching media files."""
         self.login()
         self.first.orientation = "L"
         self.first.save(update_fields=["orientation"])
-        self.client.get(reverse("caidapp:prepare_observation_download"), {"orientation": "L"})
-        self.assertEqual(self.client.session[BETA_STABILITY_SELECTION_KEY], [self.first.pk])
+        response = self.client.get(reverse("caidapp:prepare_observation_download"), {"orientation": "L"})
+        self.assertEqual(
+            WorkflowSelection.objects.get(pk=response.url.split("selection=")[1]).payload["beta_ids"], [self.first.pk]
+        )
 
     def test_existing_destination_is_preserved(self):
         """A second export must not replace a previously created artifact."""

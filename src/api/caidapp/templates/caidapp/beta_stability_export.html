@@ -27,9 +27,9 @@
     </div>
     <p class="text-muted small mt-3">Videos without a frame location, no-detection placeholders and unavailable inputs are omitted. The ZIP lists every omitted observation and the reason. Existing identity assignments are not included.</p>
     <button type="button" class="btn btn-primary download-mediafiles-button" data-beta-stability="true"
-      data-base-url="{% url 'caidapp:beta_stability_export' %}" data-query-string="download=1"
+      data-base-url="{% url 'caidapp:beta_stability_export' %}" data-query-string="download=1&amp;selection={{ selection }}"
       {% if not profiles or not observation_count %}disabled{% endif %}>Prepare and download ZIP</button>
-    <a class="btn btn-outline-secondary" href="{% url 'caidapp:download_observations' %}">Back</a>
+    <a class="btn btn-outline-secondary" href="{% url 'caidapp:download_observations' %}?selection={{ selection }}">Back</a>
   </div></div>
 </section>
 <script src="{% static 'caidapp/download_button.js' %}"></script>
