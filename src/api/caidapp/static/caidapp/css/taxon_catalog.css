@@ -27,22 +27,6 @@
     font-size: .9rem;
 }
 
-.taxon-catalog .taxon-control {
-    display: inline-flex;
-    min-height: 2.6rem;
-    align-items: center;
-    gap: .45rem;
-    padding: .45rem .8rem;
-    border: 1px solid var(--rule);
-    border-radius: .6rem;
-    color: var(--ink);
-    background-color: var(--surface);
-    font: inherit;
-    font-size: .9rem;
-    font-weight: 650;
-    text-decoration: none;
-}
-
 .taxon-catalog .taxon-control:is(:hover, [aria-expanded="true"], [aria-current]) {
     background-color: var(--tint);
     color: var(--accent);

@@ -124,7 +124,7 @@ from .tasks import (
     update_metadata_csv_by_uploaded_archive,
 )
 from .views_locality import _set_localities_to_mediafiles_of_uploadedarchive
-from .views_tools import add_querystring_to_context
+from .views_tools import add_querystring_to_context, catalog_return_url
 
 logger = logging.getLogger("app")
 User = get_user_model()
@@ -146,15 +146,15 @@ def _annotate_identity_mediafile_stats(queryset: QuerySet) -> QuerySet:
 
 IDENTITY_PER_PAGE_OPTIONS = (6, 12, 24, 48, 96)
 IDENTITY_SORT_FIELDS = {
-    "name",
-    "sex",
-    "birth_date",
-    "death_date",
-    "coat_type",
-    "mediafile_count",
-    "representative_mediafile_count",
-    "locality_count",
-    "last_seen",
+    "name": "Name",
+    "sex": "Sex",
+    "birth_date": "Birth date",
+    "death_date": "Death date",
+    "coat_type": "Coat type",
+    "mediafile_count": "Media files",
+    "representative_mediafile_count": "References",
+    "locality_count": "Localities",
+    "last_seen": "Last seen",
 }
 
 
@@ -552,13 +552,9 @@ def update_taxon(request, taxon_id: Optional[int] = None):
             taxon = form.save(commit=False)
             taxon.updated_by = request.user.caiduser
             taxon.save()
-            next_url = request.POST.get("next")
-            if next_url and url_has_allowed_host_and_scheme(
-                next_url,
-                allowed_hosts={request.get_host()},
-                require_https=request.is_secure(),
-            ):
-                if taxon_id is None:
+            next_url = catalog_return_url(request)
+            if next_url:
+                if taxon_id is None and urllib.parse.urlsplit(next_url).path != reverse("caidapp:show_taxons"):
                     next_url = _append_created_selection_to_next_url(request, next_url, "created_taxon_id", taxon.id)
                 return redirect(next_url)
             return redirect("caidapp:show_taxons")
@@ -578,6 +574,7 @@ def update_taxon(request, taxon_id: Optional[int] = None):
             "form": form,
             "headline": headline,
             "button": button_text,
+            "cancel_button_url": catalog_return_url(request) or reverse("caidapp:show_taxons"),
             "nav_dict": nav_dict,
         },
     )
@@ -1451,7 +1448,8 @@ class IdentityListView(LoginRequiredMixin, ListView):
         class_prefix = "identities_" + self.request.GET.get("view", "cards")
         context["sort_key"] = self.request.session.get(f"sort_{class_prefix}", "name")
         context["sort_direction"] = self.request.session.get(f"dir_{class_prefix}", "asc")
-        context["sort_label"] = context["sort_key"].replace("_", " ").capitalize()
+        context["sort_options"] = IDENTITY_SORT_FIELDS
+        context["sort_label"] = IDENTITY_SORT_FIELDS[context["sort_key"]]
         context["view_mode"] = "cards" if class_prefix == "identities_cards" else "list"
         context["has_active_identity_filters"] = any(
             value
@@ -3379,9 +3377,13 @@ def albums(request):
     albums = (
         Album.objects.filter(Q(albumsharerole__user=request.user.caiduser) | Q(owner=request.user.caiduser))
         .distinct()
-        .select_related("cover")
+        .annotate(preview_id=Coalesce(
+            Subquery(MediaFile.objects.card_candidates().filter(pk=OuterRef("cover_id")).values("pk")[:1]),
+            Subquery(MediaFile.objects.card_candidates().filter(album=OuterRef("pk")).values("pk")[:1]),
+        ))
         .order_by("created_at")
     )
+    MediaFile.objects.load_collection_previews(albums)
     return render(request, "caidapp/albums.html", {"albums": albums})
 
 

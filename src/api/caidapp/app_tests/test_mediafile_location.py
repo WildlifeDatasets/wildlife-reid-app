@@ -17,7 +17,9 @@ from caidapp.app_tests.factories import (
 )
 from caidapp.models import Album, MediafileIdentificationSuggestion
 from django.conf import settings
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -352,6 +354,47 @@ class LocalityCoverTest(TestCase):
     def setUp(self):
         """Create an owner for locality cover selection tests."""
         self.caiduser = CaidUserFactory(admin=True)
+
+    def test_locality_save_and_cancel_keep_catalog_context(self):
+        """Return to the filtered list without accepting an external destination."""
+        self.client.force_login(self.caiduser.user)
+        locality = LocalityFactory(owner=self.caiduser)
+        edit = reverse("caidapp:update_locality", args=[locality.pk])
+        catalog = reverse("caidapp:localities")
+        target = catalog + "?view=list&search=field&page=2"
+        response = self.client.get(edit, {"next": target})
+        self.assertEqual(response.context["cancel_button_url"], target)
+        response = self.client.post(edit, {"name": "Field", "next": target})
+        self.assertRedirects(response, target, fetch_redirect_response=False)
+        response = self.client.post(edit, {"name": "Field", "next": "https://example.org/"})
+        self.assertRedirects(response, catalog, fetch_redirect_response=False)
+
+    def test_collection_queries_do_not_grow_per_card(self):
+        """Counts and fallback previews should cost the same for one or several cards."""
+        self.client.force_login(self.caiduser.user)
+
+        def add_collection():
+            locality = LocalityFactory(owner=self.caiduser)
+            archive = UploadedArchiveFactory(owner=self.caiduser, locality_at_upload_object=locality)
+            album = Album.objects.create(owner=self.caiduser, name=locality.name)
+            album.mediafiles.add(MediaFileFactory(parent=archive, locality=locality, static_thumbnail="cover.webp"))
+
+        def query_count(url):
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+            return len(queries)
+
+        add_collection()
+        pages = [reverse("caidapp:localities"), reverse("caidapp:albums")]
+        for url in pages:
+            self.client.get(url)
+        baseline = [query_count(url) for url in pages]
+        for _ in range(4):
+            add_collection()
+        self.assertEqual([query_count(url) for url in pages], baseline)
+        for locality in self.client.get(pages[0]).context["localities"]:
+            self.assertEqual((locality.mediafile_count, locality.check_count), (1, 1))
 
     def test_cover_falls_back_to_first_mediafile(self):
         """Choose the first available locality media file as its cover."""

@@ -3,11 +3,6 @@
 .identity-catalog .identity-pagination, .identity-catalog .identity-actions, .identity-catalog .identity-check {
     display: flex; flex-wrap: wrap; align-items: center; gap: .55rem;
 }
-.identity-catalog .identity-control {
-    display: inline-flex; align-items: center; gap: .4rem; min-height: 2.6rem; padding: .45rem .8rem;
-    color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: .6rem;
-    font-size: .9rem; font-weight: 650; text-decoration: none;
-}
 .identity-catalog .identity-control:is(:hover, [aria-current]) { background: var(--tint); color: var(--accent) }
 .identity-catalog .identity-control:disabled { opacity: .55 }
 .identity-catalog .identity-danger { color: var(--bs-danger-text-emphasis) }
@@ -50,3 +45,7 @@
 .identity-delete .identity-delete-summary h2 { font-size: 1.15rem; margin-bottom: .5rem !important }
 .identity-delete .identity-delete-summary { border-left: 4px solid var(--bs-danger-text-emphasis) }
 .identity-delete .collection-table table { min-width: 25rem }
+
+.identity-catalog [hidden] { display: none !important }
+.identity-actions .dropdown-menu { max-width: min(21rem, 90vw) }
+.identity-actions .dropdown-item-text { white-space: normal; font-size: .9rem }

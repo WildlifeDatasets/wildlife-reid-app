@@ -1710,6 +1710,25 @@ class IdentityListBulkActionsTest(TestCase):
         self.user = self.caiduser.user
         self.client.login(username=self.user.username, password="test123")
 
+    def test_catalogue_shares_comparison_and_sort_controls(self):
+        """Expose the same selection workflow in both identity layouts."""
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        for layout in ("cards", "list"):
+            response = self.client.get(
+                reverse("caidapp:individual_identities"), {"view": layout, "sort": "last_seen", "dir": "desc"}
+            )
+            self.assertContains(response, "js-compare-identities", count=1)
+            self.assertContains(response, "Sort by Last seen")
+            self.assertContains(response, "Descending. Sort ascending")
+            self.assertContains(response, reverse("caidapp:individual_identity_update", args=[identity.pk]), count=1)
+
+    def test_layout_link_pins_saved_identity_sort_and_page_size(self):
+        """Do not switch to a different set of identities when list preferences differ."""
+        url = reverse("caidapp:individual_identities")
+        self.client.get(url, {"sort": "last_seen", "dir": "desc", "per_page": 12})
+        response = self.client.get(url, {"search": "alpha"})
+        self.assertContains(response, 'href="?search=alpha&amp;view=list&amp;sort=last_seen&amp;dir=desc&amp;per_page=12"')
+
     def test_identity_search_supports_explicit_regex(self):
         """Apply the explicitly enabled regex option to identity list search."""
         matching = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha 1234")
@@ -1827,6 +1846,7 @@ class IdentityListBulkActionsTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'{reverse("caidapp:observations")}?identity={identity.id}')
         self.assertContains(response, "Sequences")
+        self.assertContains(response, "Save changes", count=1)
         self.assertContains(response, f'{reverse("caidapp:sequences")}?individual_identity_id={identity.id}')
 
     def test_identity_detail_is_workgroup_scoped_and_observation_based(self):

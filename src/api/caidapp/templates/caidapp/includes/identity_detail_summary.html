@@ -22,9 +22,9 @@
         <div class="identity-empty"><i class="bi bi-fingerprint" aria-hidden="true"></i><p>No media files linked to this identity yet.</p></div>
     {% endif %}
 </section>
+{% if localities %}
 <section class="identity-detail-panel" aria-labelledby="identity-localities-title">
     <div class="identity-panel-heading"><h2 id="identity-localities-title">Localities</h2></div>
-    {% if localities %}
         <ul class="identity-localities">
             {% for locality in localities %}
                 <li>
@@ -35,5 +35,5 @@
                 </li>
             {% endfor %}
         </ul>
-    {% else %}<p class="identity-muted">No localities recorded.</p>{% endif %}
 </section>
+{% endif %}

@@ -7,16 +7,14 @@
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_catalog.css' %}">
 {% endblock %}
 {% block body %}
+{% include 'caidapp/includes/browse_context.html' %}
 <div class="identity-catalog">
     <header class="dashboard-title">
         <div><h1>Identities</h1>
             {% if request.user.caiduser.workgroup %}<p>{{ request.user.caiduser.workgroup.name }}</p>{% endif %}
         </div>
-        {% if can_edit_identities %}
-            <a class="upload-link" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add identity</a>
-        {% endif %}
+        {% include 'caidapp/include_identities_tools.html' %}
     </header>
-    {% include 'caidapp/include_identities_tools.html' %}
     <form method="get" class="identity-filters" aria-label="Filter identities">
         <input type="hidden" name="view" value="{{ view_mode }}">
         <input type="hidden" name="sort" value="{{ sort_key }}">
@@ -60,6 +58,7 @@
             {% if can_select_identities %}
             <div class="identity-selection">
                 <label class="identity-check"><input class="form-check-input js-select-all-identities" type="checkbox" aria-label="Select all identities on this page"> Select page</label>
+                <a class="identity-control js-compare-identities" data-url="{% url 'caidapp:comparison' %}" hidden><i class="bi bi-layout-split" aria-hidden="true"></i> Compare identities</a>
                 <span id="identity-selection-count" role="status">0 selected</span>
                 {% if can_open_identity_sequences %}<button class="identity-control" type="submit" name="bulk_action" value="open_sequences"><i class="bi bi-collection" aria-hidden="true"></i> Open sequences</button>{% endif %}
                 {% if can_edit_identities %}<button class="identity-control identity-danger" type="submit" name="bulk_action" value="confirm_delete"><i class="bi bi-trash" aria-hidden="true"></i> Delete selected</button>{% endif %}
@@ -69,7 +68,7 @@
             {% block results %}
             <div class="collection-grid identity-grid" id="row-of-cards">
                 {% for individual_identity in page_obj %}
-                    <article class="collection-card identity-card" aria-labelledby="identity-{{ individual_identity.pk }}">
+                    <article data-browse-item="i{{ individual_identity.pk }}" class="collection-card identity-card" aria-labelledby="identity-{{ individual_identity.pk }}">
                         {% if can_select_identities %}
                             <label class="identity-card-select"><input class="form-check-input js-identity-checkbox" type="checkbox" name="selected_identity_ids" value="{{ individual_identity.pk }}" aria-label="Select identity {{ individual_identity }}"></label>
                         {% endif %}
@@ -85,7 +84,7 @@
                                 <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}&amp;identity_is_representative=true"><strong>{{ individual_identity.representative_mediafile_count }}</strong> References</a>
                                 <span><strong>{{ individual_identity.locality_count }}</strong> Localities</span>
                             </div>
-                            <p>Last seen {{ individual_identity.last_seen|date:'j M Y'|default:'Unknown' }}</p>
+                            {% if individual_identity.last_seen %}<p>Last seen {{ individual_identity.last_seen|date:'j M Y' }}</p>{% endif %}
                             <footer class="collection-actions">
                                 <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}">Observations</a>
                                 {% if can_edit_identities %}<a href="{% url 'caidapp:individual_identity_update' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>{% endif %}
@@ -105,7 +104,14 @@
             </nav>
         {% endif %}
     {% else %}
-        <section class="collection-empty"><h2>No identities found</h2><p>Adjust your search or filters to see matching identities.</p><a class="identity-control mt-3" href="{% url 'caidapp:individual_identities' %}">Clear filters</a></section>
+        <section class="collection-empty">
+            {% if filter.form.search.value or has_active_identity_filters %}
+                <h2>No identities match your filters</h2>
+            {% else %}
+                <h2>No identities yet</h2>
+                {% if can_edit_identities %}<p>Add an identity or import an existing catalog to get started.</p>{% endif %}
+            {% endif %}
+        </section>
     {% endif %}
 </div>
 {% endblock %}

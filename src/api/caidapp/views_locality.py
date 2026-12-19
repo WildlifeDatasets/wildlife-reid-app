@@ -14,7 +14,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Count, OuterRef, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 from django.http import HttpResponseNotAllowed
 from django.shortcuts import HttpResponse, get_object_or_404, redirect, render
 from django.urls import reverse_lazy
@@ -24,8 +25,8 @@ from . import forms, model_tools, models, views_general
 from .filters import LocalityFilter
 from .forms import LocalityForm
 from .model_extra import prepare_dataframe_for_uploads_in_one_locality, user_has_rw_acces_to_uploadedarchive
-from .models import Locality, MediaFile, UploadedArchive, get_all_relevant_localities, user_has_access_filter_params
-from .views_tools import add_querystring_to_context
+from .models import Locality, MediaFile, UploadedArchive, user_has_access_filter_params
+from .views_tools import add_querystring_to_context, catalog_return_url
 
 logger = logging.getLogger("app")
 
@@ -91,7 +92,7 @@ def update_locality(request, locality_id=None):
                     locality.set_location_from_str(locality.location)
                 else:
                     locality.save()
-            next_url = request.GET.get("next") or request.POST.get("next")
+            next_url = catalog_return_url(request)
             if next_url:
                 return redirect(next_url)
             return redirect("caidapp:localities")
@@ -111,6 +112,7 @@ def update_locality(request, locality_id=None):
             "headline": "Locality",
             "button": "Save",
             "locality": locality,
+            "cancel_button_url": catalog_return_url(request) or reverse_lazy("caidapp:localities"),
             "delete_button_url": delete_button_url,
             "observations_url": (
                 f"{reverse_lazy('caidapp:observations')}?locality={locality.id}" if locality_id is not None else None
@@ -491,20 +493,27 @@ class LocalityListView(LoginRequiredMixin, ListView):
         """Get queryset with applied filters and ordering."""
         # params = user_has_access_filter_params(self.request.user.caiduser, "owner")
         self.paginate_by = views_general.get_item_number_anything(self.request, "localities")
-        objects = get_all_relevant_localities(request=self.request)
+        # Separate counts avoid multiplying media files by checks in a join.
+        files = MediaFile.objects.filter(locality_id=OuterRef("pk"))
+        checks = UploadedArchive.objects.filter(locality_at_upload_object_id=OuterRef("pk"))
+        objects = Locality.objects.filter(
+            **user_has_access_filter_params(self.request.user.caiduser, "owner")
+        ).select_related("area").annotate(
+            mediafile_count=Coalesce(Subquery(
+                files.order_by().values("locality_id").annotate(n=Count("*")).values("n")
+            ), 0),
+            check_count=Coalesce(Subquery(
+                checks.order_by().values("locality_at_upload_object_id").annotate(n=Count("*")).values("n")
+            ), 0),
+            preview_id=Subquery(MediaFile.objects.card_candidates().filter(locality_id=OuterRef("pk")).values("pk")[:1]),
+        ).order_by("name", "pk")
         self.filterset = LocalityFilter(self.request.GET, queryset=objects)
         qs = self.filterset.qs
         # objects = Locality.objects.filter(**params)
         sort, direction = views_general.get_order_by_anything(self.request, "localities")
 
-        if sort in [f.name for f in self.model._meta.fields]:
-            if direction == "desc":
-                sort = f"-{sort}"
-            qs = qs.order_by(sort)
-        logger.debug(f"{sort=}")
-        # if order_by == "count_of_mediafiles" or order_by == "-count_of_mediafiles":
-        #     logger.debug("Annotating")
-        #     objects = objects.annotate(count_of_mediafiles=django.db.models.Count("mediafiles"))
+        if sort == "mediafile_count" or sort in [f.name for f in self.model._meta.fields]:
+            qs = qs.order_by(f"-{sort}" if direction == "desc" else sort, "pk")
         return qs
 
     def get_detail_url_name(self):
@@ -517,6 +526,9 @@ class LocalityListView(LoginRequiredMixin, ListView):
         context = super().get_context_data(**kwargs)
         # context["headline"] = "Localities"
         # context["filter_form"] = self.filterset.form
+        context["can_edit_localities"] = self.request.user.caiduser.can_edit("other")
+        MediaFile.objects.load_collection_previews(context["localities"])
+        context["locality_page_sizes"] = (6, 12, 24, 48, 96)
         context["filter"] = self.filterset
         context = add_querystring_to_context(self.request, context)
         # query_params = self.request.GET.copy()

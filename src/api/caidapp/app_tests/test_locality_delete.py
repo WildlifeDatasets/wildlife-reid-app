@@ -3,6 +3,29 @@ from django.test import TestCase
 from django.urls import reverse
 
 
+class LocalityBrowserTest(TestCase):
+    def test_display_options_sort_filtered_localities_and_respect_read_only_access(self):
+        """Show the same filtered order and actions in both layouts."""
+        member = CaidUserFactory()
+        member.workgroup_admin = False
+        member.is_observer = True
+        member.save()
+        self.client.force_login(member.user)
+        first = LocalityFactory(owner=member, name="Grove A")
+        second = LocalityFactory(owner=member, name="Grove B")
+        LocalityFactory(owner=member, name="Other")
+        MediaFileFactory(parent__owner=member, locality=second)
+        for layout in ("cards", "list"):
+            response = self.client.get(
+                reverse("caidapp:localities"),
+                {"view": layout, "search": "Grove", "sort": "mediafile_count", "dir": "desc"},
+            )
+            self.assertEqual(list(response.context["localities"]), [second, first])
+            self.assertNotContains(response, reverse("caidapp:update_locality", args=[second.pk]))
+            self.assertContains(response, "Clear filters")
+            self.assertContains(response, "Display options")
+
+
 class DeleteLocalityTest(TestCase):
     def setUp(self):
         """Authenticate a locality owner for delete confirmation and preservation tests."""

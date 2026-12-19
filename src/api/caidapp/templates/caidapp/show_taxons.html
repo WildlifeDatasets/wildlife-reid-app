@@ -1,23 +1,24 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static custom_filters %}
 
-{% block title %}Taxons · Wildlife ReID{% endblock %}
+{% block title %}Taxa · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/taxon_catalog.css' %}">
 {% endblock %}
 
 {% block body %}
+{% include 'caidapp/includes/browse_context.html' %}
 <div class="taxon-catalog">
     <header class="dashboard-title">
         <div>
-            <h1>Taxons</h1>
+            <h1>Taxa</h1>
             {% if user.caiduser.workgroup %}
                 <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
             {% endif %}
         </div>
         {% if can_edit_taxa %}
-            <a class="upload-link" href="{% url 'caidapp:add_taxon' %}">
+            <a class="upload-link" href="{% url 'caidapp:add_taxon' %}?next={{ request.get_full_path|urlencode }}">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i> Add taxon
             </a>
         {% endif %}
@@ -52,10 +53,10 @@
                     </ul>
                 </div>
                 <div class="taxon-views" role="group" aria-label="Taxon view">
-                    <a class="taxon-control" href="{% querystring request.GET view='cards' page=None %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}>
+                    <a class="taxon-control" data-browse-view href="{% querystring request.GET view='cards' %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}>
                         <i class="bi bi-grid" aria-hidden="true"></i> Cards
                     </a>
-                    <a class="taxon-control" href="{% querystring request.GET view='list' page=None %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}>
+                    <a class="taxon-control" data-browse-view href="{% querystring request.GET view='list' %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}>
                         <i class="bi bi-list-ul" aria-hidden="true"></i> List
                     </a>
                 </div>
@@ -65,7 +66,7 @@
         <ul class="taxon-results taxon-results--{{ view_mode }}" role="list">
             {% for taxon in page_obj %}
                 <li>
-                    <article class="taxon-entry" aria-labelledby="taxon-name-{{ taxon.pk }}">
+                    <article data-browse-item="t{{ taxon.pk }}" class="taxon-entry" aria-labelledby="taxon-name-{{ taxon.pk }}">
                         {% if view_mode == 'cards' %}
                             <div class="taxon-preview" aria-hidden="true">
                                 <i class="bi bi-image"></i>
@@ -92,7 +93,7 @@
                             </a>
 
                             {% if can_edit_taxa %}
-                                <a href="{% url 'caidapp:update_taxon' taxon_id=taxon.pk %}">
+                                <a href="{% url 'caidapp:update_taxon' taxon_id=taxon.pk %}?next={{ request.get_full_path|urlencode }}">
                                     <i class="bi bi-pencil" aria-hidden="true"></i> Edit
                                 </a>
                             {% endif %}

@@ -1,20 +1,24 @@
 <nav class="identity-actions" aria-label="Identity tools">
     <div class="dropdown">
-        <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Import / Export</button>
-        <ul class="dropdown-menu">
+        <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Identity tools</button>
+        <ul class="dropdown-menu dropdown-menu-end">
+            {% if can_edit_identities %}
+                <li><a class="dropdown-item" href="{% url 'caidapp:suggest_merge_identities' %}">Merge identities</a></li>
+                <li><a class="dropdown-item js-identity-code-suggestions-link" href="{% url 'caidapp:show_identity_code_suggestions' %}">Code suggestions</a></li>
+                <li><hr class="dropdown-divider"></li>
+            {% endif %}
             {% if can_edit_identities %}<li><a class="dropdown-item" href="{% url 'caidapp:import_identities' %}">Import identities</a></li>{% endif %}
             <li>
                 <form method="get" action="{% url 'caidapp:export_identities_csv' %}">
-                    <label class="dropdown-item-text"><input class="form-check-input me-1" type="checkbox" name="include_parent_details" value="1"> Include father ID and parent codes and names</label>
+                    <label class="dropdown-item-text"><input class="form-check-input me-1" type="checkbox" name="include_parent_details" value="1"> Include father ID and parent names and codes</label>
                     <button class="dropdown-item" type="submit">Export identities to CSV</button>
                     <button class="dropdown-item" type="submit" formaction="{% url 'caidapp:export_identities_xlsx' %}">Export identities to XLSX</button>
                 </form>
             </li>
         </ul>
     </div>
+    <a class="identity-control" href="{% url 'caidapp:not_identified_mediafiles' %}">Review suggestions</a>
     {% if can_edit_identities %}
-        <a class="identity-control" href="{% url 'caidapp:suggest_merge_identities' %}"><i class="bi bi-union" aria-hidden="true"></i> Merge tool</a>
-        <a class="identity-control js-identity-code-suggestions-link" href="{% url 'caidapp:show_identity_code_suggestions' %}"><i class="bi bi-upc" aria-hidden="true"></i> Code suggestions</a>
+        <a class="upload-link" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add identity</a>
     {% endif %}
-    <a class="identity-control" href="{% url 'caidapp:not_identified_mediafiles' %}">Unidentified media files</a>
 </nav>

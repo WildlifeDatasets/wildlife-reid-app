@@ -1709,20 +1709,30 @@ class WorkgroupAccessQuerySet(models.QuerySet):
 
 
 class MediaFileManager(models.Manager):
+    def card_candidates(self):
+        """Keep cover selection consistent for individual and batched previews."""
+        return self.filter(
+            Q(static_thumbnail__gt="")
+            | Q(image_file__gt="")
+            | Q(media_type__in=["image", "video"], thumbnail__gt="")
+            | Q(media_type="image", preview__gt="")
+        ).order_by("pk")
+
     def first_card_image(self):
         """Find a displayable preview among the related media files."""
-        candidate = (
-            self.filter(
-                Q(static_thumbnail__gt="")
-                | Q(image_file__gt="")
-                | Q(media_type__in=["image", "video"], thumbnail__gt="")
-                | Q(media_type="image", preview__gt="")
-            )
-            .only("media_type", "static_thumbnail", "thumbnail", "preview", "image_file")
-            .order_by("pk")
-            .first()
-        )
+        candidate = self.card_candidates().only(*self.card_fields).first()
         return candidate.card_image if candidate else None
+
+    card_fields = ("media_type", "static_thumbnail", "thumbnail", "preview", "image_file")
+
+    def load_collection_previews(self, collections):
+        """Load only the chosen thumbnails, never all files in a collection."""
+        covers = self.only(*self.card_fields).in_bulk(
+            {item.preview_id for item in collections if item.preview_id}
+        )
+        for item in collections:
+            cover = covers.get(item.preview_id)
+            item.collection_preview = cover.card_image if cover else None
 
     def get_queryset(self):
         """Return queryset with workgroup access filtering."""

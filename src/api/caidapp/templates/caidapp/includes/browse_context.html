@@ -1,0 +1,4 @@
+{% load static %}
+<script defer src="{% static 'caidapp/js/browse-context.js' %}"
+        data-scope="{{ user.pk }}:{{ user.caiduser.workgroup_id }}"
+        data-page="{{ page_obj.number }}:{{ page_obj.paginator.per_page }}"></script>
