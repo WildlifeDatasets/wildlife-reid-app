@@ -5,15 +5,28 @@ function checkStatuses(fetchUrl, list = null) {
     const archiveIds = Array.from(progressElements).map(element => element.dataset.archiveId);
     if (!archiveIds.length) return;
 
+    const warning = list?.previousElementSibling?.matches('[data-upload-warning]') ? list.previousElementSibling : null;
     const requestUrl = new URL(fetchUrl, window.location.href);
     requestUrl.searchParams.set('ids', archiveIds.join(','));
     const rows = new Map(Array.from(progressElements, element => [Number(element.dataset.archiveId), element]));
-    fetch(requestUrl, {cache: 'no-store'})
+    fetch(requestUrl, {signal: AbortSignal.timeout?.(20000), cache: 'no-store'})
         .then(response => {
             if (!response.ok) throw new Error('Upload status request failed');
             return response.json();
         })
         .then(data => {
+            const notice = list?.querySelector('[data-upload-refresh]');
+            if (notice) {
+                const archive = data.archives.find(item => rows.has(item.id));
+                if (!archive) throw new Error('Upload status unavailable');
+                if (!archive.processing) {
+                    // Fetch the final counts and next action from the authorized archive view.
+                    window.location.reload();
+                    return;
+                }
+                const message = 'Progress updates automatically. You can leave this page.';
+                if (notice.textContent !== message) notice.textContent = message;
+            }
             data.archives.forEach(item => {
                 const statusElement = document.getElementById('status-' + item.id);
                 const statusText = statusElement?.querySelector('.badge-status-text');
@@ -62,12 +75,16 @@ function checkStatuses(fetchUrl, list = null) {
                 updateTooltip(progressElement, tooltip);
             });
 
+            if (warning) warning.hidden = true;
             if (!list?.hasAttribute('data-active-only') || data.archives.some(item => item.processing)) {
                 setTimeout(checkStatuses, 10000, fetchUrl, list);
             }
         })
-        .catch(error => {
-            console.error(error);
+        .catch(() => {
+            const notice = warning || list?.querySelector('[data-upload-refresh]');
+            const message = 'Upload progress may be out of date. Retrying automatically.';
+            if (notice && notice.textContent !== message) notice.textContent = message;
+            if (notice) notice.hidden = false;
             setTimeout(checkStatuses, 20000, fetchUrl, list);
         });
 }

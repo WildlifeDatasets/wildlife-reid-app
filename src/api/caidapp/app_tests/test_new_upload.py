@@ -98,6 +98,15 @@ class NewUploadViewTest(TestCase):
             self.user.is_staff = is_staff
             self.user.save()
 
+    def test_history_follows_upload_target(self):
+        """Show the matching history when both workflows are enabled."""
+        self._set_capabilities()
+        for target, route in (("identification", "uploads_identities"), ("taxon_processing", "uploads")):
+            with self.subTest(target=target):
+                response = self.client.get(reverse("caidapp:new_upload"), {"upload_target": target})
+                url = reverse(f"caidapp:{route}")
+                self.assertContains(response, f'data-history-target="{target}" href="{url}">')
+
     def _post_upload(self, extra_data=None, files=None):
         data = {
             "locality_at_upload": "Brdy",
@@ -183,7 +192,7 @@ class NewUploadViewTest(TestCase):
         self.assertNotContains(response, "New Upload")
         self.assertNotContains(response, "This is a beta upload flow")
         self.assertContains(response, "Where should this upload go?")
-        self.assertContains(response, "the upload contains identified individuals and the images are representative")
+        self.assertContains(response, "Use these media files as references for individual identification.")
 
     def test_taxon_only_user_does_not_see_processing_choices(self):
         """Hide workflow and base-dataset choices when only taxon processing is available."""
@@ -193,7 +202,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertNotContains(response, "base dataset")
+        self.assertNotContains(response, "Reference upload with known identities")
         self.assertEqual(response.context["form"]["upload_target"].value(), "taxon_processing")
 
     def test_reid_only_non_admin_does_not_see_base_dataset_choice(self):
@@ -204,7 +213,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertNotContains(response, "base dataset")
+        self.assertNotContains(response, "Reference upload with known identities")
         self.assertEqual(response.context["form"]["upload_target"].value(), "identification")
 
     def test_reid_only_admin_with_dataset_access_sees_base_dataset_choice(self):
@@ -215,7 +224,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertContains(response, "base dataset")
+        self.assertContains(response, "Reference upload with known identities")
 
     def test_reid_only_admin_with_base_between_regular_uploads_sees_base_dataset_choice(self):
         """Offer the base-dataset choice even when the existing base appears among regular uploads."""
@@ -229,7 +238,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertContains(response, "base dataset")
+        self.assertContains(response, "Reference upload with known identities")
 
     def test_get_accepts_identification_query_defaults(self):
         """Initialize the identification target and representative-data flag from query parameters."""
@@ -269,7 +278,8 @@ class NewUploadViewTest(TestCase):
         self._set_capabilities(show_taxon_classification=False, show_reid=True, workgroup_admin=False)
         response = self.client.get(reverse("caidapp:new_upload"))
         history = reverse("caidapp:uploads_identities")
-        self.assertContains(response, f'class="upload-history" href="{history}"')
+        self.assertContains(response, f'data-history-target="identification" href="{history}">')
+        self.assertNotContains(response, 'data-history-target="taxon_processing"')
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_multiple_media_files_are_packed_into_zip(self, run_processing):
@@ -314,6 +324,7 @@ class NewUploadViewTest(TestCase):
 
                 self.assertEqual(response.status_code, 200, response.content)
                 upload = models.UploadedArchive.objects.get(pk=response.json()["uploaded_archive_id"])
+                self.assertIn(reverse("caidapp:uploadedarchive_detail", args=[upload.pk]), response.json()["html"])
                 self.assertEqual(upload.name, "dataset")
                 self.assertEqual(upload.mediafiles_at_upload, 2)
                 with zipfile.ZipFile(upload.archivefile.path) as archive:

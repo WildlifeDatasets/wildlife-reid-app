@@ -63,10 +63,10 @@
         {% endif %}
         <div class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
-                {{ count }} media file{{ count|pluralize }}{% if check_locality %} in archive{% endif %}
+                {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
             {% else %}
                 <a class="check-media" href="{% if check_locality %}{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}{% else %}{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}{% endif %}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
-                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}{% if check_locality %} in archive{% endif %}
+                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
                 </a>
             {% endif %}
         </div>

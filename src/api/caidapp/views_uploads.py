@@ -126,10 +126,10 @@ def taxon_processing(request):
             {
                 "action": "send_to_identification",
                 "label": "Send to identification" if can_send else "Ready for identification",
-                "description": "Archives with known or verified taxa.",
+                "description": "Uploads with known or verified taxa.",
                 "icon": "bi-fingerprint",
                 "count": state["ready_for_identification_count"],
-                "unit": "archive",
+                "unit": "upload",
                 "url": reverse("caidapp:uploads_ready_for_identification") if can_send else None,
             }
         )
@@ -341,11 +341,11 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
     missing_taxon_count = archive.count_of_mediafiles_with_missing_taxon()
     identification_upload = archive.is_for_identification
     if identification_upload and archive.contains_identities:
-        collection_route, collection_title = "caidapp:uploads_known_identities", "Base Dataset"
+        collection_route, collection_title = "caidapp:uploads_known_identities", "Reference uploads"
     elif identification_upload:
-        collection_route, collection_title = "caidapp:uploads_identities", "Identification Uploads"
+        collection_route, collection_title = "caidapp:uploads_identities", "Identification uploads"
     else:
-        collection_route, collection_title = "caidapp:uploads", "Camera Trap Checks"
+        collection_route, collection_title = "caidapp:uploads", "Camera trap checks"
 
     preview = (
         archive.mediafile_set.filter(static_card_preview_filter())
@@ -358,7 +358,7 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
         "caidapp/uploadedarchive_detail.html",
         {
             "uploadedarchive": archive,
-            "archive_name": archive.name or archive.get_name() or "Uploaded archive",
+            "archive_name": archive.name or archive.get_name() or "Upload",
             "collection_route": collection_route,
             "collection_title": collection_title,
             "cover": (preview.card_image if preview else None) or archive.thumbnail,

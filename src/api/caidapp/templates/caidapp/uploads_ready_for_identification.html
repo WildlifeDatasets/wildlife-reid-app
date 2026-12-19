@@ -28,20 +28,20 @@
             <p><strong>Default identification taxon:</strong>
                 {% if default_taxon %}{{ default_taxon }}{% else %}Not set{% endif %}
             </p>
-            <p>The taxon selected for an archive determines which observations are eligible for identification.</p>
+            <p>The taxon selected for an upload determines which observations are eligible for identification.</p>
         </div>
         {% if workgroup and user.caiduser.workgroup_admin %}
             <a href="{% url 'caidapp:workgroup-update' workgroup.id %}">Workgroup settings <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         {% endif %}
     </div>
 
-    <section aria-labelledby="archive-queue-title">
+    <section aria-label="Eligible uploads">
+        {% if uploadedarchives %}
         <div class="queue-heading">
-            <h2 id="archive-queue-title">Eligible archives</h2>
-            <p>{{ page_obj.paginator.count }} archive{{ page_obj.paginator.count|pluralize }} · Verified taxa first</p>
+            <h2 id="archive-queue-title">Eligible uploads</h2>
+            <p>{{ page_obj.paginator.count }} upload{{ page_obj.paginator.count|pluralize }} · Verified taxa first</p>
         </div>
 
-        {% if uploadedarchives %}
             <ul class="queue-archives">
                 {% for archive in uploadedarchives %}
                     <li>
@@ -81,7 +81,7 @@
                 {% endfor %}
             </ul>
             {% if page_obj.has_other_pages %}
-                <nav class="queue-pages" aria-label="Eligible archive pages">
+                <nav class="queue-pages" aria-label="Eligible upload pages">
                     {% if page_obj.has_previous %}
                         <a class="queue-button" href="{% querystring page=page_obj.previous_page_number %}" rel="prev">
                             <i class="bi bi-arrow-left" aria-hidden="true"></i> Previous
@@ -98,9 +98,8 @@
         {% else %}
             <div class="queue-empty">
                 <i class="bi bi-inboxes queue-mark" aria-hidden="true"></i>
-                <h3>No eligible archives</h3>
-                <p>There are no taxon uploads ready to send to identification.</p>
-                <a class="queue-button" href="{% url 'caidapp:uploads' %}">Browse Camera Trap Checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <h2>No uploads ready for identification</h2>
+                <a class="queue-button" href="{% url 'caidapp:uploads' %}">Browse camera trap checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
         {% endif %}
     </section>

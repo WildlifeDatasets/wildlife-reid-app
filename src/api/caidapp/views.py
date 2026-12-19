@@ -720,7 +720,7 @@ def _render_identification_uploads(request, *, base_dataset):
             **page_context,
             **controls,
             "base_dataset": base_dataset,
-            "upload_list_title": "Base Dataset" if base_dataset else "Identification Uploads",
+            "upload_list_title": "Reference uploads" if base_dataset else "Identification uploads",
             "upload_list_route": "caidapp:uploads_known_identities" if base_dataset else "caidapp:uploads_identities",
             "can_upload": controls["can_upload"] and member.show_reid and (not base_dataset or can_upload_references),
             "show_base_dataset": base_dataset
@@ -3113,12 +3113,6 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
 
         run_species_prediction_async(uploaded_archive, extract_identites=uploaded_archive.contains_identities)
 
-        next_url = reverse_lazy("caidapp:uploads")
-        if uploaded_archive.contains_identities:
-            next_url = reverse_lazy("caidapp:uploads_known_identities")
-        elif uploaded_archive.contains_single_taxon:
-            next_url = reverse_lazy("caidapp:uploads_identities")
-
         summary_lines = [
             f"Uploaded {counts['file_count']} files "
             f"({counts['image_count']} images and {counts['video_count']} videos).",
@@ -3131,10 +3125,10 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         html = render_to_string(
             "caidapp/partial_message.html",
             {
-                "headline": "Upload finished",
+                "headline": "Upload received",
                 "text": "\n".join(summary_lines),
-                "next": next_url,
-                "next_text": "Back to uploads",
+                "next": reverse("caidapp:uploadedarchive_detail", args=[uploaded_archive.pk]),
+                "next_text": "Track processing",
             },
             request=request,
         )
@@ -3297,7 +3291,7 @@ def update_uploadedarchive(request, uploadedarchive_id):
     profile = request.user.caiduser
     uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
     if not profile.can_edit("other"):
-        raise PermissionDenied("You do not have permission to edit this archive.")
+        raise PermissionDenied("You do not have permission to edit this upload.")
 
     archive_name = uploaded_archive.name or uploaded_archive.get_name() or "Upload"
     private_mode = request.session.get("private_mode")
@@ -3317,7 +3311,7 @@ def update_uploadedarchive(request, uploadedarchive_id):
                 uploaded_archive.save(update_fields=[*form.changed_data, "locality_at_upload_object"])
             else:
                 uploaded_archive.save(update_fields=form.changed_data)
-        messages.success(request, "Archive details saved.")
+        messages.success(request, "Upload details saved.")
         return redirect("caidapp:uploadedarchive_detail", uploaded_archive.pk)
 
     return render(
@@ -3339,12 +3333,12 @@ def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
     if not request.user.caiduser.can_edit("other"):
         raise PermissionDenied
     if uploadedarchive.taxon_status == "TAIP":
-        messages.error(request, "Wait for processing to finish before deleting this archive.")
+        messages.error(request, "Wait for processing to finish before deleting this upload.")
         return redirect(next_page)
     if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive):
         uploadedarchive.delete()
     else:
-        messages.error(request, "Not allowed to delete this uploaded archive.")
+        messages.error(request, "Not allowed to delete this upload.")
     return redirect(next_page)
 
 
@@ -5231,7 +5225,7 @@ def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int)
     """Start filename/path metadata extraction for all media files in one upload."""
     uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
     if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to work with this uploaded archive.")
+        return HttpResponseNotAllowed("Not allowed to work with this upload.")
 
     return_url = request.GET.get("next") or reverse("caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.pk])
     mediafile_ids = list(uploaded_archive.mediafile_set.values_list("id", flat=True))

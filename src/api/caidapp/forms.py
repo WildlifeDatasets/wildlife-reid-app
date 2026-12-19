@@ -426,7 +426,7 @@ class UploadedArchiveUpdateForm(forms.ModelForm):
     class Meta:
         model = UploadedArchive
         fields = ("name", "locality_at_upload", "locality_check_at")
-        labels = {"name": "Archive name", "locality_check_at": "Check date and time"}
+        labels = {"name": "Upload name", "locality_check_at": "Check date and time"}
         widgets = {
             "locality_check_at": forms.DateTimeInput(
                 format="%Y-%m-%dT%H:%M:%S", attrs={"type": "datetime-local", "step": "1"}

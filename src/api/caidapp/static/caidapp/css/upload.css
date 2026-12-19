@@ -9,6 +9,7 @@
 .upload-page button, .upload-page label:has(input[type=file]), .processing-choices label { cursor: pointer }
 .upload-page button:disabled { cursor: default; opacity: .58 }
 .upload-page [hidden], .upload-wizard-step:not(.is-active) { display: none !important }
+.upload-history[hidden] { display: none }
 .upload-history, .edit-files {
     display: inline-flex;
     align-items: center;
@@ -75,6 +76,7 @@
     font-size: .94rem;
 }
 .upload-aside h2 { font-size: 1.35rem }
+.upload-aside summary { font-size: 1.2rem; font-weight: 650; cursor: pointer }
 .upload-aside ul { display: grid; gap: 1.45rem; list-style: none; padding: 0; margin: 1.4rem 0 0 }
 .upload-aside li { display: flex; gap: .9rem }
 .upload-aside li > i {
@@ -217,7 +219,7 @@
     .processing-choices { grid-template-columns: 1fr }
     .file-actions > label { padding: .65rem .9rem; font-size: .86rem }
 }
-@media (max-width: 767.98px) {
+@media (max-width: 899.98px) {
     .upload-page { --pad: 16px }
     .upload-grid { grid-template-columns: minmax(0, 1fr) }
     .upload-aside { padding: 0; border-left: 0 }
@@ -225,7 +227,16 @@
     .upload-steps li { gap: .35rem }
     .upload-steps span { width: 1.55rem; height: 1.55rem }
     .upload-steps li:not(:last-child)::after { margin: 0 .65rem 0 .3rem }
-    .upload-controls { padding-block: 1rem; justify-content: space-between }
+    .upload-controls {
+        padding-block: .75rem calc(.75rem + env(safe-area-inset-bottom));
+        justify-content: space-between;
+        flex-wrap: wrap;
+    }
+    #appbody .upload-page :is(input, select, textarea, button, summary) { scroll-margin-bottom: 6rem }
+    .upload-page .edit-files { min-height: 44px }
+    .upload-page .secondary-action { border-radius: .65rem }
+    #upload-guide summary { display: list-item; padding-block: .65rem; font-size: 1rem }
+    #upload-guide:not([open]) { border-top: 1px solid var(--rule) }
     .upload-controls button { font-size: .86rem; padding: .65rem 1rem }
     #new-upload-prev:not([hidden]) + #new-upload-step-label { display: none }
     #new-upload-dropzone { padding: 2rem .5rem; min-height: 0 }
@@ -238,7 +249,13 @@
     .upload-page .dashboard-title { flex-wrap: wrap; gap: .3rem }
     .upload-page .dashboard-title h1 { font-size: 1.65rem }
     .upload-page .dashboard-title p { font-size: .8rem }
-    .file-actions { width: 100%; gap: .5rem }
+    .file-actions { width: 100%; gap: .5rem; margin-top: 1rem }
+    #new-upload-dropzone { padding: 1.15rem .5rem }
+    .photo-stack { display: none }
+    .upload-page .upload-history { min-height: 44px }
+    .upload-controls { gap: .4rem }
+    .upload-controls button { padding-inline: .7rem }
+    .upload-grid { gap: .65rem }
     .file-actions > label { justify-content: center; width: min(94%, 230px) }
     .upload-steps li { flex-direction: column; flex: 1; position: relative }
     .upload-steps li:not(:last-child)::after { position: absolute; top: .8rem; left: 67%; right: -33%; margin: 0 }
@@ -248,3 +265,17 @@
     .upload-aside h2 { font-size: 1.16rem }
     .review-details { font-size: .92rem }
 }
+
+@media (max-height: 500px) {
+    .upload-controls { position: static }
+}
+
+#new-upload-locality-suggestions { max-height: min(16rem, 40vh); overflow-y: auto }
+#new-upload-locality-suggestions [role="option"] { cursor: pointer; scroll-margin-block: .25rem }
+#new-upload-locality-suggestions [aria-selected="true"] {
+    background: var(--ink);
+    color: var(--surface);
+    font-weight: 700;
+}
+#new-upload-locality-suggestions [aria-selected="true"]::before { content: "✓ "; }
+.upload-page label:has(input[type="file"][aria-invalid="true"]) { border: 2px solid var(--bs-danger-text-emphasis) }

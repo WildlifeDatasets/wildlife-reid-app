@@ -1,25 +1,19 @@
-{% load custom_filters %}
-{% taxon_archive_actions request.user.caiduser uploadedarchive as taxon_actions %}
 <ul class="dropdown-menu">
-    {% if taxon_actions.next_step %}
-        <li><a class="dropdown-item" href="{{ taxon_actions.next_step.1 }}">
-            <i class="bi bi-arrow-right" aria-hidden="true"></i> {{ taxon_actions.next_step.0 }}
+    {% if uploadedarchive.taxon_status == "C" or uploadedarchive.taxon_status == "TAIP" %}
+        {% if check_locality %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
+                <i class="bi bi-images" aria-hidden="true"></i> Media files
+            </a></li>
+        {% endif %}
+    {% endif %}
+    {% if check_locality or uploadedarchive.taxon_status == "C" or uploadedarchive.taxon_status == "TAIP" %}
+        <li><a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
+            <i class="bi bi-collection" aria-hidden="true"></i> Sequences
         </a></li>
     {% endif %}
-    <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">
-        <i class="bi bi-info" aria-hidden="true"></i> Info
-    </a></li>
-    {% if check_locality %}
-        <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
-            <i class="bi bi-images" aria-hidden="true"></i> Media files
-        </a></li>
-    {% endif %}
-    <li><a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-        <i class="bi bi-collection" aria-hidden="true"></i> Sequences
-    </a></li>
     {% if taxon_actions.manage %}
     <li><a class="dropdown-item" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.id %}">
-        <i class="bi bi-pencil" aria-hidden="true"></i> Edit
+        <i class="bi bi-pencil" aria-hidden="true"></i> Edit upload
     </a></li>
     <li><a class="dropdown-item"
            href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' uploadedarchive.id %}?next={{ request.get_full_path|urlencode }}">
@@ -77,8 +71,8 @@
     <li><hr class="dropdown-divider"></li>
     <li><a class="dropdown-item text-danger"
            href="{% url 'caidapp:delete_upload' uploadedarchive.id 'caidapp:uploads' %}"
-           onclick="return confirm('Delete archive {{ uploadedarchive|escapejs }}?')">
-        <i class="bi bi-trash" aria-hidden="true"></i> Delete
+           onclick="return confirm('Delete upload {{ uploadedarchive|escapejs }} and its media files?')">
+        <i class="bi bi-trash" aria-hidden="true"></i> Delete upload
     </a></li>
     {% endif %}
 </ul>

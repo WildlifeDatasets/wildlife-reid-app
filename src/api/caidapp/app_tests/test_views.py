@@ -4981,6 +4981,9 @@ class IdentificationUploadsViewTest(TestCase):
         token = page.context["review_token"]
         zoom = self.client.get(zoom_url, {"review": token})
         self.assertContains(zoom, token)
+        for rendered in (page, zoom):
+            self.assertContains(rendered, 'name="representative" value="1"', count=1)
+            self.assertContains(rendered, 'aria-label="Confirm identity ', count=1)
         confirmation = reverse("caidapp:set_individual_identity", args=[item.pk, identity.pk])
         self.assertEqual(self.client.get(confirmation).status_code, 405)
         csrf_client = Client(enforce_csrf_checks=True)
@@ -5064,6 +5067,12 @@ class IdentificationUploadsViewTest(TestCase):
             list(views._identification_queue(self.caiduser.workgroup)),
             [pending[2], pending[3], pending[4], pending[1], pending[0]],
         )
+        review = self.client.get(reverse("caidapp:get_individual_identity", args=[pending[2].id]))
+        self.assertContains(review, 'aria-label="Confirm identity Candidate"', count=1)
+        self.assertContains(review, "1 more reference")
+        self.assertEqual(review.context["reid_suggestions"][0].score, 0.9)
+        for match in pending[2].top_mediafiles.all():
+            self.assertContains(review, reverse("caidapp:get_individual_identity_zoomed", args=[pending[2].pk, match.pk]))
         tied_review = self.client.get(reverse("caidapp:get_individual_identity", args=[pending[3].id]))
         self.assertEqual(tied_review.context["next_foridentification"], pending[4])
 
@@ -5156,7 +5165,7 @@ class IdentificationUploadsViewTest(TestCase):
         self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
         MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False))
         response = self.client.get(reverse("caidapp:taxon_processing"))
-        self.assertContains(response, "Camera Trap Checks")
+        self.assertContains(response, "Camera trap checks")
         self.assertNotContains(response, "Up next")
         self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
         self.assertNotContains(response, reverse("caidapp:new_upload"))
@@ -5270,7 +5279,7 @@ class IdentificationUploadsViewTest(TestCase):
         response = self.client.get(reverse("caidapp:uploads_ready_for_identification"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "There are no taxon uploads ready to send to identification.")
+        self.assertContains(response, "No uploads ready for identification")
         self.assertContains(response, reverse("caidapp:taxon_processing"))
 
     def test_select_taxon_for_identification_uses_workgroup_default_and_explains_action(self):
@@ -5382,7 +5391,10 @@ class IdentificationUploadsViewTest(TestCase):
         )
 
         response = self.client.get(reverse("caidapp:uploads"))
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={species_archive.id}')
+        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={species_archive.id}', count=1)
+
+        details = reverse("caidapp:uploadedarchive_detail", args=[species_archive.pk])
+        self.assertContains(response, f'href="{details}"', count=1)
 
         response = self.client.get(reverse("caidapp:uploads_identities"))
         self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={identity_archive.id}')
@@ -5810,6 +5822,7 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, reverse("caidapp:train_identification"))
         self.assertContains(response, reverse("caidapp:pre_identify"))
+        self.assertNotContains(response, reverse("caidapp:start_observation_comparison"))
         self.assertContains(response, reverse("caidapp:workgroup-update", args=[self.caiduser.workgroup.id]))
 
 
