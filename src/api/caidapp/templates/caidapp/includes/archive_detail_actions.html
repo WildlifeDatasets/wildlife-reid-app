@@ -48,10 +48,7 @@
                             <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
                         </a></li>
                         <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
-                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
-                        </a></li>
-                        <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.pk %}">
-                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification (force init)
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
                         </a></li>
                     {% endif %}
                     <li><a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.pk %}">

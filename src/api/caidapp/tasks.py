@@ -1338,6 +1338,13 @@ def apply_added_image_inference(results, media_id):
     ):
         return
     result = results[0]
+    _apply_registered_detections(media, result)
+    media.metadata_json = {**metadata, **result, "taxon_inference_complete": True}
+    media.save(update_fields=["metadata_json"])
+    notify_for_email_image(media)
+
+
+def _apply_registered_detections(media, result):
     archive = media.parent
     fixed_taxon = archive.taxon_for_identification if archive.contains_single_taxon else None
     taxon = fixed_taxon or get_taxon(result["predicted_category"])
@@ -1352,9 +1359,67 @@ def apply_added_image_inference(results, media_id):
         identity=None,
         identity_is_representative=False,
     )
-    media.metadata_json = {**metadata, **result, "taxon_inference_complete": True}
-    media.save(update_fields=["metadata_json"])
-    notify_for_email_image(media)
+
+
+@shared_task
+def apply_taxon_retry(results, upload_id, task_id, expected):
+    """Stage results in the callback and commit only a complete, still-current batch."""
+    from .services import taxon_retry
+
+    active = UploadedArchive.objects.filter(pk=upload_id, taxon_task_id=task_id, taxon_status="TAIP")
+    try:
+        with transaction.atomic():
+            archive = active.select_for_update().first()
+            if archive is None:
+                return
+            files, revision, _ = taxon_retry.targets(archive, lock=True)
+            if revision != expected:
+                raise ValidationError("The reviewed observations changed during classification.")
+            taxon_retry.validate(results, files)
+            media = archive.mediafile_set.in_bulk([file["media_id"] for file in files])
+            for result in results:
+                _apply_registered_detections(media[result["media_id"]], result)
+            active.update(taxon_status="TAID", finished_at=now(), status_message="Classification complete.")
+    except Exception:
+        active.update(
+            taxon_status="F",
+            finished_at=now(),
+            status_message="Classification failed or records changed. No detections were applied.",
+        )
+        raise
+
+
+def queue_taxon_retry(archive, files, revision):
+    """Reserve this reviewed scope under the archive lock and publish after commit."""
+    if not files or archive.taxon_status == "TAIP" or not archive.import_finished:
+        raise ValidationError("No eligible media files or processing is already in progress.")
+    task_id = str(uuid.uuid4())
+    archive.taxon_task_id = task_id
+    archive.taxon_status = "TAIP"
+    archive.status_message = "Classifying unreviewed media files"
+    archive.started_at = now()
+    archive.finished_at = None
+    archive.save(update_fields=["taxon_task_id", "taxon_status", "status_message", "started_at", "finished_at"])
+
+    def submit():
+        try:
+            signature("predict_prepared_media", kwargs={"files": files}).apply_async(
+                task_id=task_id,
+                link=apply_taxon_retry.s(archive.pk, task_id, revision),
+                link_error=taxon_retry_failed.si(archive.pk, task_id),
+            )
+        except Exception:
+            taxon_retry_failed(archive.pk, task_id)
+            logger.exception("Could not queue classification for upload %s", archive.pk)
+
+    transaction.on_commit(submit)
+
+
+@shared_task
+def taxon_retry_failed(upload_id, task_id):
+    UploadedArchive.objects.filter(pk=upload_id, taxon_task_id=task_id, taxon_status="TAIP").update(
+        taxon_status="F", finished_at=now(), status_message="Classification failed. No observations were changed."
+    )
 
 
 def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):
@@ -1373,7 +1438,9 @@ def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):
         uploaded_archive.thumbnail = os.path.relpath(abs_thumbnail_path, settings.MEDIA_ROOT)
 
 
-def run_species_prediction_async(uploaded_archive: UploadedArchive, *, extract_identites=False, force_init=False):
+def run_species_prediction_async(
+    uploaded_archive: UploadedArchive, *, extract_identites=False, force_init=False, require_empty=False
+):
     """Prepare a ZIP import, then register and classify its media in separate tasks."""
     prepare_id = str(uuid.uuid4())
     with transaction.atomic():
@@ -1385,15 +1452,13 @@ def run_species_prediction_async(uploaded_archive: UploadedArchive, *, extract_i
         if archive.taxon_status == "TAIP":
             raise ValidationError("Taxon processing is already running for this upload.")
         _run_taxon_classification_init_message(archive, commit=False)
-        if force_init:
-            archive.import_finished = False
+        if (force_init or require_empty) and archive.mediafile_set.exists():
+            raise ValidationError("Review registered media files before retrying classification.")
         archive.taxon_task_id = prepare_id
         output_archive_file, output_dir, output_metadata_file = _run_taxon_classification_init(archive, commit=True)
 
     try:
-        if force_init:
-            archive.mediafile_set.all().delete()
-        else:
+        if not force_init:
             update_metadata_csv_by_uploaded_archive(archive)
 
         manifest_path = str(output_dir / f"prepared-{prepare_id}.csv")

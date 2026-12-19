@@ -38,10 +38,7 @@
         {% endif %}
         {% if not archive.email_import_month %}
             <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' archive.pk %}">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
-            </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' archive.pk %}">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Force taxon classification initialization
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
             </a></li>
         {% endif %}
         {% include "caidapp/reset_taxon_processing_item.html" %}

@@ -173,7 +173,7 @@ urlpatterns = [
     ),
     path(
         "<int:uploadedarchive_id>/run_taxon_classification_force_init/",
-        views.run_taxon_classification_force_init,
+        views.run_taxon_classification,
         name="run_taxon_classification_force_init",
     ),
     path("refresh_data/", views.refresh_data, name="refresh_data"),

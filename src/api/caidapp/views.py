@@ -2250,29 +2250,66 @@ def set_individual_identity(request, mediafiles_for_identification_id: int, indi
 
 
 @staff_or_impersonated_staff_required
-def run_taxon_classification_force_init(request, uploadedarchive_id):
-    """Run processing of uploaded archive with removal of previous outputs."""
-    return run_taxon_classification(request, uploadedarchive_id=uploadedarchive_id, force_init=True)
+@transaction.atomic
+def run_taxon_classification(request, uploadedarchive_id):
+    """Review eligible registered media before running a non-destructive retry."""
+    from .services import taxon_retry
 
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    applying = request.method == "POST"
+    archives = UploadedArchive.objects.select_for_update() if applying else UploadedArchive.objects
+    archive = get_object_or_404(archives, pk=uploadedarchive_id)
+    if archive.email_import_month is not None:
+        messages.error(request, "Email uploads use per-file classification.")
+        return redirect("caidapp:uploadedarchive_detail", archive.pk)
+    files, revision, protected = taxon_retry.targets(archive, lock=applying)
+    initial = not files and not protected
+    scope = bulk_review.review_scope(
+        request,
+        "taxon-retry",
+        revision,
+        (
+            archive.taxon_task_id,
+            archive.taxon_status,
+            protected,
+            archive.import_finished,
+            archive.archivefile.name,
+        ),
+    )
+    detail = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+    if applying:
+        if not bulk_review.confirmed(request, scope, "review"):
+            return bulk_review.stale_review(request)
+        try:
+            if initial:
 
-@staff_or_impersonated_staff_required
-def run_taxon_classification(request, uploadedarchive_id, force_init=False):
-    """Run processing of uploaded archive."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if uploaded_archive.email_import_month is None and uploaded_archive.mediafiles_at_upload == 0:
-        uploaded_archive.number_of_media_files_in_archive()
+                def start_import():
+                    try:
+                        run_species_prediction_async(
+                            archive, extract_identites=archive.contains_identities, require_empty=True
+                        )
+                    except ValidationError as exc:
+                        messages.error(request, exc.messages[0])
 
-    try:
-        run_species_prediction_async(
-            uploaded_archive,
-            force_init=force_init,
-            extract_identites=uploaded_archive.contains_identities,
-        )
-    except ValidationError as exc:
-        messages.error(request, exc.messages[0])
-    # next_page = request.GET.get("next", "/caidapp/uploads")
-    # return redirect(next_page)
-    return redirect(request.META.get("HTTP_REFERER", "/"))
+                transaction.on_commit(start_import)
+            else:
+                tasks.queue_taxon_retry(archive, files, revision)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        return redirect(detail)
+    return render(
+        request,
+        "caidapp/taxon_retry.html",
+        {
+            "archive": archive,
+            "initial": initial,
+            "count": len(files),
+            "protected": protected,
+            "detail": detail,
+            "review": bulk_review.SIGNER.sign(scope),
+        },
+    )
 
 
 @staff_or_impersonated_staff_required
