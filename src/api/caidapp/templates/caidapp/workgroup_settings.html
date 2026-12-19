@@ -4,11 +4,11 @@
 {% block workspace %}
 <header class="dashboard-title">
     <div><h1>Workgroup settings</h1><p><i class="bi bi-people" aria-hidden="true"></i> {{ object.name }}</p></div>
-    <a class="identity-detail-button" href="{% url 'caidapp:update_caiduser' %}">Personal Settings</a>
+    <a class="identity-detail-button" href="{% url 'caidapp:update_caiduser' %}">Personal settings</a>
 </header>
 {% include "caidapp/includes/workgroup_navigation.html" %}
 <div class="workgroup-settings-grid">
-    <form method="post" id="workgroup-settings-form" class="workgroup-stack" data-saved-model="{{ form.initial.identification_model|default_if_none:'' }}">
+    <form method="post" data-pending="Saving settings…" id="workgroup-settings-form" class="workgroup-stack" data-saved-model="{{ form.initial.identification_model|default_if_none:'' }}">
         {% csrf_token %}
         {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
         <section class="identity-detail-panel workgroup-fields" aria-labelledby="workgroup-general">
@@ -18,26 +18,30 @@
             {% include "caidapp/includes/workgroup_field.html" with field=form.preserve_exact_locality_coordinates_by_default %}
         </section>
         <section class="identity-detail-panel workgroup-fields" aria-labelledby="workgroup-identification">
-            <h2 id="workgroup-identification">Identification</h2>
+            <h2 id="workgroup-identification">Individual identification</h2>
             {% include "caidapp/includes/workgroup_field.html" with field=form.default_taxon_for_identification %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.check_taxon_before_identification %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.identification_model %}
-            <p class="workspace-notice">Changing the identification model schedules embedding generation and identification initialization. Existing embeddings remain available for their original model.</p>
+            <p class="workspace-notice" id="model-change" role="status">Saving a different model schedules an identification refresh. Existing embeddings stay with the previous model.</p>
             {% if request.user.is_staff %}
                 <div><a class="identity-detail-button" href="{% url 'admin:caidapp_identificationmodel_add' %}?workgroup={{ object.pk }}">Add model from HuggingFace</a></div>
             {% endif %}
         </section>
-        <section class="identity-detail-panel workgroup-fields" aria-labelledby="workgroup-identity-rules">
-            <h2 id="workgroup-identity-rules">Identity naming rules</h2>
-            {% include "caidapp/includes/workgroup_field.html" with field=form.identity_code_regex %}
-            {% include "caidapp/includes/workgroup_field.html" with field=form.identity_merge_distinguishing_regex %}
-            <div><a class="identity-detail-button" href="{{ identity_merge_regex_chatgpt_url }}" target="_blank" rel="noopener">Ask ChatGPT <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div>
-        </section>
-        <section class="identity-detail-panel workgroup-fields" aria-labelledby="workgroup-detection">
-            <h2 id="workgroup-detection">Detection model</h2>
-            {% include "caidapp/includes/workgroup_field.html" with field=form.detection_model_architecture %}
-            {% include "caidapp/includes/workgroup_field.html" with field=form.detection_model_path %}
-        </section>
+        <details class="identity-detail-panel workgroup-options"{% if form.detection_model_architecture.errors or form.detection_model_path.errors %} open{% endif %}>
+            <summary>Detection model <span class="identity-muted">{% if form.detection_model_path.value %}{{ form.detection_model_architecture.value }}{% else %}Whole media file{% endif %}</span></summary>
+            <div class="workgroup-fields">
+                {% include "caidapp/includes/workgroup_field.html" with field=form.detection_model_architecture %}
+                {% include "caidapp/includes/workgroup_field.html" with field=form.detection_model_path %}
+            </div>
+        </details>
+        <details class="identity-detail-panel workgroup-options"{% if form.identity_code_regex.errors or form.identity_merge_distinguishing_regex.errors %} open{% endif %}>
+            <summary>Identity naming rules</summary>
+            <div class="workgroup-fields">
+                {% include "caidapp/includes/workgroup_field.html" with field=form.identity_code_regex %}
+                {% include "caidapp/includes/workgroup_field.html" with field=form.identity_merge_distinguishing_regex %}
+                <div><a href="{{ identity_merge_regex_chatgpt_url }}" target="_blank" rel="noopener">Ask ChatGPT about the merge pattern <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div>
+            </div>
+        </details>
         <div class="identity-detail-save">
             <a class="identity-detail-button" href="{% url 'caidapp:home' %}">Cancel</a>
             <button type="submit" class="identity-detail-button is-primary">Save settings</button>

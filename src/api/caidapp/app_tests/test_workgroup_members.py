@@ -32,6 +32,31 @@ class WorkgroupMemberManagementTest(TestCase):
 
         self.assertNotIn("caidusers", form.fields)
 
+    def test_admin_workflow_edit_preserves_stored_permissions(self):
+        """Admin editing rights are fixed, even when changing visible workflows."""
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:workgroup_member_update", args=[self.admin.pk])
+        page = self.client.get(url)
+        self.assertNotContains(page, 'name="is_observer"')
+        self.assertNotContains(page, 'name="can_edit_identity_data"')
+        self.assertEqual(self.client.post(url, {"show_reid": "on"}).status_code, 302)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.show_reid)
+        self.assertFalse(self.admin.show_taxon_classification)
+        self.assertTrue(self.admin.can_edit_identity_data)
+
+    def test_invalid_identity_rule_opens_settings_section(self):
+        """Keep validation feedback visible after submission."""
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:workgroup-update", args=[self.workgroup.pk])
+        page = self.client.post(url, {"name": "Research team", "sequence_time_limit": 120, "identity_code_regex": "["})
+        self.assertIn("identity_code_regex", page.context["form"].errors)
+        self.assertContains(page, 'class="identity-detail-panel workgroup-options" open', count=1)
+
+        self.assertContains(page, 'aria-invalid="true"', count=1)
+        self.assertContains(page, 'aria-describedby="id_identity_code_regex_error id_identity_code_regex_helptext"')
+        self.assertContains(page, 'id="id_identity_code_regex_error"', count=1)
+
     def test_edit_permissions_are_enabled_by_default(self):
         """Enable record-edit permissions by default without making new members observers."""
         user = CaidUserFactory()

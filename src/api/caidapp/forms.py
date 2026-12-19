@@ -114,16 +114,28 @@ class WorkgroupForm(forms.ModelForm):
             "detection_model_path",
             "detection_model_architecture",
         ]
-        help_texts = {
-            "check_taxon_before_identification": "Do the identification only for media files "
-            + "and observations with the correct taxon. "
-            + "Ignore the other observations and media files.",
-            "identity_code_regex": "Regex used to extract identity codes from identity names, for example B75.",
-            "identity_merge_distinguishing_regex": (
-                "Regex used to extract an identity-distinguishing token. If two names match the regex but "
-                "the extracted values differ, they will not be suggested for merging."
-            ),
+        labels = {
+            "sequence_time_limit": "Sequence time limit (seconds)",
+            "check_taxon_before_identification": "Only identify observations with a matching taxon",
+            "identity_code_regex": "Identity code pattern",
+            "identity_merge_distinguishing_regex": "Merge exclusion pattern",
+            "detection_model_path": "Model path or URL",
+            "detection_model_architecture": "Architecture",
         }
+        help_texts = {
+            "default_taxon_for_identification": "Changing this resets the default for all members and existing uploads.",
+            "check_taxon_before_identification": "",
+            "identity_code_regex": "Regular expression for extracting codes such as B75 from identity names.",
+            "identity_merge_distinguishing_regex": (
+                "When both names match this regular expression, different extracted values prevent a merge suggestion."
+            ),
+            "detection_model_path": "Use weights compatible with the architecture. Leave blank to analyze whole media files.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["identification_model"].empty_label = "Use the first available public model"
+        self.fields["default_taxon_for_identification"].empty_label = "Use Animalia"
 
 
 # class MergeIdentityForm(forms.Form):
@@ -179,7 +191,7 @@ class CaIDUserSettingsForm(forms.ModelForm):
         labels = {
             "show_taxon_classification": "Show taxon classification",
             "show_reid": "Show individual identification",
-            "show_base_between_regular_uploads": "Include reference uploads in Identification Uploads",
+            "show_base_between_regular_uploads": "Include reference uploads in Identification uploads",
             "default_taxon_for_identification": "Default taxon for identification",
             "timezone": "Time zone",
             "ml_consent_given": "I agree to the use of my uploaded images and videos for training AI models.",
@@ -208,18 +220,22 @@ class WorkgroupMemberWorkflowForm(forms.ModelForm):
             "is_observer",
         )
         labels = {
-            "show_taxon_classification": "Taxon workflow",
-            "show_reid": "Identification workflow",
+            "show_taxon_classification": "Taxon classification",
+            "show_reid": "Individual identification",
             "can_edit_taxon_data": "Edit taxon annotations",
             "can_edit_identity_data": "Edit identities and identity assignments",
             "can_edit_other_records": "Edit other records",
             "is_observer": "Read-only observer",
         }
         help_texts = {
-            "is_observer": (
-                "Observer can view data but cannot change any records. This overrides all editing permissions."
-            ),
+            "is_observer": "Saving as read-only clears all editing permissions.",
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.workgroup_admin:
+            for name in ("can_edit_taxon_data", "can_edit_identity_data", "can_edit_other_records"):
+                self.fields[name].disabled = True
 
     def clean(self):
         """Disable edit flags for observers and reject making a workgroup admin read-only."""

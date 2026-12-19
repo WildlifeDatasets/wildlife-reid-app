@@ -1,31 +1,40 @@
 {% extends "caidapp/workgroup_base.html" %}
+{% load static %}
 {% block title %}Member access · Wildlife ReID{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% url 'caidapp:workgroup_members' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Members</a>
 <header class="dashboard-title">
     <div><h1>Member access</h1><p>{{ object.user.get_full_name|default:object.user.username }}</p></div>
     {% if object.workgroup_admin %}<span class="task-status" data-status="succeeded">Admin</span>{% endif %}
 </header>
-<form method="post" class="workgroup-stack workgroup-narrow">
+<form method="post" data-pending="Saving access…" class="workgroup-stack workgroup-narrow">
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
     <section class="identity-detail-panel workgroup-fields" aria-labelledby="member-workflows">
         <h2 id="member-workflows">Visible workflows</h2>
-        <p class="identity-muted">Choose which workflows appear for this member.</p>
+        <p class="identity-muted">Showing a workflow does not grant editing access.</p>
         {% include "caidapp/includes/workgroup_field.html" with field=form.show_taxon_classification %}
         {% include "caidapp/includes/workgroup_field.html" with field=form.show_reid %}
     </section>
     <section class="identity-detail-panel workgroup-fields" aria-labelledby="member-permissions">
         <h2 id="member-permissions">Editing permissions</h2>
-        {% if object.workgroup_admin %}<p class="identity-muted">Workgroup administrators have full editing access.</p>{% endif %}
-        {% include "caidapp/includes/workgroup_field.html" with field=form.is_observer %}
-        {% include "caidapp/includes/workgroup_field.html" with field=form.can_edit_taxon_data %}
-        {% include "caidapp/includes/workgroup_field.html" with field=form.can_edit_identity_data %}
-        {% include "caidapp/includes/workgroup_field.html" with field=form.can_edit_other_records %}
+        {% if object.workgroup_admin %}
+            <p class="identity-muted">Admins can edit all records.</p>
+        {% else %}
+            {% include "caidapp/includes/workgroup_field.html" with field=form.is_observer %}
+            <fieldset id="member-grants" class="workgroup-fields border-0 p-0 m-0">
+                <legend class="visually-hidden">Records this member can edit</legend>
+                {% include "caidapp/includes/workgroup_field.html" with field=form.can_edit_taxon_data %}
+                {% include "caidapp/includes/workgroup_field.html" with field=form.can_edit_identity_data %}
+                {% include "caidapp/includes/workgroup_field.html" with field=form.can_edit_other_records %}
+            </fieldset>
+        {% endif %}
     </section>
     <div class="identity-detail-save">
         <a class="identity-detail-button" href="{% url 'caidapp:workgroup_members' %}">Cancel</a>
         <button type="submit" class="identity-detail-button is-primary">Save access</button>
     </div>
 </form>
+{% endblock %}
+{% block script %}
+<script src="{% static 'caidapp/js/workgroup-settings.js' %}"></script>
 {% endblock %}

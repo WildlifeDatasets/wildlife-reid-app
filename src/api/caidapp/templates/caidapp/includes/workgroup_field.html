@@ -1,18 +1,16 @@
-{% load widget_tweaks %}
+{% load custom_filters %}
 {% if field.field.widget.input_type == "checkbox" %}
     <div class="workgroup-check">
-        {% render_field field class+="form-check-input" %}
+        {% form_control field %}
         <div>
             {{ field.label_tag }}
-            {% if field.help_text %}<p class="identity-muted" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
-            {% for error in field.errors %}<p class="identity-field-error" role="alert">{{ error }}</p>{% endfor %}
+            {% include "caidapp/includes/field_feedback.html" %}
         </div>
     </div>
 {% else %}
     <div class="identity-form-field">
         {{ field.label_tag }}
-        {% if field.field.widget.input_type == "select" %}{% render_field field class+="form-select" %}{% else %}{% render_field field class+="form-control" %}{% endif %}
-        {% if field.help_text %}<p class="identity-muted" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
-        {% for error in field.errors %}<p class="identity-field-error" role="alert">{{ error }}</p>{% endfor %}
+        {% form_control field %}
+        {% include "caidapp/includes/field_feedback.html" %}
     </div>
 {% endif %}

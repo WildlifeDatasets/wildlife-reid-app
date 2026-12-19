@@ -1,8 +1,8 @@
 {% extends "caidapp/workgroup_base.html" %}
-{% block title %}Personal Settings · Wildlife ReID{% endblock %}
+{% block title %}Personal settings · Wildlife ReID{% endblock %}
 {% block workspace %}
 <header class="dashboard-title">
-    <div><h1>Personal Settings</h1><p>{{ user.get_full_name|default:user.username }}</p></div>
+    <div><h1>Personal settings</h1>{% if user.get_full_name %}<p>{{ user.get_full_name }}</p>{% endif %}</div>
 </header>
 <div class="workgroup-settings-grid">
     <form method="post" class="workgroup-stack">
@@ -10,19 +10,19 @@
         {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
         {% if not can_save %}<p class="workspace-notice">Your current access allows you to view these settings. Contact a workgroup administrator to make changes.</p>{% endif %}
         <fieldset class="identity-detail-panel workgroup-fields"{% if not can_save %} disabled{% endif %}>
-            <legend>Workflow preferences</legend>
+            <legend>Workflows</legend>
             {% if form.show_taxon_classification %}{% include "caidapp/includes/workgroup_field.html" with field=form.show_taxon_classification %}{% endif %}
             {% if form.show_reid %}{% include "caidapp/includes/workgroup_field.html" with field=form.show_reid %}{% endif %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.show_base_between_regular_uploads %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.default_taxon_for_identification %}
         </fieldset>
         <fieldset class="identity-detail-panel workgroup-fields"{% if not can_save %} disabled{% endif %}>
-            <legend>Regional and display preferences</legend>
+            <legend>Time zone and sign-in</legend>
             {% include "caidapp/includes/workgroup_field.html" with field=form.timezone %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.show_wellcome_message_on_next_login %}
         </fieldset>
         <fieldset class="identity-detail-panel workgroup-fields"{% if not can_save %} disabled{% endif %}>
-            <legend>Machine learning consent</legend>
+            <legend>AI training consent</legend>
             {% include "caidapp/includes/workgroup_field.html" with field=form.ml_consent_given %}
         </fieldset>
         {% if can_save %}
@@ -41,13 +41,12 @@
                 {% if user.caiduser.workgroup %}<div><dt>Workgroup</dt><dd>{{ user.caiduser.workgroup.name }}</dd></div>{% endif %}
                 <div><dt>Access</dt><dd>{% if user.caiduser.workgroup_admin %}Workgroup administrator{% elif user.caiduser.is_observer %}Read-only observer{% else %}Member{% endif %}</dd></div>
             </dl>
-        </section>
-        <section class="identity-detail-panel workgroup-settings-links" aria-labelledby="personal-links">
-            <h2 id="personal-links">Account tools</h2>
-            {% for label, url in nav_dict.items %}
-                <a href="{{ url }}">{{ label }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-            {% endfor %}
-            <a href="{% url 'caidapp:notifications' %}">Notifications <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            <div class="workgroup-settings-links">
+                {% for label, url in nav_dict.items %}
+                    <a href="{{ url }}">{{ label }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                {% endfor %}
+                <a href="{% url 'caidapp:notifications' %}">Notifications <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
         </section>
     </aside>
 </div>

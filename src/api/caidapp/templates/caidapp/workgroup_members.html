@@ -1,4 +1,5 @@
 {% extends "caidapp/workgroup_base.html" %}
+{% load static %}
 {% block title %}Workgroup members · Wildlife ReID{% endblock %}
 {% block workspace %}
 <header class="dashboard-title">
@@ -6,10 +7,13 @@
     <a class="identity-detail-button is-primary" href="{% url 'caidapp:workgroup_invitation' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Invite member</a>
 </header>
 {% include "caidapp/includes/workgroup_navigation.html" %}
-<div class="workspace-list-heading">
-    <h2>Members</h2><p class="identity-muted">{{ workgroup_members|length }} member{{ workgroup_members|pluralize }}</p>
-</div>
-<ul class="workspace-list" role="list">
+{% if workgroup_members|length > 1 %}
+    <div class="workgroup-search" hidden>
+        <input type="search" class="form-control" aria-label="Find members" placeholder="Search name, username or email" aria-controls="members">
+        <span class="identity-muted" role="status">{{ workgroup_members|length }} members</span>
+    </div>
+{% endif %}
+<ul id="members" class="workspace-list" role="list">
     {% for member in workgroup_members %}
         <li class="workgroup-member">
             <div class="workgroup-person">
@@ -17,7 +21,7 @@
                 <div>
                     <h3>{{ member.user.get_full_name|default:member.user.username }}{% if member.pk == user.caiduser.pk %} <span class="identity-muted">(you)</span>{% endif %}</h3>
                     {% if member.user.get_full_name %}<p class="identity-muted">{{ member.user.username }}</p>{% endif %}
-                    {% if member.user.email %}<p class="identity-muted">{{ member.user.email }}</p>{% endif %}
+                    {% if member.user.email and member.user.email != member.user.username %}<p class="identity-muted">{{ member.user.email }}</p>{% endif %}
                 </div>
             </div>
             <div>
@@ -25,6 +29,8 @@
                     {% if member.workgroup_admin %}Admin{% elif member.is_observer %}Read-only observer{% else %}Member{% endif %}
                 </span>
                 {% if member.workgroup_admin %}
+                    <p class="identity-muted">Full editing access</p>
+                {% elif not member.is_observer and member.can_edit_taxon_data and member.can_edit_identity_data and member.can_edit_other_records %}
                     <p class="identity-muted">Full editing access</p>
                 {% elif not member.is_observer %}
                     <p class="identity-muted">{% if member.can_edit_taxon_data or member.can_edit_identity_data or member.can_edit_other_records %}Can edit{% else %}No editing permissions{% endif %}{% if member.can_edit_taxon_data %} · Taxon{% endif %}{% if member.can_edit_identity_data %} · Identity{% endif %}{% if member.can_edit_other_records %} · Other records{% endif %}</p>
@@ -34,10 +40,13 @@
                 <p class="workgroup-caption">Visible workflows</p>
                 <p class="identity-muted">{% if member.show_taxon_classification %}Taxon{% endif %}{% if member.show_taxon_classification and member.show_reid %} · {% endif %}{% if member.show_reid %}Identification{% endif %}{% if not member.show_taxon_classification and not member.show_reid %}None{% endif %}</p>
             </div>
-            <a class="identity-detail-button" href="{% url 'caidapp:workgroup_member_update' member.pk %}" aria-label="Edit access for {{ member.user.username }}">Edit access</a>
+            <a class="identity-detail-button" href="{% url 'caidapp:workgroup_member_update' member.pk %}" aria-label="Edit {% if member.workgroup_admin %}workflows{% else %}access{% endif %} for {{ member.user.username }}">{% if member.workgroup_admin %}Edit workflows{% else %}Edit access{% endif %}</a>
         </li>
     {% empty %}
         <li class="identity-empty">No members in this workgroup.</li>
     {% endfor %}
 </ul>
+{% endblock %}
+{% block script %}
+<script src="{% static 'caidapp/js/workgroup-settings.js' %}"></script>
 {% endblock %}

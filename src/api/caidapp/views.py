@@ -616,7 +616,7 @@ class CaIDUserSettingsView(View):
         profile = request.user.caiduser
         nav_dict = {"Invitations": reverse("caidapp:workgroup_invitations_for_user")}
         if profile.workgroup_admin and profile.workgroup_id:
-            nav_dict["Workgroup Settings"] = reverse("caidapp:workgroup-update", args=[profile.workgroup_id])
+            nav_dict["Workgroup settings"] = reverse("caidapp:workgroup-update", args=[profile.workgroup_id])
         return render(
             request,
             self.template_name,
