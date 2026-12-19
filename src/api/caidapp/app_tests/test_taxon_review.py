@@ -28,6 +28,14 @@ class TaxonReviewTest(TestCase):
         self.archive = UploadedArchiveFactory(owner=self.member, taxon_status="TAID")
         self.taxon = TaxonFactory(name="Lynx lynx")
 
+    def verify(self, url, data):
+        review = self.client.post(url, data)
+        self.assertContains(review, "Verify 1 observation")
+        fields = {}
+        for name, value in review.context["fields"]:
+            fields.setdefault(name, []).append(value)
+        return self.client.post(url, fields)
+
     def test_observations_bulk_verification_enforces_queue_rules_and_refreshes_archive(self):
         """Share bulk eligibility across the Observations and verification pages."""
         self.member.can_edit_other_records = True
@@ -39,7 +47,7 @@ class TaxonReviewTest(TestCase):
             mediafile=MediaFileFactory(parent=self.archive), taxon=None, taxon_verified=False
         )
         placeholder = MediaFileFactory(parent=self.archive).observations.get()
-        response = self.client.post(
+        response = self.verify(
             reverse("caidapp:observations"),
             {
                 "selected_observation_ids": [assigned.pk, blank.pk, placeholder.pk],
@@ -79,6 +87,7 @@ class TaxonReviewTest(TestCase):
         response = self.client.post(
             review_url,
             {
+                "editor_revision": self.client.get(review_url).context["editor_revision"],
                 "taxa-TOTAL_FORMS": 1,
                 "taxa-INITIAL_FORMS": 1,
                 "taxa-0-id": observation.pk,
@@ -123,7 +132,7 @@ class TaxonReviewTest(TestCase):
         assigned = AnimalObservationFactory(mediafile=media, taxon=self.taxon, taxon_verified=False)
         unassigned = AnimalObservationFactory(mediafile=media, taxon=None, taxon_verified=False)
         empty = MediaFileFactory(parent=self.archive)
-        response = self.client.post(
+        response = self.verify(
             reverse("caidapp:sequences") + "?show_overview_button=true&taxon_verified=false",
             {"selected_mediafile_ids": [media.pk, empty.pk], "btnBulkProcessing_set_taxon_verified": "1"},
         )
@@ -140,9 +149,7 @@ class TaxonReviewTest(TestCase):
         """Keep two independent assignments and offer a suggestion only for its own row."""
         media = MediaFileFactory(parent=self.archive)
         AnimalObservationFactory(mediafile=media, taxon=self.taxon, taxon_verified=True)
-        target = AnimalObservationFactory(
-            mediafile=media, taxon=None, predicted_taxon=self.taxon, taxon_verified=False
-        )
+        target = AnimalObservationFactory(mediafile=media, taxon=None, predicted_taxon=self.taxon, taxon_verified=False)
         url = reverse("caidapp:verify_taxon_mediafile", args=[media.pk])
         response = self.client.get(url)
         self.assertContains(response, f'id="taxon-observation-{target.pk}"')
@@ -162,6 +169,7 @@ class TaxonReviewTest(TestCase):
         response = self.client.post(
             url,
             {
+                "editor_revision": self.client.get(url).context["editor_revision"],
                 "taxa-TOTAL_FORMS": 1,
                 "taxa-INITIAL_FORMS": 1,
                 "taxa-0-id": placeholder.pk,
@@ -183,7 +191,7 @@ class TaxonReviewTest(TestCase):
         different_taxon = AnimalObservationFactory(mediafile=media, taxon=TaxonFactory(), taxon_verified=False)
         foreign = AnimalObservationFactory(taxon=self.taxon, taxon_verified=False)
         url = reverse("caidapp:verify_taxa") + f"?taxon={self.taxon.pk}"
-        response = self.client.post(
+        response = self.verify(
             url,
             {
                 "selected_taxon_observation_ids": [selected.pk, different_taxon.pk, foreign.pk],
@@ -206,6 +214,7 @@ class TaxonReviewTest(TestCase):
         replacement = TaxonFactory()
         url = reverse("caidapp:verify_taxon_mediafile", args=[media.pk])
         post_data = {
+            "editor_revision": self.client.get(url).context["editor_revision"],
             "taxa-TOTAL_FORMS": 1,
             "taxa-INITIAL_FORMS": 1,
             "taxa-0-id": reviewed.pk,
@@ -216,6 +225,7 @@ class TaxonReviewTest(TestCase):
         reviewed.refresh_from_db()
         self.assertEqual(reviewed.taxon, replacement)
         self.assertFalse(reviewed.taxon_verified)
+        post_data["editor_revision"] = self.client.get(url).context["editor_revision"]
         response = self.client.post(url, {**post_data, "taxa-0-taxon_verified": "on"})
         self.assertRedirects(response, reverse("caidapp:verify_taxa"), fetch_redirect_response=False)
         reviewed.refresh_from_db()

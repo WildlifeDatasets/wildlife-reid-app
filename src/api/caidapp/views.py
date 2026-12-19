@@ -71,7 +71,21 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
-from . import workflow_selection, record_review, bulk_review, filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
+from . import (
+    observation_review,
+    workflow_selection,
+    record_review,
+    bulk_review,
+    filters,
+    forms,
+    model_tools,
+    models,
+    tasks,
+    upload_services,
+    views_general,
+    views_locality,
+    views_uploads,
+)
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -4260,14 +4274,8 @@ def observations(request: HttpRequest) -> HttpResponse:
             is_taxon_edit = field_name in {"taxon", "taxon_verified"}
             if not member.can_edit("taxon" if is_taxon_edit else "identity"):
                 raise PermissionDenied
-            if field_name == "taxon_verified" and field_value:
-                count = edit_verifiable_taxa(selected_observations, member)
-                messages.success(request, f"Verified {count} observation{'s' if count != 1 else ''}.")
-                if selected_observations.filter(
-                    models.missing_taxon_observation_q() | Q(taxon__name="Nothing", taxon_verified=False)
-                ).exists():
-                    messages.info(request, "Review missing taxa and confirm no detection in Verify taxa.")
-                return redirect(request.get_full_path())
+            if field_name == "taxon_verified":
+                return _review_taxa(request, selected_observations, requested_selection_action, field_value)
             updated_at = django.utils.timezone.now()
             changed_count = 0
             skipped_count = 0
@@ -4293,9 +4301,6 @@ def observations(request: HttpRequest) -> HttpResponse:
                 if field_name == "identity" and previous_value != new_value:
                     observation.identity_is_representative = False
                     update_fields.append("identity_is_representative")
-                if field_name == "taxon_verified":
-                    observation.taxon_verified_at = updated_at if field_value else None
-                    update_fields.append("taxon_verified_at")
                 observation.updated_by = request.user.caiduser
                 observation.updated_at = updated_at
                 observation.save(update_fields=update_fields)
@@ -5562,6 +5567,14 @@ def sequences(
             if not selected_mediafile_ids:
                 messages.warning(request, "Select at least one editable media file.")
                 return redirect(request.get_full_path())
+            if "btnBulkProcessing_id_taxon_verified" in request.POST:
+                files = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_mediafile_ids)
+                return _review_taxa(
+                    request,
+                    AnimalObservation.objects.filter(mediafile__in=files),
+                    "btnBulkProcessing_id_taxon_verified",
+                    form_bulk_processing.cleaned_data["taxon_verified"],
+                )
             request.session["mediafile_ids"] = selected_mediafile_ids
             request.session["mediafiles_name_suggestion"] = mediafiles_name_suggestion
             selected_mediafiles = MediaFile.objects.filter(id__in=selected_mediafile_ids)
@@ -5905,6 +5918,13 @@ def media_files_update(
         if not selected.exists():
             messages.warning(request, "Select at least one editable media file.")
             return redirect(request.get_full_path())
+        for action in ("btnBulkProcessing_set_taxon_verified", "btnBulkProcessing_id_taxon_verified"):
+            if action in request.POST:
+                verify = (
+                    action == "btnBulkProcessing_set_taxon_verified"
+                    or form_bulk_processing.cleaned_data["taxon_verified"]
+                )
+                return _review_taxa(request, AnimalObservation.objects.filter(mediafile__in=selected), action, verify)
         selected_album_hash = request.POST.get("selectAlbum", "")
         if "btnBulkProcessingAlbum" in form.data and selected_album_hash == "new":
             selected_album_hash = create_new_album(request).hash
@@ -5984,23 +6004,30 @@ def _refresh_taxon_archive_statuses(observations):
 
 
 @transaction.atomic
-def edit_verifiable_taxa(observations, member):
-    """Mark assigned taxa verified and record the reviewer and timestamp."""
+def _review_taxa(request, observations, action, verify=True):
+    """Apply exactly the taxon assignments displayed in the signed review."""
+    member = request.user.caiduser
     if not member.can_edit("taxon"):
         raise PermissionDenied
-    eligible = models.bulk_verifiable_taxon_observations(observations).filter(taxon_verified=False)
-    ids = list(eligible.values_list("pk", flat=True))
+    # Older pages send the checkbox value separately.
+    if action == "btnBulkProcessing_id_taxon_verified" and request.POST[action] in {"verify", "reopen"}:
+        verify = request.POST[action] == "verify"
+    review, approved = observation_review.review_verification(request, observations, action, verify)
+    if review is not None:
+        return review
+    if not approved:
+        messages.info(request, "No selected observations are eligible for this verification change.")
+        return redirect(request.get_full_path())
     now = timezone.now()
-    count = eligible.filter(pk__in=ids).update(
-        taxon_verified=True, taxon_verified_at=now, updated_by=member, updated_at=now
+    rows = AnimalObservation.objects.filter(pk__in=approved)
+    count = rows.update(
+        taxon_verified=verify, taxon_verified_at=now if verify else None, updated_by=member, updated_at=now
     )
-    if count:
-        updated = AnimalObservation.objects.filter(pk__in=ids, taxon_verified_at=now, updated_by=member)
-        MediaFile.objects.filter(pk__in=updated.order_by().values("mediafile_id")).update(
-            updated_by=member, updated_at=now
-        )
-        _refresh_taxon_archive_statuses(updated)
-    return count
+    MediaFile.objects.filter(pk__in=rows.order_by().values("mediafile_id")).update(updated_by=member, updated_at=now)
+    _refresh_taxon_archive_statuses(rows)
+    verb = "Verified" if verify else "Reopened"
+    messages.success(request, f"{verb} {count} observation{'s' if count != 1 else ''}.")
+    return redirect(request.get_full_path())
 
 
 @transaction.atomic
@@ -6026,16 +6053,12 @@ def verify_selected_file_taxa(request, mediafiles):
     taxon = request.GET.get("taxon")
     if taxon:
         observations = observations.filter(taxon_id=_parse_int_query_param_or_404(taxon, "taxon id"))
-    count = edit_verifiable_taxa(observations, member)
-    messages.info(
-        request,
-        (
-            f"Verified {count} observation{'s' if count != 1 else ''}."
-            if count
-            else "Select observations with taxa awaiting verification."
-        ),
+    action = (
+        "btnVerifyTaxonObservations"
+        if "btnVerifyTaxonObservations" in request.POST
+        else "btnBulkProcessing_set_taxon_verified"
     )
-    return redirect(request.get_full_path())
+    return _review_taxa(request, observations, action)
 
 
 def _single_mediafile_update(request, instance, form, form_bulk_processing, selected_album_hash):
@@ -6076,7 +6099,10 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
     elif "btnBulkProcessing_id_taxon" in form.data:
         if not request.user.caiduser.can_edit("taxon"):
             raise PermissionDenied
-        observation = instance.first_observation_get_or_create
+        observations = list(instance.observations.order_by("pk")[:2])
+        if len(observations) > 1:
+            return "skipped_taxon_multiple_observations"
+        observation = observations[0] if observations else instance.first_observation_get_or_create
         taxon = form_bulk_processing.cleaned_data["taxon"]
         if observation.taxon != taxon:
             observation.taxon = taxon
@@ -6109,28 +6135,6 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         instance.updated_by = request.user.caiduser
         instance.updated_at = django.utils.timezone.now()
         instance.save(update_fields=["updated_by", "updated_at"])
-    elif "btnBulkProcessing_id_taxon_verified" in form.data:
-        member = request.user.caiduser
-        if not member.can_edit("taxon"):
-            raise PermissionDenied
-        observation = instance.observations.order_by("pk").first()
-        if observation is None:
-            return "skipped_verify_unresolved_taxon"
-        requested_verified = form_bulk_processing.cleaned_data["taxon_verified"]
-        if requested_verified:
-            if not models.bulk_verifiable_taxon_observations(instance.observations.filter(pk=observation.pk)).exists():
-                return "skipped_verify_unresolved_taxon"
-            edit_verifiable_taxa(instance.observations.filter(pk=observation.pk), member)
-        else:
-            observation.taxon_verified = False
-            observation.taxon_verified_at = None
-            observation.updated_by = member
-            observation.updated_at = django.utils.timezone.now()
-            observation.save(update_fields=["taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
-            instance.parent.update_status()
-
-    elif "btnBulkProcessing_set_taxon_verified" in form.data:
-        edit_verifiable_taxa(instance.observations.all(), request.user.caiduser)
     elif "btnBulkProcessing_set_full_image_bbox" in form.data:
         _set_mediafile_bbox_to_full_image(instance, request.user.caiduser)
     elif "btnBulkProcessing_remove_bbox" in form.data:
@@ -6142,7 +6146,7 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
 def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
     skipped_representative = result_counts.get("skipped_representative_multiple_observations", 0)
     skipped_identity = result_counts.get("skipped_identity_multiple_observations", 0)
-    skipped_verification = result_counts.get("skipped_verify_unresolved_taxon", 0)
+    skipped_taxon = result_counts.get("skipped_taxon_multiple_observations", 0)
     if skipped_representative:
         messages.warning(
             request,
@@ -6157,11 +6161,11 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
             f"{skipped_identity} media files with multiple observations. "
             "Choose the animal in the media file detail instead.",
         )
-    if skipped_verification:
+    if skipped_taxon:
         messages.warning(
             request,
-            f"Skipped {skipped_verification} media files with observations requiring individual review. "
-            "Open Verify taxa to review missing taxa or confirm no detection.",
+            f"Skipped {skipped_taxon} media file{'s' if skipped_taxon != 1 else ''} with multiple observations. "
+            "Open Observations to choose which animals to classify.",
         )
 
 

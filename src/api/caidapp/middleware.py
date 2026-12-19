@@ -50,8 +50,6 @@ TAXON_WRITE_ROUTES = {
     "missing_taxon_annotation_for_mediafile",
     "verify_taxa",
     "verify_taxon_mediafile",
-    "taxons_on_page_are_overviewed",
-    "confirm_prediction",
 }
 
 OTHER_WRITE_ROUTES = {
@@ -78,8 +76,6 @@ GET_MUTATION_ROUTES = {
     "merge_identities_no_preview",
     "apply_identity_code_suggestion",
     "toggle_identity_representative",
-    "taxons_on_page_are_overviewed",
-    "confirm_prediction",
 }
 
 

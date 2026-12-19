@@ -1016,7 +1016,10 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         self.caiduser.workgroup.save(update_fields=["check_taxon_before_identification"])
 
     def _base_mediafile_update_post_data(self, mediafile, *, total_forms, initial_forms, extra_form_data=None):
+        page = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.pk]))
         data = {
+            "editor_revision": page.context["editor_revision"],
+            "sequence_revision": page.context["sequence_revision"],
             "next": "",
             "observations-TOTAL_FORMS": str(total_forms),
             "observations-INITIAL_FORMS": str(initial_forms),
@@ -1146,6 +1149,7 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
 
         self.assertRedirects(self.client.post(detail_url, data), review_url)
 
+        data["editor_revision"] = self.client.get(detail_url).context["editor_revision"]
         data["observations-0-bbox_width"] = "0.3"
         self.assertRedirects(self.client.post(detail_url, data), reverse("caidapp:get_individual_identity"))
         observation.refresh_from_db()
@@ -1317,6 +1321,10 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
             ),
         )
 
+        self.assertContains(response, "No saved detections will be removed")
+        response = self.client.post(
+            reverse("caidapp:media_file_update", args=[mediafile.pk]), dict(response.context["fields"])
+        )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("caidapp:media_file_update", args=[mediafile.id]))
         mediafile.refresh_from_db()
@@ -1433,6 +1441,10 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
             ),
         )
 
+        self.assertContains(response, "Replace observations")
+        response = self.client.post(
+            reverse("caidapp:media_file_update", args=[mediafile.pk]), dict(response.context["fields"])
+        )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("caidapp:media_file_update", args=[mediafile.id]))
         mediafile.refresh_from_db()
@@ -1615,6 +1627,7 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         self.assertEqual(self.client.get(url).context["skip_url"], later_url)
         self.assertIsNone(self.client.get(later_url).context["skip_url"])
 
+        data["editor_revision"] = self.client.get(url).context["editor_revision"]
         # A save without further progress advances rather than sending the user back to an earlier file.
         self.assertRedirects(self.client.post(url, data), later_url, fetch_redirect_response=False)
         self.assertIsNone(earlier.identity_id)
@@ -1667,6 +1680,7 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         response = self.client.post(
             url,
             {
+                "editor_revision": response.context["editor_revision"],
                 "assignments-TOTAL_FORMS": "2",
                 "assignments-INITIAL_FORMS": "2",
                 "assignments-0-id": target.pk,
@@ -1701,6 +1715,9 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         response = self.client.post(
             reverse("caidapp:manual_identification_mediafile", args=[observation.mediafile_id]),
             {
+                "editor_revision": self.client.get(
+                    reverse("caidapp:manual_identification_mediafile", args=[observation.mediafile_id])
+                ).context["editor_revision"],
                 "assignments-TOTAL_FORMS": "1",
                 "assignments-INITIAL_FORMS": "1",
                 "assignments-0-id": observation.pk,

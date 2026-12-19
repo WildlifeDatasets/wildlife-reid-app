@@ -87,6 +87,7 @@
             {% endif %}
             <form method="post" data-pending="Saving assignment…" id="manual-assignment-form" action="{{ request.path }}">
                 {% csrf_token %}
+                <input type="hidden" name="editor_revision" value="{{ editor_revision }}">
                 {{ assignment_formset.management_form }}
                 {% if assignment_formset.non_form_errors %}
                     <div class="manual-notice manual-error" role="alert">{{ assignment_formset.non_form_errors }}</div>

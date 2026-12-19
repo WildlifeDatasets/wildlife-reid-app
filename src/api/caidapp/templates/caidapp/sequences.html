@@ -152,7 +152,7 @@
           <button class="media-browser-button js-clear-page-selection browse-selected" type="button">Clear selection</button>
           <button class="media-browser-button browse-selected" type="button" data-bs-toggle="collapse" data-bs-target="#sequence-bulk-processing" aria-expanded="false" aria-controls="sequence-bulk-processing">Edit metadata</button>
           {% if show_overview_button %}
-            <button class="media-browser-button is-primary browse-selected js-requires-selection" name="btnBulkProcessing_set_taxon_verified" data-confirm-message="Verify all eligible observations in the selected media files?"
+            <button class="media-browser-button is-primary browse-selected js-requires-selection" name="btnBulkProcessing_set_taxon_verified"
                     type="submit">
               <i class="bi bi-check-square" aria-hidden="true"></i> Verify taxon on selected media files
             </button>
@@ -284,6 +284,9 @@
         <div class="d-flex flex-wrap gap-3 align-items-end">
           {% for field in form_bulk_processing %}
           <div>
+            {% if field.name == "taxon_verified" %}
+              {% include "caidapp/includes/verification_actions.html" with selection_class="js-requires-selection" %}
+            {% else %}
             {% if field.field.widget.input_type == "checkbox" %}
               <div class="form-check mb-2">
                 {{ field|add_class:"form-check-input" }}
@@ -294,6 +297,7 @@
               {{ field|add_class:"form-select" }}
             {% endif %}
             <button class="btn btn-primary mt-2 js-requires-selection" name="btnBulkProcessing_{{ field.id_for_label }}" data-bulk-field="{{ field.name }}" data-bulk-label="{{ field.label }}" type="submit">Apply to selection</button>
+            {% endif %}
           </div>
           {% endfor %}
         </div>

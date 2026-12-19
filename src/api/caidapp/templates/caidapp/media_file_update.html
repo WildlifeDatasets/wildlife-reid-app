@@ -264,6 +264,10 @@
             </section>
             <form method="post" enctype="multipart/form-data" class="media-editor-form">
                 {% csrf_token %}
+                {# Enter must submit a normal save, never a destructive or sequence action. #}
+                <button hidden type="submit" tabindex="-1">Save changes</button>
+                <input type="hidden" name="editor_revision" value="{{ editor_revision }}">
+                {% if sequence_revision %}<input type="hidden" name="sequence_revision" value="{{ sequence_revision }}">{% endif %}
                 <input type="hidden" name="next" value="{{ next }}">
                 {#                                    {{ form }}#}
                 {#                                                    {{ form.as_p }}#}
@@ -373,9 +377,8 @@ Observation ID: {{ obs_form.instance.id }}
                                 <i class="bi bi-plus-circle" aria-hidden="true"></i> Add observation
                             </button>
                             {% if can_edit_taxon %}
-                                <button type="submit" class="btn btn-outline-warning" name="mark_empty_image" value="1" formnovalidate
-                                        onclick="return confirm('Replace the saved observations for this media file with a single no-detection record?')">
-                                    <i class="bi bi-square" aria-hidden="true"></i> Confirm no detection
+                                <button type="submit" class="btn btn-outline-warning" name="mark_empty_image" value="1" formnovalidate>
+                                    <i class="bi bi-square" aria-hidden="true"></i> Confirm no detection…
                                 </button>
                             {% endif %}
                         </div>

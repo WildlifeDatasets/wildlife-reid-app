@@ -72,6 +72,7 @@
             {% if mediafile.media_type == 'video' %}<p class="manual-notice">Use playback to review the video. Observation boxes have no frame timestamps.</p>{% endif %}
             <form method="post" id="taxon-review-form">
                 {% csrf_token %}
+                <input type="hidden" name="editor_revision" value="{{ editor_revision }}">
                 {{ review_formset.management_form }}
                 {% if review_formset.non_form_errors %}<div class="manual-notice manual-error" role="alert">{{ review_formset.non_form_errors }}</div>{% endif %}
                 <div class="manual-observations">

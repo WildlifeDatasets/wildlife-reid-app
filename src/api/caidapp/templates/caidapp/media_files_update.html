@@ -212,6 +212,9 @@
                                 {% include "caidapp/includes/append_mediafile_note.html" %}
                                 {% for field in form_bulk_processing %}
                                     <div class="media-bulk-row">
+                                        {% if field.name == "taxon_verified" %}
+                                          {% include "caidapp/includes/verification_actions.html" with selection_class="" %}
+                                        {% else %}
                                         <div>
                                             {{ field.label_tag }}
                                             {{ field }}
@@ -220,6 +223,7 @@
                                         <button class="btn btn-outline-primary" data-pending="Updating selection…"
                                                 name="btnBulkProcessing_{{ field.id_for_label }}" data-bulk-field="{{ field.name }}" data-bulk-label="{{ field.label }}"
                                                 type="submit">Update selected</button>
+                                        {% endif %}
                                     </div>
                                 {% endfor %}
                                 <div class="media-bulk-row">
@@ -252,11 +256,6 @@
                                 <i class="bi bi-check-square"></i>
                                 Verify taxon on selected media files
                             </button>
-                            <a class="btn btn-primary"
-                               href="{% url 'caidapp:taxons_on_page_are_overviewed' %}?next={{ request.get_full_path|urlencode }}">
-                                <i class="bi bi-check-all"></i>
-                                Verify taxon on all media files on this page
-                            </a>
                         </div>
                     {% endif %}
                     {% if page_obj.has_other_pages %}
@@ -363,14 +362,14 @@
         {% endif %}
     {% endwith %}
 {#                                                    Is it {{ mediafile.instance.predicted_taxon  }} ({{ mediafile.instance.predicted_taxon_confidence|mul:100|floor|floatformat:0 }}%) ?#}
-                                                    <a href="#" class="btn btn-sm btn-secondary confirm-prediction" data-id="{% url 'caidapp:confirm_prediction' mediafile.instance.id %}">Confirm</a>
+                                                    <a class="btn btn-sm btn-secondary" href="{% url 'caidapp:verify_taxon_mediafile' mediafile.instance.id %}?next={{ request.get_full_path|urlencode }}">Review predictions</a>
                                                 {% endif %}
                                                 {% if mediafile.instance.parent.contains_single_taxon %}
                                                     {% if mediafile.instance.is_for_suggestion %}
                                                         <br>
                                                         <i class="bi bi-question-circle"></i>
                                                         Is it really {{ mediafile.parent.taxon_for_identification }} ?
-                                                        <a href="#" class="btn btn-secondary confirm-prediction" data-id="{% url 'caidapp:confirm_prediction' mediafile.instance.id %}">Confirm</a>
+                                                        <a class="btn btn-sm btn-secondary" href="{% url 'caidapp:verify_taxon_mediafile' mediafile.instance.id %}?next={{ request.get_full_path|urlencode }}">Review predictions</a>
                                                     {% endif %}
                                                 {% endif %}
 
@@ -533,39 +532,6 @@
         </section>
     </div>
     {% endif %}
-    <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        const buttons = document.querySelectorAll('.confirm-prediction');
-
-        buttons.forEach(button => {
-            button.addEventListener('click', function() {
-                const confirm_url = this.getAttribute('data-id');
-                console.log(confirm_url);
-
-                fetch(confirm_url
-                )
-                .then(response => response.json())
-                .then(data => {
-                    console.log(data);
-                    if (data.success) {
-                        // Update the page dynamically (e.g., hide the button or update text)
-                        button.textContent = '';
-                        button.innerHTML= '<i class="bi bi-check"></i>';
-                        button.classList.remove('btn-secondary');
-                        button.classList.add('btn-light');
-                        button.classList.add('disabled');
-                        button.disabled = true;
-                    } else {
-                        console.error(data.message);
-                    }
-                })
-                .catch(error => {
-                    console.error('Error:', error);
-                });
-            });
-        });
-    });
-</script>
 {% endblock %}
 
 {% block script %}

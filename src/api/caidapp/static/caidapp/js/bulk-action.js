@@ -15,11 +15,8 @@ function confirmMediaChange(button, scope) {
     let message = button.dataset.confirmMessage;
     if (field) {
         message = bulkChangeLabel(button) + '?';
-        if (field === 'taxon' || field === 'taxon_verified') {
-            message += ' Only the first observation in each file is edited.';
-        } else {
-            message += ' Files with multiple observations are skipped.';
-        }
+        message += ' Files with multiple observations are skipped.';
+        if (field === 'taxon') message += ' Changed taxa will need verification.';
     }
     if (button.name === 'btnAppendNote') message = 'Append this note to each selected media file?';
     return !message || window.confirm(scope + '\n\n' + message);
