@@ -104,7 +104,7 @@
                                 <a class="dropdown-item text-danger"
                                    href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
                                    onclick="return confirm('Permanently delete this media file and its observations?')">
-                                    <i class="bi bi-trash"></i> Delete
+                                    <i class="bi bi-trash"></i> Delete observation
                                 </a>
 
                             </li>
@@ -115,7 +115,7 @@
             {% if mediafile.parent.contains_single_taxon %}
                 <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads_identities' %}">Identification uploads</a>
             {% else %}
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Camera Trap Checks</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Camera trap checks</a>
             {% endif %}
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.id %}">
                 <i class="bi bi-file-zip" aria-hidden="true"></i> {{ mediafile.parent }}
@@ -210,6 +210,7 @@
                     </div>
                     <img id="annotatable-image" src="{% if mediafile.preview %}{{ mediafile.preview.url }}{% else %}{{ mediafile.mediafile.url }}{% endif %}" alt="" hidden>
                 {% endif %}
+                <p class="form-text" id="box-help" role="status" hidden></p>
             {% if mediafile.sequence.mediafile_set.all|length > 1 and mediafile.media_type == 'image' %}
                 <div class="media-editor-sequence">
                     <a href="{% url 'caidapp:sequences' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
@@ -275,11 +276,17 @@
                         <a class="media-section-jump" href="#media-preview-heading">Preview <i class="bi bi-arrow-up" aria-hidden="true"></i></a>
                     </div>
                     <div id="embedding-start-message" class="alert alert-info" role="status" hidden></div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="mediafiles" data-target-id="{{ mediafile.id }}" data-check-unsaved="true"{% if mediafile.media_type != 'image' %} disabled{% endif %}>Generate embeddings for this media file's observations</button>
-                    <div class="form-text mb-2">Uses saved observations and the workgroup model. Videos and no-detection placeholders are not supported.</div>
-
+                    {% if mediafile.media_type == 'image' %}
+                        <details class="mb-2">
+                            <summary>Identification features</summary>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="mediafiles" data-target-id="{{ mediafile.id }}" data-check-unsaved="true">Generate embeddings for all observations</button>
+                            <p class="form-text">Uses saved observations and the workgroup model. No-detection records are skipped.</p>
+                        </details>
+                    {% endif %}
+                    {% if request.GET.bbox_job %}
+                        <p class="form-text">Choose Show detections on the observation that needs a box. Preview a detection, apply it and save your changes.</p>
+                    {% endif %}
                     <div>
-
 
                         <div id="observation-forms">
                             {% for inline in inlines %}
@@ -289,10 +296,9 @@
                                 {% for obs_form in inline %}
                                     <div id="observation-{{ obs_form.instance.pk|default:'new' }}" class="observation-form"
                                          data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
-                                        <h3>{% if obs_form.instance.is_no_detection_placeholder %}No detection{% else %}Observation {{ forloop.counter }}{% endif %}</h3>
+                                        <h3{% if obs_form.instance.is_no_detection_placeholder %} data-placeholder="true"{% endif %}>{% if obs_form.instance.is_no_detection_placeholder %}No detection{% else %}Observation {{ forloop.counter }}{% endif %}</h3>
                                         {{ obs_form.non_field_errors }}
                                         {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
-                                        <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-target-id="{{ obs_form.instance.pk }}" data-check-unsaved="true">Generate this observation's embedding</button>
                                         {% include 'caidapp/includes/identity_candidate_button.html' with observation=obs_form.instance editor=True %}
                                         {% endif %}
                                         {#                                                            Observation {{ forloop.counter }},#}
@@ -301,33 +307,12 @@
                                         {#                                                            {{ obs_form.as_p }}#}
 
                                         {{ obs_form.id }}
-                                        {% if mediafile.is_for_suggestion  and forloop.counter == 1 %}
-                                            {#                                                            {% if mediafile.is_for_suggestion  %}#}
-                                            <div>
-
-                                                <i class="bi bi-question-circle me-2"></i>
-                                                {{ obs_form.instance.predicted_taxon }}
-                                                ({{ obs_form.instance.predicted_taxon_confidence|mul:100|floor|floatformat:0 }}%)
-                                                <a href="#"
-                                                   name="confirmTaxonSubmit"
-                                                   class="btn btn-sm btn-outline-secondary"
-                                                   id="confirmTaxonSubmit"
-                                                        {#                                                        type="submit"#}
-                                                   onclick="setCategoryAndSubmitInObservation('{{ obs_form.instance.predicted_taxon_id }}', {{ forloop.counter|add:'-1' }}); return false;"
-                                                >
-                                                    Select
-                                                </a>
-
-
-                                            </div>
-                                        {% endif %}
                                         {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
-
 
                                         {% if obs_form.instance.pk %}
                                             <button type="button"
                                                     class="btn btn-outline-danger btn-sm delete-observation-btn">
-                                                <i class="bi bi-trash"></i> Delete
+                                                <i class="bi bi-trash"></i> Delete observation
                                             </button>
 
                                             <div class="dropdown d-inline-block">
@@ -338,6 +323,9 @@
 
                                                 <ul class="dropdown-menu">
                                                     {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=obs_form.instance.pk label=mediafile.original_filename %}
+                                                    {% if not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
+                                                        <li><button type="button" class="dropdown-item" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-target-id="{{ obs_form.instance.pk }}" data-check-unsaved="true">Generate this observation's embedding</button></li>
+                                                    {% endif %}
                                                     {% if request.user.is_staff %}
 
                                                         <li>
@@ -492,7 +480,6 @@ Observation ID: {{ obs_form.instance.id }}
                         <div class="form-text">Search or type a new album name.</div>
                     </div>
 
-
                     <details class="media-file-history">
                         <summary>File information</summary>
                         <dl>
@@ -569,7 +556,6 @@ Observation ID: {{ obs_form.instance.id }}
             </div>
         </div>
 
-
     </div>
     {% endif %}
 {% endblock %}
@@ -588,41 +574,11 @@ Observation ID: {{ obs_form.instance.id }}
             setTimeout(() => window.dispatchEvent(new Event("resize")), 400);
         }
 
-        function setCategoryAndSubmitInObservation(predictedTaxonId, observationIndex) {
-            const categoryDropdown = document.getElementById('id_observations-' + observationIndex + '-taxon');
-            if (!categoryDropdown) {
-                return;
-            }
-            categoryDropdown.value = String(predictedTaxonId);
-            categoryDropdown.dispatchEvent(new Event("change", {bubbles: true}));
-        }
-
-        function setCategoryAndSubmit(predictedTaxon) {
-            const categoryDropdown = document.getElementById('id_taxon');
-            {#const categoryDropdown = document.getElementById('id_observations-0-taxon');#}
-            const options = categoryDropdown.options;
-
-            // Loop through options to find and select the predicted taxon
-            for (let i = 0; i < options.length; i++) {
-                if (options[i].text === predictedTaxon) {
-                    categoryDropdown.selectedIndex = i;
-                    break;
-                }
-            }
-        }
-
-    </script>
-
-
-    <script>
-
-
         function getColorForObsId(obsId) {
             const palette = [
                 '#ff4d4d', '#4d94ff', '#4dff88', '#ffb84d',
                 '#ff4dff', '#b84dff', '#4dffff', '#ffd24d'
             ];
-            // hash id → index v paletě
             const index = Math.abs(
                 obsId.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)
             ) % palette.length;
@@ -632,8 +588,18 @@ Observation ID: {{ obs_form.instance.id }}
         document.addEventListener("DOMContentLoaded", function () {
             const imgElement = document.getElementById("annotatable-image");
             const canvasElement = document.getElementById("annotCanvas");
-            if (!canvasElement || !imgElement || !window.fabric) return;
-            const canvas = new fabric.Canvas(canvasElement);
+            if (!canvasElement || !imgElement) return;
+            const help = document.getElementById("box-help");
+            help.hidden = false;
+            if (!window.fabric) {
+                canvasElement.replaceWith(imgElement);
+                imgElement.hidden = false;
+                imgElement.className = "img-fluid";
+                help.textContent = "The box editor could not load. Reload to edit bounding boxes.";
+                return;
+            }
+            help.textContent = "Loading bounding boxes…";
+            const canvas = new fabric.Canvas(canvasElement, {selection: false});
 
             function removeObservationBox(obsId) {
                 canvas.getObjects()
@@ -653,9 +619,11 @@ Observation ID: {{ obs_form.instance.id }}
                     const message = document.createElement("p");
                     message.className = "media-preview-fallback";
                     message.textContent = "Preview unavailable.";
+                    help.hidden = true;
                     stage.replaceChildren(message);
                     return;
                 }
+                help.textContent = "Select a box to find its observation. Drag to move it or use the handles to resize.";
                 const scale = Math.min(800 / img.width, 720 / img.height);
                 img.scale(scale);
                 canvas.setWidth(img.width * scale);
@@ -673,15 +641,11 @@ Observation ID: {{ obs_form.instance.id }}
                 resizePreview();
                 new ResizeObserver(resizePreview).observe(stage);
 
-                // helper – přidání bboxu s barvou
                 function addObservationBox(obsId, xCenter, yCenter, width, height, color) {
                     const absX = (xCenter - width / 2) * canvas.width;
                     const absY = (yCenter - height / 2) * canvas.height;
                     const absW = width * canvas.width;
                     const absH = height * canvas.height;
-
-                    console.log(`Adding observation ${obsId} at (${absX}, ${absY}, ${absW}, ${absH}) with color ${color}`);
-
 
                     const rect = new fabric.Rect({
                         left: absX,
@@ -693,29 +657,110 @@ Observation ID: {{ obs_form.instance.id }}
                         strokeWidth: 3,
                         strokeUniform: true,
                         lockRotation: true,
+                        lockScalingFlip: true,
+                        transparentCorners: false,
+                        cornerSize: 12,
+                        cornerColor: color,
                         objectCaching: false
                     });
 
-
+                    rect.setControlsVisibility({mtr: false});
                     rect.obsId = obsId;
                     canvas.add(rect);
-                    console.log(`Created rect:`, rect);
-                    console.log(`left: ${rect.left}, top: ${rect.top}, width: ${rect.width}, height: ${rect.height}`);
-
 
                     canvas.bringToFront(rect);
                     canvas.renderAll();
                     return rect;
                 }
 
-                // Suggestions only modify the form after an explicit selection.
+                const fields = ["bbox_x_center", "bbox_y_center", "bbox_width", "bbox_height"];
+                const initialBoxes = new WeakMap();
+                const inputs = row => fields.map(name => row.querySelector('[name$="-' + name + '"]'));
+                const values = row => inputs(row).map(input => input.value);
+                const findBox = row => canvas.getObjects().find(rect => rect.obsId === row.dataset.obsId);
+                const rows = document.getElementById("observation-forms");
+
+                function syncTools(row) {
+                    const hasBox = !!findBox(row);
+                    const heading = row.querySelector("h3");
+                    if (heading.dataset.placeholder) heading.textContent = hasBox ? "New detection" : "No detection";
+                    row.querySelector(".box-tools").hidden = false;
+                    row.querySelector(".add-bbox-btn").hidden = hasBox;
+                    row.querySelector(".focus-bbox-btn").hidden = !hasBox;
+                    row.querySelector(".remove-bbox-btn").hidden = !hasBox;
+                    row.querySelector(".reset-bbox-btn").hidden = values(row).join() === initialBoxes.get(row).join();
+                }
+
+                function highlight(row) {
+                    help.textContent = row && findBox(row)
+                        ? row.querySelector("h3").textContent + " · Drag to move or resize with the handles."
+                        : "Select a box to find its observation. Drag to move it or use the handles to resize.";
+                    rows.querySelectorAll(".observation-form").forEach(other => {
+                        other.classList.toggle("is-box-active", other === row);
+                    });
+                }
+
+                function editBox(row) {
+                    const rect = findBox(row);
+                    if (!rect) {
+                        highlight(null);
+                        return;
+                    }
+                    canvas.setActiveObject(rect);
+                    canvas.requestRenderAll();
+                    highlight(row);
+                    const bounds = stage.getBoundingClientRect();
+                    if (bounds.bottom < 100 || bounds.top > window.innerHeight) stage.scrollIntoView({block: "center"});
+                }
+
+                function setBox(row, next) {
+                    const id = row.dataset.obsId;
+                    const output = row.querySelector(".bbox-proposals");
+                    if (!output.childElementCount) output.replaceChildren();
+                    removeObservationBox(id);
+                    inputs(row).forEach((input, index) => { input.value = next[index] ?? ""; });
+                    if (next.length && next.every(value => value !== "" && Number.isFinite(Number(value)))) {
+                        addObservationBox(id, ...next.map(Number), getColorForObsId(id));
+                    }
+                    syncTools(row);
+                    editBox(row);
+                }
+
+                function initializeRow(row) {
+                    const id = row.dataset.obsId;
+                    const original = values(row);
+                    initialBoxes.set(row, original);
+                    row.style.borderColor = getColorForObsId(id);
+                    if (original.every(value => value !== "" && Number.isFinite(Number(value)))) {
+                        addObservationBox(id, ...original.map(Number), getColorForObsId(id));
+                    }
+                    syncTools(row);
+                }
+                rows.querySelectorAll(".observation-form").forEach(row => {
+                    if (!row.querySelector('[name$="-DELETE"]')?.value) initializeRow(row);
+                });
+                rows.addEventListener("observation:added", event => initializeRow(event.target));
+                rows.addEventListener("click", event => {
+                    const button = event.target.closest(".box-tools button");
+                    if (!button) return;
+                    const row = button.closest(".observation-form");
+                    if (button.matches(".focus-bbox-btn")) editBox(row);
+                    if (button.matches(".add-bbox-btn")) setBox(row, [.5, .5, .2, .2]);
+                    if (button.matches(".remove-bbox-btn")) setBox(row, []);
+                    if (button.matches(".reset-bbox-btn")) {
+                        setBox(row, initialBoxes.get(row));
+                        row.querySelector(".bbox-proposals").replaceChildren();
+                    }
+                });
+
+                // Suggestions change the form only after the reviewer selects one.
                 {% if mediafile.media_type == 'image' %}
                 document.addEventListener("click", async (event) => {
                     const button = event.target.closest(".suggest-bbox-btn");
                     if (!button) return;
                     const formDiv = button.closest(".observation-form");
                     const output = formDiv.querySelector(".bbox-proposals");
-                    const originalValues = () => ["bbox_x_center", "bbox_y_center", "bbox_width", "bbox_height"].map(name => formDiv.querySelector(`[name$="${name}"]`).value).join(",");
+                    const originalValues = () => values(formDiv).join();
                     const initial = originalValues();
                     button.disabled = true;
                     output.textContent = "Waiting for detection. You can continue editing.";
@@ -733,18 +778,29 @@ Observation ID: {{ obs_form.instance.id }}
                             if (!status.ok) throw new Error("Cannot read detection status.");
                             result = await status.json();
                             if (result.status !== "queued") break;
-                            if (Date.now() > deadline) throw new Error("Detection is still queued. Click Suggest BBox later to retrieve it, or add a bbox manually.");
+                            if (Date.now() > deadline) throw new Error("Detection is still queued. Try again later or add a box manually.");
                             await new Promise(resolve => setTimeout(resolve, 1500));
                         }
                         if (result.status !== "succeeded") throw new Error(result.message || "Detection failed.");
                         output.replaceChildren();
-                        if (!result.detections.length) output.textContent = "No animals found. You can add a bbox manually.";
+                        if (!result.detections.length) output.textContent = "No detections. You can add a box manually.";
                         result.detections.forEach((detection, index) => {
                             const choice = document.createElement("button");
                             choice.type = "button";
                             choice.className = "btn btn-sm btn-outline-secondary me-1 mb-1";
                             const [x0, y0, x1, y1] = detection.bbox;
-                            choice.textContent = `Use suggestion ${index + 1} (${Math.round(detection.confidence * 100)}%, x ${Math.round(x0 * 100)}%, y ${Math.round(y0 * 100)}%)`;
+                            choice.textContent = `Use box ${index + 1} · ${Math.round(detection.confidence * 100)}%`;
+                            // A crop lets touch users inspect each detection before applying it.
+                            const crop = document.createElement("canvas");
+                            const width = (x1 - x0) * img.width;
+                            const height = (y1 - y0) * img.height;
+                            const ratio = Math.min(224 / width, 144 / height);
+                            crop.width = Math.max(1, Math.round(width * ratio));
+                            crop.height = Math.max(1, Math.round(height * ratio));
+                            crop.setAttribute("aria-hidden", "true");
+                            crop.getContext("2d").drawImage(img.getElement(), x0 * img.width, y0 * img.height,
+                                width, height, 0, 0, crop.width, crop.height);
+                            choice.prepend(crop);
                             let preview;
                             const hidePreview = () => {
                                 if (preview) canvas.remove(preview);
@@ -767,17 +823,10 @@ Observation ID: {{ obs_form.instance.id }}
                             choice.addEventListener("blur", hidePreview);
                             choice.addEventListener("click", (event) => {
                                 event.stopPropagation();
-                                if (originalValues() !== initial && !window.confirm("Replace the bbox you edited with this suggestion?")) return;
+                                if (originalValues() !== initial && !window.confirm("Replace the box you edited with this suggestion?")) return;
                                 hidePreview();
-                                const values = [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0];
-                                removeObservationBox(formDiv.dataset.obsId);
-                                addObservationBox(formDiv.dataset.obsId, ...values, getColorForObsId(formDiv.dataset.obsId));
-                                ["bbox_x_center", "bbox_y_center", "bbox_width", "bbox_height"].forEach((name, i) => {
-                                    formDiv.querySelector(`[name$="${name}"]`).value = values[i];
-                                });
-                                formDiv.querySelector(".add-bbox-btn").classList.add("d-none");
-                                formDiv.querySelector(".remove-bbox-btn").classList.remove("d-none");
-                                output.textContent = "Suggestion applied. Adjust it if needed and save the form.";
+                                setBox(formDiv, [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0]);
+                                output.textContent = "Box applied. Save to keep the change.";
                             });
                             output.appendChild(choice);
                         });
@@ -789,148 +838,33 @@ Observation ID: {{ obs_form.instance.id }}
                 });
                 {% endif %}
 
-                // připravíme barvy
-                {#const palette = ["#ff3b3b", "#2ecc71", "#3498db", "#f39c12", "#9b59b6", "#1abc9c", "#e67e22", "#e84393"];#}
-                {# let colorIndex = 0;#}
-
-                // projdeme všechny formuláře a přidáme bboxy se stejnou barvou
-                document.querySelectorAll(".observation-form").forEach(formDiv => {
-                    const obsId = formDiv.dataset.obsId;
-                    const deleteInput = formDiv.querySelector(`input[type="hidden"][name$="-DELETE"]`);
-                    if (deleteInput && deleteInput.value) return;
-                    console.log(`Loading existing observation ${obsId}`);
-                    const x = parseFloat(formDiv.querySelector('[name$="bbox_x_center"]').value);
-                    const y = parseFloat(formDiv.querySelector('[name$="bbox_y_center"]').value);
-                    const w = parseFloat(formDiv.querySelector('[name$="bbox_width"]').value);
-                    const h = parseFloat(formDiv.querySelector('[name$="bbox_height"]').value);
-                    {#const color = palette[colorIndex++ % palette.length];#}
-                    const color = getColorForObsId(obsId);
-
-                    formDiv.style.borderColor = color;
-
-                    if (!isNaN(x) && !isNaN(y) && !isNaN(w) && !isNaN(h)) {
-                        addObservationBox(obsId, x, y, w, h, color);
-                        formDiv.querySelector(".add-bbox-btn").classList.add("d-none");
-                        formDiv.querySelector(".remove-bbox-btn").classList.remove("d-none");
-                    }
-
+                canvas.on("object:modified", ({target: rect}) => {
+                    const row = rows.querySelector('[data-obs-id="' + rect.obsId + '"]');
+                    if (!row) return;
+                    // Stroke is decoration, not part of the normalized detection.
+                    const width = rect.width * rect.scaleX / canvas.width;
+                    const height = rect.height * rect.scaleY / canvas.height;
+                    const next = [rect.left / canvas.width + width / 2, rect.top / canvas.height + height / 2, width, height];
+                    inputs(row).forEach((input, index) => { input.value = next[index]; });
+                    syncTools(row);
                 });
 
+                canvas.on("mouse:down", ({target}) => {
+                    const row = target && rows.querySelector('[data-obs-id="' + target.obsId + '"]');
+                    highlight(row);
 
-                // Přidání bboxu k pozorování
-                document.addEventListener("click", (e) => {
-                    if (e.target.classList.contains("add-bbox-btn")) {
-                        const formDiv = e.target.closest(".observation-form");
-                        const obsId = formDiv.dataset.obsId;
-                        const color = getColorForObsId(obsId);
-
-                        const rect = addObservationBox(obsId, 0.5, 0.5, 0.2, 0.2, color);
-                        formDiv.querySelector('[name$="bbox_x_center"]').value = 0.5;
-                        formDiv.querySelector('[name$="bbox_y_center"]').value = 0.5;
-                        formDiv.querySelector('[name$="bbox_width"]').value = 0.2;
-                        formDiv.querySelector('[name$="bbox_height"]').value = 0.2;
-
-                        e.target.classList.add("d-none");
-                        formDiv.querySelector(".remove-bbox-btn").classList.remove("d-none");
-                    }
-
-                    if (e.target.classList.contains("remove-bbox-btn")) {
-                        const formDiv = e.target.closest(".observation-form");
-                        const obsId = formDiv.dataset.obsId;
-                        removeObservationBox(obsId);
-
-                        // Vyčistit hodnoty
-                        formDiv.querySelector('[name$="bbox_x_center"]').value = "";
-                        formDiv.querySelector('[name$="bbox_y_center"]').value = "";
-                        formDiv.querySelector('[name$="bbox_width"]').value = "";
-                        formDiv.querySelector('[name$="bbox_height"]').value = "";
-
-                        e.target.classList.add("d-none");
-                        formDiv.querySelector(".add-bbox-btn").classList.remove("d-none");
-                    }
                 });
-
-
-                // aktualizace při posunu/změně
-                canvas.on('object:modified', function (e) {
-                    const rect = e.target;
-                    const formDiv = document.querySelector('.observation-form[data-obs-id="' + rect.obsId + '"]');
-                    if (!formDiv) return;
-
-                    console.log("{rect.left}, {rect.top}, {rect.width}, {rect.height}");
-                    console.log("Canvas size: ", canvas.width, canvas.height);
-                    console.log("Image size: ", img.width * scale, img.height * scale);
-                    console.log("left: ", rect.left)
-                    console.log("top: ", rect.top)
-                    console.log("width: ", rect.width)
-                    console.log("height: ", rect.height)
-
-                    const scaledWidth = rect.getScaledWidth();
-                    const scaledHeight = rect.getScaledHeight();
-
-                    const xCenter = (rect.left + scaledWidth / 2) / canvas.width;
-                    const yCenter = (rect.top + scaledHeight / 2) / canvas.height;
-                    const bbox_width = scaledWidth / canvas.width;
-                    const bbox_height = scaledHeight / canvas.height;
-
-
-                    formDiv.querySelector('[name$="bbox_x_center"]').value = xCenter;
-                    formDiv.querySelector('[name$="bbox_y_center"]').value = yCenter;
-                    formDiv.querySelector('[name$="bbox_width"]').value = bbox_width;
-                    formDiv.querySelector('[name$="bbox_height"]').value = bbox_height;
+                rows.addEventListener("focusin", event => {
+                    const row = event.target.closest(".observation-form");
+                    if (!row || !initialBoxes.has(row)) return;
+                    highlight(row);
+                    const rect = findBox(row);
+                    if (rect) canvas.setActiveObject(rect);
+                    else canvas.discardActiveObject();
+                    canvas.requestRenderAll();
                 });
-
-                // zvýraznění – kliknutí na bbox nebo formulář
-                canvas.on("mouse:down", function (e) {
-                    if (!e.target) return;
-                    const id = e.target.obsId;
-                    document.querySelectorAll(".observation-form").forEach(f => f.classList.remove("bg-warning"));
-                    const formDiv = document.querySelector(`.observation-form[data-obs-id="${id}"]`);
-                    if (formDiv) formDiv.classList.add("bg-warning");
-                });
-
-                document.querySelectorAll(".observation-form").forEach(formDiv => {
-                    formDiv.addEventListener("mouseenter", () => {
-                        const id = formDiv.dataset.obsId;
-                        const rect = canvas.getObjects().find(o => o.obsId === id);
-                        if (rect) rect.set("strokeWidth", 6);
-                        canvas.renderAll();
-                    });
-                    formDiv.addEventListener("mouseleave", () => {
-                        const id = formDiv.dataset.obsId;
-                        const rect = canvas.getObjects().find(o => o.obsId === id);
-                        if (rect) rect.set("strokeWidth", 3);
-                        canvas.renderAll();
-                    });
-                });
-
-
-                {#// přidání nového bboxu#}
-                {#document.getElementById("add-bbox-btn").addEventListener("click", function () {#}
-                {#    const datenow = Date.now();#}
-                {#    const newId = "new-" + datenow;#}
-                {##}
-                {#    // naklonovat empty_form#}
-                {#    const emptyHtml = document.getElementById("empty-form").innerHTML.replace(/__prefix__/g, newId);#}
-                {#    const wrapper = document.createElement("div");#}
-                {#    wrapper.classList.add("observation-form");#}
-                {#    wrapper.dataset.obsId = newId;#}
-                {#    wrapper.innerHTML = emptyHtml;#}
-                {#    document.getElementById("observation-forms").appendChild(wrapper);#}
-                {#    const color = "#e84393"#}
-                {##}
-                {#    // přidat bbox na canvas#}
-                {#    addObservation(newId, 0.5, 0.5, 0.2, 0.2, "", "", color);#}
-                {#    const totalFormsInput = document.querySelector('[name="observations-TOTAL_FORMS"]');#}
-                {#    totalFormsInput.value = parseInt(totalFormsInput.value) + 1;#}
-                {# });#}
-
-
             });
-
-
         });
-
 
         document.addEventListener("DOMContentLoaded", function () {
             const addBtn = document.getElementById("add-observation-btn");
@@ -1004,6 +938,7 @@ Observation ID: {{ obs_form.instance.id }}
                 heading.textContent = "New observation";
                 wrapper.prepend(heading);
                 container.appendChild(wrapper);
+                wrapper.dispatchEvent(new CustomEvent("observation:added", {bubbles: true}));
                 initializeSearchableSelects(wrapper);
 
                 totalFormsInput.value = formIndex + 1; // update management form count
@@ -1049,6 +984,17 @@ Observation ID: {{ obs_form.instance.id }}
             initializeSearchableSelects();
             selectCreatedRelatedObject();
 
+            container.querySelectorAll(".js-use-taxon").forEach(button => {
+                const select = button.closest(".observation-form").querySelector('select[name$="-taxon"]');
+                if (!select || select.disabled || ![...select.options].some(option => option.value === button.dataset.taxon)) return;
+                const sync = () => { button.hidden = select.value === button.dataset.taxon; };
+                window.jQuery(select).on("change", sync);
+                sync();
+                button.addEventListener("click", () => {
+                    select.value = button.dataset.taxon;
+                    select.dispatchEvent(new Event("change", {bubbles: true}));
+                });
+            });
             window.jQuery(container).on("change", 'select[name$="-taxon"]', function () {
                 const verified = this.closest(".observation-form").querySelector('input[name$="-taxon_verified"]');
                 if (verified) verified.checked = false;
@@ -1063,7 +1009,6 @@ Observation ID: {{ obs_form.instance.id }}
             }
 
         });
-
 
         {#        document.addEventListener("click", function(e) {#}
         {#    if (e.target.closest(".delete-observation-btn")) {#}

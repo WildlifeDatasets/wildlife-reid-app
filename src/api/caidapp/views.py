@@ -765,6 +765,8 @@ def dash_identities(request) -> HttpResponse:
     next_steps = [
         step for step in dashboard_context["next_step_candidates"] if upload_steps.get(step.code, can_edit_identities)
     ]
+    if next_steps and next_steps[0].code == "no_uploads":
+        next_steps = [step for step in next_steps if step.code != "no_identities"]
     dashboard_context.update(
         workgroup=workgroup,
         can_upload=can_upload,
@@ -1712,7 +1714,7 @@ def get_individual_identity_zoomed(request, foridentification_id: int, reid_sugg
         pk=reid_suggestion_id,
     )
     top_mediafile = reid_suggestion.mediafile
-    top_name = reid_suggestion.name
+    top_name = reid_suggestion.identity.name
     top_score = reid_suggestion.score
     paired_points = reid_suggestion.paired_points
     html_img_src = None
@@ -1992,11 +1994,21 @@ def get_individual_identity_from_foridentification(
 
     context = _review_context(request, item, observation, return_url)
     observation = context["target_observation"]
-    suggestions = (
-        list(_review_suggestions(request, item).select_related("identity", "mediafile", "reference_observation"))
-        if context["review_is_current"]
-        else []
-    )
+    # Confirm once per identity while preserving each observation-specific comparison.
+    by_identity = {}
+    if context["review_is_current"]:
+        matches = (
+            _review_suggestions(request, item)
+            .select_related("identity", "mediafile", "reference_observation")
+            .order_by(F("score").desc(nulls_last=True), "pk")
+        )
+        for match in matches:
+            if match.identity_id in by_identity:
+                by_identity[match.identity_id].other_matches.append(match)
+            else:
+                match.other_matches = []
+                by_identity[match.identity_id] = match
+    suggestions = list(by_identity.values())
     for suggestion in suggestions:
         representatives = get_best_representative_mediafiles(
             suggestion.identity, orientation=observation.orientation if observation else None
@@ -2005,7 +2017,7 @@ def get_individual_identity_from_foridentification(
             [suggestion.mediafile] + [media for media in representatives if media != suggestion.mediafile]
         )[:max_representative_mediafiles]
         suggestion.is_representative_dict = is_candidate_for_representative_mediafile(
-            suggestion.mediafile, suggestion.identity
+            item.mediafile, suggestion.identity
         )
 
     remaining = IndividualIdentity.objects.none()
@@ -2651,7 +2663,7 @@ def run_identification_view(request, uploadedarchive_id):
         raise PermissionDenied
     uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id, owner__workgroup=workgroup)
     if uploaded_archive.taxon_status == "TAIP" or uploaded_archive.identification_status == "IAIP":
-        messages.info(request, "Wait for the current archive processing to finish.")
+        messages.info(request, "Wait for the current upload processing to finish.")
         return redirect(request.META.get("HTTP_REFERER", "/"))
     if workgroup.identification_model is None:
         messages.error(request, "No identification model for workgroup. Please set it before running identification.")
@@ -6271,10 +6283,10 @@ def select_taxon_for_identification(request, uploadedarchive_id: int):
         or not archive.import_finished
         or archive.taxon_status not in {"TV", "TKN"}
     ):
-        messages.info(request, "This archive is no longer waiting to be sent to identification.")
+        messages.info(request, "This upload is no longer waiting to be sent to identification.")
         return redirect(next_url)
     if models.get_mediafiles_with_missing_taxon(profile, uploadedarchive=archive).exists():
-        messages.info(request, "Finish annotating missing taxa before sending this archive to identification.")
+        messages.info(request, "Finish annotating missing taxa before sending this upload to identification.")
         return redirect(next_url)
     taxa = (
         models.verifiable_taxon_observations(AnimalObservation.objects.filter(mediafile__parent=archive))

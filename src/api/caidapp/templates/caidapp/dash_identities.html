@@ -19,7 +19,7 @@
         </div>
         {% if workgroup %}
             <div class="identity-header-actions">
-                {% if can_upload %}
+                {% if can_upload and primary_next_step.code != 'no_uploads' %}
                     <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=identification">
                         <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
                     </a>
@@ -33,16 +33,18 @@
 
     {% if workgroup %}
         {% if primary_next_step %}
-            <section class="identity-recommendation" aria-labelledby="identity-recommendation-title">
-                <div>
-                    <h2 id="identity-recommendation-title">Suggested next step</h2>
-                    <p>{{ primary_next_step.text }}</p>
-                </div>
-                <a class="identity-button" href="{% if primary_next_step.code == 'no_uploads' %}{% url 'caidapp:new_upload' %}?upload_target=identification{% elif primary_next_step.code == 'no_identities' and can_upload_references %}{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1{% else %}{{ primary_next_step.url }}{% endif %}">
-                    {% if primary_next_step.code == "manual_identification" %}Assign identities{% elif primary_next_step.code == "no_uploads" or primary_next_step.code == "no_identities" %}Go to upload{% else %}Open task{% endif %}
-                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                </a>
-            </section>
+            {% if primary_next_step.code != 'manual_identification' %}
+                <section class="identity-recommendation" aria-labelledby="identity-recommendation-title">
+                    <div>
+                        <h2 id="identity-recommendation-title">Suggested next step</h2>
+                        <p>{{ primary_next_step.text }}</p>
+                    </div>
+                    <a class="identity-button" href="{% if primary_next_step.code == 'no_uploads' %}{% url 'caidapp:new_upload' %}?upload_target=identification{% elif primary_next_step.code == 'no_identities' and can_upload_references %}{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1{% else %}{{ primary_next_step.url }}{% endif %}">
+                        {% if primary_next_step.code == "no_uploads" or primary_next_step.code == "no_identities" %}Upload media{% else %}Open task{% endif %}
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </a>
+                </section>
+            {% endif %}
             {% if next_step_candidates|length > 1 %}
                 <details class="identity-other-steps">
                     <summary>Other suggested tasks</summary>
@@ -55,66 +57,66 @@
             {% endif %}
         {% endif %}
 
+        {% if btn_styles.n_for_confirmation or manual_identification_count %}
         <section class="identity-section" aria-labelledby="identity-queues-title">
             <div class="identity-section-heading">
                 <h2 id="identity-queues-title">Identification queues</h2>
                 <a href="{% url 'caidapp:uploads_identities' %}">View identification uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
             <div class="identity-queues">
+                {% if btn_styles.n_for_confirmation %}
                 <article class="identity-panel identity-queue-card" aria-labelledby="identity-confirm-title">
                     <i class="bi bi-check2-circle identity-icon" aria-hidden="true"></i>
                     <div class="identity-queue-copy">
-                        <h3 id="identity-confirm-title">Confirm identification</h3>
-                        <p>Review suggested matches for individual observations.</p>
-                        {% if btn_styles.n_for_confirmation %}
+                        <h3 id="identity-confirm-title">Suggested identities</h3>
                             <p class="identity-queue-count"><strong>{{ btn_styles.n_for_confirmation }}</strong> observation{{ btn_styles.n_for_confirmation|pluralize }} to review</p>
-                        {% else %}
-                            <p class="identity-queue-count">No suggestions to review</p>
-                        {% endif %}
                     </div>
-                    {% if btn_styles.n_for_confirmation %}
                         <a class="identity-button" href="{% url 'caidapp:not_identified_mediafiles' %}">
                             {% if can_edit_identities %}Review suggestions{% else %}View suggestions{% endif %}
                             <i class="bi bi-arrow-right" aria-hidden="true"></i>
                         </a>
-                    {% endif %}
                 </article>
+                {% endif %}
+                {% if manual_identification_count %}
                 <article class="identity-panel identity-queue-card" aria-labelledby="identity-manual-title">
                     <i class="bi bi-person-check identity-icon" aria-hidden="true"></i>
                     <div class="identity-queue-copy">
-                        <h3 id="identity-manual-title">Manual identification</h3>
-                        <p>Assign identities to observations in identification uploads.</p>
-                        {% if manual_identification_count %}
+                        <h3 id="identity-manual-title">Manual identification{% if primary_next_step.code == 'manual_identification' %} <span class="badge text-bg-success">Up next</span>{% endif %}</h3>
                             <p class="identity-queue-count"><strong>{{ manual_identification_count }}</strong> media file{{ manual_identification_count|pluralize }} awaiting assignment</p>
-                        {% else %}
-                            <p class="identity-queue-count">No media files awaiting assignment</p>
-                        {% endif %}
                     </div>
-                    {% if manual_identification_count and can_edit_identities %}
+                    {% if can_edit_identities %}
                         <a class="identity-button" href="{% url 'caidapp:manual_identification' %}">
                             Assign identities <i class="bi bi-arrow-right" aria-hidden="true"></i>
                         </a>
                     {% endif %}
                 </article>
+                {% endif %}
             </div>
         </section>
+        {% else %}
+            <a class="identity-button" href="{% url 'caidapp:uploads_identities' %}">View identification uploads</a>
+        {% endif %}
 
         <section class="identity-section" aria-labelledby="identity-reference-title">
             <div class="identity-section-heading">
                 <h2 id="identity-reference-title">Identity collection</h2>
                 <a href="{% url 'caidapp:individual_identities' %}">View identities <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
+            {% if identification_stats.identities or identification_stats.mediafiles or identification_stats.representative %}
             <dl class="identity-panel identity-totals">
                 <div><dt>Individual identities</dt><dd>{{ identification_stats.identities }}</dd></div>
-                <div><dt>Media files in archives with a selected taxon</dt><dd>{{ identification_stats.mediafiles }}</dd></div>
+                <div><dt>Media files in uploads with a selected taxon</dt><dd>{{ identification_stats.mediafiles }}</dd></div>
                 <div><dt>Media files with known identity in those archives</dt><dd>{{ identification_stats.known_identity }}</dd></div>
                 <div><dt>Representative media files</dt><dd>{{ identification_stats.representative }}</dd></div>
             </dl>
+            {% endif %}
+            {% if identification_stats.identities or identification_stats.mediafiles or identification_stats.representative or workgroup.identification_init_status == "Processing" or workgroup.identification_reid_status == "Processing" %}
             <p class="identity-snapshot">
                 Statistics updated at {{ identification_dashboard_updated_at|date:"j M Y, H:i T" }}.
                 {% if identification_dashboard_stale %}An updated snapshot is pending.{% endif %}
             </p>
 
+            {% endif %}
             <div class="identity-collection-tools">
                 <article class="identity-panel">
                     <h3>Representative media files</h3>
@@ -155,7 +157,7 @@
                             {% endif %}
                         {% endif %}
                     </div>
-                    <div class="identity-live">
+                    <div class="identity-live" role="group" aria-label="Tasks">
                         {% if user.caiduser.workgroup_admin %}
                             <form id="identification-refresh-controls" method="post"
                                   action="{% url 'caidapp:manage_workgroup_embeddings' %}">
@@ -163,11 +165,11 @@
                                 <input type="hidden" name="dashboard" value="yes">
                                 <input type="hidden" name="run_uuid" value="{{ refresh_progress.uuid|default:'' }}">
                                 <button class="identity-button is-primary {% if refresh_progress.active %}d-none{% endif %}" type="submit"
-                                        name="action" value="refresh" title="Refresh identification suggestions">
+                                        name="action" value="refresh" data-pending="Requesting refresh…" title="Refresh identification suggestions">
                                     <i class="bi bi-play-fill" aria-hidden="true"></i> Refresh suggestions
                                 </button>
                                 <button class="identity-button is-danger {% if not refresh_progress.active %}d-none{% endif %}" type="submit"
-                                        name="action" value="stop_refresh">
+                                        name="action" value="stop_refresh" data-pending="Requesting stop…">
                                     <i class="bi bi-stop-fill" aria-hidden="true"></i> Stop refresh
                                 </button>
                             </form>
@@ -190,6 +192,7 @@
                                 <span aria-hidden="true">{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }}{% elif status == "succeeded" %}✓{% elif status == "cancelled" %}■{% else %}!{% endif %}</span>
                             </a>
                         {% endwith %}
+                        <p id="identity-refresh-warning" class="small text-warning-emphasis" role="status" hidden></p>
                         <p id="identity-refresh-summary" class="small text-body-secondary" role="status">{{ refresh_progress.message }}</p>
                     </div>
                 </article>
@@ -200,7 +203,7 @@
             <i class="bi bi-people identity-icon" aria-hidden="true"></i>
             <h2 id="identity-empty-title">Join a workgroup to use identification</h2>
             <p>Ask an administrator to add you to a workgroup.</p>
-            <a class="identity-button" href="{% url 'caidapp:home' %}">Back to dashboard</a>
+            <a class="identity-button" href="{% url 'caidapp:home' %}">Back to Home</a>
         </section>
     {% endif %}
 </div>

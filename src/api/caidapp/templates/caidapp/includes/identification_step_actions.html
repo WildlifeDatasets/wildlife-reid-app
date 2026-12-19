@@ -5,21 +5,6 @@
             Calculate missing image features
         </button>
     </form>
-    <a class="dropdown-item ps-4" href="{% url 'caidapp:pre_identify' %}">
-        Suggest identities for unidentified observations
-    </a>
-    <form method="post" action="{% url 'caidapp:start_observation_comparison' %}">
-        {% csrf_token %}
-        <button class="dropdown-item ps-4" type="submit" name="mode" value="compare_unknown">
-            Find similar unidentified observations
-        </button>
-    </form>
-    <form method="post" action="{% url 'caidapp:start_observation_comparison' %}">
-        {% csrf_token %}
-        <button class="dropdown-item ps-4" type="submit" name="mode" value="review_known">
-            Review assigned identities
-        </button>
-    </form>
 {% endif %}
 {% if user.is_staff %}
     <form method="post" action="{% url 'caidapp:run_identification_outlier_detection' %}">

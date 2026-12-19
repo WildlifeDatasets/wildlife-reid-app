@@ -6,65 +6,58 @@
     <div><h1>Compare observations</h1><p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p></div>
     <a class="identity-detail-button" href="{% url 'caidapp:task_list' %}"><i class="bi bi-clock-history" aria-hidden="true"></i> Task history</a>
 </header>
-<section class="identity-detail-panel comparison-model-summary" aria-labelledby="comparison-model-heading">
-    <div class="identity-panel-heading"><h2 id="comparison-model-heading">Identification model</h2>
-        <a class="identity-detail-button" href="{% url 'caidapp:identification_information' %}">Identification information</a>
-    </div>
-    <dl class="identity-detail-values">
-        <div><dt>Selected model</dt><dd>{{ workgroup.identification_model|default:"No model selected" }}</dd></div>
-        <div><dt>Reference initialization</dt><dd>{% if workgroup.identification_model_is_initialized %}Initialized{% else %}Not initialized for the selected model{% endif %}</dd></div>
-        <div><dt>Last initialization</dt><dd>{{ workgroup.identification_init_at|date:"j M Y, H:i"|default:"Not recorded" }}</dd></div>
-    </dl>
-    {% if workgroup.identification_init_message %}<p class="identity-muted mt-2">{{ workgroup.identification_init_message }}</p>{% endif %}
-    {% if not workgroup.identification_model %}
-        <p class="workspace-notice">Select an identification model in <a href="{% url 'caidapp:workgroup-update' workgroup.pk %}">Workgroup Settings</a> to start comparisons.</p>
-    {% endif %}
-</section>
-<dl class="comparison-scope-metrics">
-    <div><dt>Unidentified image observations eligible for comparison</dt><dd>{{ comparison_counts.unidentified }}</dd></div>
-    <div><dt>Assigned image observations eligible for comparison</dt><dd>{{ comparison_counts.identified }}</dd></div>
-    <div><dt>Representative reference observations</dt><dd>{{ reference_count }}</dd></div>
-    <div><dt>All identified reference observations</dt><dd>{{ all_reference_count }}</dd></div>
-</dl>
-<form method="post" action="{% url 'caidapp:run_identification_on_unidentified' %}" class="comparison-setup-grid">
+{% if workgroup.identification_model %}
+<p class="identity-muted">Model · {{ workgroup.identification_model }} · <a href="{% url 'caidapp:identification_information' %}">Identification information</a></p>
+{% else %}
+<p class="workspace-notice">Select an identification model in <a href="{% url 'caidapp:workgroup-update' workgroup.pk %}">Workgroup settings</a> to start comparisons.</p>
+{% endif %}
+<form method="post" action="{% url 'caidapp:run_identification_on_unidentified' %}" class="comparison-setup-grid" id="comparison-setup">
     {% csrf_token %}
-    <section class="identity-detail-panel comparison-method" aria-labelledby="comparison-gallery">
-        <h2 id="comparison-gallery">Reference observations</h2>
-        <p class="identity-muted">Choose the reference set used for identity suggestions and reviewing assigned identities.</p>
+    <section class="identity-detail-panel comparison-method">
+        <h2>Choose a task</h2>
         <fieldset class="comparison-gallery-options">
-            <legend class="visually-hidden">Reference set</legend>
+            <legend class="visually-hidden">Comparison task</legend>
             <label class="comparison-gallery-choice">
-                <input type="radio" name="gallery" value="representatives" checked class="form-check-input">
-                <span><strong>Representative observations</strong><small>Use selected reference observations for known identities.</small></span>
+                <input type="radio" name="task" value="suggest" class="form-check-input" {% if workgroup.identification_model_is_initialized %}checked{% else %}disabled{% endif %}>
+                <span><strong>Suggest identities</strong><small>Match unidentified observations to known individuals.{% if not workgroup.identification_model_is_initialized %} Initialize the model first.{% endif %}</small></span>
             </label>
             <label class="comparison-gallery-choice">
-                <input type="radio" name="gallery" value="all_identified" class="form-check-input">
-                <span><strong>All identified observations</strong><small>Include non-representative observations in the reference set.</small></span>
+                <input type="radio" name="task" value="compare_unknown" class="form-check-input" {% if not workgroup.identification_model_is_initialized %}checked{% endif %}>
+                <span><strong>Group unidentified observations</strong><small>Compare observations with each other and confirm pairs to build temporary identities.</small></span>
+            </label>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="task" value="review_known" class="form-check-input">
+                <span><strong>Review assigned identities</strong><small>Find possible mismatches using the closest matches within and across identities.</small></span>
             </label>
         </fieldset>
     </section>
-    <section class="identity-detail-panel comparison-method" aria-labelledby="comparison-identify">
-        <h2 id="comparison-identify"><i class="bi bi-fingerprint" aria-hidden="true"></i> Suggest identities</h2>
-        <p>Compare unidentified observations with the chosen reference set to generate identity suggestions for confirmation.</p>
-        {% if not workgroup.identification_model_is_initialized %}<p class="identity-muted">Initialize the selected model to generate suggestions.</p>{% endif %}
-        <button class="identity-detail-button is-primary" type="submit"{% if not workgroup.identification_model_is_initialized %} disabled{% endif %}>Suggest identities for unidentified observations</button>
-    </section>
-    <section class="identity-detail-panel comparison-method" aria-labelledby="comparison-unknown">
-        <h2 id="comparison-unknown"><i class="bi bi-collection" aria-hidden="true"></i> Group unidentified observations</h2>
-        <p>Compare unidentified observations with each other. Confirm similar pairs to create or extend a temporary identity.</p>
-        <button class="identity-detail-button is-primary" type="submit" name="mode" value="compare_unknown"
+    <section class="identity-detail-panel comparison-method">
+        <h2>Comparison settings</h2>
+        <p class="identity-muted">Eligible image observations · {{ comparison_counts.unidentified }} unidentified · {{ comparison_counts.identified }} assigned</p>
+        <fieldset class="comparison-gallery-options" id="comparison-references">
+            <legend class="fs-6 fw-semibold">Reference observations</legend>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="gallery" value="representatives" checked class="form-check-input">
+                <span>Representative observations ({{ reference_count }})</span>
+            </label>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="gallery" value="all_identified" class="form-check-input">
+                <span>All identified observations ({{ all_reference_count }})</span>
+            </label>
+        </fieldset>
+        <p id="comparison-no-references" hidden>This task compares unidentified observations without a reference set.</p>
+        <button class="identity-detail-button is-primary" type="submit" data-task="suggest"{% if not workgroup.identification_model_is_initialized %} disabled{% endif %}>Suggest identities</button>
+        <button class="identity-detail-button is-primary" type="submit" name="mode" value="compare_unknown" data-task="compare_unknown"
                 formaction="{% url 'caidapp:start_observation_comparison' %}"{% if not workgroup.identification_model %} disabled{% endif %}>Group unidentified observations</button>
-    </section>
-    <section class="identity-detail-panel comparison-method" aria-labelledby="comparison-known">
-        <h2 id="comparison-known"><i class="bi bi-check2-circle" aria-hidden="true"></i> Review assigned identities</h2>
-        <p>Compare each identified observation with its closest same-identity and different-identity reference, then inspect potential mismatches.</p>
-        <button class="identity-detail-button is-primary" type="submit" name="mode" value="review_known"
+        <button class="identity-detail-button is-primary" type="submit" name="mode" value="review_known" data-task="review_known"
                 formaction="{% url 'caidapp:start_observation_comparison' %}"{% if not workgroup.identification_model %} disabled{% endif %}>Review assigned identities</button>
     </section>
 </form>
 <details class="identity-detail-panel workspace-details comparison-coverage">
     <summary>Identification collection overview</summary>
+    {% if workgroup.identification_init_message %}<p>{{ workgroup.identification_init_message }}</p>{% endif %}
     <dl class="identity-detail-values">
+        {% if workgroup.identification_init_at %}<div><dt>Last initialization</dt><dd>{{ workgroup.identification_init_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
         <div><dt>Media files in ready archives</dt><dd>{{ workgroup.number_of_media_files_in_uploaded_archives_ready_for_identification }}</dd></div>
         <div><dt>Ready archives</dt><dd>{{ workgroup.number_of_uploaded_archives_ready_for_identification }}</dd></div>
         <div><dt>Media files for identification</dt><dd>{{ workgroup.number_of_media_files_with_taxon_for_identification }}</dd></div>
@@ -72,4 +65,24 @@
         <div><dt>Media files with missing identity</dt><dd>{{ workgroup.number_of_media_files_with_missing_identity }}</dd></div>
     </dl>
 </details>
+{% endblock %}
+{% block script %}
+<script>
+    const setup = document.getElementById("comparison-setup");
+    const references = document.getElementById("comparison-references");
+    const actions = setup.querySelectorAll("[data-task]");
+    for (const action of actions) action.dataset.unavailable = String(action.disabled);
+    function showComparisonSettings() {
+        const task = setup.elements.task.value;
+        references.hidden = references.disabled = task === "compare_unknown";
+        document.getElementById("comparison-no-references").hidden = !references.hidden;
+        for (const action of actions) {
+            action.hidden = action.dataset.task !== task;
+            action.disabled = action.hidden || action.dataset.unavailable === "true";
+        }
+    }
+    setup.addEventListener("change", showComparisonSettings);
+    window.addEventListener("pageshow", showComparisonSettings);
+    showComparisonSettings();
+</script>
 {% endblock %}

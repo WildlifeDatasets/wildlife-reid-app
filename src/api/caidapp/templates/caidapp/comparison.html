@@ -15,23 +15,23 @@
          data-source-url="{% url 'caidapp:comparison_source' %}"
          data-search-url="{% url 'caidapp:comparison_search' %}">
     {% if next_url %}
-        <a class="identity-detail-back" href="{{ next_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to review</a>
+        <a class="identity-detail-back" href="{{ next_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {% if from_catalog %}Back to identities{% else %}Back to review{% endif %}</a>
     {% endif %}
     <header class="dashboard-title">
         <div>
             <h1>Compare media</h1>
-            <p>Choose an observation, media file, identity, or album for each side.</p>
+            <p class="comparison-instructions">Choose an observation, media file, identity or album for each side.</p>
         </div>
         <button type="button" class="identity-detail-button js-comparison-fullscreen" aria-pressed="false">
             <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i> <span>Full screen</span>
         </button>
     </header>
 
-    <div class="identity-detail-panel comparison-toolbar">
+    <div class="identity-detail-panel comparison-toolbar" hidden>
         <div class="review-actions" role="group" aria-label="Both panel controls">
             <span class="review-eyebrow">Both panels</span>
             <button type="button" class="identity-detail-button js-comparison-zoom-out" aria-label="Zoom out both panels" disabled><i class="bi bi-dash-lg" aria-hidden="true"></i></button>
-            <button type="button" class="identity-detail-button js-comparison-crop" aria-pressed="false" disabled>Zoom to bbox</button>
+            <button type="button" class="identity-detail-button js-comparison-crop" aria-pressed="false" disabled>Zoom to observation</button>
             <button type="button" class="identity-detail-button js-comparison-zoom-in" aria-label="Zoom in both panels" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
             <button type="button" class="identity-detail-button js-comparison-reset" disabled>Reset view</button>
             <button type="button" class="identity-detail-button js-comparison-clear" hidden>Clear both</button>
@@ -45,7 +45,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="excluded_suggestion">
                     <input type="hidden" name="next">
-                    <button class="identity-detail-button" type="submit">Never suggest these identities</button>
+                    <button class="identity-detail-button" type="submit">Never suggest this pair</button>
                 </form>
             </div>
         {% endif %}

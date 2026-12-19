@@ -24,23 +24,27 @@
     </header>
 
     <section class="workflow classify taxon-collection" aria-label="Collection overview">
+        {% if total_files or archive_count %}
         <div>
             <h2>{{ total_files }} media file{{ total_files|pluralize }}</h2>
-            <p>{{ archive_count }} uploaded archive{{ archive_count|pluralize }}</p>
+            <p>{{ archive_count }} upload{{ archive_count|pluralize }}</p>
         </div>
-        <a href="{% url 'caidapp:uploads' %}">Camera Trap Checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        {% else %}
+        <p>{% if can_upload %}Upload media files to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
+        {% endif %}
+        <a href="{% url 'caidapp:uploads' %}">Camera trap checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </section>
 
+    {% if total_files or archive_count %}
     <section aria-labelledby="queue-title">
         <div class="queue-heading">
             <h2 id="queue-title">Processing queues</h2>
-            <a href="{% url 'caidapp:sequences' %}">All media files <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            <a href="{% url 'caidapp:sequences' %}">Media files and sequences <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
-        {% if not total_files and not archive_count %}
-            <p class="queue-note">{% if can_upload %}Upload images or videos to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
-        {% endif %}
+        {% if queues.0.count or queues.1.count or queues.2.count %}
         <ul class="taxon-queues">
             {% for queue in queues %}
+                {% if queue.count %}
                 <li>
                     {% if queue.url %}
                         <a href="{{ queue.url }}" class="queue-row"{% if queue.action == next_action %} aria-current="step"{% endif %}>
@@ -58,9 +62,22 @@
                         {% if queue.url %}<i class="bi bi-arrow-right queue-arrow" aria-hidden="true"></i>{% endif %}
                     {% if queue.url %}</a>{% else %}</div>{% endif %}
                 </li>
+                {% endif %}
             {% endfor %}
         </ul>
-        <p class="queue-note">A media file can appear in both annotation and verification queues.</p>
+        {% if queues.0.count and queues.1.count %}
+            <p class="queue-note">A media file can appear in both annotation and verification queues.</p>
+        {% endif %}
+        {% else %}
+            <p class="queue-note">No media files or uploads are awaiting review.</p>
+        {% endif %}
     </section>
+    {% else %}
+        {% for queue in queues %}
+            {% if queue.action == "send_to_identification" and queue.url %}
+                <a class="d-inline-block mt-3" href="{{ queue.url }}">{{ queue.label }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            {% endif %}
+        {% endfor %}
+    {% endif %}
 </div>
 {% endblock %}

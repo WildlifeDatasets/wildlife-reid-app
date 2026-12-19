@@ -2,9 +2,10 @@ document.addEventListener("DOMContentLoaded", async function pollIdentificationR
     const indicator = document.getElementById("identification-refresh-progress");
     if (!indicator) return;
     const summary = document.getElementById("identity-refresh-summary");
+    const warning = document.getElementById("identity-refresh-warning");
     let interval = 15000;
     try {
-        const response = await fetch(indicator.dataset.progressUrl, {cache: "no-store"});
+        const response = await fetch(indicator.dataset.progressUrl, {signal: AbortSignal.timeout?.(20000), cache: "no-store"});
         if (!response.ok) throw new Error("Could not load identification progress");
         const {refresh, identification_tasks} = await response.json();
         for (const [operation, status] of Object.entries(identification_tasks ?? {})) {
@@ -53,8 +54,12 @@ document.addEventListener("DOMContentLoaded", async function pollIdentificationR
             indicator.setAttribute("aria-label", progressLabel + "Refresh task details. " + description);
             indicator.href = indicator.dataset.taskListUrl + refresh.uuid + "/";
         }
-    } catch (error) {
-        console.error(error);
+        warning.hidden = true;
+    } catch {
+        if (warning.hidden) {
+            warning.textContent = "Identification progress may be out of date. Retrying automatically.";
+            warning.hidden = false;
+        }
     }
     setTimeout(pollIdentificationRefresh, interval);
 });

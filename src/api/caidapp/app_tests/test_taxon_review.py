@@ -136,6 +136,21 @@ class TaxonReviewTest(TestCase):
         self.assertFalse(empty.observations.get().taxon_verified)
         self.assertTrue(models.get_mediafiles_with_missing_verification(self.member).filter(pk=media.pk).exists())
 
+    def test_review_links_editor_and_scopes_suggestion_to_its_observation(self):
+        """Keep two independent assignments and offer a suggestion only for its own row."""
+        media = MediaFileFactory(parent=self.archive)
+        AnimalObservationFactory(mediafile=media, taxon=self.taxon, taxon_verified=True)
+        target = AnimalObservationFactory(
+            mediafile=media, taxon=None, predicted_taxon=self.taxon, taxon_verified=False
+        )
+        url = reverse("caidapp:verify_taxon_mediafile", args=[media.pk])
+        response = self.client.get(url)
+        self.assertContains(response, f'id="taxon-observation-{target.pk}"')
+        self.assertContains(response, f'data-prediction="{self.taxon.pk}"', count=1)
+        self.assertContains(response, f'{reverse("caidapp:media_file_update", args=[media.pk])}?next={url}')
+        self.assertContains(response, "Edit bounding boxes")
+        self.assertContains(response, "select2.full.js")
+
     def test_annotation_confirms_placeholder_without_creating_an_object(self):
         """Explicitly clear no detection from both queues while preserving the placeholder."""
         media = MediaFileFactory(parent=self.archive)

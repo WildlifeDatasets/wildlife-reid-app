@@ -5,6 +5,11 @@
     </button>
 
     <ul class="dropdown-menu dropdown-menu-end">
+        {% if user.caiduser.workgroup_admin %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:pre_identify' %}">
+                <i class="bi bi-layout-split" aria-hidden="true"></i> Compare observations
+            </a></li>
+        {% endif %}
         {% if user.caiduser.workgroup_admin or user.is_staff %}
             <li>
                 <details>

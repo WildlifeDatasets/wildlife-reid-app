@@ -72,7 +72,7 @@
                     </p>
                 {% endif %}
                 <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.path|urlencode }}">
-                    Open full media editor <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+                    Open media detail <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
                 </a>
             </div>
         </section>
@@ -85,7 +85,7 @@
             {% if not can_assign %}
                 <p class="manual-notice">Assigning identities requires identity edit access.</p>
             {% endif %}
-            <form method="post" id="manual-assignment-form" action="{{ request.path }}">
+            <form method="post" data-pending="Saving assignment…" id="manual-assignment-form" action="{{ request.path }}">
                 {% csrf_token %}
                 {{ assignment_formset.management_form }}
                 {% if assignment_formset.non_form_errors %}
@@ -102,8 +102,8 @@
                                 <div class="manual-observation-heading">
                                     <span class="manual-number" aria-hidden="true">{{ forloop.counter }}</span>
                                     <div>
-                                        <h3 id="assignment-title-{{ observation.pk }}">Observation {{ forloop.counter }}</h3>
-                                        <p>{{ observation.taxon|default:"No taxon recorded" }} <span class="manual-muted">· #{{ observation.pk }}</span></p>
+                                        <h3 id="assignment-title-{{ observation.pk }}">Observation #{{ observation.pk }}</h3>
+                                        {% if observation.taxon %}<p>{{ observation.taxon }}</p>{% endif %}
                                     </div>
                                     {% if not form.needs_assignment %}
                                         <span class="manual-status">{% if observation.identity %}Assigned{% else %}Outside this queue{% endif %}</span>
@@ -124,7 +124,7 @@
                                             {{ form.identity_is_representative }} Use as a reference
                                         </label>
                                         <a class="manual-button" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.path|urlencode }}%23assignment-{{ observation.pk }}&amp;select_observation_prefix={{ form.prefix|urlencode }}">
-                                            <i class="bi bi-plus-lg" aria-hidden="true"></i> Create identity
+                                            <i class="bi bi-plus-lg" aria-hidden="true"></i> Add identity
                                         </a>
                                     </div>
                                     {{ form.identity_is_representative.errors }}

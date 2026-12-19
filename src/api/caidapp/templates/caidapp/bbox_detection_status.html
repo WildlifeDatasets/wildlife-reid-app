@@ -11,35 +11,37 @@
 </header>
 <section class="identity-detail-panel bbox-progress-panel" aria-labelledby="bbox-progress">
     <div class="identity-panel-heading">
-        <h2 id="bbox-progress">Processing progress</h2>
+        <h2 id="bbox-progress">Progress</h2>
         <span class="bbox-state{% if pending %} is-queued{% elif issue_count or review_count %} is-review{% else %} is-succeeded{% endif %}">
             {% if pending %}Processing{% elif review_count or issue_count %}Finished · Needs attention{% else %}Finished{% endif %}
         </span>
     </div>
     <p role="status"><strong>{{ completed }} / {{ total }} media files finished.</strong> {% if pending %}Waiting for the detector or applying results.{% endif %}</p>
     <progress class="bbox-progress-meter" aria-label="Media files finished" value="{{ completed|unlocalize }}" max="{{ total|unlocalize }}"></progress>
-    <dl class="bbox-summary bbox-result-metrics">
-        <div><dt>Waiting</dt><dd>{{ queued }}</dd></div>
-        <div><dt>Succeeded</dt><dd>{{ succeeded }}</dd></div>
-        <div><dt>Needs assignment</dt><dd>{{ review_count }}</dd></div>
-        <div><dt>Failed</dt><dd>{{ failed_count }}</dd></div>
-        <div><dt>Skipped due to changes</dt><dd>{{ conflict_count }}</dd></div>
-    </dl>
+    {% if failed_count or conflict_count %}
+        <p class="identity-muted">{% if failed_count %}{{ failed_count }} failed{% endif %}{% if failed_count and conflict_count %} · {% endif %}{% if conflict_count %}{{ conflict_count }} skipped because annotations changed{% endif %}</p>
+    {% endif %}
 </section>
 <section aria-labelledby="bbox-result-heading">
     <div class="workspace-list-heading"><h2 id="bbox-result-heading">Media file results</h2><p class="identity-muted">{{ page_obj.paginator.count }} matching result{{ page_obj.paginator.count|pluralize }}</p></div>
     <nav class="workspace-filters" aria-label="Detection result filters">
         <a class="identity-detail-button" href="?state=all"{% if state == 'all' %} aria-current="page"{% endif %}>All ({{ total }})</a>
-        <a class="identity-detail-button" href="?state=review"{% if state == 'review' %} aria-current="page"{% endif %}>Needs assignment ({{ review_count }})</a>
-        <a class="identity-detail-button" href="?state=issues"{% if state == 'issues' %} aria-current="page"{% endif %}>Issues ({{ issue_count }})</a>
-        <a class="identity-detail-button" href="?state=queued"{% if state == 'queued' %} aria-current="page"{% endif %}>Waiting ({{ queued }})</a>
+        {% if review_count or state == 'review' %}
+            <a class="identity-detail-button" href="?state=review"{% if state == 'review' %} aria-current="page"{% endif %}>Needs assignment ({{ review_count }})</a>
+        {% endif %}
+        {% if issue_count or state == 'issues' %}
+            <a class="identity-detail-button" href="?state=issues"{% if state == 'issues' %} aria-current="page"{% endif %}>Issues ({{ issue_count }})</a>
+        {% endif %}
+        {% if queued or state == 'queued' %}
+            <a class="identity-detail-button" href="?state=queued"{% if state == 'queued' %} aria-current="page"{% endif %}>Waiting ({{ queued }})</a>
+        {% endif %}
     </nav>
     {% if jobs %}
         <ul class="workspace-list bbox-results" role="list">
             {% for job in jobs %}
                 <li class="bbox-result">
                     <div class="bbox-result-file">
-                        <h3><a href="{% url 'caidapp:media_file_update' job.mediafile_id %}">{{ job.mediafile.original_filename|default:job.mediafile_id }}</a></h3>
+                        <h3><a href="{% url 'caidapp:media_file_update' job.mediafile_id %}?{% if job.status == 'review' %}bbox_job={{ job.pk }}&amp;{% endif %}next={{ request.get_full_path|urlencode }}">{{ job.mediafile.original_filename|default:job.mediafile_id }}</a></h3>
                         <span class="identity-muted">Media file #{{ job.mediafile_id }}</span>
                         <div><span class="bbox-state is-{{ job.status }}">
                             {% if job.status == "review" %}Needs assignment{% elif job.status == "queued" %}Waiting{% elif job.status == "succeeded" %}Succeeded{% elif job.status == "conflict" %}Skipped{% elif job.status == "failed" %}Failed{% else %}{{ job.status|capfirst }}{% endif %}
@@ -49,12 +51,12 @@
                         {% if job.result.counts %}
                             {% with counts=job.result.counts %}
                             <dl class="bbox-counts">
-                                <div><dt>Updated</dt><dd>{{ counts.updated|default_if_none:0 }}</dd></div>
-                                <div><dt>Created</dt><dd>{{ counts.created|default_if_none:0 }}</dd></div>
-                                <div><dt>Cleared</dt><dd>{{ counts.cleared|default_if_none:0 }}</dd></div>
-                                <div><dt>Deleted</dt><dd>{{ counts.deleted|default_if_none:0 }}</dd></div>
-                                <div><dt>Kept</dt><dd>{{ counts.kept|default_if_none:0 }}</dd></div>
-                                <div><dt>New detections ignored</dt><dd>{{ counts.ignored|default_if_none:0 }}</dd></div>
+                                {% if counts.updated %}<div><dt>Updated</dt><dd>{{ counts.updated }}</dd></div>{% endif %}
+                                {% if counts.created %}<div><dt>Created</dt><dd>{{ counts.created }}</dd></div>{% endif %}
+                                {% if counts.cleared %}<div><dt>Cleared</dt><dd>{{ counts.cleared }}</dd></div>{% endif %}
+                                {% if counts.deleted %}<div><dt>Deleted</dt><dd>{{ counts.deleted }}</dd></div>{% endif %}
+                                {% if counts.kept %}<div><dt>Kept</dt><dd>{{ counts.kept }}</dd></div>{% endif %}
+                                {% if counts.ignored %}<div><dt>New detections ignored</dt><dd>{{ counts.ignored }}</dd></div>{% endif %}
                             </dl>
                             {% if counts.review %}
                                 <p class="bbox-review-count"><strong>{{ counts.review }} observation{{ counts.review|pluralize }} need{{ counts.review|pluralize:"s," }} review.</strong>
@@ -65,7 +67,7 @@
                         {% endif %}
                         {% if job.message %}<p class="bbox-job-message">{{ job.message }}</p>{% endif %}
                         {% if job.status == "review" %}
-                            <a class="identity-detail-button is-primary" href="{% url 'caidapp:media_file_update' job.mediafile_id %}?bbox_job={{ job.pk }}">Assign in media file detail <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                            <a class="identity-detail-button is-primary" href="{% url 'caidapp:media_file_update' job.mediafile_id %}?bbox_job={{ job.pk }}&amp;next={{ request.get_full_path|urlencode }}">Assign bounding boxes <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                         {% endif %}
                     </div>
                 </li>

@@ -82,6 +82,7 @@ class ObservationComparisonTest(TestCase):
         )
         detail = self.client.get(reverse("caidapp:task_detail", args=[run.uuid]))
         self.assertContains(detail, "Group pair", count=2)
+        self.assertContains(detail, "Compare pair", count=2)
         url = reverse("caidapp:group_observation_pair", args=[run.uuid])
         response = self.client.post(url, {"query_id": first.pk, "candidate_id": second.pk, "page": 1})
         self.assertEqual(response.status_code, 302)

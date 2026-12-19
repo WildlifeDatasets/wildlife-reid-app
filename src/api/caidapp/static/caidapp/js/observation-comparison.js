@@ -4,17 +4,16 @@ const comparisonMessage = document.getElementById("comparison-progress");
 
 async function refreshComparison() {
     try {
-        const response = await fetch(JSON.parse(comparisonStatusUrl.textContent), {headers: {"Accept": "application/json"}, cache: "no-store"});
-        if (response.ok) {
-            const status = await response.json();
-            if (status.is_terminal) {
-                window.location.reload();
-                return;
-            }
-            comparisonStatus.textContent = status.status_label;
-            comparisonStatus.dataset.status = status.status;
-            comparisonMessage.textContent = status.message;
+        const response = await fetch(JSON.parse(comparisonStatusUrl.textContent), {signal: AbortSignal.timeout?.(20000), headers: {"Accept": "application/json"}, cache: "no-store"});
+        if (!response.ok || response.redirected) throw new Error("Refresh failed");
+        const status = await response.json();
+        if (status.is_terminal) {
+            window.location.reload();
+            return;
         }
+        comparisonStatus.textContent = status.status_label;
+        comparisonStatus.dataset.status = status.status;
+        comparisonMessage.textContent = status.message || "";
     } catch {
         comparisonMessage.textContent = "Could not refresh the comparison. Retrying shortly.";
     }

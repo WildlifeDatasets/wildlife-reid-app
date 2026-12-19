@@ -73,10 +73,14 @@
   function updateSharedControls() {
     const items = Object.values(panels).map(selected).filter(Boolean);
     const imageAvailable = items.some(item => item.media_type !== 'video');
+    const both = panels.a?.source && panels.b?.source;
+    app.querySelector('.comparison-toolbar').hidden = !imageAvailable && !both;
+    app.querySelector('.review-eyebrow').textContent = items.length === 2 ? 'Both panels' : 'View';
     const crop = app.querySelector('.js-comparison-crop');
     if (crop) {
       crop.disabled = sharedView !== 'crop' && !items.some(hasBox);
-      crop.textContent = sharedView === 'crop' ? 'Full media' : 'Zoom to bbox';
+      crop.hidden = crop.disabled || !imageAvailable;
+      crop.textContent = sharedView === 'crop' ? 'Full media file' : 'Zoom to observation';
       crop.setAttribute('aria-pressed', String(sharedView === 'crop'));
       crop.classList.toggle('active', sharedView === 'crop');
     }
@@ -86,7 +90,7 @@
       ['.js-comparison-reset', !imageAvailable]
     ]) {
       const button = app.querySelector(selector);
-      if (button) button.disabled = disabled;
+      if (button) { button.disabled = disabled; button.hidden = !imageAvailable; }
     }
   }
 
@@ -114,6 +118,7 @@
 
   function setSource(p, source, user = false) {
     stopLoad(p);
+    p.changing = false;
     p.source = source ? {kind: source.kind, id: String(source.id), label: source.label || ''} : null;
     p.mode = 'mediafiles';
     p.page = 1;
@@ -171,10 +176,17 @@
 
   function render(p) {
     p.el.dataset.kind = p.source?.kind || '';
-    if (p.source) query(p, '.js-kind').value = p.source.kind;
+    if (p.source && !p.changing) query(p, '.js-kind').value = p.source.kind;
+    const change = query(p, '.js-change-source');
+    change.hidden = !p.source;
+    change.textContent = p.changing ? 'Cancel' : 'Change';
+    change.setAttribute('aria-expanded', String(!!p.changing));
+    query(p, '.comparison-source-form').hidden = !!p.source && !p.changing;
     query(p, '.js-mode').value = p.mode;
     query(p, '.js-clear-source').hidden = !p.source;
-    app.querySelector('.js-comparison-clear').hidden = !Object.values(panels).some(panel => panel.source);
+    const sources = Object.values(panels).filter(panel => panel.source).length;
+    app.querySelector('.js-comparison-clear').hidden = sources < 2;
+    app.querySelector('.comparison-instructions').hidden = sources === 2;
     query(p, '.comparison-source-meta').hidden = !p.source;
     query(p, '.comparison-source-meta').innerHTML = p.data
       ? escape(kinds[p.source.kind]) + ': <a href="' + escape(p.data.source.detail_url) + '">'
@@ -184,7 +196,7 @@
       : escape(p.source?.label || (p.source ? kinds[p.source.kind] + ' ' + p.source.id : 'Choose a source, or add items while browsing.'));
     const status = query(p, '.comparison-status');
     status.classList.toggle('text-danger', !!p.error);
-    status.textContent = p.error || (p.loading ? 'Loading…' : p.data ? p.data.count + ' items' : '');
+    status.textContent = p.error || '';
     if (p.error) {
       const retry = document.createElement('button');
       retry.className = 'btn btn-sm btn-outline-secondary ms-2';
@@ -194,7 +206,7 @@
       status.append(retry);
     }
     const gallery = query(p, '.comparison-gallery');
-    gallery.hidden = !p.items.length;
+    gallery.hidden = p.items.length < 2;
     gallery.innerHTML = p.items.map(item =>
       '<button type="button" class="comparison-thumb ' + (String(item.id) === String(p.itemId) ? 'is-selected' : '')
       + '" data-item="' + escape(item.id) + '" title="' + escape(item.label) + '" aria-label="' + escape(item.label)
@@ -209,7 +221,7 @@
 
   function renderNavigation(p) {
     const container = query(p, '.comparison-pagination');
-    container.hidden = !p.data || !p.items.length;
+    container.hidden = !p.data || p.data.count < 2 || !p.items.length;
     if (container.hidden) return;
     const index = p.items.findIndex(item => String(item.id) === String(p.itemId));
     query(p, '.js-prev-item').disabled = p.page === 1 && index === 0;
@@ -256,11 +268,14 @@
       item.identity_url && ['Edit identity', item.identity_url],
       item.locality_url && ['Edit locality', item.locality_url]
     ].filter(Boolean) : [];
+    actionsToggle.hidden = !actions.length;
     actionsToggle.disabled = !actions.length;
     query(p, '.comparison-viewer-controls').hidden = !item;
     actionsMenu.innerHTML = actions.map(action => '<li><a class="dropdown-item" href="' + escape(action[1]) + '">'
       + escape(action[0]) + '</a></li>').join('');
     query(p, '.comparison-item-meta').textContent = '';
+    viewer.hidden = !item && (!p.source || !!p.error);
+    viewer.tabIndex = item ? 0 : -1;
     if (!item) {
       viewer.innerHTML = '<div class="comparison-viewer-empty">' + (p.loading ? 'Loading media…' : p.error
         ? 'No media to display.' : p.source ? 'No items in this source.' : 'Add an item or choose a source above.') + '</div>';
@@ -377,12 +392,22 @@
       cancel();
       input.value = '';
       setSource(p, {kind: button.dataset.kind, id: button.dataset.id, label: button.textContent}, true);
-      input.focus();
+      query(p, '.js-change-source').focus();
+    });
+    query(p, '.js-change-source').addEventListener('click', () => {
+      cancel();
+      input.value = '';
+      p.changing = !p.changing;
+      query(p, '.js-kind').value = p.source.kind;
+      query(p, '.comparison-source-form').hidden = !p.changing;
+      const change = query(p, '.js-change-source');
+      change.textContent = p.changing ? 'Cancel' : 'Change';
+      change.setAttribute('aria-expanded', String(p.changing));
+      if (p.changing) input.focus();
     });
     query(p, '.js-kind').addEventListener('change', () => {
       cancel();
       input.value = '';
-      setSource(p, null, true);
       input.focus();
     });
     query(p, '.js-clear-source').addEventListener('click', () => {

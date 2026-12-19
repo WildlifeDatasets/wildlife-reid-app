@@ -2,8 +2,12 @@
 {% load static custom_filters %}
 
 {% block title %}{% if verifying %}Review taxa{% else %}Annotate missing taxa{% endif %} · Wildlife ReID{% endblock %}
+{% block page_libraries %}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+{% endblock %}
 {% block head %}
     {{ block.super }}
+    <link rel="stylesheet" href="{% static 'admin/css/vendor/select2/select2.min.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/manual_identification.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/taxon_review.css' %}">
 {% endblock %}
@@ -55,13 +59,14 @@
                     <p class="manual-muted">Sequence {{ mediafile.sequence.local_id|default_if_none:mediafile.sequence_id }} · {{ sequence_size }} media file{{ sequence_size|pluralize }}</p>
                 {% endif %}
                 {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>{% endif %}
-                <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.get_full_path|urlencode }}">Open full media editor</a>
+                <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.get_full_path|urlencode }}">{% if can_review %}Edit bounding boxes{% else %}Open media detail{% endif %}</a>
             </div>
         </section>
 
         <section aria-labelledby="taxon-observations-title">
             <div class="manual-section-title">
                 <h2 id="taxon-observations-title">Observations</h2>
+                {% if can_review and observation_rows %}<span class="manual-muted" id="taxon-change-count" role="status"></span>{% endif %}
             </div>
             {% if not can_review %}<p class="manual-notice">Taxon edit access is required to save changes.</p>{% endif %}
             {% if mediafile.media_type == 'video' %}<p class="manual-notice">Use playback to review the video. Observation boxes have no frame timestamps.</p>{% endif %}
@@ -73,35 +78,30 @@
                     {% for row in observation_rows %}
                         {% with form=row.form observation=row.form.instance %}
                         <article id="taxon-observation-{{ observation.pk }}" class="manual-panel manual-observation" tabindex="-1"
+                                 data-original-taxon="{{ form.original_taxon_id|default_if_none:'' }}" data-verified="{{ form.was_verified|yesno:'true,false' }}"
                                  aria-labelledby="taxon-observation-title-{{ observation.pk }}">
                             {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
                             {{ form.non_field_errors }}
                             <header class="manual-observation-heading">
-                                <span class="manual-number" aria-hidden="true">{{ forloop.counter }}</span>
-                                <div><h3 id="taxon-observation-title-{{ observation.pk }}">Observation {{ forloop.counter }}</h3>
-                                    <p>{% if form.no_detection %}No detection{% else %}{{ observation.taxon|default:"No taxon assigned" }}{% endif %}</p>
+                                {% if row.bbox %}<span class="manual-number" aria-hidden="true">{{ forloop.counter }}</span>{% endif %}
+                                <div><h3 id="taxon-observation-title-{{ observation.pk }}">{% if form.no_detection %}No detection{% else %}Observation #{{ observation.pk }}{% endif %}</h3>
+                                    {% if not form.can_review and not form.no_detection %}<p>{{ observation.taxon|default:"No taxon assigned" }}</p>{% endif %}
                                 </div>
-                                <span class="manual-status">
+                                <span class="manual-status" data-status>
                                     {% if form.no_detection %}{% if observation.taxon_verified %}Confirmed{% else %}Needs confirmation{% endif %}
-                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs annotation
+                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs a taxon
                                     {% elif observation.taxon_verified %}Verified
-                                    {% else %}Awaiting verification{% endif %}
+                                    {% else %}Unverified{% endif %}
                                 </span>
                             </header>
                             {% if form.can_review %}
                                 <div class="manual-field">
                                     {% if not form.taxon.field.disabled %}
-                                        <div class="taxon-search" hidden>
-                                            <label for="{{ form.taxon.id_for_label }}-search">Search taxa</label>
-                                            <input id="{{ form.taxon.id_for_label }}-search" type="search" class="form-control"
-                                                   autocomplete="off" aria-controls="{{ form.taxon.id_for_label }}" data-taxon-search>
-                                            <span class="manual-muted" role="status"></span>
-                                        </div>
-                                        <label for="{{ form.taxon.id_for_label }}">Assigned taxon</label>
+                                        <label for="{{ form.taxon.id_for_label }}">Taxon</label>
                                         {{ form.taxon }}{{ form.taxon.errors }}
                                         {% if observation.is_no_detection_placeholder %}<p class="manual-muted">Assign a taxon only if you can see an object in this media file.</p>{% endif %}
                                     {% else %}{{ form.taxon.as_hidden }}{% endif %}
-                                    {% if observation.predicted_taxon %}
+                                    {% if observation.predicted_taxon and not form.taxon.field.disabled and not form.no_detection %}
                                         <div class="taxon-suggestion">
                                             <p class="manual-muted">Model suggestion · <strong>{{ observation.predicted_taxon }}</strong>
                                                 {% if observation.predicted_taxon_confidence is not None %} · {{ observation.predicted_taxon_confidence|mul:100|floatformat:0 }}%{% endif %}
@@ -110,11 +110,11 @@
                                         </div>
                                     {% endif %}
                                     {% if not form.taxon.field.disabled %}
-                                        <label class="taxon-check">{{ form.taxon_verified }} {% if form.was_verified %}Verify replacement taxon{% else %}Verify this taxon{% endif %}</label>
+                                        <label class="taxon-check" data-verify>{{ form.taxon_verified }} {% if form.was_verified %}Verify replacement taxon{% else %}Verify this taxon{% endif %}</label>
                                         {{ form.taxon_verified.errors }}
                                     {% endif %}
                                     {% if form.no_detection %}
-                                        <label class="taxon-check">{{ form.confirm_no_detection }} Confirm no detection</label>
+                                        <label class="taxon-check" data-empty>{{ form.confirm_no_detection }} Confirm no detection</label>
                                         {{ form.confirm_no_detection.errors }}
                                     {% endif %}
                                 </div>
@@ -141,5 +141,6 @@
 {% endblock %}
 
 {% block script %}
+    <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
     <script defer src="{% static 'caidapp/js/taxon_review.js' %}"></script>
 {% endblock %}

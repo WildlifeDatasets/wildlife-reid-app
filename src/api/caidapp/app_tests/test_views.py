@@ -1195,7 +1195,8 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         archive = UploadedArchiveFactory(owner=self.caiduser)
         predicted_taxon = TaxonFactory(name="Panthera pardus")
         mediafile = MediaFileFactory(parent=archive)
-        AnimalObservationFactory(
+        first = AnimalObservationFactory(mediafile=mediafile, taxon=None, predicted_taxon=None)
+        second = AnimalObservationFactory(
             mediafile=mediafile,
             taxon=None,
             predicted_taxon=predicted_taxon,
@@ -1205,12 +1206,16 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         response = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(
-            response,
-            f"setCategoryAndSubmitInObservation('{predicted_taxon.id}', 0); return false;",
-        )
-        self.assertContains(response, "categoryDropdown.value = String(predictedTaxonId);")
-        self.assertContains(response, 'categoryDropdown.dispatchEvent(new Event("change", {bubbles: true}));')
+        html = response.content.decode()
+        rows = html.split('id="observation-forms"', 1)[1].split('id="empty-form"', 1)[0].split('class="observation-form"')
+        first_row = next(row for row in rows if f'data-obs-id="{first.pk}"' in row)
+        second_row = next(row for row in rows if f'data-obs-id="{second.pk}"' in row)
+        self.assertNotIn("js-use-taxon", first_row)
+        self.assertIn(f'data-taxon="{predicted_taxon.id}"', second_row)
+        self.assertIn("91%", second_row)
+        self.assertIn('select.dispatchEvent(new Event("change", {bubbles: true}));', html)
+        self.assertIn("Reset box", first_row)
+        self.assertIn("Reset box", second_row)
 
     def test_video_detail_has_static_animated_and_video_preview_tabs(self):
         """Provide static bbox annotation, animated preview, and original-video tabs on video details."""

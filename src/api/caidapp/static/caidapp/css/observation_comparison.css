@@ -1,12 +1,10 @@
 .comparison-model-summary { margin-bottom: 1rem; }
-.comparison-scope-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin-block: 1rem !important; }
-.comparison-scope-metrics > div { display: flex; flex-direction: column-reverse; gap: .25rem; padding: 1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: .75rem; }
-.comparison-scope-metrics dt { font-weight: 650; color: var(--muted); font-size: .85rem; }
-.comparison-scope-metrics dd { font-weight: 650; font-size: 1.65rem; }
 .comparison-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
 .comparison-method { display: flex; flex-direction: column; align-items: flex-start; gap: .65rem; }
 #appbody .comparison-method h2 { margin: 0 !important; }
-.comparison-method h2 i { color: var(--accent); margin-right: .25rem; }
+.comparison-setup-grid [hidden] { display: none !important; }
+.comparison-gallery-choice:has(:checked) { border-color: var(--accent); background: var(--surface); }
+.comparison-gallery-choice:has(:enabled) { cursor: pointer; }
 .comparison-method button { margin-top: auto; }
 .comparison-gallery-options { display: grid; gap: .6rem; width: 100%; }
 .comparison-gallery-choice { display: flex; align-items: flex-start; gap: .6rem; min-width: 0; border: 1px solid var(--rule); border-radius: .55rem; background: var(--paper); padding: .65rem; }

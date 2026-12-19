@@ -1,7 +1,7 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static custom_filters %}
 
-{% block title %}Confirm identification · Wildlife ReID{% endblock %}
+{% block title %}Review suggestions · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/confirm_identification.css' %}">
@@ -14,12 +14,12 @@
     </a>
     <header class="dashboard-title">
         <div>
-            <h1>Confirm identification</h1>
+            <h1>Review suggestions</h1>
             {% if workgroup %}<p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p>{% endif %}
         </div>
-        {% if page_obj and page_obj.number == 1 and can_confirm %}
-            <a class="confirmation-button is-primary" href="{% url 'caidapp:get_individual_identity' page_obj.0.pk %}">
-                Start review <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        {% if page_obj and can_confirm %}
+            <a class="confirmation-button is-primary" href="{% url 'caidapp:get_individual_identity' page_obj.0.pk %}?queue_page={{ page_obj.number }}">
+                {% if page_obj.number == 1 %}Start review{% else %}Review this page{% endif %} <i class="bi bi-arrow-right" aria-hidden="true"></i>
             </a>
         {% endif %}
     </header>

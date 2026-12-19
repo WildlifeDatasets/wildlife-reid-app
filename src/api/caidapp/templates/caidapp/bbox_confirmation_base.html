@@ -3,9 +3,8 @@
 {% block title %}{% block detection_title %}{% endblock %} · Wildlife ReID{% endblock %}
 {% block workspace %}
 {% url 'caidapp:observations' as observations_url %}
-<a class="identity-detail-back" href="{{ return_url|default:observations_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to collection</a>
 <header class="dashboard-title">
-    <div><h1>{% block detection_heading %}{% endblock %}</h1><p>Configure image detection</p></div>
+    <div><h1>{% block detection_heading %}{% endblock %}</h1></div>
 </header>
 <dl class="bbox-summary">
     <div><dt>Eligible media files</dt><dd>{{ mediafile_count }}</dd></div>
@@ -14,7 +13,7 @@
     {% if video_count %}<div><dt>Videos skipped</dt><dd>{{ video_count }}</dd></div>{% endif %}
 </dl>
 {% block scope_notice %}{% endblock %}
-{% if video_count %}<p class="workspace-notice">Video files will be skipped. This operation supports images.</p>{% endif %}
+
 <div class="bbox-config-grid">
     <form method="post" action="{% block detection_action %}{% endblock %}" class="workgroup-stack" id="bbox-detection-form">
         {% csrf_token %}

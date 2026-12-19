@@ -2,7 +2,7 @@
     {% with media=side.mediafile preview=side.mediafile.card_image %}
         <a href="{% url 'caidapp:media_file_update' media.pk %}?next={{ request.get_full_path|urlencode }}" class="similar-pair-row-thumbnail bbox-zoom-media" aria-label="Open {{ media.original_filename|default:'media file' }}"
            data-bbox="{{ side.bbox|join:',' }}" data-full-src="{% if media.image_file %}{{ media.image_file.url }}{% elif media.media_type != 'video' and media.mediafile %}{{ media.mediafile.url }}{% endif %}">
-            {% if preview %}<img src="{{ preview.url }}" alt="" loading="lazy">{% else %}<span>Preview unavailable</span>{% endif %}
+            {% if preview %}<img src="{{ preview.url }}" alt="" loading="lazy" decoding="async">{% else %}<span>Preview unavailable</span>{% endif %}
         </a>
     {% endwith %}
 {% else %}
