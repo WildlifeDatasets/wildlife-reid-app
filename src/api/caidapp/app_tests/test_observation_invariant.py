@@ -295,3 +295,35 @@ class ObservationInvariantTest(TestCase):
         self.assertEqual(placeholder.bbox_x_center, 0.4)
         self.assertEqual(mediafile.observations.count(), 2)
         call_command("audit_mediafile_observations", stdout=output)
+
+    def test_repair_keeps_pending_and_confirmed_absences_across_repeated_runs(self):
+        from django.utils import timezone
+
+        rows = [MediaFileFactory().observations.get() for _ in range(4)]
+        for row, verified, dated in zip(rows, (False, True, True, False), (False, True, False, True)):
+            row.taxon_verified = verified
+            row.taxon_verified_at = timezone.now() if dated else None
+            row.save()
+            self.assertFalse(row.has_object_data)
+        saved = models.AnimalObservation.objects.filter(pk__in=[row.pk for row in rows]).order_by("pk")
+        before = list(saved.values())
+        call_command("audit_mediafile_observations", stdout=StringIO())
+
+        malformed = MediaFileFactory().observations.get()
+        models.AnimalObservation.objects.filter(pk=malformed.pk).update(bbox_x_center=0.0, taxon_verified=True)
+        for _ in range(2):
+            call_command("audit_mediafile_observations", "--repair", stdout=StringIO())
+            self.assertEqual(list(saved.values()), before)
+            malformed.refresh_from_db()
+            self.assertTrue(malformed.has_object_data)
+            self.assertFalse(malformed.is_no_detection_placeholder)
+        call_command("audit_mediafile_observations", stdout=StringIO())
+
+    def test_conflicting_reviewed_absence_requires_manual_resolution(self):
+        media = MediaFileFactory()
+        media.observations.update(taxon_verified=True)
+        models.AnimalObservation.objects.bulk_create([models.AnimalObservation(mediafile=media, bbox_width=0.3)])
+        before = list(media.observations.order_by("pk").values())
+        with self.assertRaisesMessage(CommandError, "Resolve this conflict manually"):
+            call_command("audit_mediafile_observations", "--repair", stdout=StringIO())
+        self.assertEqual(list(media.observations.order_by("pk").values()), before)

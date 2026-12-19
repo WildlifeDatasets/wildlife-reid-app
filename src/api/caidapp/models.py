@@ -2294,24 +2294,33 @@ class AnimalObservation(models.Model):
             )
         ]
 
+    # Verification describes the review, including a confirmed absence.
+    # Only object attributes distinguish a detection from a placeholder.
+    OBJECT_VALUE_FIELDS = (
+        "taxon_id",
+        "predicted_taxon_id",
+        "predicted_taxon_confidence",
+        "identity_id",
+        "bbox_x_center",
+        "bbox_y_center",
+        "bbox_width",
+        "bbox_height",
+        "metadata_json",
+    )
+
+    @classmethod
+    def object_data_query(cls):
+        """Database equivalent of has_object_data for audits and repairs."""
+        query = Q(identity_is_representative=True) | ~Q(orientation="N")
+        for field in cls.OBJECT_VALUE_FIELDS:
+            query |= Q(**{f"{field}__isnull": False})
+        return query
+
     @property
     def has_object_data(self) -> bool:
         """Return whether this row contains data belonging to an actual observation."""
         return (
-            any(
-                value is not None
-                for value in (
-                    self.taxon_id,
-                    self.predicted_taxon_id,
-                    self.predicted_taxon_confidence,
-                    self.identity_id,
-                    self.bbox_x_center,
-                    self.bbox_y_center,
-                    self.bbox_width,
-                    self.bbox_height,
-                    self.metadata_json,
-                )
-            )
+            any(getattr(self, field) is not None for field in self.OBJECT_VALUE_FIELDS)
             or self.identity_is_representative
             or self.orientation != "N"
         )
