@@ -71,7 +71,7 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
-from . import filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
+from . import bulk_review, filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -1367,6 +1367,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
             _identity_workspace_queryset(self.request.user.caiduser).filter(pk__in=selected_ids)
         ).order_by("name", "id")
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         """Handle bulk identity actions from list and card views."""
         action = request.POST.get("bulk_action")
@@ -1382,6 +1383,15 @@ class IdentityListView(LoginRequiredMixin, ListView):
             query_string = urllib.parse.urlencode({"individual_identity_ids": selected_ids}, doseq=True)
             return redirect(f"{reverse('caidapp:sequences')}?{query_string}")
 
+        if action in {"confirm_delete", "delete_selected"}:
+            identities = _identity_workspace_queryset(request.user.caiduser).filter(pk__in=selected_ids).order_by("pk")
+            assignments = AnimalObservation.objects.filter(identity_id__in=selected_ids).order_by("pk")
+            if action == "delete_selected":
+                identities = identities.select_for_update(of=("self",))
+                assignments = assignments.select_for_update()
+            records = list(identities.values_list("pk", "name"))
+            assignments = list(assignments.values_list("pk", "identity_id"))
+            scope = bulk_review.review_scope(request, "identities", records, assignments)
         if action == "confirm_delete":
             cancel_url = request.POST.get("cancel_url")
             if not cancel_url or not url_has_allowed_host_and_scheme(
@@ -1392,6 +1402,8 @@ class IdentityListView(LoginRequiredMixin, ListView):
                 request,
                 "caidapp/individual_identities_bulk_delete_confirm.html",
                 {
+                    "delete_review": bulk_review.SIGNER.sign(scope),
+                    "assignment_count": len(assignments),
                     "identities": selected_identities,
                     "selected_identity_ids": selected_ids,
                     "return_url": request.get_full_path(),
@@ -1400,7 +1412,9 @@ class IdentityListView(LoginRequiredMixin, ListView):
             )
 
         if action == "delete_selected" and request.POST.get("confirm_delete") == "yes":
-            deleted_count = selected_identities.count()
+            if not bulk_review.confirmed(request, scope):
+                return bulk_review.stale_review(request)
+            deleted_count = len(selected_ids)
             selected_identities.delete()
             messages.success(request, f"Deleted {deleted_count} identities.")
             return_url = request.POST.get("return_url")
@@ -4055,18 +4069,23 @@ def prepare_observation_download(request: HttpRequest) -> HttpResponse:
     mediafiles = _get_mediafiles_for_observation_export(request)
     from .views_beta_stability import BETA_STABILITY_SELECTION_KEY
 
-    beta_observations, _ = _get_observations_queryset(request)
-    beta_observations = beta_observations.filter(mediafile_id__in=mediafiles.values("id"))
+    export_observations, _ = _get_observations_queryset(request)
+    export_observations = export_observations.filter(mediafile_id__in=mediafiles.values("id"))
+    scope = request.POST.get("export_scope")
     requested_ids = request.POST.getlist("selected_observation_ids")
-    if requested_ids and not request.POST.get("select_all_filtered"):
-        beta_observations = beta_observations.filter(pk__in=[int(value) for value in requested_ids if value.isdigit()])
-    request.session[BETA_STABILITY_SELECTION_KEY] = list(beta_observations.values_list("pk", flat=True))
-    if requested_ids or request.POST.get("select_all_filtered"):
-        observations, _ = _get_observations_queryset(request)
-        observations = observations.filter(mediafile_id__in=mediafiles.values("id"))
-        if not request.POST.get("select_all_filtered"):
-            observations = observations.filter(id__in=[int(value) for value in requested_ids if value.isdigit()])
-        observation_ids = list(observations.values_list("id", flat=True))
+    all_filtered = request.POST.get("select_all_filtered") == "on"
+    selected = scope != "matching" and (bool(requested_ids) or all_filtered)
+    if scope == "selected" and not selected:
+        return HttpResponseBadRequest("Select observations before exporting.")
+    if selected and not all_filtered:
+        requested_pks = [int(value) for value in requested_ids if value.isdigit()]
+        export_observations = export_observations.filter(pk__in=requested_pks)
+    if scope == "selected":
+        editable_files = MediaFile.objects.for_user(request.user.caiduser)
+        export_observations = export_observations.filter(mediafile_id__in=editable_files.values("pk"))
+    observation_ids = list(export_observations.values_list("pk", flat=True))
+    request.session[BETA_STABILITY_SELECTION_KEY] = observation_ids
+    if selected:
         request.session[OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY] = observation_ids
         mediafiles = mediafiles.filter(observations__id__in=observation_ids).distinct()
     else:
@@ -4156,6 +4175,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             "btnBulkProcessing_id_taxon_verified": "taxon_verified",
         }
         selection_actions = {
+            "btnAppendNote",
             "btnRedetectBboxes",
             "btnFillMissingBboxes",
             "btnBulkProcessing_set_full_image_bbox",
@@ -4167,7 +4187,10 @@ def observations(request: HttpRequest) -> HttpResponse:
             "btnDownloadObservations",
             *observation_field_actions,
         }
-        requested_selection_action = next((key for key in selection_actions if key in request.POST), None)
+        requested_actions = selection_actions.intersection(request.POST)
+        if len(requested_actions) > 1:
+            return HttpResponseBadRequest("Choose one bulk action at a time.")
+        requested_selection_action = next(iter(requested_actions), None)
         if requested_selection_action and not selected_observation_ids:
             messages.warning(request, "Select at least one editable observation.")
             return redirect(request.get_full_path())
@@ -4220,35 +4243,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             return redirect(request.get_full_path())
 
         if requested_selection_action == "btnDeleteObservations":
-            updated_at = django.utils.timezone.now()
-            with transaction.atomic():
-                affected_mediafiles = list(MediaFile.objects.select_for_update().filter(id__in=selected_mediafile_ids))
-                deletable_observations = AnimalObservation.objects.filter(
-                    pk__in=selected_observations.exclude(is_no_detection_placeholder=True).values("pk")
-                )
-                deleted_count = deletable_observations.count()
-                skipped_placeholder_count = selected_observations.filter(is_no_detection_placeholder=True).count()
-                deletable_observations.delete()
-                for mediafile in affected_mediafiles:
-                    if not AnimalObservation.objects.filter(mediafile=mediafile).exists():
-                        AnimalObservation.objects.create(
-                            mediafile=mediafile,
-                            is_no_detection_placeholder=True,
-                            updated_by=request.user.caiduser,
-                            updated_at=updated_at,
-                        )
-                MediaFile.objects.filter(id__in=[mediafile.id for mediafile in affected_mediafiles]).update(
-                    updated_by=request.user.caiduser,
-                    updated_at=updated_at,
-                )
-            messages.success(request, f"Deleted {deleted_count} observations.")
-            if skipped_placeholder_count:
-                messages.info(
-                    request,
-                    f"Kept {skipped_placeholder_count} no-detection placeholders "
-                    "so their media files remain represented.",
-                )
-            return redirect(request.get_full_path())
+            return bulk_review.review_or_delete(request, selected_mediafile_ids, selected_observation_ids)
 
         if requested_selection_action in observation_field_actions:
             if not form_bulk_processing.is_valid():
@@ -4258,7 +4253,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             field_value = form_bulk_processing.cleaned_data[field_name]
             member = request.user.caiduser
             is_taxon_edit = field_name in {"taxon", "taxon_verified"}
-            if is_taxon_edit and not member.can_edit("taxon"):
+            if not member.can_edit("taxon" if is_taxon_edit else "identity"):
                 raise PermissionDenied
             if field_name == "taxon_verified" and field_value:
                 count = edit_verifiable_taxa(selected_observations, member)
@@ -4767,7 +4762,8 @@ def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Opti
     if request.POST.get("select_all_filtered") == "on":
         if filtered_mediafiles is None:
             raise ValueError("Filtered mediafiles are required for an all-filtered selection")
-        return list(filtered_mediafiles.values_list("id", flat=True))
+        writable = MediaFile.objects.for_user(request.user.caiduser)
+        return list(writable.filter(pk__in=filtered_mediafiles.order_by().values("pk")).values_list("pk", flat=True))
     selected_sequence_ids = [int(v) for v in request.POST.getlist("selected_sequence_ids") if str(v).isdigit()]
     selected_mediafile_ids = {int(v) for v in request.POST.getlist("selected_mediafile_ids") if str(v).isdigit()}
     deselected_mediafile_ids = {int(v) for v in request.POST.getlist("deselected_mediafile_ids") if str(v).isdigit()}
@@ -4781,12 +4777,12 @@ def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Opti
         selected_mediafile_ids.update(sequence_mediafile_ids)
 
     selected_mediafile_ids.difference_update(deselected_mediafile_ids)
-    accessible_ids = (
-        MediaFile.objects.for_user(request.user.caiduser)
-        .filter(id__in=selected_mediafile_ids)
-        .values_list("id", flat=True)
-    )
-    return sorted(accessible_ids)
+    writable = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_mediafile_ids)
+    if filtered_mediafiles is not None:
+        # A visible sequence includes context files outside the filter. Unrelated files do not qualify.
+        matching = filtered_mediafiles.order_by()
+        writable = writable.filter(Q(pk__in=matching.values("pk")) | Q(sequence_id__in=matching.values("sequence_id")))
+    return sorted(writable.values_list("pk", flat=True))
 
 
 def _append_mediafile_notes(request, selected_mediafile_ids):
@@ -4797,30 +4793,6 @@ def _append_mediafile_notes(request, selected_mediafile_ids):
     else:
         count = append_to_selection(request.user.caiduser, selected_mediafile_ids, request.POST["append_note"])
         messages.success(request, f"Updated notes on {count} media files.")
-    return redirect(request.get_full_path())
-
-
-def _delete_selected_mediafiles(request, selected_mediafile_ids):
-    """Delete selected writable media files and invalidate the affected upload outputs."""
-    with transaction.atomic():
-        writable_mediafiles = MediaFile.objects.for_user(request.user.caiduser)
-        selected_mediafiles = list(
-            writable_mediafiles.filter(pk__in=selected_mediafile_ids)
-            .order_by("pk")
-            .select_for_update(of=("self",))
-            .values_list("pk", "parent_id")
-        )
-        deleted_count = 0
-        if selected_mediafiles:
-            mediafile_ids, archive_ids = zip(*selected_mediafiles)
-            _, deleted_by_model = writable_mediafiles.filter(pk__in=mediafile_ids).delete()
-            deleted_count = deleted_by_model.get(MediaFile._meta.label, 0)
-            UploadedArchive.objects.filter(pk__in=set(archive_ids)).update(output_updated_at=None)
-
-    if deleted_count:
-        messages.success(request, f"Deleted {deleted_count} media files.")
-    else:
-        messages.warning(request, "Select at least one editable media file.")
     return redirect(request.get_full_path())
 
 
@@ -5434,8 +5406,10 @@ def sequences(
         "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST
     ):
         return verify_selected_file_taxa(request, full_mediafiles)
+    if request.method == "POST" and "btnChangeDatetime" in request.POST:
+        return bulk_review.change_time(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
     if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
-        return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
+        return bulk_review.review_or_delete(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
     active_uploadedarchive = _get_active_uploadedarchive_from_request(request, uploadedarchive_id)
     active_taxon = _get_active_taxon_from_request(request)
@@ -5557,6 +5531,9 @@ def sequences(
     ):
         if form_bulk_processing.is_valid():
             selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
+            if not selected_mediafile_ids:
+                messages.warning(request, "Select at least one editable media file.")
+                return redirect(request.get_full_path())
             request.session["mediafile_ids"] = selected_mediafile_ids
             request.session["mediafiles_name_suggestion"] = mediafiles_name_suggestion
             selected_mediafiles = MediaFile.objects.filter(id__in=selected_mediafile_ids)
@@ -5619,7 +5596,8 @@ def sequences(
     if request.method == "POST" and "btnExtractFilenameMetadata" in request.POST:
         selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
         if not selected_mediafile_ids:
-            selected_mediafile_ids = list(full_mediafiles.values_list("id", flat=True))
+            messages.warning(request, "Select media files before extracting metadata from filenames.")
+            return redirect(request.get_full_path())
         return _start_filename_metadata_session(
             request,
             selected_mediafile_ids,
@@ -5628,9 +5606,10 @@ def sequences(
         )
 
     if request.method == "POST" and "btnDownloadSequences" in request.POST:
-        selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
-        if not selected_mediafile_ids:
+        if request.POST["btnDownloadSequences"] == "matching":
             selected_mediafile_ids = list(full_mediafiles.values_list("id", flat=True))
+        else:
+            selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
         request.session[SEQUENCE_DOWNLOAD_SESSION_KEY] = selected_mediafile_ids
         request.session[SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY] = request.get_full_path()
         return redirect("caidapp:download_sequences")
@@ -5843,10 +5822,13 @@ def media_files_update(
 
     MediaFileFormSet = modelformset_factory(MediaFile, form=MediaFileSelectionForm, extra=0)
     logger.debug("Processing POST or GET request")
-    if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
+    if request.method == "POST" and {"btnDeleteMediafiles", "btnChangeDatetime"}.intersection(request.POST):
         page_query = full_mediafiles.filter(pk__in=page_ids)
         form = MediaFileFormSet(request.POST, queryset=page_query)
-        return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles))
+        ids = _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles)
+        if "btnChangeDatetime" in request.POST:
+            return bulk_review.change_time(request, ids)
+        return bulk_review.review_or_delete(request, ids)
 
     if request.method == "POST" and "btnAppendNote" in request.POST:
         page_query = full_mediafiles.filter(pk__in=page_ids)
@@ -5887,70 +5869,25 @@ def media_files_update(
         logger.debug("btnBulkProcessing")
         form_bulk_processing = MediaFileBulkForm(request.POST, workgroup=request.user.caiduser.workgroup)
 
-        form = MediaFileFormSet(request.POST)
-        logger.debug("form")
-        logger.debug(request.POST)
-        if form.is_valid() and form_bulk_processing.is_valid():
-            logger.debug("form is valid")
-            # if 'newsletter_sub' in .data:
-            #     # do subscribe
-            #     elif 'newsletter_unsub' in self.data:
-            selected_album_hash = form.data.get("selectAlbum", "")
-
-            select_all_in_the_pages = True if form.data.get("select_all", "") == "on" else False
-            logger.debug(f"{select_all_in_the_pages=}")
-            if "btnBulkProcessingAlbum" in form.data:
-                if selected_album_hash == "new":
-                    logger.debug("Creating new album")
-                    logger.debug("Select Album :" + form.data["selectAlbum"])
-                    album = create_new_album(request)
-                    selected_album_hash = album.hash
-
-            if select_all_in_the_pages:
-                # selected all m media file processing
-                bulk_result_counts = {}
-                for mediafile in full_mediafiles:
-
-                    result = _single_mediafile_update(
-                        request, mediafile, form, form_bulk_processing, selected_album_hash
-                    )
-                    bulk_result_counts[result] = bulk_result_counts.get(result, 0) + 1
-                    # album.cover = mediafile
-                    # album.save()
-            else:
-                bulk_result_counts = {}
-                for mediafileform in form:
-                    # go over selected mediafiles
-                    if mediafileform.is_valid():
-                        if mediafileform.cleaned_data["selected"]:
-                            logger.debug("mediafileform is valid")
-                            # reset selected field for refreshed view
-                            mediafileform.cleaned_data["selected"] = False
-                            mediafileform.selected = False
-                            instance: MediaFile = mediafileform.save(commit=False)
-                            result = _single_mediafile_update(
-                                request, instance, form, form_bulk_processing, selected_album_hash
-                            )
-                            bulk_result_counts[result] = bulk_result_counts.get(result, 0) + 1
-                            # album.cover = instance
-                            # album.save()
-            _add_bulk_processing_result_messages(request, bulk_result_counts)
-
-            if "btnBulkProcessingAlbum" in form.data:
-                if selected_album_hash == "new":
-                    album.cover = album.medifile_set.first()
-                    album.save()
-
-                    # mediafileform.save()
-            # form.save()
-        else:
-            logger.debug("bulk form is not valid")
-            logger.debug(form.errors)
-            logger.debug(form_bulk_processing.errors)
-        # queryform = MediaFileSetQueryForm(request.POST)
-        form_bulk_processing = MediaFileBulkForm(workgroup=request.user.caiduser.workgroup)
-        page_query = full_mediafiles.filter(id__in=[object.id for object in page_with_mediafiles])
-        form = MediaFileFormSet(queryset=page_query)
+        page_query = full_mediafiles.filter(pk__in=page_ids)
+        form = MediaFileFormSet(request.POST, queryset=page_query)
+        if not form_bulk_processing.is_valid():
+            messages.error(request, "The bulk value is not valid.")
+            return redirect(request.get_full_path())
+        selected_ids = _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles)
+        selected = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_ids)
+        if not selected.exists():
+            messages.warning(request, "Select at least one editable media file.")
+            return redirect(request.get_full_path())
+        selected_album_hash = request.POST.get("selectAlbum", "")
+        if "btnBulkProcessingAlbum" in form.data and selected_album_hash == "new":
+            selected_album_hash = create_new_album(request).hash
+        bulk_result_counts = {}
+        for instance in selected:
+            result = _single_mediafile_update(request, instance, form, form_bulk_processing, selected_album_hash)
+            bulk_result_counts[result] = bulk_result_counts.get(result, 0) + 1
+        _add_bulk_processing_result_messages(request, bulk_result_counts)
+        return redirect(request.get_full_path())
     else:
 
         logger.debug("initial form processing")
@@ -6087,6 +6024,9 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         else:
             logger.debug("No data found in form.")
 
+    if {"btnBulkProcessing_id_identity", "btnBulkProcessing_id_identity_is_representative"}.intersection(form.data):
+        if not request.user.caiduser.can_edit("identity"):
+            raise PermissionDenied
     if "btnBulkProcessingAlbum" in form.data:
         if selected_album_hash == "new":
             logger.debug("Creating new album")
@@ -6100,7 +6040,7 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         else:
             # logger.debug("selectAlbum")
             # logger.debug(f"{selected_album_hash=}")
-            album = get_object_or_404(Album, hash=selected_album_hash)
+            album = _get_album_for_user_or_404(request, selected_album_hash)
 
             # check if file is not already in album
             if instance.album_set.filter(pk=album.pk).count() == 0:
@@ -6143,8 +6083,6 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         instance.updated_by = request.user.caiduser
         instance.updated_at = django.utils.timezone.now()
         instance.save(update_fields=["updated_by", "updated_at"])
-    elif "btnBulkProcessingDelete" in form.data:
-        instance.delete()
     elif "btnBulkProcessing_id_taxon_verified" in form.data:
         member = request.user.caiduser
         if not member.can_edit("taxon"):
@@ -6201,66 +6139,11 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
         )
 
 
-from dateutil.relativedelta import relativedelta  # Import relativedelta
-
-
 @login_required
 def change_mediafiles_datetime(request):
-    """Change time of media files."""
-    next_url = request.GET.get("next_url", None)
-    mediafile_ids = request.session.get("mediafile_ids", [])
-    mediafiles = MediaFile.objects.filter(id__in=mediafile_ids)
-    if request.method == "POST":
-        form = forms.ChangeMediaFilesTimeForm(request.POST)
-        if form.is_valid():
-            change_by_hours = form.cleaned_data["change_by_hours"]
-            change_by_days = form.cleaned_data["change_by_days"]
-            change_by_years = form.cleaned_data["change_by_years"]
-
-            for mediafile in mediafiles:
-                mediafile.captured_at = mediafile.captured_at + relativedelta(
-                    hours=change_by_hours if change_by_hours else 0,
-                    days=change_by_days if change_by_days else 0,
-                    years=change_by_years if change_by_years else 0,
-                )
-                mediafile.save()
-            # go to previous url
-
-            logger.debug("Going back")
-            if next_url is None:
-                prev_url = request.META.get("HTTP_REFERER", "/")
-                # next_url = reverse_lazy("caidapp:")
-                next_url = prev_url
-            return redirect(next_url)
-
-        else:
-            text_note = "Change time of media files. Use negative values to subtract time."
-            return render(
-                request,
-                "caidapp/update_form.html",
-                {
-                    "form": form,
-                    "headline": "Change time",
-                    "button": "Change",
-                    "text_note": text_note,
-                    "next": "caidapp:uploads",
-                },
-            )
-
-    else:
-        form = forms.ChangeMediaFilesTimeForm()
-
-    return render(
-        request,
-        "caidapp/update_form.html",
-        {
-            "form": form,
-            "headline": "Change time",
-            "button": "Change",
-            "text_note": "Change time of media files. Use negative values to subtract time.",
-            "next": "caidapp:uploads",
-        },
-    )
+    """Old bookmarks cannot safely identify which files the user selected."""
+    messages.info(request, "Select media files, then choose Change date and time.")
+    return redirect("caidapp:sequences")
 
 
 @login_required

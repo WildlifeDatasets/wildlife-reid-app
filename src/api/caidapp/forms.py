@@ -961,7 +961,13 @@ class MediaFileFilenameMetadataForm(forms.Form):
 class ChangeMediaFilesTimeForm(forms.Form):
     change_by_hours = forms.FloatField(label="Change by hours", required=False)
     change_by_days = forms.FloatField(label="Change by days", required=False)
-    change_by_years = forms.FloatField(label="Change by years", required=False)
+    change_by_years = forms.IntegerField(label="Change by years", required=False)
+
+    def clean(self):
+        values = super().clean()
+        if not self.errors and not any(values.values()):
+            raise forms.ValidationError("Enter a nonzero time adjustment.")
+        return values
 
 
 class SpreadsheetFileImportForm(forms.Form):

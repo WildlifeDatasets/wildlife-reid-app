@@ -22,7 +22,7 @@
     <div class="media-workspace media-browser">
         <header class="dashboard-title media-workspace-heading">
             <div>
-                <a class="media-return" href="{% url 'caidapp:uploads' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Camera Trap Checks</a>
+                <a class="media-return" href="{% url 'caidapp:uploads' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Camera trap checks</a>
                 <h1>{{ page_title }}</h1>
             </div>
             {% include "caidapp/mediafiles_order_by.html" %}
@@ -178,9 +178,9 @@
                                         </a>
                                     </li>
                                     <li>
-                                        <a class="dropdown-item" href="{% url 'caidapp:change_mediafiles_datetime' %}?next_url={{ request.path }}">
+                                        <button class="dropdown-item js-requires-selection" type="submit" name="btnChangeDatetime">
                                             <i class="bi bi-clock-history"></i> Change date and time
-                                        </a>
+                                        </button>
                                     </li>
                                     <li>
                                         <button class="dropdown-item"
@@ -195,7 +195,7 @@
                                     <li>
                                         <button class="dropdown-item text-danger js-delete-mediafiles"
                                                 name="btnDeleteMediafiles" type="submit">
-                                            <i class="bi bi-trash"></i> Delete selected media files
+                                            <i class="bi bi-trash"></i> Review media file deletion…
                                         </button>
                                     </li>
                                 </ul>
@@ -217,8 +217,8 @@
                                             {{ field }}
                                             {{ field.errors }}
                                         </div>
-                                        <button class="btn btn-outline-primary trigger-loading-modal"
-                                                name="btnBulkProcessing_{{ field.id_for_label }}"
+                                        <button class="btn btn-outline-primary" data-pending="Updating selection…"
+                                                name="btnBulkProcessing_{{ field.id_for_label }}" data-bulk-field="{{ field.name }}" data-bulk-label="{{ field.label }}"
                                                 type="submit">Update selected</button>
                                     </div>
                                 {% endfor %}
@@ -286,7 +286,7 @@
                 <img class="card-img-top{% if mediafile.instance.motion_thumbnail %} js-motion-preview{% endif %}"
                      src="{{ mediafile.instance.card_image.url }}"
                      {% if mediafile.instance.motion_thumbnail %}data-motion-src="{{ mediafile.instance.motion_thumbnail.url }}"{% endif %}
-                     loading="lazy"
+                     loading="lazy" decoding="async"
                      alt="Preview of {{ mediafile.instance.original_filename }}">
 
                 <div class="bbox-image-area">
@@ -523,8 +523,12 @@
                 {% else %}
                     <div class="media-panel media-empty">
                         <i class="bi bi-images" aria-hidden="true"></i>
-                        <h2>No matching media files</h2>
-                        <p>Try a different search or adjust the filters.</p>
+                        {% if request.GET %}
+                            <h2>No matching media files</h2>
+                            <p>Try a different search or adjust the filters.</p>
+                        {% else %}
+                            <h2>No media files yet</h2>
+                        {% endif %}
                     </div>
                 {% endif %}
             </form>
@@ -567,65 +571,10 @@
 {% endblock %}
 
 {% block script %}
+<script src="{% static 'caidapp/js/bulk-action.js' %}"></script>
 {#    The download of mediafiles  #}
 {#    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>#}
     <script src="{% static 'caidapp/download_button.js' %}"></script>
-    <script>
-        function syncBboxPreviewFrame(frame) {
-            const img = frame.querySelector("img");
-            if (!img || !img.naturalWidth || !img.naturalHeight) return;
-            const frameWidth = frame.clientWidth;
-            const frameHeight = frame.clientHeight;
-            if (!frameWidth || !frameHeight) return;
-
-            const imageAspect = img.naturalWidth / img.naturalHeight;
-            const frameAspect = frameWidth / frameHeight;
-            let imageWidth;
-            let imageHeight;
-            if (frameAspect > imageAspect) {
-                imageHeight = frameHeight;
-                imageWidth = frameHeight * imageAspect;
-            } else {
-                imageWidth = frameWidth;
-                imageHeight = frameWidth / imageAspect;
-            }
-            frame.style.setProperty("--bbox-image-left", `${(frameWidth - imageWidth) / 2}px`);
-            frame.style.setProperty("--bbox-image-top", `${(frameHeight - imageHeight) / 2}px`);
-            frame.style.setProperty("--bbox-image-width", `${imageWidth}px`);
-            frame.style.setProperty("--bbox-image-height", `${imageHeight}px`);
-        }
-
-        function syncBboxPreviewFrames(root = document) {
-            root.querySelectorAll(".bbox-preview-frame").forEach(function (frame) {
-                const img = frame.querySelector("img");
-                if (!img) return;
-                if (img.complete) {
-                    syncBboxPreviewFrame(frame);
-                } else {
-                    img.addEventListener("load", function () {
-                        syncBboxPreviewFrame(frame);
-                    }, {once: true});
-                }
-            });
-        }
-
-        document.addEventListener("DOMContentLoaded", function () {
-            syncBboxPreviewFrames();
-            window.addEventListener("resize", function () {
-                syncBboxPreviewFrames();
-            });
-            if ("ResizeObserver" in window) {
-                const observer = new ResizeObserver(function (entries) {
-                    entries.forEach(function (entry) {
-                        syncBboxPreviewFrame(entry.target);
-                    });
-                });
-                document.querySelectorAll(".bbox-preview-frame").forEach(function (frame) {
-                    observer.observe(frame);
-                });
-            }
-        });
-    </script>
     <script src="{% static 'caidapp/js/media-selection.js' %}" defer></script>
     <script>
     // CSRF z cookie (Django standard)

@@ -7,7 +7,7 @@ if (mediaSelectionForm && selectionCount) {
     const checkboxes = Array.from(mediaSelectionForm.querySelectorAll(".select-mediafile-checkbox"));
     const clearButtons = mediaSelectionForm.querySelectorAll(".js-clear-mediafile-selection");
     const selectionActions = mediaSelectionForm.querySelectorAll(
-        '[name^="btnBulkProcessing"], [name="btnCreateSequence"], [name="btnDeleteMediafiles"], [name="btnAppendNote"]'
+        '[name^="btnBulkProcessing"], [name="btnCreateSequence"], [name="btnDeleteMediafiles"], [name="btnChangeDatetime"], [name="btnAppendNote"]'
     );
 
     function updateSelection() {
@@ -49,11 +49,11 @@ if (mediaSelectionForm && selectionCount) {
         });
     }
 
-    mediaSelectionForm.querySelector(".js-delete-mediafiles").addEventListener("click", event => {
-        const scope = allMatching.checked
-            ? "all editable media files in the current filter"
-            : "the selected media files";
-        if (!window.confirm(`Permanently delete ${scope} and their observations?`)) event.preventDefault();
+    mediaSelectionForm.addEventListener("submit", event => {
+        const button = event.submitter;
+        if (!button?.matches("[data-bulk-field], [name=btnAppendNote]")) return;
+        updateSelection();
+        if (button.disabled || !confirmMediaChange(button, selectionCount.textContent)) event.preventDefault();
     });
 
     updateSelection();

@@ -8,18 +8,18 @@
 {% endblock %}
 {% block body %}
 <div class="identity-catalog identity-delete">
-    <a class="identity-back" href="{{ cancel_url|default:return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
     <header class="dashboard-title">
         <h1>Delete selected identities</h1>
     </header>
     <section class="identity-filters identity-delete-summary" aria-labelledby="delete-summary">
         <div>
             <h2 id="delete-summary">Delete {{ identities|length }} identit{{ identities|length|pluralize:"y,ies" }}?</h2>
-            <p>These identities will be removed and their observations will become unassigned. Media files are retained.</p>
+            <p>{{ assignment_count }} observation{{ assignment_count|pluralize }} will become unassigned. Media files are retained. Deletion cannot be undone.</p>
         </div>
     </section>
-    <form method="post" action="{{ return_url }}">
+    <form method="post" action="{{ return_url }}" data-pending="Deleting…">
         {% csrf_token %}
+        <input type="hidden" name="delete_review" value="{{ delete_review }}">
         <input type="hidden" name="bulk_action" value="delete_selected">
         <input type="hidden" name="confirm_delete" value="yes">
         <input type="hidden" name="return_url" value="{{ return_url }}">
@@ -36,7 +36,7 @@
         </div>
         <div class="identity-actions mt-3">
             <a class="identity-control" href="{{ cancel_url|default:return_url }}">Cancel</a>
-            <button type="submit" class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete identities</button>
+            <button type="submit" class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete {{ identities|length }} identit{{ identities|length|pluralize:"y,ies" }}</button>
         </div>
     </form>
 </div>

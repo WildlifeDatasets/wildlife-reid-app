@@ -7,6 +7,7 @@
 
 {% block head %}
 {{ block.super }}
+<link href="{% static 'caidapp/css/browser-toolbar.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/sequences.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/group-summary.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/grouped-cards.css' %}" rel="stylesheet">
@@ -16,6 +17,7 @@
 <script src="{% static 'admin/js/vendor/select2/i18n/cs.js' %}"></script>
 {% endblock %}
 {% block body %}
+{% include 'caidapp/includes/browse_context.html' %}
 {% if user.is_authenticated %}
 <div class="media-browser">
   <header class="dashboard-title">
@@ -31,15 +33,15 @@
       </a>
     {% else %}
       <a class="media-browser-button" href="{% url 'caidapp:uploads' %}">
-        <i class="bi bi-archive" aria-hidden="true"></i> Camera Trap Checks
+        <i class="bi bi-archive" aria-hidden="true"></i> Camera trap checks
       </a>
     {% endif %}
   </header>
 
   <form method="get" class="media-search-panel" aria-label="Filter media files">
-    {% for key, value in request.GET.items %}
+    {% for key, values in request.GET.lists %}
       {% if key != "page" and key != "captured_at_min" and key != "captured_at_max" and key not in filter.form.fields %}
-        <input type="hidden" name="{{ key }}" value="{{ value }}">
+        {% for value in values %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
       {% endif %}
     {% endfor %}
     <div class="media-search-bar">
@@ -63,14 +65,14 @@
                 <div class="row g-2">
                   <div class="col-sm-6">
                     <label class="form-label" for="media-captured-from">Captured from</label>
-                    <input class="form-control" type="date" id="media-captured-from" name="captured_at_min" value="{{ field.value.0|default_if_none:'' }}">
+                    <input class="form-control" type="date" id="media-captured-from" name="captured_at_min" {% if field.errors %}aria-invalid="true" aria-describedby="capture-date-errors"{% endif %} value="{{ field.value.0|default_if_none:'' }}">
                   </div>
                   <div class="col-sm-6">
                     <label class="form-label" for="media-captured-through">Captured through</label>
-                    <input class="form-control" type="date" id="media-captured-through" name="captured_at_max" value="{{ field.value.1|default_if_none:'' }}">
+                    <input class="form-control" type="date" id="media-captured-through" name="captured_at_max" {% if field.errors %}aria-invalid="true" aria-describedby="capture-date-errors"{% endif %} value="{{ field.value.1|default_if_none:'' }}">
                   </div>
                 </div>
-                {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+                {% if field.errors %}<div class="text-danger small" id="capture-date-errors">{{ field.errors }}</div>{% endif %}
               </div>
             {% elif field.name != 'search' and field.name != 'search_regex' %}
               <div class="col-12 col-sm-6 col-lg-4 col-xl-3">{{ field|as_crispy_field }}</div>
@@ -127,9 +129,11 @@
   <form method="post" id="media-browser-form">
     {% csrf_token %}
     <input type="checkbox" id="select-all-filtered" name="select_all_filtered" class="d-none" data-matching-count="{{ number_of_mediafiles }}">
-    <section class="media-browser-controls" aria-label="Media results and controls">
+    <section class="browse-controls media-browser-controls{% if not displayed_entries %} d-none{% endif %}" aria-label="Media results and controls">
       <div class="media-results-header">
-        <h2>Results</h2>
+        <button type="button" class="media-browser-button" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
+          <i class="bi bi-sliders" aria-hidden="true"></i> View options
+        </button>
         <p>{{ number_of_mediafiles }} matching media file{{ number_of_mediafiles|pluralize }} · {{ number_of_sequences }} sequence{{ number_of_sequences|pluralize }}</p>
       </div>
       <div class="media-selection-toolbar">
@@ -140,20 +144,15 @@
               <i class="bi bi-check2-square" aria-hidden="true"></i> Select
             </button>
             <ul class="dropdown-menu">
-              <li><button class="dropdown-item js-select-all-filtered" type="button">Select all matching media files ({{ number_of_mediafiles }})</button></li>
+              <li><button class="dropdown-item js-select-all-filtered browse-all" type="button">Select all matching media files ({{ number_of_mediafiles }})</button></li>
               <li><button class="dropdown-item js-select-matching-mediafiles" type="button">Select matching media files on this page</button></li>
-              <li><button class="dropdown-item js-select-matching-sequences" type="button">Select whole sequences on this page</button></li>
-              <li><button class="dropdown-item js-clear-page-selection" type="button">Clear selection</button></li>
+              <li><button class="dropdown-item js-select-matching-sequences" type="button">Select whole sequences on this page (includes nonmatching files)</button></li>
             </ul>
           </div>
-          <button class="media-browser-button {% if not show_overview_button %}is-primary {% endif %}js-requires-selection" name="btnDownloadSequences" type="submit">
-            <i class="bi bi-download" aria-hidden="true"></i> Download
-          </button>
-          <button class="media-browser-button" type="button" data-bs-toggle="collapse" data-bs-target="#sequence-bulk-processing" aria-expanded="false" aria-controls="sequence-bulk-processing">
-            <i class="bi bi-sliders" aria-hidden="true"></i> Bulk processing
-          </button>
+          <button class="media-browser-button js-clear-page-selection browse-selected" type="button">Clear selection</button>
+          <button class="media-browser-button browse-selected" type="button" data-bs-toggle="collapse" data-bs-target="#sequence-bulk-processing" aria-expanded="false" aria-controls="sequence-bulk-processing">Edit metadata</button>
           {% if show_overview_button %}
-            <button class="media-browser-button is-primary js-requires-selection" name="btnBulkProcessing_set_taxon_verified"
+            <button class="media-browser-button is-primary browse-selected js-requires-selection" name="btnBulkProcessing_set_taxon_verified" data-confirm-message="Verify all eligible observations in the selected media files?"
                     type="submit">
               <i class="bi bi-check-square" aria-hidden="true"></i> Verify taxon on selected media files
             </button>
@@ -161,7 +160,7 @@
           {% endif %}
           <div class="dropdown">
             <button class="media-browser-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-              <i class="bi bi-three-dots" aria-hidden="true"></i> More actions
+              <i class="bi bi-three-dots" aria-hidden="true"></i> Actions
             </button>
             <ul class="dropdown-menu">
               <li>
@@ -177,58 +176,69 @@
               {% if not profile.is_observer or profile.workgroup_admin %}
               <li><hr class="dropdown-divider"></li>
               <li>
-                <a class="dropdown-item" href="{% url 'caidapp:change_mediafiles_datetime' %}?next_url={{ request.get_full_path|urlencode }}">
+                <button class="dropdown-item js-requires-selection" type="submit" name="btnChangeDatetime">
                   <i class="bi bi-clock-history" aria-hidden="true"></i> Change date and time
-                </a>
+                </button>
               </li>
-              <li>
+              <li class="browse-selected">
                 <button class="dropdown-item js-requires-selection" name="btnCreateSequence" type="submit" data-confirm-message="Create one new sequence from the selected media files? Empty original sequences may be removed.">
                   <i class="bi bi-collection" aria-hidden="true"></i> Create new sequence
                 </button>
               </li>
-              <li>
+              <li class="browse-selected">
                 <button class="dropdown-item js-requires-selection" name="btnRedetectBboxes" type="submit">Detect bounding boxes again…</button>
                 <button class="dropdown-item js-requires-selection" name="btnFillMissingBboxes" type="submit">Fill missing bboxes…</button>
                 <button class="dropdown-item js-requires-selection" name="btnExtractFilenameMetadata" type="submit">
                   <i class="bi bi-regex" aria-hidden="true"></i> Extract metadata from filenames
                 </button>
               </li>
-              <li>
-                <button class="dropdown-item js-requires-selection" name="btnBulkProcessing_set_full_image_bbox" type="submit" data-confirm-message="Set bbox to the full image for the selected media files?">
+              <li class="browse-selected">
+                <button class="dropdown-item js-requires-selection" name="btnBulkProcessing_set_full_image_bbox" type="submit" data-confirm-message="Replace every observation’s bounding box in these files with the full image?">
                   <i class="bi bi-bounding-box" aria-hidden="true"></i> Set bbox to full image
                 </button>
               </li>
-              <li>
-                <button class="dropdown-item js-requires-selection" name="btnBulkProcessing_remove_bbox" type="submit" data-confirm-message="Remove bbox from the selected media files? Identities will be kept.">
+              <li class="browse-selected">
+                <button class="dropdown-item js-requires-selection" name="btnBulkProcessing_remove_bbox" type="submit" data-confirm-message="Remove all bounding boxes in these files? Identities will be kept.">
                   <i class="bi bi-bounding-box" aria-hidden="true"></i> Remove bbox
                 </button>
               </li>
-              <li><hr class="dropdown-divider"></li>
-              <li>
+              <li class="browse-selected"><hr class="dropdown-divider"></li>
+              <li class="browse-selected">
                 <button class="dropdown-item text-warning js-requires-selection" name="btnDissolveSequences" type="submit" data-confirm-message="Split the selected sequences so that each selected media file becomes its own sequence?">
                   <i class="bi bi-distribute-horizontal" aria-hidden="true"></i> Dissolve to single-media sequences
                 </button>
               </li>
-              <li>
-                <button class="dropdown-item text-danger js-requires-selection" name="btnDeleteMediafiles" type="submit" data-require-explicit-selection="true" data-confirm-message="Permanently delete the selected media files and their observations?" data-confirm-filtered-message="Permanently delete all editable media files in the current filter and their observations?">
-                  <i class="bi bi-trash" aria-hidden="true"></i> Delete selected media files
+              <li class="browse-selected">
+                <button class="dropdown-item text-danger js-requires-selection" name="btnDeleteMediafiles" type="submit">
+                  <i class="bi bi-trash" aria-hidden="true"></i> Review media file deletion…
                 </button>
               </li>
               {% endif %}
             </ul>
           </div>
+          {% if not profile.is_observer or profile.workgroup_admin %}
+          <div class="dropdown">
+            <button type="button" class="media-browser-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-download" aria-hidden="true"></i> Export</button>
+            <ul class="dropdown-menu browse-export">
+              <li class="browse-selected"><button class="dropdown-item js-requires-selection" name="btnDownloadSequences" value="selected" type="submit">Selected media files</button></li>
+              <li><button class="dropdown-item" name="btnDownloadSequences" value="matching" type="submit">All {{ number_of_mediafiles }} matching media file{{ number_of_mediafiles|pluralize }}</button></li>
+              <li><div class="dropdown-item-text small text-muted">Includes all observations in each file. Choose CSV, XLSX or ZIP on the next screen.</div></li>
+            </ul>
+          </div>
+          {% endif %}
         </div>
         {% if not profile.is_observer or profile.workgroup_admin %}
-          <p class="media-selection-count" id="media-selection-status" role="status">No media files selected</p>
+          <p class="media-selection-count browse-selected" id="media-selection-status" role="status">No media files selected</p>
         {% endif %}
       </div>
+      <div class="collapse" id="view-options">
       <div class="media-display-controls">
         {% if not show_overview_button %}
         <div>
           <div class="sequence-toolbar-label">View</div>
           <div class="media-view-switch" role="group" aria-label="Media files view">
-            <a href="{% querystring request.GET view='cards' page=None %}" class="media-browser-button{% if view_mode == 'cards' %} is-current{% endif %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
-            <a href="{% querystring request.GET view='list' page=None %}" class="media-browser-button{% if view_mode == 'list' %} is-current{% endif %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list-ul" aria-hidden="true"></i> List</a>
+            <a data-browse-view href="{% querystring request.GET view='cards' %}" class="media-browser-button{% if view_mode == 'cards' %} is-current{% endif %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
+            <a data-browse-view href="{% querystring request.GET view='list' %}" class="media-browser-button{% if view_mode == 'list' %} is-current{% endif %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list-ul" aria-hidden="true"></i> List</a>
           </div>
         </div>
         {% endif %}
@@ -262,6 +272,7 @@
           </ul>
         </div>
       </div>
+      </div>
       {% if show_overview_button %}
         <p class="media-mode-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Select matching media files to verify only those results. Selecting a whole sequence includes its other media files.</p>
       {% endif %}
@@ -282,7 +293,7 @@
               <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
               {{ field|add_class:"form-select" }}
             {% endif %}
-            <button class="btn btn-primary mt-2 js-requires-selection" name="btnBulkProcessing_{{ field.id_for_label }}" type="submit">Apply to selection</button>
+            <button class="btn btn-primary mt-2 js-requires-selection" name="btnBulkProcessing_{{ field.id_for_label }}" data-bulk-field="{{ field.name }}" data-bulk-label="{{ field.label }}" type="submit">Apply to selection</button>
           </div>
           {% endfor %}
         </div>
@@ -292,7 +303,8 @@
     {% if not displayed_entries %}
     <div class="media-browser-empty">
       <i class="bi bi-collection" aria-hidden="true"></i>
-      <h2>{% if show_overview_button %}No sequences matched the current filter.{% else %}No media files matched the current filter.{% endif %}</h2>
+      <h2>{% if show_overview_button %}No sequences matched the current filter.{% elif request.GET %}No media files matched the current filter.{% else %}No media files yet{% endif %}</h2>
+      {% if not show_overview_button and request.GET %}<a class="media-browser-button" href="{% url 'caidapp:sequences' %}">Clear filters</a>{% endif %}
       {% if show_overview_button %}<a class="media-browser-button" href="{% url 'caidapp:home' %}">Go home</a>{% endif %}
     </div>
     {% elif view_mode == "list" %}
@@ -302,7 +314,7 @@
         <tbody>
           {% for entry in displayed_entries %}
           {% if entry.sequence %}{% with sequence=entry.sequence %}
-          <tr class="sequence-list-row" id="sequence-card-{{ sequence.id }}">
+          <tr data-browse-item="m{{ sequence.cover_mediafile.id }}" class="sequence-list-row" id="sequence-card-{{ sequence.id }}">
             <td>
               {% if not profile.is_observer or profile.workgroup_admin %}
                 <input class="form-check-input js-sequence-checkbox sequence-checkbox-prominent" type="checkbox"
@@ -312,7 +324,7 @@
                        data-has-matching-mediafile="{% if sequence.mediafile_count == 1 %}true{% else %}false{% endif %}">
               {% endif %}
             </td>
-            <td>{% if sequence.cover_mediafile and sequence.cover_mediafile.card_image %}<a class="position-relative d-inline-block" href="{% url 'caidapp:media_file_update' sequence.cover_mediafile.id %}?next={{ request.get_full_path|urlencode }}"><img class="sequence-table-thumb rounded {% if sequence.cover_mediafile.motion_thumbnail %}js-motion-preview{% endif %}" src="{{ sequence.cover_mediafile.card_image.url }}"{% if sequence.cover_mediafile.motion_thumbnail %} data-motion-src="{{ sequence.cover_mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" alt="Sequence cover">{% if sequence.cover_mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}</a>{% else %}<div class="sequence-table-thumb-placeholder rounded"></div>{% endif %}</td>
+            <td>{% if sequence.cover_mediafile and sequence.cover_mediafile.card_image %}<a class="position-relative d-inline-block" href="{% url 'caidapp:media_file_update' sequence.cover_mediafile.id %}?next={{ request.get_full_path|urlencode }}"><img class="sequence-table-thumb rounded {% if sequence.cover_mediafile.motion_thumbnail %}js-motion-preview{% endif %}" src="{{ sequence.cover_mediafile.card_image.url }}"{% if sequence.cover_mediafile.motion_thumbnail %} data-motion-src="{{ sequence.cover_mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="Sequence cover">{% if sequence.cover_mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}</a>{% else %}<div class="sequence-table-thumb-placeholder rounded"></div>{% endif %}</td>
             <td class="small">
               <div class="sequence-table-cell-lines">
                 <div class="sequence-list-hide-on-expand"><strong>Sequence {{ sequence.local_id|default:sequence.id }}</strong>{% include "caidapp/includes/sequence_summary.html" with sequence=sequence compact=True hide_heading=True only %}</div>
@@ -419,6 +431,7 @@
 {% endblock %}
 
 {% block script %}
+<script src="{% static 'caidapp/js/bulk-action.js' %}"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function() {
   const form = document.getElementById("media-browser-form");
@@ -427,19 +440,34 @@ document.addEventListener("DOMContentLoaded", function() {
   const selectAllFiltered = document.getElementById("select-all-filtered");
 
   function updateSelectionStatus() {
+    const selected = hasSelectedMediafiles();
+    form.classList.toggle("has-selection", selected);
+    form.classList.toggle("all-matching", selectAllFiltered.checked);
+    if (!selected) window.bootstrap?.Collapse.getInstance(document.getElementById("sequence-bulk-processing"))?.hide();
+    // A group checkbox reflects its files without changing the submitted selection scope.
+    const perSequence = new Map();
+    form.querySelectorAll(".js-mediafile-checkbox[data-sequence-id]:checked").forEach(box => {
+      const id = box.dataset.sequenceId;
+      perSequence.set(id, (perSequence.get(id) || 0) + 1);
+    });
+    form.querySelectorAll(".js-sequence-checkbox").forEach(box => {
+      const count = perSequence.get(box.value) || 0;
+      box.indeterminate = !box.checked && count > 0;
+    });
     if (selectAllFiltered.checked) {
       const count = selectAllFiltered.dataset.matchingCount;
       selectionStatus.textContent = count === "1" ? "1 matching media file selected" : `All ${count} matching media files selected`;
       return;
     }
     const selectedFiles = form.querySelectorAll(".js-mediafile-checkbox:checked").length;
+    const outside = form.querySelectorAll('.js-mediafile-checkbox[data-matches-filter="false"]:checked').length;
     const selectedSequences = Array.from(form.querySelectorAll(".js-sequence-checkbox:checked"));
     const singletonFiles = selectedSequences.filter(checkbox => checkbox.dataset.mediafileCount === "1").length;
     const count = selectedFiles + singletonFiles;
     const sequences = selectedSequences.length;
     const sequenceLabel = sequences ? ` · ${sequences} whole sequence${sequences === 1 ? "" : "s"}` : "";
     selectionStatus.textContent = count
-      ? `${count} media file${count === 1 ? "" : "s"} selected${sequenceLabel}`
+      ? `${count} media file${count === 1 ? "" : "s"} selected${sequenceLabel}${outside ? " · " + outside + " outside the filter" : ""}`
       : "No media files selected";
   }
 
@@ -453,47 +481,6 @@ document.addEventListener("DOMContentLoaded", function() {
   }
 
   document.querySelectorAll('[data-bs-toggle-tooltip="true"]').forEach(function(element){ if(window.bootstrap&&window.bootstrap.Tooltip){ new bootstrap.Tooltip(element); }});
-  function syncBboxPreviewFrame(frame){
-    const img=frame.querySelector("img");
-    if(!img||!img.naturalWidth||!img.naturalHeight){ return; }
-    const frameWidth=frame.clientWidth;
-    const frameHeight=frame.clientHeight;
-    if(!frameWidth||!frameHeight){ return; }
-    const imageAspect=img.naturalWidth/img.naturalHeight;
-    const frameAspect=frameWidth/frameHeight;
-    let imageWidth;
-    let imageHeight;
-    if(frameAspect>imageAspect){
-      imageHeight=frameHeight;
-      imageWidth=frameHeight*imageAspect;
-    }else{
-      imageWidth=frameWidth;
-      imageHeight=frameWidth/imageAspect;
-    }
-    frame.style.setProperty("--bbox-image-left", `${(frameWidth-imageWidth)/2}px`);
-    frame.style.setProperty("--bbox-image-top", `${(frameHeight-imageHeight)/2}px`);
-    frame.style.setProperty("--bbox-image-width", `${imageWidth}px`);
-    frame.style.setProperty("--bbox-image-height", `${imageHeight}px`);
-  }
-  function syncBboxPreviewFrames(root=document){
-    root.querySelectorAll(".bbox-preview-frame").forEach(function(frame){
-      const img=frame.querySelector("img");
-      if(!img){ return; }
-      if(img.complete){
-        syncBboxPreviewFrame(frame);
-      }else{
-        img.addEventListener("load", function(){ syncBboxPreviewFrame(frame); }, {once:true});
-      }
-    });
-  }
-  syncBboxPreviewFrames();
-  window.addEventListener("resize", function(){ syncBboxPreviewFrames(); });
-  if("ResizeObserver" in window){
-    const bboxObserver=new ResizeObserver(function(entries){
-      entries.forEach(function(entry){ syncBboxPreviewFrame(entry.target); });
-    });
-    document.querySelectorAll(".bbox-preview-frame").forEach(function(frame){ bboxObserver.observe(frame); });
-  }
   function syncSequenceButtons(sequenceId, expanded){ document.querySelectorAll(`.js-toggle-sequence[data-sequence-id="${sequenceId}"]`).forEach(function(button){ button.setAttribute("aria-expanded", expanded ? "true" : "false"); button.classList.toggle("toggle-sequence-active", expanded); });}
   function isSequenceSelected(sequenceId){ return Array.from(document.querySelectorAll(`.js-sequence-checkbox[value="${sequenceId}"]`)).some(function(checkbox){ return checkbox.checked; }); }
   function visibleSequenceCards(){
@@ -638,7 +625,7 @@ document.addEventListener("DOMContentLoaded", function() {
     checkbox.dispatchEvent(new Event("change"));
   }
   function selectMatchingMediafilesOnPage(){
-    document.getElementById("select-all-filtered").checked=false;
+    clearPageSelection();
     document.querySelectorAll('.js-mediafile-checkbox[data-matches-filter="true"]').forEach(function(checkbox){
       setCheckboxState(checkbox, true);
     });
@@ -648,7 +635,7 @@ document.addEventListener("DOMContentLoaded", function() {
     });
   }
   function selectMatchingSequencesOnPage(){
-    document.getElementById("select-all-filtered").checked=false;
+    clearPageSelection();
     const matchingSequenceIds=new Set();
     document.querySelectorAll('.js-mediafile-checkbox[data-matches-filter="true"]').forEach(function(checkbox){
       if(checkbox.dataset.sequenceId){ matchingSequenceIds.add(checkbox.dataset.sequenceId); }
@@ -675,37 +662,42 @@ document.addEventListener("DOMContentLoaded", function() {
     });
   }
   function selectAllFilteredMediafiles(){
-    clearPageSelection();
+    selectMatchingMediafilesOnPage();
     selectAllFiltered.checked=true;
     scheduleSelectionStatus();
   }
-  function selectAllMediafilesOnPage(){
-    document.querySelectorAll(".js-sequence-checkbox, .js-mediafile-checkbox:not([data-sequence-id])").forEach(function(checkbox){
-      setCheckboxState(checkbox, true);
+  form.addEventListener("submit", event => {
+    const button = event.submitter;
+    if (!button?.matches(".js-requires-selection, [name=btnAppendNote]")) return;
+    if (!hasSelectedMediafiles()) {
+      event.preventDefault();
+      window.alert("Select media files before applying this action.");
+      return;
+    }
+    updateSelectionStatus();
+    const scope = selectAllFiltered.checked
+      ? selectionStatus.textContent + " across all pages. Only editable files will change."
+      : selectionStatus.textContent;
+    if (!confirmMediaChange(button, scope)) event.preventDefault();
+  });
+  scheduleSelectionStatus();
+  document.querySelectorAll(".sequence-mediafiles.collapse").forEach(function(panel){ panel.addEventListener("show.bs.collapse", function(){ const sequenceId=this.id.replace("sequence-mediafiles-",""); const card=document.getElementById(`sequence-card-${sequenceId}`); if(card){ card.classList.add("sequence-card-expanded"); } syncSequenceButtons(sequenceId,true); }); panel.addEventListener("hide.bs.collapse", function(){ const sequenceId=this.id.replace("sequence-mediafiles-",""); const card=document.getElementById(`sequence-card-${sequenceId}`); if(card){ card.classList.remove("sequence-card-expanded"); } syncSequenceButtons(sequenceId,false); }); });
+  document.addEventListener("browse:restore", event => {
+    const expanded = new Set(event.detail.expanded);
+    form.querySelectorAll(".js-toggle-sequence").forEach(button => {
+      const id = button.dataset.sequenceId;
+      const open = expanded.has(id);
+      const panel = document.getElementById("sequence-mediafiles-" + id);
+      if (panel) {
+        panel.classList.toggle("show", open);
+        document.getElementById("sequence-card-" + id)?.classList.toggle("sequence-card-expanded", open);
+        syncSequenceButtons(id, open);
+      } else {
+        setSequenceExpandedState(id, open);
+      }
     });
-  }
-  function confirmActionIfNeeded(button){
-    const message=(document.getElementById("select-all-filtered").checked && button.dataset.confirmFilteredMessage) || button.dataset.confirmMessage;
-    return !message || window.confirm(message);
-  }
-  function guardActionWithSelection(event){
-    const button=event.currentTarget;
-    if(hasSelectedMediafiles()){
-      if(!confirmActionIfNeeded(button)){ event.preventDefault(); }
-      return;
-    }
-    event.preventDefault();
-    if(button.dataset.requireExplicitSelection){
-      window.alert("Select at least one media file to delete.");
-      return;
-    }
-    const selectAllAndContinue=window.confirm("No media files are selected. Select all media files on this page and continue?");
-    if(!selectAllAndContinue){ return; }
-    selectAllMediafilesOnPage();
-    if(!confirmActionIfNeeded(button)){ return; }
-    button.closest("form").requestSubmit(button);
-  }
-  document.querySelectorAll(".sequence-mediafiles.collapse").forEach(function(panel){ panel.addEventListener("show.bs.collapse", function(){ const sequenceId=this.id.replace("sequence-mediafiles-",""); const card=document.getElementById(`sequence-card-${sequenceId}`); if(card){ card.classList.add("sequence-card-expanded"); } syncSequenceButtons(sequenceId,true); setTimeout(function(){ syncBboxPreviewFrames(panel); },0); setTimeout(function(){ syncBboxPreviewFrames(panel); },250); }); panel.addEventListener("hide.bs.collapse", function(){ const sequenceId=this.id.replace("sequence-mediafiles-",""); const card=document.getElementById(`sequence-card-${sequenceId}`); if(card){ card.classList.remove("sequence-card-expanded"); } syncSequenceButtons(sequenceId,false); }); });
+    if (selectionStatus) updateSelectionStatus();
+  });
   function setAllSequencesExpanded(expanded){
     const sequenceIds=new Set();
     document.querySelectorAll(".sequence-mediafiles.collapse").forEach(function(panel){ sequenceIds.add(panel.id.replace("sequence-mediafiles-","")); });
@@ -721,8 +713,10 @@ document.addEventListener("DOMContentLoaded", function() {
   document.querySelectorAll(".js-select-matching-mediafiles").forEach(function(button){ button.addEventListener("click", selectMatchingMediafilesOnPage); });
   document.querySelectorAll(".js-select-matching-sequences").forEach(function(button){ button.addEventListener("click", selectMatchingSequencesOnPage); });
   document.querySelectorAll(".js-select-all-filtered").forEach(function(button){ button.addEventListener("click", selectAllFilteredMediafiles); });
-  document.querySelectorAll(".js-clear-page-selection").forEach(function(button){ button.addEventListener("click", clearPageSelection); });
-  document.querySelectorAll(".js-requires-selection").forEach(function(button){ button.addEventListener("click", guardActionWithSelection); });
+  form.querySelector(".js-clear-page-selection")?.addEventListener("click", function() {
+    clearPageSelection();
+    form.querySelector(".js-select-all-filtered").closest(".dropdown").querySelector(".dropdown-toggle").focus();
+  });
   if(window.jQuery && window.jQuery.fn && window.jQuery.fn.select2){
     window.jQuery("select.js-searchable-select").select2({width:"100%",language:"cs"});
   }
