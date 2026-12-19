@@ -39,9 +39,9 @@ class SignedInLayoutTest(TestCase):
         """Apply the shared shell to signed-in pages that use the base template directly."""
         user = CaidUserFactory()
         self.client.force_login(user.user)
-        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=user))
+        archive = UploadedArchiveFactory(owner=user)
 
-        response = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.pk]))
+        response = self.client.get(reverse("caidapp:uploadedarchive_detail", args=[archive.pk]))
 
         self.assertTemplateUsed(response, "base.html")
         self.assertContains(response, 'class="dashboard ')
@@ -50,6 +50,19 @@ class SignedInLayoutTest(TestCase):
         self.assertContains(response, "jquery.min.js")
         self.assertContains(response, "annotorious.js")
         self.assertNotContains(response, "caidapp/css/home.css")
+
+    def test_redesigned_media_editor_loads_its_own_libraries(self):
+        """Keep the shared shell and the editor's jQuery dependency in the redesigned media detail."""
+        user = CaidUserFactory()
+        self.client.force_login(user.user)
+        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=user))
+
+        response = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.pk]))
+
+        self.assertTemplateUsed(response, "base.html")
+        self.assertContains(response, "caidapp/css/app-shell.css", count=1)
+        self.assertContains(response, "jquery.min.js")
+        self.assertNotContains(response, "annotorious.js")
 
     def test_redesigned_page_inherits_shared_shell_once(self):
         """Keep redesigned pages on their lean dependency set and shared shell."""
