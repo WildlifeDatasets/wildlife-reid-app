@@ -1,12 +1,12 @@
 {% if user.is_authenticated %}
     {% if request.user.is_superuser %}
         <div class="dropdown">
-            <a class="nav-link dropdown-toggle text-light"
-               href="#" aria-label="Admin tools"
+            <button type="button" class="nav-link dropdown-toggle text-light" aria-expanded="false"
+               aria-label="Admin tools"
                data-bs-toggle="dropdown">
                 <i class="bi bi-tools"></i>
                 <span class="d-none d-md-inline ms-1">Admin Tools</span>
-            </a>
+            </button>
             <ul class="dropdown-menu dropdown-menu-end">
                 <li><h6 class="dropdown-header">Admin Tools</h6></li>
                 {% if user.is_staff %}
@@ -17,8 +17,7 @@
     {% endif %}
 
     <div class="dropdown">
-        <a class="nav-link dropdown-toggle text-light"
-           href="#"
+        <button type="button" class="nav-link dropdown-toggle text-light" aria-expanded="false"
            data-bs-toggle="dropdown"
            title="Username: {{ user.username }}{% if user.email %}&#10;Email: {{ user.email }}{% endif %}"
            aria-label="User menu for {{ user.get_full_name|default:user.username }}{% if request.session.impersonate_user_id %}, impersonating{% endif %}">
@@ -37,7 +36,7 @@
                         {{ user.username }}
                     {% endif %}
                 </span>
-        </a>
+        </button>
         <ul class="dropdown-menu dropdown-menu-end">
             <li class="dropdown-header">
                 <h6 class="mb-1">
@@ -124,7 +123,7 @@
             <li >
                 <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:update_caiduser' %}">
                     <i class="bi bi-person-gear"></i>
-                    Personal Settings</a>
+                    Personal settings</a>
                 {#              <span>Web Designer</span>#}
             </li>
             <li>
@@ -132,20 +131,10 @@
                     <i class="bi bi-envelope" aria-hidden="true"></i> Your invitations
                 </a>
             </li>
-            {% if user.caiduser.workgroup and user.caiduser.workgroup_admin %}
-                <li>
-
-                    <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}">
-                        <i class="bi bi-building-gear"></i>
-                        <span>Workgroup Settings</span>
-                    </a>
-                </li>
-            {% endif %}
-
             <li>
                 <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:logout_view' %}">
                     <i class="bi bi-box-arrow-right"></i>
-                    <span>Sign Out</span>
+                    <span>Sign out</span>
                 </a>
             </li>
 {#            <li><h6 class="dropdown-header">{{ user.username }}</h6></li>#}
@@ -169,7 +158,7 @@
 {#            </a></li>#}
 {##}
 {#            <li><a class="dropdown-item" href="{% url 'caidapp:update_caiduser' %}">User Settings</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:logout_view' %}">Sign Out</a></li>#}
+{#            <li><a class="dropdown-item" href="{% url 'caidapp:logout_view' %}">Sign out</a></li>#}
         </ul>
     </div>
 {% endif %}

@@ -87,7 +87,7 @@ body {
 /* ===================== */
 /* DESKTOP BEHAVIOR      */
 /* ===================== */
-@media (min-width: 992px) {
+@media (min-width: 1200px) {
 
     /* Sidebar becomes part of flex layout (not fixed overlay) */
     #sidebar {
@@ -97,11 +97,6 @@ body {
         width: var(--sidebar-width);
         flex-shrink: 0;
         /*height: 100%;*/
-    }
-
-    /* Hide mobile toggle */
-    .d-lg-none {
-        display: none !important;
     }
 
     /* === COLLAPSED STATE === */
@@ -145,34 +140,9 @@ body {
 /* ===================== */
 /* MOBILE BEHAVIOR       */
 /* ===================== */
-/*@media (max-width: 991.98px) {*/
-/*    #sidebar {*/
-/*        !* Standard Offcanvas behavior on mobile *!*/
-/*        position: fixed;*/
-/*        top: var(--navbar-height); !* Starts below navbar *!*/
-/*        bottom: 0;*/
-/*        z-index: 1045;*/
-/*        width: 100%; !* Full width or standard offcanvas width *!*/
-/*        height: calc(100vh - var(--navbar-height));*/
-/*        !* Offcanvas class handles transform/visibility *!*/
-/*    }*/
-/*    */
-/*    !* Adjust offcanvas-start to account for top spacing if needed *!*/
-/*    .offcanvas-start {*/
-/*        top: var(--navbar-height); */
-/*    }*/
-/*}*/
-
-@media (max-width: 991.98px) {
-    .app-layout {
-        flex-direction: column;
-    }
-
-    #sidebar {
-        width: 100%;
-        border-right: none;
-        border-bottom: 1px solid #dee2e6;
-    }
+@media (max-width: 1199.98px) {
+    .app-layout { flex-direction: column }
+    #sidebar { width: min(21rem, calc(100vw - 3rem)) }
 
     .content-wrapper {
         width: 100%;
@@ -180,8 +150,26 @@ body {
 }
 
 
-/* Loading Modal */
-#loadingModal .modal-content {
-    border-radius: 0.5rem;
-    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+[data-submitting] { cursor: progress; }
+.request-feedback {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    margin: .4rem;
+    font-size: .9rem;
+    overflow-wrap: anywhere;
 }
+.request-feedback .spinner-border { flex-shrink: 0; }
+
+.skip-main {
+    position: fixed;
+    inset: .6rem auto auto .6rem;
+    z-index: 1090;
+    padding: .8rem 1rem;
+    border-radius: .5rem;
+    background: white;
+    color: #102a20;
+    font-weight: 700;
+}
+.skip-main:not(:focus) { transform: translateY(calc(-100% - 1rem)) }
+#main-content { scroll-margin-block-start: var(--navbar-height) }
