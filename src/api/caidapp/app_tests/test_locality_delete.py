@@ -45,7 +45,7 @@ class DeleteLocalityTest(TestCase):
         self.assertContains(response, "1")
         self.assertTrue(locality.__class__.objects.filter(id=locality.id).exists())
 
-        response = self.client.post(url)
+        response = self.client.post(url, {"delete_review": response.context["delete_review"]})
 
         self.assertRedirects(response, reverse("caidapp:localities"))
         self.assertFalse(locality.__class__.objects.filter(id=locality.id).exists())

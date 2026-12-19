@@ -499,10 +499,8 @@
                                                     {% endif %}
                                                     <li>
                                                         <a class="dropdown-item text-danger"
-                                                           href="{% url 'caidapp:delete_mediafile' mediafile.instance.id %}"
-                                                           onclick="return confirm('Permanently delete this media file and its observations?')">
-                                                            <i class="bi bi-trash"></i> Delete
-                                                        </a>
+                                                           href="{% url 'caidapp:delete_mediafile' mediafile.instance.id %}?next={{ request.get_full_path|urlencode }}">
+                                                            <i class="bi bi-trash"></i> Delete media file…</a>
                                                     </li>
                                                 </ul>
                                             </div>

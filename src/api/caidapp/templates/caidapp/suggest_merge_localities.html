@@ -1,54 +1,32 @@
 {% extends "base.html" %}
-
-{% block content %}
-  <h1>Merge Localities Suggestions</h1>
-    <nav>
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="{% url 'caidapp:localities' %}">Localities</a></li>
-        </ol>
-    </nav>
-
-    <div class="d-flex justify-content-between align-items-center">
-        <div>
-        </div>
-        <div>
-            <a class="btn btn-secondary" href="{% url 'caidapp:refresh_merge_localities_suggestions' %}">
-                <i class="bi bi-arrow-clockwise"></i>
-                Refresh
-            </a>
-        </div>
-    </div>
-  {% if suggestions %}
-      <ul class="list-group mt-2">
-      {% for locality1, locality2, distance in suggestions %}
-        <li class="list-group-item d-flex justify-content-between align-items-center">
-            <a href="{% url 'caidapp:update_locality' locality1.id %}" class="link-secondary">
-          {{ locality1.name }}
-                {%  if locality1.location %}
-                    <i class="bi bi-geo-alt " data-bs-toggle="tooltip" title="The GPS location is set"></i>
-                {% endif %}
-                </a>
-                =>
-            <a href="{% url 'caidapp:update_locality' locality2.id %}" class="link-secondary">
-                {{ locality2.name }}
-                {%  if locality2.location %}
-                    <i class="bi bi-geo-alt " data-bs-toggle="tooltip" title="The GPS location is set"></i>
-                {% endif %}
-            </a>
-
-            <div>
-                <div class="d-flex align-items-center">
-                    <div class="me-5">
-                        distance: {{ distance }}
-                    </div>
-          <a class="btn btn-secondary" href="{% url 'caidapp:merge_localities' locality1.id locality2.id %}"
-          onclick="return confirm('Are you sure you want to merge {{ locality1.name }} into {{ locality2.name }}?');"
-          >Merge</a>
+{% block body %}
+  <a href="{% url 'caidapp:localities' %}">Localities</a>
+  <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center my-3">
+    <h1 class="h3 mb-0">Suggested locality merges</h1>
+    <a class="btn btn-outline-secondary" href="{% url 'caidapp:refresh_merge_localities_suggestions' %}">Refresh</a>
+  </div>
+  <ul class="list-group">
+    {% for source, target, distance in suggestions %}
+      <li class="list-group-item">
+        <div class="row align-items-center gy-2 text-break">
+          <div class="col-md">
+            <span class="d-block small text-secondary">Remove after merge</span>
+            <strong>{% if request.session.private_mode %}{{ source.visible_name }}{% else %}{{ source.name }}{% endif %}</strong> #{{ source.pk }}
+          </div>
+          <div class="col-md">
+            <span class="d-block small text-secondary">Keep</span>
+            <strong>{% if request.session.private_mode %}{{ target.visible_name }}{% else %}{{ target.name }}{% endif %}</strong> #{{ target.pk }}
+          </div>
+          {% if can_merge %}
+            <div class="col-md-auto">
+              <a class="btn btn-outline-primary" href="{% url 'caidapp:merge_localities' source.id target.id %}?next={{ request.get_full_path|urlencode }}"
+                 aria-label="Review merge of locality #{{ source.pk }} into #{{ target.pk }}">Review merge…</a>
             </div>
-        </li>
-      {% endfor %}
-      </ul>
-
-
-  {% endif %}
+          {% endif %}
+        </div>
+      </li>
+    {% empty %}
+      <li class="list-group-item">No suggested merges.</li>
+    {% endfor %}
+  </ul>
 {% endblock %}

@@ -18,10 +18,10 @@ from django.shortcuts import get_object_or_404, redirect, resolve_url
 from django.urls import Resolver404, get_script_prefix, resolve, reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.generic import DeleteView, DetailView
+from django.views.generic import DetailView
 from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
-from . import forms, models
+from . import forms, models, record_review
 from .forms import MediaFileForm
 from .models import Album, AnimalObservation, MediaFile
 from .views import (
@@ -357,16 +357,26 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
         return context
 
 
-class ObservationDeleteView(LoginRequiredMixin, DeleteView):
-    model = AnimalObservation
-    template_name = "caidapp/generic_form.html"
-    context_object_name = "observation"
-
-    def get_success_url(self):
-        """After deletion, return to media file edit."""
-        # po smazání se vrátíš na editaci mediafile
-        mediafile = self.object.mediafile
-        return reverse("caidapp:media_file_update", args=[mediafile.id])
+@login_required
+@record_review.reviewed_action
+def delete_observation(request, pk):
+    files = MediaFile.objects.for_user(request.user.caiduser)
+    observations = AnimalObservation.objects.filter(mediafile__in=files, is_no_detection_placeholder=False)
+    observation = get_object_or_404(record_review.writable(request, observations), pk=pk)
+    media = observation.mediafile
+    editor = reverse("caidapp:media_file_update", args=[media.pk])
+    response = record_review.review(
+        request, observation, "Delete observation", editor,
+        (observation.pk, media.pk, media.original_filename, observation.identity_id, observation.taxon_id),
+        [("Observations", 1)], name="", files=[(media.pk, media.original_filename)],
+        detail="Only this observation and its bounding box will be removed. The media file and all other observations remain.",
+    )
+    if response is not None:
+        return response
+    observation.delete()
+    models.UploadedArchive.objects.filter(pk=media.parent_id).update(output_updated_at=None)
+    messages.success(request, "Observation deleted. The media file was kept.")
+    return redirect(editor)
 
 
 def _manual_identification_next_url(mediafiles, current_mediafile=None):

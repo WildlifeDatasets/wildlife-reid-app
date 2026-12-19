@@ -67,11 +67,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.decorators.http import require_POST
-from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
-from . import bulk_review, filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
+from . import record_review, bulk_review, filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -1644,13 +1644,25 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
 
 @login_required
+@record_review.reviewed_action
 def delete_individual_identity(request, individual_identity_id):
-    """Delete individual identity if it belongs to the user."""
-    individual_identity = get_object_or_404(
-        _identity_workspace_queryset(request.user.caiduser),
-        pk=individual_identity_id,
+    identities = _identity_workspace_queryset(request.user.caiduser)
+    identity = get_object_or_404(record_review.writable(request, identities, "identity"), pk=individual_identity_id)
+    assignments = record_review.rows(request, models.AnimalObservation.objects.filter(identity=identity),
+                                     "mediafile_id", permission="identity")
+    children = record_review.rows(request, IndividualIdentity.objects.filter(Q(mother=identity) | Q(father=identity)),
+                                  permission="identity")
+    response = record_review.review(
+        request, identity, "Delete identity", reverse("caidapp:individual_identities"),
+        (identity.pk, identity.name, assignments, children),
+        [("Observation assignments", len(assignments)), ("Parent links", len(children))],
+        name=identity.name, observation_ids=[row[0] for row in assignments],
+        detail="Observations will become unassigned. Media files and other identities stay intact.",
     )
-    individual_identity.delete()
+    if response is not None:
+        return response
+    identity.delete()
+    messages.success(request, "Identity deleted. Observations were kept.")
     return redirect("caidapp:individual_identities")
 
 
@@ -2979,7 +2991,7 @@ def new_album(request):
 @login_required
 def album_update(request, album_hash):
     """Show and update media file."""
-    album = get_object_or_404(Album, hash=album_hash)
+    album = get_object_or_404(Album, hash=album_hash, owner=request.user.caiduser)
     if request.method == "POST":
         form = AlbumForm(request.POST, instance=album)
         if form.is_valid():
@@ -2997,11 +3009,22 @@ def album_update(request, album_hash):
 
 
 @login_required
+@record_review.reviewed_action
 def delete_album(request, album_hash):
-    """Delete album if it belongs to the user."""
-    album = get_object_or_404(Album, hash=album_hash)
-    if album.owner == request.user.caiduser:
-        album.delete()
+    albums = Album.objects.filter(owner=request.user.caiduser)
+    album = get_object_or_404(record_review.writable(request, albums), hash=album_hash)
+    entries = record_review.rows(request, Album.mediafiles.through.objects.filter(album=album), "mediafile_id")
+    shares = record_review.rows(request, models.AlbumShareRole.objects.filter(album=album), "user_id", "role_id")
+    response = record_review.review(
+        request, album, "Delete album", reverse("caidapp:albums"),
+        (album.pk, album.name, album.description, entries, shares),
+        [("Album entries", len(entries)), ("Sharing permissions", len(shares))],
+        name=album.name, detail="The album and its shared links will be removed. Media files and observations stay intact.",
+    )
+    if response is not None:
+        return response
+    album.delete()
+    messages.success(request, "Album deleted. Media files and observations were kept.")
     return redirect("caidapp:albums")
 
 
@@ -3360,38 +3383,25 @@ def update_uploadedarchive(request, uploadedarchive_id):
 
 
 @login_required
+@record_review.reviewed_action
 def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
-    """Delete uploaded file."""
-    uploadedarchive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
-    if not request.user.caiduser.can_edit("other"):
-        raise PermissionDenied
-    if uploadedarchive.taxon_status == "TAIP":
-        messages.error(request, "Wait for processing to finish before deleting this upload.")
-        return redirect(next_page)
-    if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive):
-        uploadedarchive.delete()
-    else:
-        messages.error(request, "Not allowed to delete this upload.")
-    return redirect(next_page)
+    member = request.user.caiduser
+    archives = UploadedArchive.objects.filter(**models.user_has_access_filter_params(member, "owner"))
+    archive = get_object_or_404(record_review.writable(request, archives), pk=uploadedarchive_id)
+    if next_page not in {"caidapp:uploads", "caidapp:uploads_identities", "caidapp:uploads_known_identities"}:
+        next_page = "caidapp:uploads"
+    return record_review.delete_media(request, archive, upload=True) or redirect(next_page)
 
 
 @login_required
+@record_review.reviewed_action
 def delete_mediafile(request, mediafile_id):
-    """Delete uploaded file."""
-    mediafile = get_object_or_404(MediaFile, pk=mediafile_id)
-    if user_has_rw_access_to_mediafile(request.user.caiduser, mediafile, accept_none=True):
-        parent_id = mediafile.parent_id
-        uploaded_archive = mediafile.parent
-        if uploaded_archive is not None:
-            uploaded_archive.output_updated_at = None
-            uploaded_archive.save()
-        mediafile.delete()
-        if uploaded_archive is None:
-            return redirect("caidapp:home")
-        else:
-            return redirect("caidapp:uploadedarchive_mediafiles", uploadedarchive_id=parent_id)
-    else:
-        return HttpResponseNotAllowed("Not allowed to delete this media file.")
+    files = MediaFile.objects.for_user(request.user.caiduser)
+    mediafile = get_object_or_404(record_review.writable(request, files), pk=mediafile_id)
+    parent_id = mediafile.parent_id
+    return record_review.delete_media(request, mediafile, upload=False) or redirect(
+        "caidapp:uploadedarchive_mediafiles", uploadedarchive_id=parent_id
+    )
 
 
 @login_required
@@ -10707,11 +10717,24 @@ class NotificationUpdateView(UpdateView):
     title = "Update Notification"
 
 
-class NotificationDeleteView(DeleteView):
-    model = models.Notification
-    template_name = "caidapp/generic_form.html"
-    success_url = reverse_lazy("caidapp:notifications")
-    title = "Delete Notification"
+@login_required
+@record_review.reviewed_action
+def remove_notification(request, pk):
+    recipients = models.NotificationRecipient.objects.filter(user=request.user.caiduser)
+    if request.method == "POST":
+        recipients = recipients.select_for_update()
+    recipient = get_object_or_404(recipients, notification_id=pk)
+    notification = recipient.notification
+    response = record_review.review(
+        request, notification, "Remove notification", reverse("caidapp:notifications"),
+        (recipient.pk, notification.pk, notification.message), [("Inbox entries", 1)],
+        name=notification.message, detail="Only your inbox entry will be removed. Other recipients keep their copies.",
+    )
+    if response is not None:
+        return response
+    recipient.delete()
+    messages.success(request, "Notification removed from your inbox.")
+    return redirect("caidapp:notifications")
 
 
 class WorkGroupInvitationCreateView(WorkgroupAdminRequiredMixin, CreateView):

@@ -191,7 +191,7 @@ urlpatterns = [
     # TODO remove manage_localities
     # path("manage_localities/", views_locality.manage_localities, name="manage_localities"),
     # TODO turn id into pk because of generic views
-    path("delete_locality/<int:locality_id>/", views_locality.LocalityDeleteView.as_view(), name="delete_locality"),
+    path("delete_locality/<int:locality_id>/", views_locality.delete_locality, name="delete_locality"),
     path(
         "update_locality/<int:locality_id>/",
         views_locality.update_locality,
@@ -259,7 +259,7 @@ urlpatterns = [
     ),
     path(
         "observation/<int:pk>/delete/",
-        views_mediafile.ObservationDeleteView.as_view(),
+        views_mediafile.delete_observation,
         name="observation_delete",
     ),
     # Albums
@@ -811,7 +811,7 @@ urlpatterns = [
     ),
     path(
         "notifications/<int:pk>/delete/",
-        views.NotificationDeleteView.as_view(),
+        views.remove_notification,
         name="notification-delete",
     ),
 ]

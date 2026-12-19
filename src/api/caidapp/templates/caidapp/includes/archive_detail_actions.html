@@ -60,10 +60,8 @@
                 {% endif %}
                 {% if taxon_actions.delete %}
                     <li><hr class="dropdown-divider"></li>
-                    <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' uploadedarchive.pk collection_route %}"
-                           onclick="return confirm('Delete this upload and its media files?')">
-                        <i class="bi bi-trash" aria-hidden="true"></i> Delete upload
-                    </a></li>
+                    <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' uploadedarchive.pk collection_route %}?next={{ request.get_full_path|urlencode }}">
+                        <i class="bi bi-trash" aria-hidden="true"></i> Delete upload…</a></li>
                 {% endif %}
             </ul>
         </div>

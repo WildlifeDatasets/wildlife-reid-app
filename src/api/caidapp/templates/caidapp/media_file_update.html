@@ -102,10 +102,8 @@
                             </li>
                             <li>
                                 <a class="dropdown-item text-danger"
-                                   href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
-                                   onclick="return confirm('Permanently delete this media file and its observations?')">
-                                    <i class="bi bi-trash"></i> Delete observation
-                                </a>
+                                   href="{% url 'caidapp:delete_mediafile' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
+                                    <i class="bi bi-trash"></i> Delete media file…</a>
 
                             </li>
                 </ul>
@@ -309,7 +307,7 @@
                                         {{ obs_form.id }}
                                         {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
 
-                                        {% if obs_form.instance.pk %}
+                                        {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder %}
                                             <button type="button"
                                                     class="btn btn-outline-danger btn-sm delete-observation-btn">
                                                 <i class="bi bi-trash"></i> Delete observation
@@ -1010,26 +1008,12 @@ Observation ID: {{ obs_form.instance.id }}
 
         });
 
-        {#        document.addEventListener("click", function(e) {#}
-        {#    if (e.target.closest(".delete-observation-btn")) {#}
-        {#        const formDiv = e.target.closest(".observation-form");#}
-        {#        if (confirm("Delete this observation?")) {#}
-        {#            // Najdi DELETE checkbox a zaškrtni ho#}
-        {#            const deleteInput = formDiv.querySelector('input[name$="-DELETE"]');#}
-        {#            if (deleteInput) deleteInput.checked = true;#}
-        {#            // Schovej formulář vizuálně (nepovinné)#}
-        {#            formDiv.style.display = "none";#}
-        {#        }#}
-        {#    }#}
-        {# });#}
-        {##}
-
         document.addEventListener("click", function (e) {
             const btn = e.target.closest(".delete-observation-btn");
             if (!btn) return;
 
             const formDiv = btn.closest(".observation-form");
-            if (confirm("Delete this observation?")) {
+            if (confirm(`Delete observation #${formDiv.dataset.obsId} when you save? The media file and other observations will be kept.`)) {
                 document.dispatchEvent(new CustomEvent("observation:deleted", {
                     detail: {obsId: formDiv.dataset.obsId}
                 }));

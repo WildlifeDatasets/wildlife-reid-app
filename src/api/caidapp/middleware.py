@@ -73,7 +73,6 @@ OTHER_WRITE_ROUTES = {
 
 # Legacy actions that modify data directly from a link instead of using POST.
 GET_MUTATION_ROUTES = {
-    "delete_individual_identity",
     "set_individual_identity",
     "remove_foridentification",
     "merge_identities_no_preview",
@@ -81,8 +80,6 @@ GET_MUTATION_ROUTES = {
     "toggle_identity_representative",
     "taxons_on_page_are_overviewed",
     "confirm_prediction",
-    "delete_mediafile",
-    "delete_album",
 }
 
 

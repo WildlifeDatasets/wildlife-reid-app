@@ -26,15 +26,12 @@
                         <button class="btn btn-primary" id="btnUpload" type="submit">
                             {{ button }}
                         </button>
-{#                        link with style of button with confirmation popup #}
 
-                        <a class="btn btn-danger" href="{% url 'caidapp:delete_album' mediafile.hash %}"
-                           onclick="return confirm('Delete album {{ mediafile }}?')"
-                        ><i class="bi-trash"></i> Delete</a>
+                        <a class="btn btn-danger" href="{% url 'caidapp:delete_album' mediafile.hash %}?next={{ request.get_full_path|urlencode }}"><i class="bi-trash"></i> Delete album…</a>
 
                     </form>
                 </div>
-                <img class="card-img-bottom w-25" src="{{ mediafile.cover.thumbnail.url }}" class="card-img-bottom" alt="Camera trap image">
+                {% if mediafile.cover.thumbnail %}<img class="card-img-bottom w-25" src="{{ mediafile.cover.thumbnail.url }}" class="card-img-bottom" alt="Camera trap image">{% endif %}
             </div>
         </div>
     {% endif %}

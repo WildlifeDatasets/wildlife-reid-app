@@ -158,10 +158,8 @@
                     {% if not profile.is_observer or profile.workgroup_admin %}
                     <li>
                         <a class="dropdown-item text-danger"
-                           href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
-                           onclick="return confirm('Delete file {{ mediafile }}?')">
-                            <i class="bi bi-trash" aria-hidden="true"></i> Delete
-                        </a>
+                           href="{% url 'caidapp:delete_mediafile' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
+                            <i class="bi bi-trash" aria-hidden="true"></i> Delete media file…</a>
                     </li>
                     {% endif %}
                 </ul>

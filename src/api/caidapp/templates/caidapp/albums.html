@@ -27,7 +27,7 @@
           {% if album.description %}<p>{{ album.description }}</p>{% endif %}
           <footer class="collection-actions">
             <a href="{% url 'caidapp:sequences' %}?album_hash={{ album.hash }}">Sequences</a>
-            <a class="ms-auto" href="{% url 'caidapp:album_update' album.hash %}">Edit</a>
+            {% if album.owner_id == request.user.caiduser.pk %}<a class="ms-auto" href="{% url 'caidapp:album_update' album.hash %}">Edit</a>{% endif %}
           </footer>
         </div>
       </article>
