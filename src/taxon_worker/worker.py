@@ -230,6 +230,7 @@ def _prepare_archive_metadata(
     path_structure_regex=None,
     path_structure_mapping=None,
     read_timestamp_ocr=True,
+    defer_timestamps=False,
     allowed_original_paths=None,
 ):
     output_images_dir = output_dir / "images"
@@ -252,6 +253,7 @@ def _prepare_archive_metadata(
             allowed_original_paths=allowed_original_paths,
             progress=progress,
             read_timestamp_ocr=read_timestamp_ocr,
+            defer_timestamps=defer_timestamps,
         )
         metadata, df_failing0 = data_processing_pipeline.keep_correctly_loaded_images(metadata)
         logger.debug("Prepared metadata from archive: %s rows", len(metadata))
@@ -332,6 +334,7 @@ def prepare_taxon_archive(
     output_metadata_file = Path(output_metadata_file)
     do_init = force_init or not output_metadata_file.exists()
     read_timestamp_ocr = (self.request.headers or {}).get("read_timestamp_ocr", True) is True
+    defer_timestamps = (self.request.headers or {}).get("defer_timestamps", False) is True
     metadata = _prepare_archive_metadata(
         Path(input_archive_file),
         output_dir,
@@ -343,7 +346,16 @@ def prepare_taxon_archive(
         path_structure_mapping=path_structure_mapping,
         allowed_original_paths=allowed_original_paths,
         read_timestamp_ocr=read_timestamp_ocr,
+        defer_timestamps=defer_timestamps,
     )
+    # Explicit spreadsheet times and localities must be registered before the independent jobs start.
+    spreadsheet = output_dir / "mediafile.post_update.csv"
+    if defer_timestamps and do_init and spreadsheet.exists():
+        metadata = post_update_with_spreadsheet(
+            metadata.assign(media_id=range(len(metadata))),
+            spreadsheet,
+            columns={"datetime", "locality_name", "vanilla_location"},
+        ).drop(columns="media_id")
     metadata.to_csv(manifest_path, encoding="utf-8-sig")
     return {"status": "PREPARED"}
 
@@ -451,10 +463,14 @@ def predict_legacy_archive(
     return out
 
 
-def post_update_with_spreadsheet(metadata, post_update_csv_path):
+def post_update_with_spreadsheet(metadata, post_update_csv_path, *, columns=None):
     """Update metadata dataframe with values from post_update_csv_path."""
     # this is not well tested
     metadata_post_update = pd.read_csv(post_update_csv_path, index_col=0).drop(columns=["media_id"], errors="ignore")
+    if columns is not None:
+        metadata_post_update = metadata_post_update[
+            [column for column in metadata_post_update if column in columns or column == "original_path"]
+        ]
     if "original_path" in metadata_post_update.columns:
         if "media_id" in metadata:
             metadata_post_update = metadata_post_update.drop_duplicates("original_path", keep="last")

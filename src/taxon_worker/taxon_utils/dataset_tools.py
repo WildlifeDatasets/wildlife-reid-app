@@ -947,6 +947,10 @@ class SumavaInitialProcessing:
             output_dict["read_error"] = read_error_list
             output_dict["datetime_source"] = source_list
             output_dict["exif"] = exifs
+        else:
+            output_dict["datetime"] = None
+            output_dict["read_error"] = ""
+            output_dict["datetime_source"] = ""
 
         df = pd.DataFrame(output_dict)
         self.filelist_df = df
@@ -1255,6 +1259,7 @@ def analyze_dataset_directory(
     *,
     progress=None,
     read_timestamp_ocr: bool = True,
+    defer_timestamps: bool = False,
 ):
     """Get species, locality, datetime and sequence_id from directory with media files.
 
@@ -1275,7 +1280,11 @@ def analyze_dataset_directory(
         num_cores = multiprocessing.cpu_count()
     init_processing = SumavaInitialProcessing(dataset_dir_path, num_cores=num_cores)
     df0 = init_processing.make_paths_and_exifs_parallel(
-        mask="**/*.*", make_exifs=True, make_csv=False, progress=progress, read_timestamp_ocr=read_timestamp_ocr
+        mask="**/*.*",
+        make_exifs=not defer_timestamps,
+        make_csv=False,
+        progress=progress,
+        read_timestamp_ocr=read_timestamp_ocr,
     )
     if allowed_original_paths is not None:
         allowed = set(allowed_original_paths)
@@ -1426,6 +1435,7 @@ def data_preprocessing(
     *,
     progress=None,
     read_timestamp_ocr: bool = True,
+    defer_timestamps: bool = False,
     allowed_original_paths: Optional[list[str]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Preprocessing of data in zip file.
@@ -1463,6 +1473,7 @@ def data_preprocessing(
             path_structure_mapping=path_structure_mapping,
             progress=progress,
             read_timestamp_ocr=read_timestamp_ocr,
+            defer_timestamps=defer_timestamps,
             allowed_original_paths=allowed_original_paths,
         )
 
@@ -1480,6 +1491,7 @@ def prepare_media_directory(
     allowed_original_paths: Optional[list[str]] = None,
     progress=None,
     read_timestamp_ocr: bool = True,
+    defer_timestamps: bool = False,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Prepare metadata and normalized media from an already staged directory."""
     df, duplicates = analyze_dataset_directory(
@@ -1492,6 +1504,7 @@ def prepare_media_directory(
         allowed_original_paths=allowed_original_paths,
         progress=progress,
         read_timestamp_ocr=read_timestamp_ocr,
+        defer_timestamps=defer_timestamps,
     )
     if post_update_csv_path is not None:
         find_any_spreadsheet_and_save_as_csv(source_dir, post_update_csv_path)

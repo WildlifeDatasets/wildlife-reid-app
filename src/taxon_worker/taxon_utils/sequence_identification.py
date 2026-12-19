@@ -837,14 +837,14 @@ def add_datetime(
             source_list.append(ocr_src)
         elif exif_dt:
             datetime_list.append(exif_dt)
-            error_list.append(exif_err)
+            error_list.append(ocr_err or exif_err)
             source_list.append(exif_src)
         else:
             dtm = min(path.stat().st_mtime, path.stat().st_ctime, path.stat().st_atime)
             dt_str = datetime.fromtimestamp(dtm).strftime("%Y-%m-%d %H:%M:%S")
 
             datetime_list.append(dt_str)
-            error_list.append("")
+            error_list.append(ocr_err or exif_err)
             source_list.append("File system")
 
     return datetime_list, error_list, source_list, exifs

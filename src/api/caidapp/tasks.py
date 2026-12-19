@@ -28,6 +28,7 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
 from PIL import Image
 
+from . import capture_time_tasks  # noqa: F401  (register timestamp callbacks on the API worker)
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
 from . import reclassification_tasks  # noqa: F401  (register prediction callbacks on the API worker)
 from . import sequence_tasks  # noqa: F401  (register sequence recalculation on the API worker)
@@ -511,6 +512,8 @@ def on_success_predict_taxon(
             archive.finished_at = now()
             archive.save()
             archive.update_earliest_and_latest_captured_at()
+            if capture_time_tasks.capture_time_status(archive.pk):
+                capture_time_tasks.sync_capture_metadata_csv(archive)
             transaction.on_commit(
                 lambda: schedule_init_identification_after_representative_upload(archive), robust=True
             )
@@ -1216,6 +1219,7 @@ def register_prepared_taxon_archive(
     output_metadata_file,
     extract_identities,
     record_initial_provenance=None,
+    defer_timestamps=False,
 ):
     """Register archive media before scheduling classification of the registered IDs."""
     archive = UploadedArchive.objects.get(pk=uploaded_archive_id)
@@ -1267,7 +1271,15 @@ def register_prepared_taxon_archive(
             needs_automatic_grouping = archive.auto_recalculate_sequences and (
                 new_media_ids or (not archive.import_finished and not had_grouped_media)
             )
-            if needs_initial_grouping or needs_automatic_grouping:
+            if defer_timestamps and new_media_ids:
+                capture_time_tasks.start_capture_times(
+                    archive.pk,
+                    requested_by=archive.owner,
+                    read_ocr=archive.import_mapping.get("read_timestamp_ocr") is True,
+                    initial=True,
+                    media_ids=new_media_ids,
+                )
+            elif needs_initial_grouping or needs_automatic_grouping:
                 archive.make_sequences()
             if not archive.import_finished or new_media_ids:
                 archive.locality_at_upload_object = archive.locality
@@ -1495,6 +1507,8 @@ def run_species_prediction_async(
         force_init = force_init or "source_archive_force_rebuild_paths" in archive.import_mapping
         if archive.reclassification_status.get("state") in {"queued", "running"}:
             raise ValidationError("Wait until taxon reclassification finishes.")
+        if force_init and capture_time_tasks.capture_time_status(archive.pk).get("state") in {"queued", "running"}:
+            raise ValidationError("Wait until timestamp extraction finishes.")
         if archive.email_import_month is not None:
             raise ValidationError("Email uploads use per-image classification.")
         if archive.taxon_status == "TAIP":
@@ -1538,6 +1552,7 @@ def run_species_prediction_async(
                 archive.save(update_fields=["import_mapping"])
         archive.taxon_task_id = prepare_id
         output_archive_file, output_dir, output_metadata_file = _run_taxon_classification_init(archive, commit=True)
+        defer_timestamps = not archive.import_finished
 
     try:
         if force_init:
@@ -1562,7 +1577,7 @@ def run_species_prediction_async(
         ).apply_async(
             task_id=prepare_id,
             # Older workers can still consume preparation tasks during a rolling update.
-            headers={"read_timestamp_ocr": archive.import_mapping.get("read_timestamp_ocr") is True},
+            headers={"read_timestamp_ocr": False, "defer_timestamps": defer_timestamps},
             link=register_prepared_taxon_archive.si(
                 archive.pk,
                 prepare_id,
@@ -1571,6 +1586,7 @@ def run_species_prediction_async(
                 str(output_metadata_file),
                 extract_identites,
                 record_initial_provenance,
+                defer_timestamps,
             ),
             link_error=on_error_with_uploaded_archive.s(
                 uploaded_archive_id=archive.pk,
@@ -2079,6 +2095,9 @@ def _update_database_by_one_row_of_metadata(
         metadata_json.pop(field, None)
     # remove None and NaN values
     metadata_json = {k: v for k, v in metadata_json.items() if v is not None and not pd.isna(v)}
+    if require_registered_media and (mf.metadata_json or {}).get("capture_time_managed"):
+        for field in ("datetime", "datetime_source", "exif", "read_error"):
+            metadata_json.pop(field, None)
     # logger.debug(f"{metadata_json=}")
     mf.metadata_json = {**(mf.metadata_json or {}), **metadata_json}
 

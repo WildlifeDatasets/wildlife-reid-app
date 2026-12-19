@@ -20,6 +20,15 @@ ROOT = SHARED_ROOT / "media"
 logger = logging.getLogger(__name__)
 
 
+@duplicate_worker.task(name="read_capture_times", soft_time_limit=3500, time_limit=3600)
+def read_media_capture_times(entries, read_ocr=False):
+    """Read timestamps on the CPU worker independently of GPU inference."""
+    from capture_times import read_capture_times
+
+    cv2.setNumThreads(1)
+    return read_capture_times(entries, SHARED_ROOT, read_ocr=read_ocr)
+
+
 @duplicate_worker.task(
     bind=True,
     name="duplicates.hash_files",

@@ -181,6 +181,7 @@ urlpatterns = [
         views.upload_reclassification_status,
         name="reclassification_status",
     ),
+    path("<int:uploadedarchive_id>/capture-times/", views.start_upload_capture_times, name="start_capture_times"),
     path(
         "<int:uploadedarchive_id>/run_taxon_classification_force_init/",
         views.run_taxon_classification_force_init,

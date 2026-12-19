@@ -23,6 +23,7 @@ app.conf.task_routes = {
     # "predict": {"queue": "taxon_worker"},
     "prepare_taxon_archive": {"queue": "taxon_worker"},
     "predict_prepared_media": {"queue": "taxon_worker"},
+    "read_capture_times": {"queue": "duplicate_worker"},
     "reclassify_observations": {"queue": "taxon_worker"},
     "redetect_bboxes": {"queue": "taxon_worker"},
     # detection workflow

@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import models, views
+from .capture_time_tasks import capture_time_status
 from .models import UploadedArchive
 from .permissions import can_send_taxon_archive
 from .services.media_previews import static_card_preview_filter
@@ -384,5 +385,6 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
             uploadedarchive=uarch,
             can_start_reclassification=has_upload_access and views.can_use_staff_actions(request),
             reclassification_status=uarch.reclassification_status if has_upload_access else {},
+            capture_time_status=capture_time_status(uarch.pk) if has_upload_access else {},
         ),
     )

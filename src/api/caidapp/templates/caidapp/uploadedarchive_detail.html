@@ -116,6 +116,19 @@
         {% endif %}
         {% if can_start_reclassification and uploadedarchive.import_finished %}
           <li>
+            <form method="post" action="{% url 'caidapp:start_capture_times' uploadedarchive.id %}">
+              {% csrf_token %}
+              <button type="submit" name="read_ocr" value="0" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
+                      onclick="return confirm('Read timestamps from original media metadata and recalculate sequences? Existing capture times may change.');">
+                <i class="bi bi-clock-history"></i> Re-read capture times
+              </button>
+              <button type="submit" name="read_ocr" value="1" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
+                      onclick="return confirm('Read timestamps from original media including OCR and recalculate sequences? Existing capture times may change.');">
+                <i class="bi bi-clock-history"></i> Re-read capture times with OCR
+              </button>
+            </form>
+          </li>
+          <li>
             <form method="post" action="{% url 'caidapp:start_reclassification' uploadedarchive.id %}">
               {% csrf_token %}
               <button id="reclassify-upload" type="submit" class="dropdown-item" {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}disabled{% endif %}
@@ -169,6 +182,16 @@
           <div data-error>{{ reclassification_status.error }}</div>
           {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}
             <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}" class="alert-link" data-progress-url="{% url 'caidapp:reclassification_status' uploadedarchive.id %}">Refresh progress</a>
+          {% endif %}
+        </div>
+      {% endif %}
+      {% if capture_time_status %}
+        <div class="alert {% if capture_time_status.state == 'failed' %}alert-danger{% elif capture_time_status.state == 'done' %}alert-success{% else %}alert-info{% endif %}" role="status">
+          <strong>Capture time extraction · {{ capture_time_status.state|capfirst }}</strong>
+          <div>{{ capture_time_status.processed }} of {{ capture_time_status.total }} media files processed · {{ capture_time_status.updated }} updated · {{ capture_time_status.failed }} unavailable or failed</div>
+          {% if capture_time_status.error %}<div>{{ capture_time_status.error }}</div>{% endif %}
+          {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}
+            <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}" class="alert-link">Refresh progress</a>
           {% endif %}
         </div>
       {% endif %}

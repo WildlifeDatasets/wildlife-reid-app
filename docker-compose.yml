@@ -159,6 +159,7 @@ services:
     mem_limit: 2g
     environment:
       NVIDIA_VISIBLE_DEVICES: void
+      PYTHONPATH: /taxon_worker:/opt/wildlife
       OMP_NUM_THREADS: 1
       OPENBLAS_NUM_THREADS: 1
     env_file:

@@ -381,6 +381,25 @@ def upload_reclassification_status(request, uploadedarchive_id):
 @login_required
 @staff_or_impersonated_staff_required
 @require_POST
+def start_upload_capture_times(request, uploadedarchive_id):
+    """Queue capture-time extraction independently of inference."""
+    from .capture_time_tasks import start_capture_times
+
+    archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    try:
+        start_capture_times(
+            archive.pk, requested_by=request.user.caiduser, read_ocr=request.POST.get("read_ocr") == "1"
+        )
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Timestamp extraction queued.")
+    return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive.pk)
+
+
+@login_required
+@staff_or_impersonated_staff_required
+@require_POST
 def start_upload_reclassification(request, uploadedarchive_id):
     """Queue species predictions for existing observations in the whole upload."""
     from .services.reclassification import start_reclassification

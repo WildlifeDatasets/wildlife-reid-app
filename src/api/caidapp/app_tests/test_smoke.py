@@ -50,6 +50,7 @@ class UrlSmokeTest(TestCase):
         "run_similar_identity_pairs",
         "set_individual_identity",
         "start_observation_comparison",
+        "start_capture_times",
         "start_reclassification",
         "toggle_identity_representative",
     }
