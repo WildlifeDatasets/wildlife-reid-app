@@ -1,74 +1,89 @@
-{% extends 'base.html' %}
-{% block body %}
-<div class="pagetitle">
-  <h1>{{ run.operation_label }}</h1>
-  <a href="{% url 'caidapp:task_list' %}">All tasks</a>
-</div>
-<p id="comparison-progress" role="status">{{ run.status_label }}. {{ run.message }}</p>
+{% extends "caidapp/observation_comparison_base.html" %}
+{% load static %}
+{% block title %}{{ run.operation_label }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:task_list' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> All tasks</a>
+<header class="dashboard-title">
+    <div><h1>{{ run.operation_label }}</h1><p>Saved observation comparison</p></div>
+    {% if can_start_comparison %}<a class="identity-detail-button" href="{% url 'caidapp:pre_identify' %}">New comparison <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
+</header>
+<section class="identity-detail-panel comparison-model-summary" aria-labelledby="comparison-run-heading">
+    <div class="identity-panel-heading">
+        <h2 id="comparison-run-heading">Comparison run</h2>
+        <span class="task-status" id="comparison-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
+    </div>
+    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }}{% if run.kind == "review_known" %} · {% if all_references %}All identified references{% else %}Representative references{% endif %}{% endif %}</p>
+    <p id="comparison-progress" role="status">{{ run.message }}</p>
+    {% if not run.is_terminal %}<div class="workspace-notice comparison-running"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Waiting for results. This page updates automatically.</span></div>{% endif %}
+</section>
 {% if page_obj %}
-<div class="table-responsive">
-  <table class="table align-middle">
-    <thead><tr><th>Observation</th><th>Candidate observations</th></tr></thead>
-    <tbody>
-      {% for row in page_obj %}
-      <tr>
-        <td>
-          {% include 'caidapp/includes/comparison_observation.html' with item=row.query %}
-        </td>
-        <td>
-          <ul class="list-unstyled mb-0">
-            {% for candidate in row.candidates %}
-            <li class="mb-2">
-              {% if candidate.role == 'own' %}<strong>Same identity</strong>{% elif candidate.role == 'other' %}<strong>Different identity</strong>{% endif %}
-              <span>Similarity {{ candidate.score|floatformat:3 }}</span>
-              {% include 'caidapp/includes/comparison_observation.html' with item=candidate %}
-              {% if candidate.grouped and row.query.is_current and candidate.is_current %}
-                <span class="text-body-secondary">Grouped</span>
-              {% elif can_group and row.query.is_current and candidate.is_current %}
-                <form class="d-inline" method="post" action="{% url 'caidapp:group_observation_pair' run.uuid %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="query_id" value="{{ row.query.id }}">
-                  <input type="hidden" name="candidate_id" value="{{ candidate.id }}">
-                  <button class="btn btn-sm btn-outline-primary" type="submit">Group pair</button>
-                </form>
-              {% endif %}
-            </li>
+    <section aria-labelledby="comparison-results-heading">
+        <div class="workspace-list-heading">
+            <div><h2 id="comparison-results-heading">Comparison results</h2><p class="identity-muted">Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} query observations</p></div>
+        </div>
+        {% if run.kind == "review_known" %}
+            <p class="workspace-notice">Results are ordered by the difference in similarity between the closest different-identity and same-identity observations.</p>
+        {% else %}
+            <p class="workspace-notice">Confirm a pair only when both observations show the same individual. Confirmed pairs create or extend a temporary identity.</p>
+        {% endif %}
+        <ol class="comparison-result-list">
+            {% for row in page_obj %}
+                <li class="identity-detail-panel comparison-result" id="query-{{ row.query.id }}">
+                    <div class="identity-panel-heading">
+                        <h3>Observation #{{ row.query.id }}</h3>
+                        {% if row.comparison_margin != None %}
+                            <span class="comparison-margin{% if row.comparison_margin > 0 %} is-positive{% endif %}">Different − same similarity: {{ row.comparison_margin|floatformat:3 }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="comparison-result-grid">
+                        <div class="comparison-query">
+                            <h4>Query observation</h4>
+                            {% include "caidapp/includes/comparison_observation.html" with item=row.query %}
+                        </div>
+                        <div class="comparison-candidates">
+                            <h4>Candidate observations</h4>
+                            <ul class="comparison-candidate-list" role="list">
+                                {% for candidate in row.candidates %}
+                                    <li class="comparison-candidate">
+                                        <div class="comparison-candidate-meta">
+                                            <span>{% if candidate.role == 'own' %}Same identity{% elif candidate.role == 'other' %}Different identity{% else %}Candidate {{ forloop.counter }}{% endif %}</span>
+                                            <strong>Similarity {{ candidate.score|floatformat:3 }}</strong>
+                                        </div>
+                                        {% include "caidapp/includes/comparison_observation.html" with item=candidate %}
+                                        {% if candidate.grouped and row.query.is_current and candidate.is_current %}
+                                            <span class="comparison-grouped"><i class="bi bi-check2" aria-hidden="true"></i> Grouped</span>
+                                        {% elif can_group and row.query.is_current and candidate.is_current %}
+                                            <form method="post" action="{% url 'caidapp:group_observation_pair' run.uuid %}">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="query_id" value="{{ row.query.id }}">
+                                                <input type="hidden" name="candidate_id" value="{{ candidate.id }}">
+                                                <input type="hidden" name="page" value="{{ page_obj.number }}">
+                                                <button class="identity-detail-button" type="submit">Group pair</button>
+                                            </form>
+                                        {% endif %}
+                                    </li>
+                                {% empty %}
+                                    <li class="identity-muted">No candidates available for this observation.</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    </div>
+                </li>
             {% endfor %}
-          </ul>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% if page_obj.has_other_pages %}
-<nav aria-label="Comparison results">
-  {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
-  <span class="mx-2">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
-  {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
-</nav>
+        </ol>
+        {% if page_obj.has_other_pages %}{% include "caidapp/includes/workspace_pagination.html" with pagination_label="Comparison results" %}{% endif %}
+    </section>
+{% elif run.is_terminal %}
+    <section class="identity-detail-panel identity-empty comparison-empty">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <h2>{% if run.status == "failed" %}Comparison failed{% else %}No comparison results{% endif %}</h2>
+        {% if can_start_comparison %}<a class="identity-detail-button mt-3" href="{% url 'caidapp:pre_identify' %}">Configure a new comparison</a>{% endif %}
+    </section>
 {% endif %}
-{% endif %}
-{% if not run.is_terminal %}
-{{ run.status_url|json_script:"comparison-status-url" }}
-<script>
-  const statusUrl = JSON.parse(document.getElementById("comparison-status-url").textContent);
-  const refresh = async () => {
-    try {
-      const response = await fetch(statusUrl, {headers: {"Accept": "application/json"}});
-      if (response.ok) {
-        const status = await response.json();
-        if (status.is_terminal) {
-          window.location.reload();
-          return;
-        }
-        document.getElementById("comparison-progress").textContent = status.status_label + ". " + status.message;
-      }
-    } finally {
-      window.setTimeout(refresh, 4000);
-    }
-  };
-  window.setTimeout(refresh, 4000);
-</script>
-{% endif %}
+{% endblock %}
+{% block script %}
+    {% if not run.is_terminal %}
+        {{ run.status_url|json_script:"comparison-status-url" }}
+    {% endif %}
+    <script src="{% static 'caidapp/js/observation-comparison.js' %}"></script>
 {% endblock %}

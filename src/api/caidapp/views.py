@@ -10625,11 +10625,25 @@ def pre_identify_view(request):
     """Show pre-identification confirmation page."""
     if not user_can_manage_identification(request.user):
         return HttpResponseNotAllowed("Identification is for workgroup admins only.")
+    from .observation_embeddings import backfill_observations
+    from .services.shared_identification import reference_observations
+
+    workgroup = request.user.caiduser.workgroup
+    comparison_inputs = backfill_observations(workgroup.pk)
+    counts = comparison_inputs.aggregate(
+        unidentified=Count("pk", filter=Q(identity__isnull=True)),
+        identified=Count("pk", filter=Q(identity__owner_workgroup=workgroup)),
+    )
     return render(
         request,
         "caidapp/pre_identify.html",
         {
-            "prev_page_url": request.META.get("HTTP_REFERER", "/"),
+            "workgroup": workgroup,
+            "comparison_counts": counts,
+            "reference_count": reference_observations(workgroup, restrict_taxon=False).count(),
+            "all_reference_count": reference_observations(
+                workgroup, include_non_representative=True, restrict_taxon=False
+            ).count(),
         },
     )
 

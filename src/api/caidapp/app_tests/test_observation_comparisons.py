@@ -22,6 +22,15 @@ class ObservationComparisonTest(TestCase):
         self.media = MediaFileFactory(parent=UploadedArchiveFactory(owner=self.member))
         self.observations = [AnimalObservationFactory(mediafile=self.media) for _ in range(3)]
 
+    def test_comparison_setup_offers_all_three_modes(self):
+        """Show the existing comparison and identification actions in the setup workspace."""
+        response = self.client.get(reverse("caidapp:pre_identify"))
+        self.assertContains(response, reverse("caidapp:run_identification_on_unidentified"))
+        self.assertContains(response, reverse("caidapp:start_observation_comparison"))
+        self.assertContains(response, 'value="compare_unknown"')
+        self.assertContains(response, 'value="review_known"')
+        self.assertContains(response, 'value="all_identified"')
+
     def test_comparison_runs_appear_alongside_existing_identification_tasks(self):
         """Include observation comparison runs alongside other identification tasks."""
         with patch("caidapp.observation_comparisons.prepare.apply_async") as submit:
@@ -74,7 +83,11 @@ class ObservationComparisonTest(TestCase):
         detail = self.client.get(reverse("caidapp:task_detail", args=[run.uuid]))
         self.assertContains(detail, "Group pair", count=2)
         url = reverse("caidapp:group_observation_pair", args=[run.uuid])
-        self.assertEqual(self.client.post(url, {"query_id": first.pk, "candidate_id": second.pk}).status_code, 302)
+        response = self.client.post(url, {"query_id": first.pk, "candidate_id": second.pk, "page": 1})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.url.endswith(f"?page=1#query-{first.pk}"))
+        detail = self.client.get(reverse("caidapp:task_detail", args=[run.uuid]))
+        self.assertContains(detail, "Grouped")
         self.assertEqual(self.client.post(url, {"query_id": second.pk, "candidate_id": third.pk}).status_code, 302)
         for observation in self.observations:
             observation.refresh_from_db()

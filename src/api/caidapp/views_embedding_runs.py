@@ -582,6 +582,9 @@ def task_detail(request, run_uuid):
                 expected = assigned.get(str(item["id"]), item)["version"]
                 item["is_current"] = input_version(observation, observation.mediafile) == expected
         for row in page:
+            if run.kind == "review_known":
+                margin = _comparison_margin(row)
+                row["comparison_margin"] = margin if margin != float("-inf") else None
             query_id = assigned.get(str(row["query"]["id"]), {}).get("assigned_identity_id")
             for candidate in row["candidates"]:
                 candidate_id = assigned.get(str(candidate["id"]), {}).get("assigned_identity_id")
@@ -592,7 +595,13 @@ def task_detail(request, run_uuid):
             {
                 "run": payload,
                 "page_obj": page,
-                "can_group": run.kind == "compare_unknown" and user_can_manage_identification(request.user),
+                "can_group": (
+                    run.kind == "compare_unknown"
+                    and run.status == "succeeded"
+                    and user_can_manage_identification(request.user)
+                ),
+                "can_start_comparison": user_can_manage_identification(request.user),
+                "all_references": run.model_snapshot.get("include_non_representative", False),
             },
         )
     return render(
@@ -715,7 +724,12 @@ def group_observation_pair(request, run_uuid):
         messages.warning(request, exc.message if isinstance(exc, ValidationError) else "Select a valid pair.")
     else:
         messages.success(request, f"Pair assigned to {identity.name}.")
-    return redirect("caidapp:task_detail", run_uuid=run.uuid)
+    detail_url = reverse("caidapp:task_detail", kwargs={"run_uuid": run.uuid})
+    page = request.POST.get("page", "")
+    query_id = request.POST.get("query_id", "")
+    if page.isascii() and page.isdecimal() and len(page) <= 8 and query_id.isascii() and query_id.isdecimal():
+        return redirect(f"{detail_url}?page={page}#query-{query_id}")
+    return redirect(detail_url)
 
 
 @login_required
