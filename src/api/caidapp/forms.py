@@ -349,6 +349,44 @@ class IndividualIdentityForm(forms.ModelForm):
     # )
 
 
+class ReviewedIdentityMergeForm(IndividualIdentityForm):
+    """Require a deliberate choice for each conflicting structured code."""
+
+    def __init__(self, *args, source, target, **kwargs):
+        from .identity_changes import CODE_FIELDS, code_options
+
+        super().__init__(*args, **kwargs)
+        self.conflicts = {}
+        for field, values in code_options(source, target).items():
+            if len(values) > 1:
+                self.conflicts[field] = values
+                self.initial[field] = ""
+                self.fields[field] = forms.ChoiceField(
+                    label=CODE_FIELDS[field],
+                    choices=[
+                        ("", "Choose a code to keep"),
+                        (values[0], f"{values[0]} · {target.name}"),
+                        (values[1], f"{values[1]} · {source.name}"),
+                    ],
+                    error_messages={"required": "Choose which code to keep before merging."},
+                )
+            elif values:
+                self.initial[field] = values[0]
+                self.fields[field].disabled = True
+
+    def clean(self):
+        data = super().clean()
+        note = data.get("note", "")
+        for field, values in self.conflicts.items():
+            if field in data:
+                other = next(value for value in values if value != data[field])
+                entry = f"Previous {self.fields[field].label.lower()}: {other}"
+                if entry not in note.splitlines():
+                    note = f"{note}\n{entry}".strip()
+        data["note"] = note
+        return data
+
+
 class MergeIdentitiesForm(forms.Form):
     class Meta:
         model = IndividualIdentity
@@ -950,7 +988,7 @@ class MediaFileFilenameMetadataForm(forms.Form):
     force_rewrite_filled_data = forms.BooleanField(
         label="Overwrite existing values",
         required=False,
-        help_text="By default, the extraction fills only empty fields.",
+        help_text="By default, the extraction fills only empty fields. Overwriting can reassign selected observations. Existing identity profiles stay unchanged.",
     )
 
     def clean_path_regex(self):

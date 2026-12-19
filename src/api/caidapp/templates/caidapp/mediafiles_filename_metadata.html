@@ -48,6 +48,8 @@
                                     <option value="locality">Locality</option>
                                     <option value="taxon">Taxon</option>
                                     <option value="unique_name">Identity name</option>
+                                    <option value="code">Identity code</option>
+                                    <option value="juv_code">Juvenile code</option>
                                     <option value="check_date">Capture date</option>
                                 </select>
                             </div>
@@ -92,12 +94,19 @@
             <section class="identity-detail-panel" aria-labelledby="metadata-preview">
                 {% if preview %}
                     <h2 id="metadata-preview" tabindex="-1" data-filename-preview>Sample results</h2>
+                    {% if identity_plan %}
+                        <p>Identity assignments to change: {{ identity_plan.change_count }}. New identities: {{ identity_plan.create_count }}. Existing names and codes stay unchanged.</p>
+                        {% if identity_plan.skipped %}
+                            <p role="status">Skipping identity assignment for {{ identity_plan.skipped|length }} media file{{ identity_plan.skipped|pluralize }} with unclear matches (IDs {{ identity_plan.skipped|slice:":20"|join:", " }}{% if identity_plan.skipped|length > 20 %}…{% endif %}). Other metadata can still be applied.</p>
+                        {% endif %}
+                    {% endif %}
                     <p class="identity-muted">Showing {{ preview|length }} of {{ mediafile_count }} selected media files. Captures are pattern matches. Apply options and observation counts determine which fields are saved.</p>
                     <ul class="filename-sample" role="list">
                         {% for row in preview %}
                             <li>
                                 <code>{{ row.path }}</code>
                                 <p class="filename-result-status">{{ row.status }}</p>
+                                {% if row.identity_action %}<p>{{ row.identity_action }}</p>{% endif %}
                                 {% if row.captures %}
                                     <dl>
                                         {% for label, value in row.captures %}

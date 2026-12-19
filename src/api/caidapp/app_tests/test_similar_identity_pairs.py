@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp import tasks
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -265,7 +266,8 @@ class SimilarIdentityPairsTest(TestCase):
         self.assertEqual(len(before.context["mega_cards"]), 2)
         self.assertEqual(before.context["resolved_count"], 0)
 
-        merged = self.client.post(
+        merged = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[source.pk, target.pk]),
             {"name": target.name, "sex": "U", "coat_type": "U", "next": url},
         )
@@ -365,7 +367,9 @@ class SimilarIdentityPairsTest(TestCase):
             "action": "merge_next",
         }
 
-        response = self.client.post(reverse("caidapp:merge_identities", args=[first.pk, second.pk]), data)
+        response = post_reviewed_merge(
+            self.client, reverse("caidapp:merge_identities", args=[first.pk, second.pk]), data
+        )
 
         next_url = urlparse(response.url)
         self.assertEqual(next_url.path, reverse("caidapp:merge_identities", args=[second.pk, third.pk]))
@@ -378,7 +382,7 @@ class SimilarIdentityPairsTest(TestCase):
         self.assertEqual(preview.context["review_queue"]["index"], 4)
 
         data.update(name=third.name, review_index=4)
-        finished = self.client.post(response.url, data)
+        finished = post_reviewed_merge(self.client, response.url, data)
 
         self.assertRedirects(finished, return_url, fetch_redirect_response=False)
         self.assertFalse(type(second).objects.filter(pk=second.pk).exists())
@@ -414,14 +418,14 @@ class SimilarIdentityPairsTest(TestCase):
             "action": "merge_next",
         }
         merge_url = reverse("caidapp:merge_identities", args=[second.pk, first.pk])
-        invalid = self.client.post(merge_url, data)
+        invalid = post_reviewed_merge(self.client, merge_url, data)
         self.assertEqual(invalid.status_code, 200)
         self.assertContains(invalid, "Merge and review next")
         self.assertContains(invalid, 'name="review_index" value="0"')
         self.assertTrue(type(second).objects.filter(pk=second.pk).exists())
 
         data["name"] = first.name
-        response = self.client.post(merge_url, data)
+        response = post_reviewed_merge(self.client, merge_url, data)
 
         self.assertEqual(urlparse(response.url).path, reverse("caidapp:merge_identities", args=[first.pk, third.pk]))
 
@@ -465,7 +469,8 @@ class SimilarIdentityPairsTest(TestCase):
         )
         return_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk])
 
-        response = self.client.post(
+        response = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[first.pk, second.pk]),
             {
                 "name": second.name,
@@ -713,7 +718,8 @@ class SimilarIdentityPairsTest(TestCase):
         )
         return_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk]) + "?layout=rows&reversed=1"
 
-        response = self.client.post(
+        response = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[first.pk, second.pk]),
             {
                 "name": second.name,
@@ -828,7 +834,8 @@ class SimilarIdentityPairsTest(TestCase):
         page = self.client.get(url)
         self.assertEqual(page.context["name_cards"][0]["review_index"], 1)
         self.assertContains(page, "Name/code distance: 1")
-        merged = self.client.post(
+        merged = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[first.pk, second.pk]),
             {
                 "name": second.name,
@@ -866,7 +873,8 @@ class SimilarIdentityPairsTest(TestCase):
         page = self.client.get(url)
         self.assertEqual(page.context["pixel_cards"][0]["review_index"], 2)
         self.assertContains(page, "Matching samples: 2")
-        merged = self.client.post(
+        merged = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[second.pk, third.pk]),
             {
                 "name": third.name,

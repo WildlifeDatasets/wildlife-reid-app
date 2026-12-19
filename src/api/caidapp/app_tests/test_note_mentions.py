@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pandas as pd
 from caidapp import views
+from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp.models import MediaFile, TaskRun
 from caidapp.services import note_mention_review, note_mentions
 from django.test import TestCase
@@ -182,7 +183,18 @@ class NoteMentionTests(TestCase):
     def test_identity_merge_reassigns_saved_reference(self):
         """Keep the note link and source text when an identity is merged."""
         self.set_note("B567 Terka")
-        views.merge_identities_helper(None, self.terka, self.young)
+        url = reverse("caidapp:merge_identities", args=[self.terka.pk, self.young.pk])
+        response = post_reviewed_merge(
+            self.client,
+            url,
+            {
+                "name": self.young.name,
+                "code": self.young.code,
+                "sex": "U",
+                "coat_type": "U",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
         self.assertEqual(self.mediafile.note_mentions.get().identity, self.young)
         self.mediafile.refresh_from_db()
         self.assertEqual(self.mediafile.note, "@B567 Terka")

@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp import views
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -266,7 +267,8 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         target = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Target")
         source_detail = reverse("caidapp:individual_identity_detail", args=[source.pk])
         target_detail = reverse("caidapp:individual_identity_detail", args=[target.pk])
-        response = self.client.post(
+        response = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[source.pk, target.pk]),
             {"name": "Target", "sex": "U", "coat_type": "U", "next": source_detail},
         )
@@ -311,7 +313,7 @@ class MergeIdentitySuggestionsViewTest(TestCase):
 
         reversed_response = self.client.get(response.context["swap_url"])
         self.assertEqual(reversed_response.context["form"].initial["name"], "Source")
-        self.assertEqual(reversed_response.context["form"].initial["code"], "SRC")
+        self.assertEqual(reversed_response.context["form"].initial["code"], "")
 
     def test_merge_preview_ignores_mediafile_from_other_identity(self):
         """Ignore a requested preview media file that belongs to a different identity."""
@@ -336,7 +338,8 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         source = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Source")
         target = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Target")
 
-        response = self.client.post(
+        response = post_reviewed_merge(
+            self.client,
             reverse("caidapp:merge_identities", args=[source.id, target.id]),
             {"name": "", "sex": "U", "coat_type": "U"},
         )
@@ -358,11 +361,12 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         swapped = self.client.get(preview.context["swap_url"])
         self.assertEqual(swapped.context["cancel_button_url"], return_url)
         merge_url = reverse("caidapp:merge_identities", args=[target.pk, source.pk])
-        invalid = self.client.post(merge_url, {"name": "", "next": swapped.context["return_url"]})
+        invalid = post_reviewed_merge(self.client, merge_url, {"name": "", "next": swapped.context["return_url"]})
         self.assertEqual(invalid.status_code, 200)
         self.assertEqual(invalid.context["return_url"], return_url)
 
-        response = self.client.post(
+        response = post_reviewed_merge(
+            self.client,
             merge_url,
             {"name": "Merged", "sex": "U", "coat_type": "U", "next": invalid.context["return_url"]},
         )
@@ -381,7 +385,9 @@ class MergeIdentitySuggestionsViewTest(TestCase):
                 if next_url:
                     data["next"] = next_url
 
-                response = self.client.post(merge_url, data, HTTP_REFERER="http://testserver" + merge_url)
+                response = post_reviewed_merge(
+                    self.client, merge_url, data, HTTP_REFERER="http://testserver" + merge_url
+                )
 
                 self.assertRedirects(response, reverse("caidapp:individual_identities"), fetch_redirect_response=False)
 

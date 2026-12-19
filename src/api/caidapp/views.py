@@ -7,6 +7,7 @@ import random
 import re
 import traceback
 import urllib.parse
+from copy import copy
 import uuid
 from functools import cached_property, wraps
 from io import BytesIO
@@ -56,7 +57,6 @@ from django.db.models import (
 )
 from django.db.models.functions import Cast, Coalesce, Greatest
 from django.forms import modelformset_factory
-from django.forms.models import model_to_dict
 from django.http import FileResponse, HttpRequest, HttpResponseBadRequest, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import Http404, HttpResponse, get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -72,6 +72,7 @@ from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
 from . import (
+    identity_changes,
     observation_review,
     workflow_selection,
     record_review,
@@ -5003,7 +5004,7 @@ def _get_observation_for_filename_metadata(mediafile: MediaFile) -> Tuple[Option
         return None, True
     if observations:
         return observations[0], False
-    return AnimalObservation.objects.create(mediafile=mediafile), False
+    return AnimalObservation(mediafile=mediafile, is_no_detection_placeholder=True), False
 
 
 def _apply_value_to_observation(
@@ -5061,12 +5062,38 @@ def _filename_metadata_preview(sample, regex, apply_to_manually_updated):
     return preview
 
 
+def _filename_identity_plan(mediafiles, regex, member, include_manual, overwrite, applying):
+    candidates = {}
+    current = {}
+    files = (
+        mediafiles.select_related(None)
+        .only("original_filename", "mediafile", "updated_by")
+        .annotate(observation_count=Count("observations"), assigned=Max("observations__identity_id"))
+        .order_by("pk")
+    )
+    for file in files.iterator():
+        if (
+            (file.updated_by_id and not include_manual)
+            or file.observation_count > 1
+            or (file.assigned and not overwrite)
+        ):
+            continue
+        groups = _filename_metadata_groups(regex, _filename_metadata_path(file)) or {}
+        name = groups.get("unique_name") or groups.get("identity", "")
+        values = (name, groups.get("code", ""), groups.get("juv_code", ""))
+        if any(values):
+            candidates[file.pk] = values
+            current[file.pk] = file.assigned
+    return identity_changes.FilenameIdentityPlan(candidates, current, _identity_workspace_queryset(member), applying)
+
+
 def _apply_filename_metadata_to_mediafile(
     mediafile: MediaFile,
     regex,
     caiduser,
     apply_to_manually_updated: bool,
     force_rewrite_filled_data: bool,
+    identity_plan,
 ) -> str:
     """Apply metadata captured from original_filename to a single mediafile."""
     if mediafile.updated_by_id and not apply_to_manually_updated:
@@ -5110,67 +5137,14 @@ def _apply_filename_metadata_to_mediafile(
             mediafile.locality = locality
             changed_fields.append("locality")
 
-    code = groups.get("code")
-    identity_name = groups.get("identity") or groups.get("unique_name")
-    juv_code = groups.get("juv_code")
-    identity = None
-    identity_metadata_present = bool(code or identity_name or juv_code)
-    if has_multiple_observations and identity_metadata_present:
+    if has_multiple_observations and any(groups.get(key) for key in ("identity", "unique_name", "code", "juv_code")):
         skipped_observation_metadata = True
-    elif observation is not None and observation.identity_id and not force_rewrite_filled_data:
-        identity = observation.identity
-    elif code:
-        identity = models.get_unique_code(code, workgroup=caiduser.workgroup)
-    elif identity_name:
-        identity = models.get_unique_name(identity_name, workgroup=caiduser.workgroup)
-    if identity is not None:
-        if has_multiple_observations:
-            skipped_observation_metadata = True
-        else:
-            identity_changed = False
-            if (
-                identity_name
-                and identity.name != identity_name
-                and _can_apply_filename_metadata_value(
-                    identity.name,
-                    force_rewrite_filled_data,
-                )
-            ):
-                identity.name = identity_name[:100]
-                identity_changed = True
-            if (
-                code
-                and identity.code != code
-                and _can_apply_filename_metadata_value(
-                    identity.code,
-                    force_rewrite_filled_data,
-                )
-            ):
-                identity.code = code[:50]
-                identity_changed = True
-            if (
-                juv_code
-                and identity.juv_code != juv_code
-                and _can_apply_filename_metadata_value(
-                    identity.juv_code,
-                    force_rewrite_filled_data,
-                )
-            ):
-                identity.juv_code = juv_code[:50]
-                identity_changed = True
-            if identity_changed:
-                identity.save()
-                changed_fields.append("identity_fields")
-            if (
-                _apply_value_to_observation(
-                    observation,
-                    "identity",
-                    identity,
-                    force_rewrite_filled_data,
-                )
-                and "identity" not in changed_fields
-            ):
-                changed_fields.append("identity")
+    elif identity_plan and observation is not None:
+        target_id = identity_plan.target_id(mediafile.pk, caiduser)
+        if target_id and observation.identity_id != target_id:
+            observation.identity_id = target_id
+            observation.identity_is_representative = False
+            changed_fields.append("identity")
 
     captured_at = _parse_filename_metadata_date(groups.get("check_date") or groups.get("date"))
     if (
@@ -5190,7 +5164,7 @@ def _apply_filename_metadata_to_mediafile(
         return "unchanged"
 
     mediafile.save()
-    if observation is not None:
+    if observation is not None and ("identity" in changed_fields or "taxon" in changed_fields):
         observation.save()
     if skipped_observation_metadata:
         return "updated_skipped_multiple_observations"
@@ -5251,6 +5225,10 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
         MediaFile.objects.for_user(caiduser).filter(id__in=mediafile_ids).select_related("updated_by", "parent")
     )
     if applying:
+        if caiduser.workgroup_id:
+            _lock_identity_pedigree(caiduser.workgroup_id)
+        else:
+            models.CaIDUser.objects.select_for_update().only("id").get(pk=caiduser.pk)
         # Lock in the same order across overlapping previews, before validating any inputs.
         list(mediafiles.order_by("pk").select_for_update(of=("self",)).values_list("pk", flat=True))
         list(
@@ -5276,6 +5254,7 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
         .filter(filename_metadata_observation_count__gt=1)
         .count()
     )
+    identity_plan = None
     preview_token = None
     snapshot = workflow_selection.metadata_digest(mediafiles) if request.method == "POST" else None
     sample_mediafiles = list(mediafiles.order_by("id")[:10])
@@ -5290,7 +5269,7 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
         if form.is_valid():
             directory_mapping = upload_services.parse_json_mapping(form.cleaned_data["directory_mapping"])
             path_regex = form.cleaned_data["path_regex"] or upload_services.build_path_regex_from_directory_mapping(
-                directory_mapping, directory_count=len(example_directory_parts)
+                directory_mapping, directory_count=len(example_directory_parts), allow_identity_codes=True
             )
             regex = None
             if path_regex:
@@ -5307,6 +5286,18 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                 form.cleaned_data["apply_to_manually_updated"],
                 form.cleaned_data["force_rewrite_filled_data"],
             )
+            if regex and "taxon" in regex.groupindex and not caiduser.can_edit("taxon"):
+                form.add_error(None, "You need taxon editing permission to extract taxa.")
+                regex = None
+            if regex and {"unique_name", "identity", "code", "juv_code"}.intersection(regex.groupindex):
+                if not caiduser.can_edit("identity"):
+                    form.add_error(None, "You need identity editing permission to extract identities.")
+                    regex = None
+                else:
+                    identity_plan = _filename_identity_plan(
+                        mediafiles, regex, caiduser, options[2], options[3], applying
+                    )
+                    snapshot = (snapshot, identity_plan.snapshot)
             scope = bulk_review.review_scope(request, "filename-metadata", options, snapshot)
             if request.POST.get("action") == "preview" and regex is not None:
                 preview_regex = regex
@@ -5333,9 +5324,12 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                         caiduser,
                         form.cleaned_data["apply_to_manually_updated"],
                         form.cleaned_data["force_rewrite_filled_data"],
+                        identity_plan,
                     )
                     status_counts[status] = status_counts.get(status, 0) + 1
 
+                if identity_plan and identity_plan.skipped:
+                    messages.warning(request, f"Skipped unclear identity matches for {len(identity_plan.skipped)} media files.")
                 selection.delete()
                 updated_count = status_counts["updated"] + status_counts["updated_skipped_multiple_observations"]
                 skipped_multiple_observations = (
@@ -5361,6 +5355,9 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
         if preview_regex is not None
         else None
     )
+    if preview and identity_plan:
+        for row, file in zip(preview, sample_mediafiles):
+            row["identity_action"] = identity_plan.labels.get(file.pk, "Keep current identity assignment.")
     regex_chatgpt_prompt = _build_filename_metadata_regex_prompt(sample_paths[:5])
     example_filename = example_path.rsplit("/", 1)[-1]
 
@@ -5378,6 +5375,7 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             "first_file_id": sample_mediafiles[0].pk,
             "expires_at": selection.expires_at,
             "preview": preview,
+            "identity_plan": identity_plan,
             "preview_token": preview_token,
             "directory_mapping": directory_mapping,
             "example_filename": example_filename,
@@ -7338,8 +7336,8 @@ def _prepare_merged_individual_identity_object(
         birth_date=individual_to.birth_date or individual_from.birth_date,
         death_date=individual_to.death_date or individual_from.death_date,
         note=f"{individual_to.note}\n{individual_from.note}\n" + differences_str,
-        code=individual_to.code,
-        juv_code=individual_to.juv_code,
+        code=individual_to.code or individual_from.code,
+        juv_code=individual_to.juv_code or individual_from.juv_code,
     )
     for field in IndividualIdentity.PARENT_FIELDS:
         id_field = f"{field}_id"
@@ -7360,9 +7358,11 @@ def generate_differences(individual1, individual2):
     return differences
 
 
-def get_individuals(request, id1, id2) -> Tuple[models.IndividualIdentity, models.IndividualIdentity]:
+def get_individuals(request, id1, id2, *, lock=False) -> Tuple[models.IndividualIdentity, models.IndividualIdentity]:
     """Fetch the individual identities."""
     identities = _identity_workspace_queryset(request.user.caiduser)
+    if lock:
+        identities = identities.select_for_update(of=("self",))
     individual_identity1 = get_object_or_404(
         identities,
         pk=id1,
@@ -7544,6 +7544,9 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
             "caidapp/merge_identities_preview.html",
             {
                 "form": form,
+                "merge_review": bulk_review.SIGNER.sign(
+                    identity_changes.merge_scope(request, individual_from, individual_to)
+                ),
                 "individual_from": individual_from,
                 "individual_to": individual_to,
                 "from_mediafiles": from_mediafiles,
@@ -7572,7 +7575,12 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
         if individual_from.pk == individual_to.pk:
             raise Http404("Choose two different identities to merge.")
         suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
-        form = IndividualIdentityForm(instance=suggestion, excluded_parent_ids=(individual_from.pk, individual_to.pk))
+        form = forms.ReviewedIdentityMergeForm(
+            source=individual_from,
+            target=individual_to,
+            instance=suggestion,
+            excluded_parent_ids=(individual_from.pk, individual_to.pk),
+        )
         return self._render_preview(request, individual_from, individual_to, form)
 
     @transaction.atomic
@@ -7580,15 +7588,22 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
         """Handle form submission."""
         _lock_identity_pedigree(request.user.caiduser.workgroup_id)
         individual_from, individual_to = get_individuals(
-            request, individual_identity_from_id, individual_identity_to_id
+            request, individual_identity_from_id, individual_identity_to_id, lock=True
         )
         if individual_from.pk == individual_to.pk:
             raise Http404("Choose two different identities to merge.")
 
         suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
-        form = IndividualIdentityForm(
-            request.POST,
-            instance=individual_to,
+        scope = identity_changes.merge_scope(request, individual_from, individual_to)
+        if not bulk_review.confirmed(request, scope, "merge_review"):
+            return bulk_review.stale_review(request)
+        posted = request.POST.copy()
+        posted.setdefault("note", suggestion.note)
+        form = forms.ReviewedIdentityMergeForm(
+            posted,
+            source=individual_from,
+            target=individual_to,
+            instance=copy(individual_to),
             initial={field: getattr(suggestion, f"{field}_id") for field in IndividualIdentity.PARENT_FIELDS},
             excluded_parent_ids=(individual_from.pk,),
         )
@@ -7634,8 +7649,8 @@ class MergeIdentitiesNoPreview(LoginRequiredMixin, View):
             merge_identities_helper(request, individual_from, individual_to)
             messages.success(request, f"Merged {individual_from.name} into {individual_to.name}.")
         except ValidationError as exc:
-            messages.error(request, " ".join(exc.messages))
-            return redirect(MergeIdentitiesWithPreview._return_url(request))
+            messages.warning(request, " ".join(exc.messages))
+            return self.get(request, individual_identity_from_id, individual_identity_to_id)
         return redirect(
             MergeIdentitiesWithPreview._merge_success_url(
                 request, individual_identity_from_id, individual_identity_to_id
@@ -7653,26 +7668,21 @@ def merge_identities_helper(request, individual_from, individual_to):
     if individual_from.pk == individual_to.pk:
         raise ValidationError("Choose two different identities to merge.")
     _lock_identity_pedigree(individual_to.owner_workgroup_id)
+    if individual_from.owner_workgroup_id != individual_to.owner_workgroup_id:
+        raise ValidationError("Both identities must belong to the same workgroup.")
     for identity in (individual_from, individual_to):
-        identity.refresh_from_db(fields=IndividualIdentity.PARENT_FIELDS)
-
-    # # TODO check if it has been finished already and show here time of last update
-
-    suggestion, _ = _prepare_merged_individual_identity_object(
-        individual_from,
-        individual_to,
-        # individual_identity_from_id, individual_identity_to_id
-    )
-    # set individual_to to suggestion
-    # Convert the suggestion to a dict, excluding the primary key (and any other fields you want to skip)
-    suggestion_data = model_to_dict(
-        suggestion, exclude=["id", "updated_by", "id_worker", "owner", "owner_workgroup", "hash", "mother", "father"]
-    )
-    for field, value in suggestion_data.items():
-        logger.debug(f"{field=}, {value=}")
-        setattr(individual_to, field, value)
-    individual_to.mother_id = suggestion.mother_id
-    individual_to.father_id = suggestion.father_id
+        identity.refresh_from_db(from_queryset=IndividualIdentity.objects.select_for_update())
+    codes = identity_changes.automatic_codes(individual_from, individual_to)
+    suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
+    for field in IndividualIdentityForm.Meta.fields:
+        if field in codes:
+            setattr(individual_to, field, codes[field])
+        elif field in IndividualIdentity.PARENT_FIELDS:
+            setattr(individual_to, f"{field}_id", getattr(suggestion, f"{field}_id"))
+        else:
+            setattr(individual_to, field, getattr(suggestion, field))
+    if request is not None:
+        individual_to.updated_by = request.user.caiduser
     _finish_identity_merge(individual_from, individual_to)
 
 

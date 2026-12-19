@@ -318,7 +318,7 @@ def build_archive_name(has_single_zip_upload: bool, upload_files, relative_paths
 
 
 def build_path_regex_from_directory_mapping(
-    directory_mapping: dict[str, Any], *, directory_count: int | None = None
+    directory_mapping: dict[str, Any], *, directory_count: int | None = None, allow_identity_codes: bool = False
 ) -> str:
     """Build a path regex from directory roles, including ignored folders at a known depth."""
     if not directory_mapping:
@@ -345,6 +345,9 @@ def build_path_regex_from_directory_mapping(
         # Keep accepting mappings saved by older upload forms.
         "unique_name": r"(?P<unique_name>[^/]+)",
     }
+    if allow_identity_codes:
+        # The selected-file extraction preview resolves both codes before applying assignments.
+        role_patterns.update(code=r"(?P<code>[^/]+)", juv_code=r"(?P<juv_code>[^/]+)")
     path_depth = directory_count if directory_count is not None else max(normalized_mapping.values()) + 1
     parts = []
     for position in range(path_depth):
