@@ -8,7 +8,7 @@ import re
 import traceback
 import urllib.parse
 import uuid
-from functools import wraps
+from functools import cached_property, wraps
 from io import BytesIO
 from pathlib import Path
 from string import Formatter
@@ -50,13 +50,14 @@ from django.db.models import (
     Q,
     QuerySet,
     Subquery,
+    Sum,
     Value,
     Window,
 )
-from django.db.models.functions import Cast, Coalesce
+from django.db.models.functions import Cast, Coalesce, Greatest
 from django.forms import modelformset_factory
 from django.forms.models import model_to_dict
-from django.http import FileResponse, HttpRequest, HttpResponseNotAllowed, JsonResponse
+from django.http import FileResponse, HttpRequest, HttpResponseBadRequest, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import Http404, HttpResponse, get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
@@ -444,6 +445,14 @@ def uploadedarchive_mediafiles(request, uploadedarchive_id):
             "page_title": uploadedarchive,
         },
     )
+
+
+class _BrowsePaginator(Paginator):
+    """Count distinct records without sorting or selecting full annotated rows."""
+
+    @cached_property
+    def count(self):
+        return self.object_list.order_by().values("pk").distinct().count()
 
 
 def _prepare_page(
@@ -3899,7 +3908,8 @@ def _get_observation_records_per_page(request: HttpRequest) -> int:
         except (TypeError, ValueError):
             value = OBSERVATION_PER_PAGE_OPTIONS[0]
         if value in OBSERVATION_PER_PAGE_OPTIONS:
-            request.session["observations_records_per_page"] = value
+            if request.session.get("observations_records_per_page") != value:
+                request.session["observations_records_per_page"] = value
             return value
     return request.session.get("observations_records_per_page", OBSERVATION_PER_PAGE_OPTIONS[0])
 
@@ -4115,16 +4125,6 @@ def observations(request: HttpRequest) -> HttpResponse:
         .order_by()
         .values_list("mediafile__sequence_id", flat=True)
         .distinct()
-    )
-    editable_sequence_direct_mediafile_count = (
-        editable_observations.exclude(mediafile__sequence_id__isnull=True)
-        .order_by()
-        .values("mediafile_id")
-        .distinct()
-        .count()
-    )
-    editable_sequence_mediafile_count = (
-        MediaFile.objects.for_user(request.user.caiduser).filter(sequence_id__in=editable_sequence_ids).count()
     )
     form_bulk_processing = MediaFileBulkForm(
         request.POST or None,
@@ -4423,7 +4423,7 @@ def observations(request: HttpRequest) -> HttpResponse:
     else:
         observation_ordering = ["id"]
     observation_queryset = observation_queryset.order_by(*group_ordering, *observation_ordering)
-    paginator = Paginator(observation_queryset, per_page=records_per_page)
+    paginator = _BrowsePaginator(observation_queryset, per_page=records_per_page)
     page_obj, _, page_context = _prepare_page(paginator, request=request)
     observations_on_page = list(page_obj.object_list)
     page_observation_ids = [observation.id for observation in observations_on_page]
@@ -4535,6 +4535,16 @@ def observations(request: HttpRequest) -> HttpResponse:
         if key not in {"view", "preview", "group", "sort", "per_page"}:
             del display_query[key]
 
+    # Project identifiers only. The permission and album joins can repeat rows.
+    editable_counts = editable_observations.order_by().values("pk", "mediafile_id", "mediafile__sequence_id").aggregate(
+        observations=Count("pk", distinct=True),
+        files=Count("mediafile_id", distinct=True),
+        sequences=Count("mediafile__sequence_id", distinct=True),
+        sequenced_files=Count("mediafile_id", distinct=True, filter=Q(mediafile__sequence_id__isnull=False)),
+    )
+    editable_sequence_mediafile_count = (
+        MediaFile.objects.for_user(request.user.caiduser).filter(sequence_id__in=editable_sequence_ids).count()
+    ) if editable_counts["sequences"] else 0
     context = {
         **page_context,
         "page_title": "Observations",
@@ -4548,16 +4558,16 @@ def observations(request: HttpRequest) -> HttpResponse:
         "records_per_page": records_per_page,
         "observation_per_page_options": OBSERVATION_PER_PAGE_OPTIONS,
         "number_of_observations": paginator.count,
-        "number_of_mediafiles": matching_mediafiles.count(),
+        "number_of_mediafiles": matching_mediafiles.order_by().values("pk").count(),
         "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),
         "can_edit_observation_taxa": request.user.caiduser.can_edit("taxon"),
         "active_observation_filters": active_filter_count,
         "has_observation_query": active_filter_count > 0 or bool(observation_filter.form["search"].value()),
         "observation_display_query": display_query,
-        "number_of_editable_observations": editable_observations.count(),
-        "number_of_editable_observation_mediafiles": editable_observations.values("mediafile_id").distinct().count(),
-        "number_of_editable_observation_sequences": editable_sequence_ids.count(),
-        "number_of_editable_observation_sequence_mediafiles": editable_sequence_direct_mediafile_count,
+        "number_of_editable_observations": editable_counts["observations"],
+        "number_of_editable_observation_mediafiles": editable_counts["files"],
+        "number_of_editable_observation_sequences": editable_counts["sequences"],
+        "number_of_editable_observation_sequence_mediafiles": editable_counts["sequenced_files"],
         "number_of_mediafiles_in_editable_observation_sequences": editable_sequence_mediafile_count,
         "form_bulk_processing": form_bulk_processing,
     }
@@ -5625,6 +5635,9 @@ def sequences(
         request.session[SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY] = request.get_full_path()
         return redirect("caidapp:download_sequences")
 
+    totals = full_mediafiles.order_by().values("pk", "sequence_id").aggregate(
+        files=Count("pk", distinct=True), sequences=Count("sequence_id", distinct=True)
+    )
     context = {
         **page_context,
         "page_title": "Media files and sequences"
@@ -5632,8 +5645,8 @@ def sequences(
         "user_is_staff": request.user.is_staff,
         "form_bulk_processing": form_bulk_processing,
         "albums_available": albums_available,
-        "number_of_sequences": sequence_queryset.count(),
-        "number_of_mediafiles": full_mediafiles.count(),
+        "number_of_sequences": totals["sequences"],
+        "number_of_mediafiles": totals["files"],
         "show_overview_button": show_overview_button,
         "verification_mediafiles_url": reverse("caidapp:sequences")
         + (f"?uploadedarchive_id={active_uploadedarchive.pk}" if active_uploadedarchive else ""),
@@ -5811,14 +5824,14 @@ def media_files_update(
         "observations__taxon", "observations__predicted_taxon", "observations__identity"
     )
 
-    number_of_mediafiles = full_mediafiles.count()
+    paginator = _BrowsePaginator(full_mediafiles, per_page=records_per_page)
+    number_of_mediafiles = paginator.count
     logger.debug(f"{number_of_mediafiles=}")
 
     mediafiles_ids = list(full_mediafiles.values_list("id", flat=True))
     # logger.debug(f"{mediafiles_ids=}")
     request.session["mediafile_ids"] = mediafiles_ids
     request.session["mediafiles_name_suggestion"] = mediafiles_name_suggestion
-    paginator = Paginator(full_mediafiles, per_page=records_per_page)
     page_with_mediafiles, _, page_context = _prepare_page(
         paginator,
         request=request,
@@ -5954,7 +5967,11 @@ def media_files_update(
         # "elided_page_range": elided_page_range,
         **page_context,
         "form_objects": form,
-        "page_title": page_title,
+        "page_title": (
+            "Manage media files"
+            if request.resolver_match.url_name == "media_files" and page_title == "Media files"
+            else page_title
+        ),
         "user_is_staff": request.user.is_staff,
         "form_bulk_processing": form_bulk_processing,
         # "form_query": queryform,
@@ -6912,11 +6929,23 @@ def _render_export_configuration(request, mediafiles, *, observations=False):
         xlsx_route = "caidapp:download_xlsx_for_sequences"
         zip_route = "caidapp:download_zip_for_sequences"
     return_url = request.session.get(return_key) or reverse(route)
+    selected_ids = request.session.get(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY) if observations else None
+    # Match the spreadsheet writer, including a blank row for a file without detections.
+    rows = Q(observations__is_no_detection_placeholder=False)
+    if selected_ids is not None:
+        rows &= Q(observations__pk__in=selected_ids)
+    totals = (
+        mediafiles.order_by()
+        .values("pk")
+        .annotate(row_count=Greatest(Count("observations", filter=rows, distinct=True), Value(1)))
+        .aggregate(files=Count("pk"), rows=Sum("row_count", default=0))
+    )
     return render(
         request,
         "caidapp/sequences_download.html",
         {
-            "mediafile_count": mediafiles.count(),
+            "mediafile_count": totals["files"],
+            "metadata_row_count": totals["rows"],
             "return_url": return_url,
             "export_column_groups": _export_column_groups(),
             "default_export_columns": SEQUENCE_EXPORT_DEFAULT_COLUMNS,

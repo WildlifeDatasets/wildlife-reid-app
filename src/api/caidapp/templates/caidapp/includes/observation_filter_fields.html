@@ -7,14 +7,14 @@
         <div class="row g-2">
           <div class="col-sm-6">
             <label class="form-label" for="observation-captured-from">Captured from</label>
-            <input class="form-control" type="date" id="observation-captured-from" name="captured_at_min" value="{{ field.value.0|default_if_none:'' }}">
+            <input class="form-control" type="date" id="observation-captured-from" name="captured_at_min" {% if field.errors %}aria-invalid="true" aria-describedby="capture-date-errors"{% endif %} value="{{ field.value.0|default_if_none:'' }}">
           </div>
           <div class="col-sm-6">
             <label class="form-label" for="observation-captured-to">Captured through</label>
-            <input class="form-control" type="date" id="observation-captured-to" name="captured_at_max" value="{{ field.value.1|default_if_none:'' }}">
+            <input class="form-control" type="date" id="observation-captured-to" name="captured_at_max" {% if field.errors %}aria-invalid="true" aria-describedby="capture-date-errors"{% endif %} value="{{ field.value.1|default_if_none:'' }}">
           </div>
         </div>
-        {% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}
+        {% if field.errors %}<div class="text-danger small" id="capture-date-errors">{{ field.errors }}</div>{% endif %}
       </div>
     {% else %}
       <div class="col-12 col-sm-6 col-lg-4 col-xl-3">{{ field|as_crispy_field }}</div>

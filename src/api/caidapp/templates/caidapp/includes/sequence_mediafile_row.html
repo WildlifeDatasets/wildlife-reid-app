@@ -1,6 +1,6 @@
 {% load mediafile_info %}
 {% with profile=request.user.caiduser %}
-<tr class="media-file-row{% if not mediafile.matches_current_filter %} media-file-row-context{% endif %}">
+<tr data-browse-item="m{{ mediafile.id }}" class="media-file-row{% if not mediafile.matches_current_filter %} media-file-row-context{% endif %}">
   <td style="width:40px;">
     {% if not profile.is_observer or profile.workgroup_admin %}
     {% if not sequence or sequence.mediafile_count > 1 %}
@@ -22,7 +22,7 @@
       <a href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}" class="bbox-preview-frame sequence-table-thumb-frame rounded">
         <img class="sequence-table-thumb rounded {% if mediafile.motion_thumbnail %}js-motion-preview{% endif %}"
              src="{{ mediafile.card_image.url }}"{% if mediafile.motion_thumbnail %} data-motion-src="{{ mediafile.motion_thumbnail.url }}"{% endif %}
-             loading="lazy" alt="{{ mediafile.original_filename|default:'Media file preview' }}">
+             loading="lazy" decoding="async" alt="{{ mediafile.original_filename|default:'Media file preview' }}">
         <div class="bbox-image-area">
           {% for obs in mediafile.observations.all %}
             {% if obs.bbox_x_center %}

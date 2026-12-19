@@ -6,25 +6,6 @@
 }
 .media-browser .dashboard-title { flex-wrap: wrap }
 .media-browser a { text-underline-offset: .2em }
-.media-browser-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .45rem;
-    min-height: 42px;
-    padding: .5rem .85rem;
-    border: 1px solid var(--rule);
-    border-radius: 9px;
-    background: var(--surface);
-    color: var(--ink);
-    font-size: .88rem;
-    font-weight: 650;
-    line-height: 1.25;
-    text-decoration: none;
-}
-.media-browser-button:hover { border-color: var(--accent); background: var(--tint); color: var(--accent) }
-.media-browser-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
-.media-browser-button.is-primary:hover { background: var(--accent); border-color: var(--accent) }
 .media-browser-button.is-current { background: var(--tint); color: var(--accent) }
 .media-browser :is(.form-control, .form-select) {
     background-color: var(--surface);
@@ -267,3 +248,5 @@ button.sequence-overlay-badge:is(:hover,.toggle-sequence-active) { background: #
 @media (prefers-reduced-motion: reduce) {
     .sequence-mediafile-card { transition: none !important }
 }
+
+.sequence-select-target { display: inline-grid; place-items: center; cursor: pointer }

@@ -7,25 +7,6 @@
 
 .observations-page .dashboard-title { flex-wrap: wrap }
 .observations-page a { text-underline-offset: .2em }
-.observation-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .45rem;
-    min-height: 42px;
-    padding: .5rem .85rem;
-    border: 1px solid var(--rule);
-    border-radius: 9px;
-    background: var(--surface);
-    color: var(--ink);
-    font-size: .88rem;
-    font-weight: 650;
-    line-height: 1.25;
-    text-decoration: none;
-}
-.observation-button:hover { border-color: var(--accent); background: var(--tint); color: var(--accent) }
-.observation-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
-.observation-button.is-primary:hover { background: var(--accent); border-color: var(--accent) }
 .observation-button.is-current { background: var(--tint); color: var(--accent) }
 
 .observation-search-panel, .observation-controls, .observation-bulk-fields, .observation-empty, .observation-table-panel {

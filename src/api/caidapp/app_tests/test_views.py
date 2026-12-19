@@ -4708,6 +4708,26 @@ class ObservationViewTest(TestCase):
             self.assertEqual({row["observation_id"] for row in records}, {selected.id, selected_sibling.id})
             self.assertEqual({row["mediafile_id"] for row in records}, {mediafile.id})
 
+    def test_export_scope_distinguishes_selected_rows_files_and_filter(self):
+        """One checked observation, its complete file and the filter have different row counts."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        first = MediaFileFactory(parent=archive)
+        selected = AnimalObservationFactory(mediafile=first)
+        AnimalObservationFactory(mediafile=first)
+        MediaFileFactory(parent=archive)
+        posted = {"selected_observation_ids": [selected.pk]}
+        prepare = reverse("caidapp:prepare_observation_download")
+        self.assertEqual(self.client.post(prepare, {"export_scope": "selected"}).status_code, 400)
+        for url, action, files, rows in (
+            (prepare, {"export_scope": "selected"}, 1, 1),
+            (reverse("caidapp:observations"), {"btnDownloadObservations": "1"}, 1, 2),
+            (prepare, {"export_scope": "matching"}, 2, 3),
+        ):
+            with self.subTest(action=action):
+                response = self.client.post(url, {**posted, **action}, follow=True)
+                self.assertEqual(response.context["mediafile_count"], files)
+                self.assertEqual(response.context["metadata_row_count"], rows)
+
     def test_data_export_all_filtered_respects_identity_and_resets_selection(self):
         """Apply select-all to the full filtered scope and clear a previous selection on an unselected export."""
         archive = UploadedArchiveFactory(owner=self.caiduser)

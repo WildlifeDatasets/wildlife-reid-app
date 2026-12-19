@@ -1,4 +1,4 @@
-<article id="observation-{{ observation.id }}" class="card observation-card">
+<article data-browse-item="o{{ observation.id }}" id="observation-{{ observation.id }}" class="card observation-card">
   {% if observation.bulk_editable %}
   <label class="observation-image-select" title="Select this observation">
     <input class="form-check-input js-observation-checkbox" type="checkbox" name="selected_observation_ids" value="{{ observation.id }}" data-observation-id="{{ observation.id }}" data-mediafile-id="{{ observation.mediafile_id }}" data-sequence-id="{{ observation.mediafile.sequence_id|default:'' }}" data-sequence-mediafile-count="{{ observation.containing_sequence_mediafile_count|default:0 }}" data-group-id="{{ group_id }}" aria-label="Select observation {{ observation.id }}">
@@ -9,7 +9,7 @@
   <a class="observation-preview js-observation-media-preview{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if observation.bbox_x_center is not None %} data-bbox-x="{{ observation.bbox_x_center }}" data-bbox-y="{{ observation.bbox_y_center }}" data-bbox-width="{{ observation.bbox_width }}" data-bbox-height="{{ observation.bbox_height }}"{% endif %}{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} title="BBox zoom: bounding box with surrounding context. Click to open the full media file."{% endif %} href="{% url 'caidapp:media_file_update' observation.mediafile_id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.id }}#observation-{{ observation.id }}">
     {% if observation.mediafile.card_image %}
       <span class="observation-media-stage">
-        <img class="{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ observation.mediafile.card_image.url }}"{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" alt="{{ observation.mediafile.original_filename|default:'Media file' }}">
+        <img class="{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ observation.mediafile.card_image.url }}"{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="{{ observation.mediafile.original_filename|default:'Media file' }}">
         {% if observation.bbox_x_center is not None %}
           <span class="observation-bbox"></span>
         {% endif %}

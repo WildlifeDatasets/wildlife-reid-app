@@ -9,7 +9,7 @@
 {% block workspace %}
 <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ breadcrumb_label }}</a>
 <header class="dashboard-title">
-    <div><h1>{{ download_title }}</h1><p>Export {{ mediafile_count }} media file{{ mediafile_count|pluralize }}</p></div>
+    <div><h1>{{ download_title }}</h1><p>Export {{ mediafile_count }} media file{{ mediafile_count|pluralize }} · {{ metadata_row_count }} metadata row{{ metadata_row_count|pluralize }}</p></div>
     {% if mediafile_count %}
         <div class="workspace-actions">
             {% if show_beta_stability_export %}
@@ -27,7 +27,7 @@
         {% if observation_selection %}
             Metadata includes the selected observation records. Each media file is included once in the ZIP even when multiple observations belong to it.
         {% else %}
-            Metadata includes one row per observation. Media files without detections retain an empty observation row.
+            Metadata includes all observations in these media files, even those outside the filter. Media files without detections retain an empty observation row.
         {% endif %}
     </div>
     <div class="export-grid">
