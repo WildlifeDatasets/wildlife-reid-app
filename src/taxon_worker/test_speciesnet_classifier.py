@@ -230,3 +230,22 @@ def test_spreadsheet_taxon_overrides_only_matching_rows(tmp_path, monkeypatch):
     assert updated.predicted_category.tolist() == ["Lynx lynx", "Canis lupus"]
     assert pd.isna(updated.predicted_prob.iloc[0])
     assert updated.predicted_prob.iloc[1] == 0.9
+
+
+def test_taxon_paths_cover_whole_vocabulary(tmp_path):
+    """Read the labels file in order and expose a rank path for every name and ancestor."""
+    labels = tmp_path / "labels.txt"
+    labels.write_text("\n".join([LYNX, FAMILY, VEHICLE, BLANK]) + "\n", encoding="utf-8")
+    paths = sn._Taxonomy(sn.read_labels(labels)).paths
+
+    assert paths["Lynx lynx"] == [
+        ["kingdom", "Animalia"],
+        ["class", "Mammalia"],
+        ["order", "Carnivora"],
+        ["family", "Felidae"],
+        ["genus", "Lynx"],
+        ["species", "Lynx lynx"],
+    ]
+    assert paths["Carnivora"] == paths["Lynx lynx"][:3]
+    assert paths["Vehicle"][-1] == ["category", "Vehicle"]
+    assert paths["Nothing"] == [["special", "Nothing"]]

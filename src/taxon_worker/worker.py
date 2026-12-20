@@ -65,6 +65,14 @@ def download_taxon_model_weights(self):
     return prepare_model_weights(self, steps)
 
 
+@taxon_worker.task(name="speciesnet_taxon_paths", soft_time_limit=600, time_limit=660)
+def speciesnet_taxon_paths():
+    """List rank paths for the whole SpeciesNet vocabulary so the API can backfill taxon ranks."""
+    from taxon_utils.speciesnet_classifier import speciesnet_taxon_paths as taxon_paths
+
+    return taxon_paths()
+
+
 @taxon_worker.task(bind=True, name="redetect_bboxes", soft_time_limit=300, time_limit=360)
 def redetect_bboxes(self, relative_path, options):
     """Run bbox detection for one media file."""

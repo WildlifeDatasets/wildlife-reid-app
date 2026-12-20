@@ -61,3 +61,31 @@ class TaxonRankTest(TestCase):
         genus.refresh_from_db()
         self.assertIsNone(genus.parent)
         self.assertEqual(family.parent, genus)
+
+    def test_backfill_ranks_existing_taxa_only(self):
+        """Rank known taxa and add their ancestors, but not unused vocabulary or curated ranks."""
+        from caidapp.management.commands.backfill_taxon_ranks import backfill_taxon_ranks
+
+        custom = TaxonRank.objects.create(code="custom", name="Custom")
+        Taxon.objects.create(name="Bos taurus")
+        Taxon.objects.create(name="Leporidae")
+        Taxon.objects.create(name="Curated", rank=custom)
+        animalia = [["kingdom", "Animalia"], ["class", "Mammalia"]]
+        bovidae = animalia + [["order", "Cetartiodactyla"], ["family", "Bovidae"]]
+        paths = [
+            bovidae + [["genus", "Bos"], ["species", "Bos taurus"]],
+            animalia + [["order", "Lagomorpha"], ["family", "Leporidae"]],
+            animalia + [["order", "Lagomorpha"], ["family", "Leporidae"], ["genus", "Lepus"]],
+            [["kingdom", "Animalia"], ["class", "Curated"]],
+        ]
+        result = backfill_taxon_ranks(paths)
+
+        bos = Taxon.objects.get(name="Bos taurus")
+        self.assertEqual(bos.rank.code, "species")
+        self.assertEqual(bos.parent.name, "Bos")
+        self.assertEqual(bos.parent.parent.rank.code, "family")
+        self.assertEqual(Taxon.objects.get(name="Leporidae").rank.code, "family")
+        self.assertEqual(Taxon.objects.get(name="Curated").rank, custom)
+        self.assertFalse(Taxon.objects.filter(name="Lepus").exists())
+        self.assertNotIn("Bos taurus", result["unranked"])
+        self.assertEqual(result["paths"], 3)
