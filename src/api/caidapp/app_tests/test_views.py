@@ -6395,7 +6395,7 @@ class IdentificationRerunTest(TestCase):
         self.caiduser.workgroup_admin = False
         self.caiduser.save(update_fields=["workgroup_admin"])
 
-        response = self.client.get(reverse("caidapp:run_identification_on_unidentified"))
+        response = self.client.post(reverse("caidapp:run_identification_on_unidentified"))
 
         self.assertEqual(response.status_code, 405)
 
@@ -6404,7 +6404,7 @@ class IdentificationRerunTest(TestCase):
         self.caiduser.workgroup_admin = False
         self.caiduser.save(update_fields=["workgroup_admin"])
 
-        response = self.client.get(reverse("caidapp:stop_init_identification"))
+        response = self.client.post(reverse("caidapp:stop_init_identification"))
 
         self.assertEqual(response.status_code, 405)
 
@@ -6423,7 +6423,7 @@ class IdentificationRerunTest(TestCase):
             ]
         )
 
-        response = self.client.get(reverse("caidapp:run_identification_on_unidentified"))
+        response = self.client.post(reverse("caidapp:run_identification_on_unidentified"))
 
         self.assertEqual(response.status_code, 302)
         revoke_mock.assert_called_once_with("scheduled-run-task", terminate=True)
@@ -6446,7 +6446,7 @@ class IdentificationRerunTest(TestCase):
         self.workgroup.identification_scheduled_run_task_id = "running-identify-task"
         self.workgroup.save(update_fields=["identification_reid_status", "identification_scheduled_run_task_id"])
 
-        response = self.client.get(reverse("caidapp:run_identification_on_unidentified"))
+        response = self.client.post(reverse("caidapp:run_identification_on_unidentified"))
 
         self.assertEqual(response.status_code, 302)
         async_result_mock.assert_called_once_with("running-identify-task")
@@ -6503,7 +6503,7 @@ class IdentificationRerunTest(TestCase):
         signature_mock.return_value = signature_result
 
         with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
-            response = self.client.get(
+            response = self.client.post(
                 reverse("caidapp:train_identification"),
                 HTTP_REFERER=reverse("caidapp:dash_identities"),
             )
@@ -6884,7 +6884,7 @@ class IdentificationRerunTest(TestCase):
         self.workgroup.identification_scheduled_run_task_id = "reid-task-123"
         self.workgroup.save()
 
-        response = self.client.get(
+        response = self.client.post(
             reverse("caidapp:stop_init_identification"),
             HTTP_REFERER=reverse("caidapp:dash_identities"),
         )
@@ -6978,7 +6978,7 @@ class IdentificationRerunTest(TestCase):
         self.workgroup.identification_scheduled_init_task_id = "init-task-456"
         self.workgroup.save()
 
-        response = self.client.get(reverse("caidapp:stop_init_identification"))
+        response = self.client.post(reverse("caidapp:stop_init_identification"))
 
         self.assertEqual(response.status_code, 302)
         self.assertRedirects(response, reverse("caidapp:dash_identities"))

@@ -38,6 +38,17 @@ class UrlSmokeTest(TestCase):
         "bbox_fill_missing_start",
         "run_identification_outlier_detection",
         "accept_identification_outlier_suggestion",
+        "undo_identity_decision",
+        "undo_duplicate_decision",
+        "merge_selected_identities",
+        "checklist_visibility",
+        "stop_impersonation",
+        "train_identification",
+        "init_identification",
+        "stop_init_identification",
+        "run_identification_on_unidentified",
+        "refresh_merge_identities_suggestions",
+        "switch_private_mode",
     }
     SELECTION_REQUIRED = {
         "beta_stability_export",

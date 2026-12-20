@@ -26,16 +26,17 @@
                 </a>
             </li>
             <li>
-                <a class="dropdown-item {{ btn_styles.init_identification.class }}"
-                   href="{% url 'caidapp:train_identification' %}"
-                   onclick="return confirm('Start training of the identification model?')"
-                >
+                <form method="post" action="{% url 'caidapp:train_identification' %}"
+                      onsubmit="return confirm('Start training of the identification model?')">
+                {% csrf_token %}
+                <button class="dropdown-item {{ btn_styles.init_identification.class }}" type="submit">
                     <i class="bi bi-lightning"></i>
                     Train identification model
                     {% if user.caiduser.workgroup.identification_train_status == "Processing" %}
                         <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                     {% endif %}
-                </a>
+                </button>
+                </form>
 
             </li>
         {% endif %}

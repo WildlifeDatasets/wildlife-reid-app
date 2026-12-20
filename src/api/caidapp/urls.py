@@ -1,4 +1,4 @@
-from django.urls import include, path
+from django.urls import path
 
 from . import (
     views,
@@ -698,7 +698,6 @@ urlpatterns = [
         views.UpdateUploadedArchiveBySpreadsheetFile.as_view(),
         name="update_uploaded_archive_with_spreadsheet",
     ),
-    path("pygwalker/", include("djangoaddicts.pygwalker.urls")),
     path("pygwalker_mediafiles/", views.MyPygWalkerView.as_view(), name="pygwalker_mediafiles"),
     path(
         "pygwalker_localities/",

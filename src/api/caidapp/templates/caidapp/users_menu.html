@@ -61,14 +61,19 @@
             {% endif %}
             {% if request.session.impersonate_user_id %}
                 <li>
-                    <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:stop_impersonation' %}" title="Return to {{ request.impersonation_return_label }}">
-                        <i class="bi bi-person-x"></i>
-                        Stop Impersonation</a>
+                    <form method="post" action="{% url 'caidapp:stop_impersonation' %}">
+                        {% csrf_token %}
+                        <button class="dropdown-item d-flex align-items-center" type="submit" title="Return to {{ request.impersonation_return_label }}">
+                            <i class="bi bi-person-x" aria-hidden="true"></i>
+                            Stop Impersonation</button>
+                    </form>
                 </li>
             {% endif %}
 
             <li>
-                <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:switch_private_mode' %}">
+                <form method="post" action="{% url 'caidapp:switch_private_mode' %}">
+                {% csrf_token %}
+                <button class="dropdown-item d-flex align-items-center" type="submit">
                                 <span data-bs-toggle="tooltip" title="In private mode the locality names are hidden.">
                                 {%  if request.session.private_mode %}
                                     <i class="bi bi-eye-slash"></i>
@@ -78,7 +83,8 @@
                                     <span>Turn on private mode</span>
                                 {% endif %}
                                 </span>
-                </a>
+                </button>
+                </form>
             </li>
 
             <li>
@@ -103,10 +109,13 @@
                 </a>
             </li>
             <li>
-                <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:logout_view' %}">
-                    <i class="bi bi-box-arrow-right"></i>
-                    <span>Sign out</span>
-                </a>
+                <form method="post" action="{% url 'caidapp:logout_view' %}">
+                    {% csrf_token %}
+                    <button class="dropdown-item d-flex align-items-center" type="submit">
+                        <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                        <span>Sign out</span>
+                    </button>
+                </form>
             </li>
         </ul>
     </div>

@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 @login_required
 def stream_video(request, mediafile_id):
     """Stream video file."""
-    mediafile = get_object_or_404(MediaFile, id=mediafile_id)
+    mediafile = get_object_or_404(MediaFile.objects.for_user(request.user.caiduser), id=mediafile_id)
     if mediafile.media_type != "video":
         raise Http404("Not a video file")
 

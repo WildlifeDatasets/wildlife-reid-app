@@ -23,6 +23,7 @@ import django.utils.timezone
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import pygwalker as pyg
 from celery import current_app, signature
 from celery.result import AsyncResult
 from django.conf import settings
@@ -351,6 +352,7 @@ def impersonate_user(request):
 
 
 @login_required
+@require_POST
 def stop_impersonation(request):
     """Stop impersonation."""
     if "impersonate_user_id" in request.session:
@@ -1324,6 +1326,7 @@ def sample_data(request):
     )
 
 
+@require_POST
 def logout_view(request):
     """Logout from the application."""
     logout(request)
@@ -2452,6 +2455,7 @@ def str_bumpversion(version_str: str) -> str:
 
 
 @login_required
+@require_POST
 def train_identification(
     request,
     # taxon_str: str = "Lynx lynx"
@@ -2581,6 +2585,7 @@ def train_identification(
 
 
 @login_required
+@require_POST
 def init_identification_view(
     request,
     # taxon_str: str = "Lynx lynx"
@@ -2618,6 +2623,8 @@ def init_identification_view(
     return redirect("caidapp:dash_identities")
 
 
+@login_required
+@require_POST
 def stop_init_identification(request):
     """Stop identification initialization."""
     if not user_can_manage_identification(request.user):
@@ -2723,6 +2730,7 @@ def _single_species_button_style(request, dashboard_stats=None) -> dict:
 
 
 @login_required
+@require_POST
 def run_identification_on_unidentified(request):
     """Run identification suggestions for all finished uploaded archives."""
     if not user_can_manage_identification(request.user):
@@ -7412,6 +7420,7 @@ def get_item_number_uploaded_archives(request):
 
 
 @login_required
+@require_POST
 def switch_private_mode(request):
     """Switch private mode."""
     actual_mode = request.session.get("private_mode", False)
@@ -7871,13 +7880,21 @@ def _finish_identity_merge(individual_from, individual_to):
     individual_from.delete()
 
 
-class UpdateUploadedArchiveBySpreadsheetFile(View):
+class UpdateUploadedArchiveBySpreadsheetFile(LoginRequiredMixin, View):
     def __init__(self):
         self.prev_url = None
 
+    def dispatch(self, request, *args, **kwargs):
+        """Allow only members who may edit every record type this spreadsheet can change."""
+        if request.user.is_authenticated:
+            caiduser = request.user.caiduser
+            if not all(caiduser.can_edit(area) for area in ("taxon", "identity", "other")):
+                raise PermissionDenied("Updating an upload from a spreadsheet requires full edit permissions.")
+        return super().dispatch(request, *args, **kwargs)
+
     def post(self, request, uploaded_archive_id):
         """Handle the form submission."""
-        uploaded_archive = get_object_or_404(UploadedArchive, pk=uploaded_archive_id)
+        uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploaded_archive_id)
         output_dir = Path(settings.MEDIA_ROOT) / uploaded_archive.outputdir
 
         form = forms.UploadedArchiveUpdateBySpreadsheetForm(request.POST, request.FILES)
@@ -7901,8 +7918,14 @@ class UpdateUploadedArchiveBySpreadsheetFile(View):
             elif file_path.suffix == ".xlsx":
                 df = pd.read_excel(file_path)
             else:
-                df = None
-                return messages.error(request, "Only CSV and XLSX files are supported.")
+                file_path.unlink()
+                return message_view(
+                    request,
+                    "Only CSV and XLSX files are supported.",
+                    headline="Update metadata",
+                    link=request.META.get("HTTP_REFERER", "/"),
+                    button_label="Ok",
+                )
 
             # load metadata
 
@@ -8149,7 +8172,7 @@ class UpdateUploadedArchiveBySpreadsheetFile(View):
 
     def get(self, request, uploaded_archive_id):
         """Render the form for updating the uploaded archive."""
-        uploaded_archive = get_object_or_404(UploadedArchive, pk=uploaded_archive_id)
+        uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploaded_archive_id)
         output_dir = Path(settings.MEDIA_ROOT) / uploaded_archive.outputdir
         assert output_dir.exists()
         form = forms.UploadedArchiveUpdateBySpreadsheetForm()
@@ -8180,7 +8203,24 @@ class SplitPart(Func):
     arity = 3  # Number of arguments the function takes
 
 
-class MyPygWalkerView(PygWalkerView):
+class _ScopedPygWalkerView(LoginRequiredMixin, PygWalkerView):
+    """Render only the queryset prepared by the subclass for the signed-in member.
+
+    The packaged view also filters by arbitrary lookups taken from the Referer
+    query string, so it is not used here.
+    """
+
+    def render_queryset(self, request, queryset):
+        """Render the explorer for an already access-scoped queryset."""
+        data = pd.DataFrame(list(queryset.values(*self.field_list)))
+        if data.empty:
+            context = {"no_data": f"no {queryset.model.__name__} data found", "title": self.title}
+        else:
+            context = {"pyg": pyg.to_html(data, appearance=self.theme), "title": self.title}
+        return render(request, self.template_name, context)
+
+
+class MyPygWalkerView(_ScopedPygWalkerView):
     template_name = "caidapp/custom_pygwalker.html"
 
     # mediafile_ids = request.session.get("mediafile_ids", [])
@@ -8207,7 +8247,7 @@ class MyPygWalkerView(PygWalkerView):
         # Access mediafile_ids from the session
         mediafile_ids = request.session.get("mediafile_ids", [])
         # Filter MediaFile objects based on the retrieved IDs
-        self.queryset = MediaFile.objects.filter(id__in=mediafile_ids).annotate(
+        queryset = MediaFile.objects.for_user(request.user.caiduser).filter(id__in=mediafile_ids).annotate(
             latitude=Cast(
                 SplitPart(F("locality__location"), Value(","), 1),
                 output_field=django.db.models.FloatField(),
@@ -8217,11 +8257,10 @@ class MyPygWalkerView(PygWalkerView):
                 output_field=django.db.models.FloatField(),
             ),
         )
-        # Call the parent class's get method to maintain existing functionality
-        return super().get(request)
+        return self.render_queryset(request, queryset)
 
 
-class PygWalkerLocalitiesView(PygWalkerView):
+class PygWalkerLocalitiesView(_ScopedPygWalkerView):
     template_name = "caidapp/custom_pygwalker.html"
 
     # mediafile_ids = request.session.get("mediafile_ids", [])
@@ -8242,7 +8281,7 @@ class PygWalkerLocalitiesView(PygWalkerView):
         # logger.debug(f"{params=}")
         # localities = (
         #     Locality.objects.filter(**params)
-        self.queryset = Locality.objects.filter(
+        queryset = Locality.objects.filter(
             **params
             # owner__workgroup=request.user.caiduser.workgroup
         ).annotate(
@@ -8251,8 +8290,7 @@ class PygWalkerLocalitiesView(PygWalkerView):
             # there is locality
             mediafile_count=Count("mediafiles"),
         )
-        # Call the parent class's get method to maintain existing functionality
-        return super().get(request)
+        return self.render_queryset(request, queryset)
 
 
 @login_required
@@ -8295,6 +8333,7 @@ def select_second_id_for_identification_merge(request, individual_identity1_id: 
 
 
 @login_required
+@require_POST
 def refresh_identities_suggestions_view(request):
     """Refresh identity suggestions view."""
     if not request.user.caiduser.can_edit("identity") or not request.user.caiduser.workgroup_id:
@@ -10738,7 +10777,13 @@ def toggle_identity_representative(request, mediafile_id: int):
     return JsonResponse({"ok": True, "representative": representative})
 
 
-class NotificationCreateView(CreateView):
+class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    def test_func(self):
+        """Require a staff account."""
+        return self.request.user.is_staff
+
+
+class NotificationCreateView(StaffRequiredMixin, CreateView):
     model = models.Notification
     fields = ["message", "level"]
     # could use a form class instead
@@ -10819,7 +10864,7 @@ class NotificationDetailView(LoginRequiredMixin, DetailView):
         return context
 
 
-class NotificationUpdateView(UpdateView):
+class NotificationUpdateView(StaffRequiredMixin, UpdateView):
     model = models.Notification
     fields = ["message", "level"]
     template_name = "caidapp/generic_form.html"
