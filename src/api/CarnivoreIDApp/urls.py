@@ -16,6 +16,7 @@ Including another URLconf
 """
 
 from caidapp import operations_admin, views
+from caidapp.media_access import protected_media
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -45,5 +46,6 @@ if settings.DEBUG_TOOLBAR:
     print(f"{urlpatterns=}")
 
 urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
-# print (static(settings.MEDIA_URL))
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+urlpatterns += [
+    path(f"{settings.MEDIA_URL.strip('/')}/<path:path>", protected_media, name="protected_media"),
+]

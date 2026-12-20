@@ -2,7 +2,7 @@ import math
 
 from django import template
 
-from .. import models
+from .. import media_access, models
 from ..permissions import can_send_taxon_archive
 
 register = template.Library()
@@ -117,3 +117,9 @@ def taxon_archive_actions(profile, archive):
         "delete": profile.can_edit("other") and archive.taxon_status != "TAIP",
         "next_step": next_step,
     }
+
+
+@register.filter
+def public_media_url(field_file):
+    """Return a time-limited media URL for a page that visitors open without signing in."""
+    return media_access.public_media_url(field_file)
