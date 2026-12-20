@@ -29,8 +29,8 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
 from PIL import Image
 
-from . import pair_review  # noqa: F401  (register the dedicated review worker task)
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
+from . import pair_review  # noqa: F401  (register the dedicated review worker task)
 from . import model_tools, models
 from .fs_data import make_thumbnail_from_file
 from .log_tools import StatusCounts
@@ -1427,6 +1427,7 @@ def queue_taxon_retry(archive, files, revision):
 
 @shared_task
 def taxon_retry_failed(upload_id, task_id):
+    """Mark a classification retry as failed while it still owns the upload."""
     UploadedArchive.objects.filter(pk=upload_id, taxon_task_id=task_id, taxon_status="TAIP").update(
         taxon_status="F", finished_at=now(), status_message="Classification failed. No observations were changed."
     )

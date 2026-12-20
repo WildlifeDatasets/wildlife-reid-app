@@ -13,6 +13,7 @@ from .factories import AnimalObservationFactory, CaidUserFactory, IndividualIden
 
 class CleaningHistoryTest(TestCase):
     def setUp(self):
+        """Log in a workgroup admin with two identities and one representative observation."""
         self.member = CaidUserFactory(user__is_staff=True, admin=True)
         self.member.workgroup_admin = True
         self.member.save(update_fields=["workgroup_admin"])
@@ -26,6 +27,7 @@ class CleaningHistoryTest(TestCase):
         self.decisions = models.CleaningDecision.objects.all()
 
     def run_check(self, *rows):
+        """Create a finished outlier check suggesting the given observations at their current versions."""
         return models.IdentificationOutlierSuggestionResult.objects.create(
             workgroup=self.group,
             status="done",
@@ -41,6 +43,7 @@ class CleaningHistoryTest(TestCase):
         )
 
     def decide(self, result, action):
+        """Post an outlier decision for the observation and reload it."""
         response = self.client.post(
             reverse("caidapp:accept_identification_outlier_suggestion"),
             {
@@ -54,9 +57,11 @@ class CleaningHistoryTest(TestCase):
         self.obs.refresh_from_db()
 
     def undo_url(self):
+        """Return the undo URL of the only recorded cleaning decision."""
         return reverse("caidapp:undo_identity_decision", args=[self.decisions.get().pk])
 
     def test_keep_applies_across_runs_only_to_the_same_observation_version(self):
+        """Honor a keep decision in later runs only while the observation version is unchanged."""
         sibling = AnimalObservationFactory(mediafile=self.obs.mediafile, identity=self.a)
         self.decide(self.run_check(self.obs), "keep")
         again = self.run_check(self.obs, sibling)
@@ -75,6 +80,7 @@ class CleaningHistoryTest(TestCase):
 
     @patch("caidapp.tasks.schedule_init_identification_for_workgroup")
     def test_correction_and_undo_restore_representative_without_prediction(self, schedule):
+        """Restore the identity and representative flag on undo without scheduling identification."""
         result = self.run_check(self.obs)
         with self.captureOnCommitCallbacks(execute=True):
             self.decide(result, "correct")
@@ -96,6 +102,7 @@ class CleaningHistoryTest(TestCase):
         self.assertEqual(self.client.post(self.undo_url()).status_code, 403)
 
     def test_undo_rejects_newer_edits_and_foreign_workgroups(self):
+        """Refuse to undo after a newer edit and hide the decision from another workgroup."""
         self.decide(self.run_check(self.obs), "correct")
         url = self.undo_url()
         stranger = CaidUserFactory(user__is_staff=True, admin=True)
@@ -110,6 +117,7 @@ class CleaningHistoryTest(TestCase):
         self.assertIsNone(self.decisions.get().undone_at)
 
     def test_only_reviewer_or_authorized_admin_can_undo(self):
+        """Allow undo only for the reviewer or a workgroup admin of the same workgroup."""
         self.decide(self.run_check(self.obs), "keep")
         url = self.undo_url()
         colleague = CaidUserFactory(user__is_staff=True)
@@ -127,12 +135,14 @@ class CleaningHistoryTest(TestCase):
         self.assertEqual(self.decisions.get().undone_by, colleague)
 
     def batch_url(self, action):
+        """Create a similar-pair result for the two identities and return its batch action URL."""
         result = models.IdentificationSimilarPairResult.objects.create(
             workgroup=self.group, status="done", mega_pairs=[{"class_id_a": self.a.pk, "class_id_b": self.b.pk}]
         )
         return reverse(f"caidapp:{action}_similar_identity_pairs", args=[result.pk])
 
     def test_merge_preview_checks_direction_token_and_assignments(self):
+        """Reject a merge whose direction, token or assignments differ from the preview and record a permanent one."""
         url = self.batch_url("merge")
         preview = self.client.post(url, {"pairs": ["0"]})
         self.assertContains(preview, "1 observation to reassign")
@@ -150,6 +160,7 @@ class CleaningHistoryTest(TestCase):
         self.assertEqual(self.client.post(self.undo_url()).status_code, 403)
 
     def test_exclusion_undo_reopens_pair(self):
+        """Create an exclusion only after the preview is confirmed and remove it again on undo."""
         url = self.batch_url("exclude")
         preview = self.client.post(url, {"pairs": ["0"]})
         self.assertFalse(models.MergeIdentitySuggestionExclusion.objects.exists())

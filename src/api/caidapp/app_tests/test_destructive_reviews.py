@@ -1,15 +1,20 @@
-from django.test import TestCase
-from django.urls import reverse
-
 from caidapp import models
 from caidapp.app_tests.factories import (
-    AlbumFactory, AnimalObservationFactory, CaidUserFactory, IndividualIdentityFactory,
-    LocalityFactory, MediaFileFactory, UploadedArchiveFactory,
+    AlbumFactory,
+    AnimalObservationFactory,
+    CaidUserFactory,
+    IndividualIdentityFactory,
+    LocalityFactory,
+    MediaFileFactory,
+    UploadedArchiveFactory,
 )
+from django.test import TestCase
+from django.urls import reverse
 
 
 class DestructiveReviewTest(TestCase):
     def setUp(self):
+        """Log in a workgroup admin owning an upload with two media files."""
         self.member = CaidUserFactory(workgroup_admin=True)
         self.client.force_login(self.member.user)
         self.upload = UploadedArchiveFactory(owner=self.member)
@@ -17,11 +22,13 @@ class DestructiveReviewTest(TestCase):
         self.other = MediaFileFactory(parent=self.upload, original_filename="other.jpg")
 
     def review(self, url):
+        """Open the confirmation page and return its delete review token as post data."""
         response = self.client.get(url)
         self.assertContains(response, "Cancel")
         return {"delete_review": response.context["delete_review"]}
 
     def test_file_requires_current_review_and_preserves_siblings(self):
+        """Delete a media file only with a review that matches its current observations and keep its sibling."""
         url = reverse("caidapp:delete_mediafile", args=[self.file.pk])
         AnimalObservationFactory.create_batch(2, mediafile=self.file)
         review = self.review(url)
@@ -36,6 +43,7 @@ class DestructiveReviewTest(TestCase):
         self.other.refresh_from_db()
 
     def test_upload_rechecks_processing_and_scope(self):
+        """Reject an upload deletion when its media files or processing state changed after the review."""
         url = reverse("caidapp:delete_upload", args=[self.upload.pk, "caidapp:uploads"])
         review = self.review(url)
         MediaFileFactory(parent=self.upload)
@@ -50,6 +58,7 @@ class DestructiveReviewTest(TestCase):
         self.assertFalse(models.MediaFile.objects.filter(parent=self.upload).exists())
 
     def test_album_and_identity_keep_observations(self):
+        """Keep observations when deleting an album and clear only their identity when deleting an identity."""
         album = AlbumFactory(owner=self.member)
         album.mediafiles.add(self.file)
         identity = IndividualIdentityFactory(owner_workgroup=self.member.workgroup)
@@ -65,6 +74,7 @@ class DestructiveReviewTest(TestCase):
         self.assertIsNone(observation.identity)
 
     def test_merge_preserves_notes_coordinates_and_links(self):
+        """Merge localities after a fresh review and keep both notes, the coordinates and media file links."""
         source = LocalityFactory(owner=self.member, location="50.1,14.4", note="First note")
         target = LocalityFactory(owner=self.member, location="51.2,15.3", note="Second note")
         self.file.locality = source
@@ -91,18 +101,30 @@ class DestructiveReviewTest(TestCase):
         self.assertFalse(models.Locality.objects.filter(pk=source.pk).exists())
 
     def test_observation_review_is_scoped_and_keeps_sibling(self):
+        """Delete only the reviewed observation and hide deletion pages for records of other workgroups."""
         first, second = AnimalObservationFactory.create_batch(2, mediafile=self.file)
         url = reverse("caidapp:observation_delete", args=[first.pk])
         token = self.review(url)
         self.client.post(reverse("caidapp:observation_delete", args=[second.pk]), token)
         self.client.post(url, token)
         self.assertEqual(list(self.file.observations.all()), [second])
-        self.assertEqual(self.client.get(reverse("caidapp:delete_mediafile", args=[MediaFileFactory().pk])).status_code, 404)
-        self.assertEqual(self.client.get(reverse("caidapp:observation_delete", args=[AnimalObservationFactory().pk])).status_code, 404)
+        self.assertEqual(
+            self.client.get(reverse("caidapp:delete_mediafile", args=[MediaFileFactory().pk])).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get(reverse("caidapp:observation_delete", args=[AnimalObservationFactory().pk])).status_code,
+            404,
+        )
 
     def test_private_merge_adopts_missing_coordinates_and_rechecks_files(self):
-        source = LocalityFactory(owner=self.member, location="50.1,14.4", name="Secret grove",
-                                 note="Secret note", preserve_exact_coordinates=True)
+        """Hide private locality details in the merge review and adopt the source coordinates after a recheck."""
+        source = LocalityFactory(
+            owner=self.member,
+            location="50.1,14.4",
+            name="Secret grove",
+            note="Secret note",
+            preserve_exact_coordinates=True,
+        )
         target = LocalityFactory(owner=self.member, location=None)
         session = self.client.session
         session["private_mode"] = True
@@ -124,6 +146,7 @@ class DestructiveReviewTest(TestCase):
         self.assertTrue(target.preserve_exact_coordinates)
 
     def test_notification_only_removes_current_inbox_entry(self):
+        """Remove the notification only from the current member's inbox."""
         notification = models.Notification.objects.create(message="Completed")
         other = CaidUserFactory()
         for member in [self.member, other]:
@@ -133,6 +156,7 @@ class DestructiveReviewTest(TestCase):
         self.assertEqual(list(notification.recipients.values_list("user_id", flat=True)), [other.pk])
 
     def test_merge_suggestions_and_review_respect_workspace(self):
+        """Hide and refuse merge suggestions that involve a locality outside the member's workspace."""
         source = LocalityFactory(owner=self.member)
         other = LocalityFactory(name="Outside workspace")
         session = self.client.session
@@ -145,6 +169,7 @@ class DestructiveReviewTest(TestCase):
         source.refresh_from_db()
 
     def test_permission_revoked_before_confirmation(self):
+        """Refuse a reviewed deletion once the member has lost edit permission."""
         url = reverse("caidapp:delete_mediafile", args=[self.file.pk])
         review = self.review(url)
         self.member.workgroup_admin = False

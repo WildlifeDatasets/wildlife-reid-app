@@ -256,7 +256,9 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
         phase = (payload["observation_progress"] or {}).get("phase") or {}
         payload["estimate"] = phase.get("estimate")
     if run.kind == "embedding":
-        payload["task_estimate"] = task_estimate(run, (payload.get("observation_progress") or {}).get("phase"), payload["counts"])
+        payload["task_estimate"] = task_estimate(
+            run, (payload.get("observation_progress") or {}).get("phase"), payload["counts"]
+        )
     if include_items and run.kind == "embedding":
         payload["diagnostics"] = embedding_runs.run_diagnostics(run)
         if run.manifest_path and (manifest_access or run.status == "attention"):
@@ -735,7 +737,9 @@ def start_observation_comparison(request):
         )
     except ValidationError as exc:
         messages.error(request, exc.message)
-        return redirect("caidapp:data_cleaning" if request.POST.get("mode") == "review_known" else "caidapp:pre_identify")
+        return redirect(
+            "caidapp:data_cleaning" if request.POST.get("mode") == "review_known" else "caidapp:pre_identify"
+        )
     return redirect("caidapp:task_detail", run_uuid=run.uuid)
 
 

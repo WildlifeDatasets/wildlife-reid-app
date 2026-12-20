@@ -19,6 +19,7 @@ WRAP_TEST_DATA_DIR = os.getenv("WRAP_TEST_DATA_DIR")
 
 
 def make_zip_file(filename, entries):
+    """Build an uploaded ZIP file containing the given path-to-content entries."""
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for path, content in entries.items():
@@ -28,6 +29,8 @@ def make_zip_file(filename, entries):
 
 class UploadZipServiceTest(SimpleTestCase):
     def test_media_members_use_bounded_reads_and_disk_backed_output(self):
+        """Copy media files into the upload archive with bounded reads and a disk-backed result."""
+
         class BoundedUpload(SimpleUploadedFile):
             def read(self, size=-1):
                 if not 0 < size <= 1024 * 1024:
@@ -47,6 +50,7 @@ class UploadZipServiceTest(SimpleTestCase):
                 self.assertEqual(archive.read(photo.name), b"frame")
 
     def test_repack_streams_embedded_metadata_and_preserves_media(self):
+        """Repack a ZIP with an embedded spreadsheet without reading whole members and keep its media files."""
         source = make_zip_file("camera.zip", {"a.jpg": b"photo", "data.csv": b"original_path\na.jpg\n"})
         with patch.object(zipfile.ZipFile, "read", side_effect=AssertionError("whole member read")):
             result = upload_services.build_upload_zip([source])
@@ -57,6 +61,7 @@ class UploadZipServiceTest(SimpleTestCase):
             self.assertEqual(csv.decode("utf-8-sig").splitlines(), ["original_path", "a.jpg"])
 
     def test_failed_copy_closes_temporary_archive(self):
+        """Close the temporary archive when copying an uploaded file fails."""
         upload = SimpleUploadedFile("camera.jpg", b"photo")
         with tempfile.TemporaryFile() as output:
             with patch.object(upload_services.tempfile, "TemporaryFile", return_value=output):
@@ -66,6 +71,7 @@ class UploadZipServiceTest(SimpleTestCase):
             self.assertTrue(output.closed)
 
     def test_unmodified_zip_needs_no_temporary_archive(self):
+        """Return a ZIP that needs no changes as-is without creating a temporary archive."""
         source = make_zip_file("camera.zip", {"a.jpg": b"photo"})
         with patch.object(upload_services.tempfile, "TemporaryFile", side_effect=AssertionError("repacked")):
             with upload_services.build_upload_zip([source]).file as output:
@@ -73,6 +79,7 @@ class UploadZipServiceTest(SimpleTestCase):
                 self.assertEqual(output.tell(), 0)
 
     def test_explicit_and_inline_spreadsheets_cannot_be_combined(self):
+        """Reject an upload that has both an inline and an explicit spreadsheet."""
         with self.assertRaisesMessage(ValueError, "Keep one CSV or XLSX spreadsheet per upload."):
             upload_services.build_upload_zip(
                 [SimpleUploadedFile("photo.jpg", b"photo"), SimpleUploadedFile("inside.csv", b"original_path\n")],
@@ -80,6 +87,7 @@ class UploadZipServiceTest(SimpleTestCase):
             )
 
     def test_full_selection_manifests_skip_the_spreadsheet_at_any_position(self):
+        """Keep media file paths from the manifest wherever the spreadsheet sits in the selection."""
         media = [("north/camera.jpg", b"north"), ("south/camera.jpg", b"south")]
         spreadsheet = ("dataset/metadata.csv", b"original_path\nnorth/camera.jpg\nsouth/camera.jpg\n")
         for position in range(3):
@@ -101,6 +109,7 @@ class UploadZipServiceTest(SimpleTestCase):
                     self.assertEqual(archive.read("metadata.csv"), spreadsheet[1])
 
     def test_manifest_cannot_assign_another_filename_to_media(self):
+        """Ignore a manifest path that would rename a media file to a spreadsheet filename."""
         result = upload_services.build_upload_zip(
             [SimpleUploadedFile("photo.jpg", b"photo")],
             relative_path_manifest=[{"filename": "photo.jpg", "relative_path": "camera/metadata.csv"}],
@@ -158,10 +167,14 @@ class NewUploadViewTest(TestCase):
             "upload_target": "taxon_processing",
             "directory_structure": "",
             "ml_consent": "on",
-            "upload_files": files if files is not None else [
-                SimpleUploadedFile("first.jpg", b"fake image 1", content_type="image/jpeg"),
-                SimpleUploadedFile("second.jpg", b"fake image 2", content_type="image/jpeg"),
-            ],
+            "upload_files": (
+                files
+                if files is not None
+                else [
+                    SimpleUploadedFile("first.jpg", b"fake image 1", content_type="image/jpeg"),
+                    SimpleUploadedFile("second.jpg", b"fake image 2", content_type="image/jpeg"),
+                ]
+            ),
         }
         if extra_data:
             data.update(extra_data)
@@ -179,6 +192,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_upload_endpoints_and_navigation_require_effective_permissions(self, run_processing):
+        """Deny upload endpoints and hide upload links for members without effective upload permissions."""
         routes = (
             "new_upload",
             "upload_archive",
@@ -215,10 +229,13 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_staff_and_workgroup_admin_keep_upload_access_without_workflow_flags(self, run_processing):
+        """Allow staff and workgroup admins to upload even with both workflow flags disabled."""
         for group_admin in (False, True):
             with self.subTest(workgroup_admin=group_admin):
                 self._set_capabilities(
-                    show_taxon_classification=False, show_reid=False, workgroup_admin=group_admin,
+                    show_taxon_classification=False,
+                    show_reid=False,
+                    workgroup_admin=group_admin,
                     is_staff=not group_admin,
                 )
                 self.assertContains(self.client.get(reverse("caidapp:observations")), 'class="bi bi-cloud-arrow-up"')
@@ -345,6 +362,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_upload_saves_timestamp_ocr_opt_in(self, run_processing):
+        """Store the timestamp OCR opt-in in the upload's import mapping."""
         response = self._post_upload(extra_data={"read_timestamp_ocr": "on"})
 
         self.assertEqual(response.status_code, 200)
@@ -354,6 +372,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_browser_manifest_preserves_media_paths_and_bytes_at_each_spreadsheet_position(self, run_processing):
+        """Preserve media file paths and bytes from the browser manifest at every spreadsheet position."""
         media = [("dataset/north/photo.JPG", b"north photo"), ("dataset/south/clip.mp4", b"south clip")]
         spreadsheet = b"original_path\ndataset/north/photo.JPG\ndataset/south/clip.mp4\n"
         manifest = [
@@ -373,9 +392,14 @@ class NewUploadViewTest(TestCase):
                 self.assertEqual(upload.name, "dataset")
                 self.assertEqual(upload.mediafiles_at_upload, 2)
                 with zipfile.ZipFile(upload.archivefile.path) as archive:
-                    self.assertEqual(archive.namelist(), [
-                        *(path for path, _ in media), "metadata.csv", "mediafile.post_update.csv",
-                    ])
+                    self.assertEqual(
+                        archive.namelist(),
+                        [
+                            *(path for path, _ in media),
+                            "metadata.csv",
+                            "mediafile.post_update.csv",
+                        ],
+                    )
                     for path, content in media:
                         self.assertEqual(archive.read(path), content)
                     self.assertEqual(archive.read("metadata.csv"), spreadsheet)
@@ -386,6 +410,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_zip_upload_with_optional_external_spreadsheet(self, run_processing):
+        """Accept a ZIP upload with or without an external spreadsheet and prefer the external one."""
         media = {"camera/first.jpg": b"first", "camera/second.webp": b"second"}
         internal = b"original_path,taxon\ncamera/first.jpg,Felis\n"
         external = b"original_path,taxon\ncamera/first.jpg,Lynx\n"
@@ -423,6 +448,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_zip_with_external_xlsx_applies_column_mapping(self, run_processing):
+        """Apply the column mapping to an external XLSX uploaded together with a ZIP."""
         source = make_zip_file("camera.zip", {"camera/first.jpg": b"first"})
         spreadsheet = self._make_xlsx_file("metadata.xlsx", [{"file_ref": "camera/first.jpg", "species": "Lynx"}])
         spreadsheet_bytes = spreadsheet.read()
@@ -446,6 +472,8 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_invalid_selections_create_no_archive_and_dispatch_no_jobs(self, run_processing):
+        """Reject invalid file selections without creating an upload, stored files, consent or jobs."""
+
         def zip_upload(name):
             return make_zip_file(name, {"camera/photo.jpg": b"photo"})
 
@@ -458,8 +486,11 @@ class NewUploadViewTest(TestCase):
         for files, separate, error in (
             ([zip_upload("a.zip"), zip_upload("b.ZIP")], [], "Choose only one ZIP archive"),
             ([media_upload(), zip_upload("a.zip")], [], "Upload a ZIP archive or individual media files"),
-            ([media_upload(), csv_upload(), self._make_xlsx_file("metadata.xlsx", [{"original_path": "photo.jpg"}])],
-             [], "Keep one CSV or XLSX spreadsheet"),
+            (
+                [media_upload(), csv_upload(), self._make_xlsx_file("metadata.xlsx", [{"original_path": "photo.jpg"}])],
+                [],
+                "Keep one CSV or XLSX spreadsheet",
+            ),
             ([zip_upload("a.zip"), csv_upload()], [csv_upload()], "Keep one CSV or XLSX spreadsheet"),
             ([media_upload()], [csv_upload(), csv_upload()], "Keep one CSV or XLSX spreadsheet"),
             ([csv_upload()], [], "Upload must contain a ZIP archive or at least one media file"),
@@ -487,27 +518,34 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_legacy_upload_validates_before_packaging_and_preserves_zip_metadata(self, run_processing):
+        """Validate a legacy upload before packaging and keep the name and locality taken from the ZIP."""
         url = reverse("caidapp:upload_archive")
         zip_entries = {"camera/first.jpg": b"first"}
-        invalid = self.client.post(url, {
-            "archivefile": [make_zip_file("first.zip", zip_entries), make_zip_file("second.zip", zip_entries)],
-            "locality_check_at": "2026-05-01",
-            "ml_consent": "on",
-        })
+        invalid = self.client.post(
+            url,
+            {
+                "archivefile": [make_zip_file("first.zip", zip_entries), make_zip_file("second.zip", zip_entries)],
+                "locality_check_at": "2026-05-01",
+                "ml_consent": "on",
+            },
+        )
         self.assertEqual(invalid.status_code, 400)
         self.assertIn("Choose only one ZIP archive", invalid.json()["html"])
         self.assertFalse(models.UploadedArchive.objects.exists())
         run_processing.assert_not_called()
 
-        valid = self.client.post(url, {
-            "archivefile": [
-                SimpleUploadedFile("metadata.csv", b"original_path\ncamera/first.jpg\n"),
-                make_zip_file("Brdy_2026-05-01.zip", zip_entries),
-            ],
-            "locality_at_upload": "Brdy",
-            "locality_check_at": "2026-05-01",
-            "ml_consent": "on",
-        })
+        valid = self.client.post(
+            url,
+            {
+                "archivefile": [
+                    SimpleUploadedFile("metadata.csv", b"original_path\ncamera/first.jpg\n"),
+                    make_zip_file("Brdy_2026-05-01.zip", zip_entries),
+                ],
+                "locality_at_upload": "Brdy",
+                "locality_check_at": "2026-05-01",
+                "ml_consent": "on",
+            },
+        )
         self.assertEqual(valid.status_code, 200, valid.content)
         upload = models.UploadedArchive.objects.get()
         self.assertEqual(upload.name, "Brdy_2026-05-01")

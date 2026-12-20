@@ -29,6 +29,7 @@ class TaxonReviewTest(TestCase):
         self.taxon = TaxonFactory(name="Lynx lynx")
 
     def verify(self, url, data):
+        """Preview verifying one observation and confirm it with the returned review fields."""
         review = self.client.post(url, data)
         self.assertContains(review, "Verify 1 observation")
         fields = {}

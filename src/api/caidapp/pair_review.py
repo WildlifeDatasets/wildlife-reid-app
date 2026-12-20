@@ -26,6 +26,7 @@ class ChangedSelection(Exception):
 
 
 def eligible(observations):
+    """Limit observations to real objects in finished image uploads."""
     return observations.filter(
         HAS_BBOX | Q(bbox_x_center=None, bbox_y_center=None, bbox_width=None, bbox_height=None),
         is_no_detection_placeholder=False,
@@ -73,6 +74,7 @@ def _load_vectors(records):
 
 
 def version(member, left, right):
+    """Fingerprint the inputs of a pair so a later change can be detected."""
     inputs = [member.workgroup_id, database_input(left), database_input(right)]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
@@ -162,6 +164,7 @@ def _update(pk, token, expected, status, **changes):
 
 @shared_task(queue="beta_review", ignore_result=True)
 def compute(pk, token):
+    """Compute the next pair suggestion for a queued selection and store the outcome."""
     selection = _update(pk, token, "queued", "running", started=timezone.now().timestamp())
     if not selection:
         return

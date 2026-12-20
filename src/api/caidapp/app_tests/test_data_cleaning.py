@@ -12,12 +12,14 @@ from .factories import AnimalObservationFactory, CaidUserFactory, IndividualIden
 
 class DataCleaningTest(TestCase):
     def setUp(self):
+        """Log in a staff workgroup admin and resolve the data cleaning URL."""
         self.profile = CaidUserFactory(user__is_staff=True, admin=True)
         self.group = self.profile.workgroup
         self.client.force_login(self.profile.user)
         self.url = reverse("caidapp:data_cleaning")
 
     def test_empty_tools_and_run_actions(self):
+        """Show empty run histories and a start action for every cleaning tool."""
         response = self.client.get(self.url)
         self.assertContains(response, "No runs yet", count=3)
         for name in ("duplicate_scan_start", "run_similar_identity_pairs", "run_identification_outlier_detection"):
@@ -25,6 +27,7 @@ class DataCleaningTest(TestCase):
         self.assertContains(response, f'href="{self.url}"')
 
     def test_observer_only_sees_duplicate_review(self):
+        """Show an observer only the duplicate review link without scan or identity tools."""
         observer = CaidUserFactory()
         observer.is_observer = True
         observer.workgroup_admin = False
@@ -37,11 +40,13 @@ class DataCleaningTest(TestCase):
         self.assertNotContains(response, "Identity outliers")
 
     def test_no_workgroup(self):
+        """Deny the data cleaning page to a user without a workgroup."""
         self.profile.workgroup = None
         self.profile.save(update_fields=["workgroup"])
         self.assertEqual(self.client.get(self.url).status_code, 403)
 
     def test_tool_navigation(self):
+        """Link every cleaning tool page back to the data cleaning overview."""
         for tool in ("duplicates", "identification_outlier_suggestions", "similar_identity_pairs"):
             with self.subTest(tool=tool):
                 response = self.client.get(reverse("caidapp:" + tool))
@@ -49,6 +54,7 @@ class DataCleaningTest(TestCase):
                 self.assertContains(response, f'class="identity-detail-back" href="{self.url}"')
 
     def test_pending_groups_and_unresolved_pairs(self):
+        """Count only this workgroup's pending duplicate groups and unresolved similar identity pairs."""
         scan = models.DuplicateScan.objects.create(workgroup=self.group, status="succeeded")
         scan.proposals.create(kind="byte_exact")
         scan.proposals.create(kind="byte_exact", status="dismissed")
@@ -68,6 +74,7 @@ class DataCleaningTest(TestCase):
         self.assertContains(response, "<strong>1</strong> pair to review")
 
     def test_outliers_are_observation_specific(self):
+        """Count current observation-specific outlier suggestions and hide the run action while one is processing."""
         identity = IndividualIdentityFactory(owner_workgroup=self.group)
         obs = AnimalObservationFactory(mediafile__parent__owner=self.profile, identity=identity)
         AnimalObservationFactory(mediafile=obs.mediafile, identity=identity)
@@ -84,6 +91,7 @@ class DataCleaningTest(TestCase):
 
     @patch("caidapp.tasks.schedule_init_identification_for_workgroup")
     def test_keep_or_correct_only_the_reviewed_assignment(self, schedule):
+        """Keep or correct only the reviewed observation's identity and leave its sibling observation unassigned."""
         identity, other = [IndividualIdentityFactory(owner_workgroup=self.group) for _ in range(2)]
         obs = AnimalObservationFactory(
             mediafile__parent__owner=self.profile, identity=identity, identity_is_representative=True
@@ -131,6 +139,7 @@ class DataCleaningTest(TestCase):
         schedule.assert_called_once()
 
     def test_outlier_review_rejects_unassigned_and_read_only(self):
+        """Reject outlier corrections for an unassigned observation and for a read-only observer."""
         obs = AnimalObservationFactory(mediafile__parent__owner=self.profile, identity=None)
         other = IndividualIdentityFactory(owner_workgroup=self.group)
         item = dict(
@@ -158,6 +167,7 @@ class DataCleaningTest(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 403)
 
     def test_pending_duplicates_take_precedence_over_completed_scan(self):
+        """Report duplicates as needing review while a completed scan still has pending proposals."""
         scan = models.DuplicateScan.objects.create(workgroup=self.group, status="succeeded")
         for _ in range(2):
             scan.proposals.create(kind="byte_exact")

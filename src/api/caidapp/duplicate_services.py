@@ -893,8 +893,11 @@ def dismiss_proposal(proposal_id, user):
     if proposal.scan.workgroup_id:
         ids = [row.pk for row in members]
         cleaning.record(
-            user, cleaning.Action.DISMISS, "Media files " + ", ".join(f"#{pk}" for pk in ids),
-            run_id=proposal.scan_id, version=dismissal_version(proposal, members),
+            user,
+            cleaning.Action.DISMISS,
+            "Media files " + ", ".join(f"#{pk}" for pk in ids),
+            run_id=proposal.scan_id,
+            version=dismissal_version(proposal, members),
             details={"proposal": str(proposal.uuid), "members": ids, "reviewed_at": proposal.reviewed_at.isoformat()},
         )
 
@@ -996,10 +999,14 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800, b
     proposal.status = "resolved" if remaining < 2 else "pending"
     proposal.save()
     if proposal.scan.workgroup_id:
-        cleaning.record(user, cleaning.Action.REMOVE,
-                        f"Kept #{kept.pk} · Removed " + ", ".join(f"#{pk}" for pk in plan["remove_ids"]),
-                        run_id=proposal.scan_id, batch=batch,
-                        details={"proposal": str(proposal.uuid), "kept": kept.pk, "removed": plan["remove_ids"]})
+        cleaning.record(
+            user,
+            cleaning.Action.REMOVE,
+            f"Kept #{kept.pk} · Removed " + ", ".join(f"#{pk}" for pk in plan["remove_ids"]),
+            run_id=proposal.scan_id,
+            batch=batch,
+            details={"proposal": str(proposal.uuid), "kept": kept.pk, "removed": plan["remove_ids"]},
+        )
     names = set().union(*(owned_file_names(media) for media in removed))
     cleanup_ids = [models.DuplicateFileCleanup.objects.create(storage_name=name).pk for name in sorted(names)]
     models.MediaFile.objects.filter(pk__in=plan["remove_ids"]).delete()

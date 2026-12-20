@@ -7,24 +7,54 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('caidapp', '0208_workflow_selection'),
+        ("caidapp", "0208_workflow_selection"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='ObservationPairAnnotation',
+            name="ObservationPairAnnotation",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('input_version', models.CharField(max_length=64)),
-                ('decision', models.CharField(choices=[('correct', 'Same individual'), ('incorrect', 'Different individuals'), ('cant_tell', 'Unsure')], max_length=12)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('left', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='+', to='caidapp.animalobservation')),
-                ('reviewer', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to='caidapp.caiduser')),
-                ('right', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='+', to='caidapp.animalobservation')),
-                ('workgroup', models.ForeignKey(null=True, on_delete=django.db.models.deletion.CASCADE, to='caidapp.workgroup')),
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("input_version", models.CharField(max_length=64)),
+                (
+                    "decision",
+                    models.CharField(
+                        choices=[
+                            ("correct", "Same individual"),
+                            ("incorrect", "Different individuals"),
+                            ("cant_tell", "Unsure"),
+                        ],
+                        max_length=12,
+                    ),
+                ),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "left",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE, related_name="+", to="caidapp.animalobservation"
+                    ),
+                ),
+                ("reviewer", models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to="caidapp.caiduser")),
+                (
+                    "right",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE, related_name="+", to="caidapp.animalobservation"
+                    ),
+                ),
+                (
+                    "workgroup",
+                    models.ForeignKey(null=True, on_delete=django.db.models.deletion.CASCADE, to="caidapp.workgroup"),
+                ),
             ],
             options={
-                'constraints': [models.CheckConstraint(condition=models.Q(('left_id__lt', models.F('right_id'))), name='ordered_annotation_pair'), models.UniqueConstraint(fields=('reviewer', 'left', 'right', 'input_version'), name='unique_pair_review')],
+                "constraints": [
+                    models.CheckConstraint(
+                        condition=models.Q(("left_id__lt", models.F("right_id"))), name="ordered_annotation_pair"
+                    ),
+                    models.UniqueConstraint(
+                        fields=("reviewer", "left", "right", "input_version"), name="unique_pair_review"
+                    ),
+                ],
             },
         ),
     ]

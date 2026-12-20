@@ -13,11 +13,13 @@ from .factories import (
 
 class GettingStartedTest(TestCase):
     def setUp(self):
+        """Log in a new member and resolve the home URL."""
         self.member = CaidUserFactory()
         self.client.force_login(self.member.user)
         self.home = reverse("caidapp:home")
 
     def test_empty_collection_leads_with_upload_and_sample_page_has_a_way_back(self):
+        """Place the upload step before the workflows on an empty home page and link sample data back to Home."""
         body = self.client.get(self.home).content.decode()
         self.assertLess(body.index('class="next-step"'), body.index('class="workflows"'))
         samples = self.client.get(reverse("caidapp:sample_data"))
@@ -25,6 +27,7 @@ class GettingStartedTest(TestCase):
         self.assertContains(samples, "Back to Home")
 
     def test_one_species_skips_classification_and_preselects_identification(self):
+        """Offer a three-step identification checklist by default and a five-step one for the mixed guide."""
         response = self.client.get(self.home)
         self.assertEqual(len(response.context["checklist"]["steps"]), 3)
         self.assertContains(response, reverse("caidapp:new_upload") + "?upload_target=identification")
@@ -34,6 +37,7 @@ class GettingStartedTest(TestCase):
         self.assertEqual(len(mixed.context["checklist"]["steps"]), 5)
 
     def test_latest_personal_upload_selects_path_and_separates_progress(self):
+        """Select the checklist path from the latest personal upload and count progress per path."""
         MediaFileFactory(parent=UploadedArchiveFactory(owner=self.member))
         single = UploadedArchiveFactory(owner=self.member, contains_single_taxon=True, is_for_identification=True)
         AnimalObservationFactory(mediafile__parent=single, taxon_verified=True)
@@ -47,6 +51,7 @@ class GettingStartedTest(TestCase):
         self.assertIsNone(getting_started(self.member, personal=False, path="mixed")["path"])
 
     def test_collection_scope_and_permissions(self):
+        """Count workgroup progress in the collection scope only and trim steps to the member's permissions."""
         peer = CaidUserFactory()
         peer.workgroup = self.member.workgroup
         peer.save(update_fields=["workgroup"])
@@ -64,6 +69,7 @@ class GettingStartedTest(TestCase):
         self.assertEqual(len(getting_started(self.member, personal=False)["steps"]), 1)
 
     def test_observer_can_hide_and_restore_without_changing_other_accounts(self):
+        """Let an observer hide and restore the checklist without affecting another account."""
         self.member.workgroup_admin = False
         self.member.is_observer = True
         self.member.save()
@@ -79,6 +85,7 @@ class GettingStartedTest(TestCase):
         self.assertContains(self.client.get(self.home), "Hide checklist")
 
     def test_only_nonempty_exports_count(self):
+        """Mark the export step done only after an export that contains media files."""
         url = reverse("caidapp:download_csv_for_observations")
         self.client.get(url)
         self.member.refresh_from_db()
@@ -88,6 +95,7 @@ class GettingStartedTest(TestCase):
         self.assertTrue(self.client.get(self.home).context["checklist"]["steps"][-1]["done"])
 
     def test_help_tracks_the_current_page(self):
+        """Show page-specific help questions and a link to the getting-started checklist on each page."""
         for route, question in [
             ("home", "How does progress work?"),
             ("observations", "What am I selecting?"),

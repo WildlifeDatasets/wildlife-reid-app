@@ -1729,9 +1729,7 @@ class MediaFileManager(models.Manager):
 
     def load_collection_previews(self, collections):
         """Load only the chosen thumbnails, never all files in a collection."""
-        covers = self.only(*self.card_fields).in_bulk(
-            {item.preview_id for item in collections if item.preview_id}
-        )
+        covers = self.only(*self.card_fields).in_bulk({item.preview_id for item in collections if item.preview_id})
         for item in collections:
             cover = covers.get(item.preview_id)
             item.collection_preview = cover.card_image if cover else None

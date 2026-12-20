@@ -216,6 +216,7 @@ def _history(member):
 @login_required
 @require_GET
 def history(request):
+    """Show the workgroup's cleaning history with an optional action filter."""
     member = request.user.caiduser
     rows = _history(member)
     action = request.GET.get("action", "")
@@ -249,6 +250,7 @@ def history(request):
 @login_required
 @require_POST
 def undo(request, pk, identity=False):
+    """Undo one cleaning decision from the history."""
     member = request.user.caiduser
     entry = get_object_or_404(_history(member), pk=pk)
     if identity != (entry.action in cleaning.IDENTITY_ACTIONS):

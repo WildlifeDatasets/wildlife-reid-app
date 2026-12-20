@@ -703,7 +703,9 @@ def get_datetime_from_exif(
 
     logger.info(
         "Embedded timestamps found for %d/%d files (%d read errors).",
-        sum(bool(value) for value in datetime_list), len(datetime_list), sum(bool(error) for error in error_list),
+        sum(bool(value) for value in datetime_list),
+        len(datetime_list),
+        sum(bool(error) for error in error_list),
     )
     return datetime_list, error_list, source_list, exifs
 
@@ -775,7 +777,9 @@ def get_datetime_from_ocr(
         progress.update(len(full_paths), len(full_paths), force=True)
     logger.info(
         "OCR timestamps found for %d/%d files (%d read errors).",
-        sum(bool(value) for value in datetime_list), len(datetime_list), sum(bool(error) for error in error_list),
+        sum(bool(value) for value in datetime_list),
+        len(datetime_list),
+        sum(bool(error) for error in error_list),
     )
     return datetime_list, error_list, source_list
 
@@ -802,7 +806,8 @@ def add_datetime(
         original_paths, dataset_basedir, exiftool_executable
     )
     ocr_indexes = [
-        index for index, path in enumerate(full_paths)
+        index
+        for index, path in enumerate(full_paths)
         if ocr_suffixes is None or Path(path).suffix.lower() in ocr_suffixes
     ]
     ocr_results = {}

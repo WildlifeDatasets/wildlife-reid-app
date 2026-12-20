@@ -1,4 +1,9 @@
-from caidapp.app_tests.factories import AnimalObservationFactory, CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
+from caidapp.app_tests.factories import (
+    AnimalObservationFactory,
+    CaidUserFactory,
+    MediaFileFactory,
+    UploadedArchiveFactory,
+)
 from caidapp.forms import TaxonForm
 from caidapp.models import Taxon, TaxonRank
 from caidapp.services.taxon_hierarchy import import_taxon_paths

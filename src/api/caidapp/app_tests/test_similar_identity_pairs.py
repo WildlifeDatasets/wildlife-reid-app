@@ -3,7 +3,6 @@ from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
-from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp import tasks
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -11,6 +10,7 @@ from caidapp.app_tests.factories import (
     IndividualIdentityFactory,
     UploadedArchiveFactory,
 )
+from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp.models import (
     CleaningDecision,
     IdentificationModel,
@@ -28,6 +28,7 @@ from django.urls import reverse
 
 class SimilarIdentityPairsTest(TestCase):
     def confirm_batch(self, url, data):
+        """Preview a cleaning batch and confirm it with the returned review token."""
         preview = self.client.post(url, data)
         self.assertTemplateUsed(preview, "caidapp/cleaning_batch.html")
         return self.client.post(url, {**data, "batch_review": preview.context["batch_review"]})

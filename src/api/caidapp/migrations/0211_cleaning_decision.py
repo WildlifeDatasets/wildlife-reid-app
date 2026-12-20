@@ -7,32 +7,58 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('caidapp', '0210_pair_review_attempts'),
+        ("caidapp", "0210_pair_review_attempts"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='CleaningDecision',
+            name="CleaningDecision",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('reviewer_name', models.CharField(max_length=255)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('action', models.CharField(choices=[('keep', 'Kept current identity'), ('correct', 'Changed identity'), ('exclude', 'Marked different individuals'), ('merge', 'Merged identities'), ('dismiss', 'Kept duplicate files'), ('remove', 'Removed duplicate files')], max_length=12)),
-                ('summary', models.TextField()),
-                ('run_id', models.PositiveBigIntegerField(null=True)),
-                ('batch', models.UUIDField(null=True)),
-                ('observation_uuid', models.UUIDField(null=True)),
-                ('version', models.CharField(blank=True, max_length=64)),
-                ('details', models.JSONField(default=dict)),
-                ('undone_at', models.DateTimeField(null=True)),
-                ('undone_by_name', models.CharField(blank=True, max_length=255)),
-                ('reviewer', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='caidapp.caiduser')),
-                ('undone_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='caidapp.caiduser')),
-                ('workgroup', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to='caidapp.workgroup')),
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("reviewer_name", models.CharField(max_length=255)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "action",
+                    models.CharField(
+                        choices=[
+                            ("keep", "Kept current identity"),
+                            ("correct", "Changed identity"),
+                            ("exclude", "Marked different individuals"),
+                            ("merge", "Merged identities"),
+                            ("dismiss", "Kept duplicate files"),
+                            ("remove", "Removed duplicate files"),
+                        ],
+                        max_length=12,
+                    ),
+                ),
+                ("summary", models.TextField()),
+                ("run_id", models.PositiveBigIntegerField(null=True)),
+                ("batch", models.UUIDField(null=True)),
+                ("observation_uuid", models.UUIDField(null=True)),
+                ("version", models.CharField(blank=True, max_length=64)),
+                ("details", models.JSONField(default=dict)),
+                ("undone_at", models.DateTimeField(null=True)),
+                ("undone_by_name", models.CharField(blank=True, max_length=255)),
+                (
+                    "reviewer",
+                    models.ForeignKey(
+                        null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="+", to="caidapp.caiduser"
+                    ),
+                ),
+                (
+                    "undone_by",
+                    models.ForeignKey(
+                        null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="+", to="caidapp.caiduser"
+                    ),
+                ),
+                ("workgroup", models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to="caidapp.workgroup")),
             ],
             options={
-                'ordering': ['-pk'],
-                'indexes': [models.Index(fields=['workgroup', '-id'], name='cleaning_history_idx'), models.Index(fields=['workgroup', 'observation_uuid', 'version'], name='cleaning_observation_idx')],
+                "ordering": ["-pk"],
+                "indexes": [
+                    models.Index(fields=["workgroup", "-id"], name="cleaning_history_idx"),
+                    models.Index(fields=["workgroup", "observation_uuid", "version"], name="cleaning_observation_idx"),
+                ],
             },
         ),
     ]

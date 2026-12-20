@@ -297,6 +297,7 @@ class ObservationInvariantTest(TestCase):
         call_command("audit_mediafile_observations", stdout=output)
 
     def test_repair_keeps_pending_and_confirmed_absences_across_repeated_runs(self):
+        """Leave pending and confirmed no-detection placeholders unchanged across repeated repairs."""
         from django.utils import timezone
 
         rows = [MediaFileFactory().observations.get() for _ in range(4)]
@@ -320,6 +321,7 @@ class ObservationInvariantTest(TestCase):
         call_command("audit_mediafile_observations", stdout=StringIO())
 
     def test_conflicting_reviewed_absence_requires_manual_resolution(self):
+        """Refuse to repair a reviewed absence that coexists with an observation holding object data."""
         media = MediaFileFactory()
         media.observations.update(taxon_verified=True)
         models.AnimalObservation.objects.bulk_create([models.AnimalObservation(mediafile=media, bbox_width=0.3)])

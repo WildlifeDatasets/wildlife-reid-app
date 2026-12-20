@@ -457,7 +457,9 @@ def build_upload_zip(
                         info = zip_info_with_times(name, times)
                         info.compress_type = zipfile.ZIP_DEFLATED
                         info.external_attr = source_info.external_attr
-                        with source_zip.open(source_info) as source, zip_file.open(info, "w", force_zip64=True) as target:
+                        with source_zip.open(source_info) as source, zip_file.open(
+                            info, "w", force_zip64=True
+                        ) as target:
                             copyfileobj(source, target)
                 upload_files[0].seek(0)
             else:

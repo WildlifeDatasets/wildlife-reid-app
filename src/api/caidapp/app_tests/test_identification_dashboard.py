@@ -43,6 +43,7 @@ class IdentificationDashboardTest(TestCase):
         self.assertEqual(snapshot.payload["identification_stats"]["missing_identity"], 0)
 
     def test_reference_files_include_taxa_excluded_by_model(self):
+        """Count reference media files for taxa the identification model excludes without counting representatives."""
         self.workgroup.check_taxon_before_identification = True
         self.workgroup.default_taxon_for_identification = models.get_taxon("Animalia")
         self.workgroup.save()

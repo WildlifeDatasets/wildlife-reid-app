@@ -23,6 +23,7 @@ def code_options(source, target):
 
 
 def automatic_codes(source, target):
+    """Return the codes for a merge without preview, refusing conflicting values."""
     options = code_options(source, target)
     conflicts = [CODE_FIELDS[field] for field, values in options.items() if len(values) > 1]
     if conflicts:
@@ -34,6 +35,7 @@ def automatic_codes(source, target):
 
 
 def merge_scope(request, source, target):
+    """Describe both identities and their observations so a changed merge can be detected."""
     records = [
         tuple(getattr(identity, field.attname) for field in identity._meta.concrete_fields)
         for identity in (source, target)
@@ -100,6 +102,7 @@ class FilenameIdentityPlan:
         self.snapshot = (list(candidates.items()), sorted(profiles.items()), list(self.targets.items()))
 
     def target_id(self, file_id, member):
+        """Return the identity for a media file, creating a planned identity once."""
         target = self.targets.get(file_id)
         if not isinstance(target, tuple):
             return target

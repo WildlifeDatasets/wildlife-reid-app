@@ -36,6 +36,7 @@ def test_identification_progress_is_monotonic():
 
 
 def test_phase_estimate_updates_only_on_progress_and_resets():
+    """Return an estimate only after measurable progress and reset it when the phase ends or changes."""
     from progress import PhaseTimer
 
     timer = PhaseTimer()

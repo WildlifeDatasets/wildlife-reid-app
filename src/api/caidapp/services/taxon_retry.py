@@ -2,9 +2,8 @@
 
 from hashlib import sha256
 
-from django.core.exceptions import ValidationError
-
 from caidapp.models import AnimalObservation
+from django.core.exceptions import ValidationError
 
 
 def targets(archive, *, lock=False):

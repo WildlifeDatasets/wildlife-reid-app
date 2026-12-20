@@ -69,6 +69,7 @@ class BboxRedetectionTest(TestCase):
         self.assertEqual(self.mediafile.observations.count(), 2)
 
     def test_redetection_reopens_confirmed_absence(self):
+        """Turn a confirmed no-detection placeholder into an unverified observation when a detection appears."""
         placeholder = self.mediafile.observations.get()
         self.mediafile.observations.update(taxon_verified=True, taxon_verified_at=timezone.now())
         service.finish_job(self.job().pk, self.result([0, 0, 0.3, 0.3]))

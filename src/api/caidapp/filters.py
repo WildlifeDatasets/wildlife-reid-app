@@ -333,7 +333,8 @@ class AnimalObservationFilter(django_filters.FilterSet):
         label="Object observations per media file",
         choices=(("0", "0"), ("1", "1"), ("2", "2 or more")),
         help_text=(
-            "Counts all object observations in the media file, including those without a bounding box. Excludes placeholders."
+            "Counts all object observations in the media file, including those without a bounding box. "
+            "Excludes placeholders."
         ),
     )
     observations_per_mediafile_min = django_filters.NumberFilter(

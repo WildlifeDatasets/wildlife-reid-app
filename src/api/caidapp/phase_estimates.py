@@ -10,6 +10,7 @@ from .models import TaskRun
 
 
 def add_estimate(phase, metadata):
+    """Add the remaining time to a phase when the worker's estimate is recent and valid."""
     seconds = metadata.get("estimated_seconds")
     measured = metadata.get("estimated_at")
     if not all(type(value) in (float, int) and math.isfinite(value) for value in (seconds, measured)):
@@ -35,10 +36,17 @@ def task_estimate(run, phase=None, counts=None):
     """Project the remaining runtime from comparable successful tasks, including later steps."""
     if not run.workgroup_id or not run.started_at or run.status not in {"preparing", "running", "finalizing"}:
         return None
-    history = TaskRun.objects.filter(
-        workgroup_id=run.workgroup_id, kind=run.kind, status="succeeded",
-        started_at__isnull=False, finished_at__isnull=False,
-    ).order_by("-finished_at").only("started_at", "finished_at", "model_snapshot", "result")[:20]
+    history = (
+        TaskRun.objects.filter(
+            workgroup_id=run.workgroup_id,
+            kind=run.kind,
+            status="succeeded",
+            started_at__isnull=False,
+            finished_at__isnull=False,
+        )
+        .order_by("-finished_at")
+        .only("started_at", "finished_at", "model_snapshot", "result")[:20]
+    )
     now = timezone.now()
     steps = run.result.get("steps", {})
     current = next((key for key, step in steps.items() if step["status"] == "running"), None)

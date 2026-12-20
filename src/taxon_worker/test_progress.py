@@ -73,6 +73,7 @@ def test_sam3_download_explains_why_detection_progress_is_waiting():
 
 
 def test_ocr_progress_counts_attempts_and_reports_current_file():
+    """Count failed and successful OCR attempts and report the file currently being read."""
     from taxon_utils.sequence_identification import get_datetime_from_ocr
 
     task = Mock()
@@ -93,14 +94,17 @@ def test_ocr_progress_counts_attempts_and_reports_current_file():
 
 
 def test_optional_ocr_preserves_embedded_timestamps_and_only_scans_media():
+    """Keep embedded timestamps without OCR and run OCR only on media files with opted-in suffixes."""
     from taxon_utils.sequence_identification import add_datetime
 
     paths = [Path("metadata.csv"), Path("camera.JPG")]
     exif_dates = ["2026-01-02 12:00:00", "2026-01-03 12:00:00"]
     exif_sources = ["EXIF:CreateDate", "EXIF:DateTimeOriginal"]
     with (
-        patch("taxon_utils.sequence_identification.get_datetime_from_exif",
-              return_value=(exif_dates, ["", ""], exif_sources, [{}, {}])),
+        patch(
+            "taxon_utils.sequence_identification.get_datetime_from_exif",
+            return_value=(exif_dates, ["", ""], exif_sources, [{}, {}]),
+        ),
         patch("taxon_utils.sequence_identification.get_datetime_from_ocr") as read_ocr,
     ):
         reporter = ProgressReporter(Mock(), do_init=True)
@@ -117,6 +121,7 @@ def test_optional_ocr_preserves_embedded_timestamps_and_only_scans_media():
 
 
 def test_retry_counts_objects_separately_and_estimates_current_stage():
+    """Count detected and classified objects separately on a retry and estimate the stage's remaining time."""
     import pandas as pd
 
     task = Mock()
@@ -141,6 +146,7 @@ def test_retry_counts_objects_separately_and_estimates_current_stage():
 
 
 def test_image_only_plan_excludes_skipped_work():
+    """Drop omitted OCR and video preview stages from the progress plan."""
     reporter = ProgressReporter(Mock(), do_init=True)
     reporter.omit("read_ocr")
     reporter.omit("video_previews")
@@ -149,6 +155,7 @@ def test_image_only_plan_excludes_skipped_work():
 
 
 def test_registered_manifest_carries_plan_but_exports_only_media_results():
+    """Read the progress plan from the manifest but pass only media results to the finishing step."""
     import pandas as pd
     import worker
 

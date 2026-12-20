@@ -1,7 +1,6 @@
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
-from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp import views
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -10,6 +9,7 @@ from caidapp.app_tests.factories import (
     MediaFileFactory,
     UploadedArchiveFactory,
 )
+from caidapp.app_tests.merge_helpers import post_reviewed_merge
 from caidapp.model_extra import best_identity_merge_candidate, compute_identity_suggestions
 from caidapp.models import IndividualIdentity, MergeIdentitySuggestionExclusion, MergeIdentitySuggestionResult
 from django.test import TestCase

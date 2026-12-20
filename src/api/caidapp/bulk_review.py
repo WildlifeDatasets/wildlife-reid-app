@@ -16,8 +16,12 @@ from .models import AnimalObservation, MediaFile, UploadedArchive
 
 SIGNER = signing.TimestampSigner(salt="caidapp.bulk-review")
 SELECTION_FIELDS = {
-    "selected_observation_ids", "selected_mediafile_ids", "selected_sequence_ids",
-    "deselected_mediafile_ids", "select_all_filtered", "select_all",
+    "selected_observation_ids",
+    "selected_mediafile_ids",
+    "selected_sequence_ids",
+    "deselected_mediafile_ids",
+    "select_all_filtered",
+    "select_all",
 }
 
 
@@ -29,6 +33,7 @@ def review_scope(request, kind, records, observations):
 
 
 def confirmed(request, scope, field="delete_review"):
+    """Return whether the posted review token is fresh and matches the reviewed scope."""
     try:
         return SIGNER.unsign(request.POST.get(field, ""), max_age=600) == scope
     except signing.BadSignature:
@@ -36,6 +41,7 @@ def confirmed(request, scope, field="delete_review"):
 
 
 def stale_review(request):
+    """Warn that the review no longer matches and show it again without changes."""
     messages.warning(request, "The review expired or the selection changed. Nothing was changed. Review it again.")
     return redirect(request.get_full_path())
 
@@ -73,23 +79,31 @@ def review_or_delete(request, file_ids, observation_ids=None):
     if not ids or (not delete_files and not targets):
         messages.warning(
             request,
-            "Select editable media files." if delete_files else "No observations to delete. No-detection placeholders are kept.",
+            (
+                "Select editable media files."
+                if delete_files
+                else "No observations to delete. No-detection placeholders are kept."
+            ),
         )
         return redirect(request.get_full_path())
 
     if not final:
         affected = set(ids) if delete_files else {file_id for _, file_id, empty in rows if not empty}
-        return render(request, "caidapp/bulk_delete_review.html", {
-            "delete_review": SIGNER.sign(scope),
-            "action": action,
-            "selection_fields": list(selection_fields(request.POST)),
-            "filtered": filtered,
-            "delete_files": delete_files,
-            "file_count": len(affected),
-            "observation_count": len(targets),
-            "placeholder_count": len(rows) - len(targets),
-            "examples": [(pk, name) for pk, _, name in records if pk in affected][:5],
-        })
+        return render(
+            request,
+            "caidapp/bulk_delete_review.html",
+            {
+                "delete_review": SIGNER.sign(scope),
+                "action": action,
+                "selection_fields": list(selection_fields(request.POST)),
+                "filtered": filtered,
+                "delete_files": delete_files,
+                "file_count": len(affected),
+                "observation_count": len(targets),
+                "placeholder_count": len(rows) - len(targets),
+                "examples": [(pk, name) for pk, _, name in records if pk in affected][:5],
+            },
+        )
 
     if delete_files:
         _, deleted = MediaFile.objects.filter(pk__in=ids).delete()
@@ -99,14 +113,18 @@ def review_or_delete(request, file_ids, observation_ids=None):
     else:
         AnimalObservation.objects.filter(pk__in=targets).delete()
         affected = {fid for _, fid, empty in rows if not empty}
-        remaining = set(AnimalObservation.objects.filter(mediafile_id__in=affected).values_list("mediafile_id", flat=True))
+        remaining = set(
+            AnimalObservation.objects.filter(mediafile_id__in=affected).values_list("mediafile_id", flat=True)
+        )
         now = timezone.now()
         for file_id in affected - remaining:
             AnimalObservation.objects.create(
                 mediafile_id=file_id, is_no_detection_placeholder=True, updated_by=request.user.caiduser, updated_at=now
             )
         MediaFile.objects.filter(pk__in=affected).update(updated_by=request.user.caiduser, updated_at=now)
-        messages.success(request, f"Deleted {len(targets)} observation{'s' if len(targets) != 1 else ''}. Media files were kept.")
+        messages.success(
+            request, f"Deleted {len(targets)} observation{'s' if len(targets) != 1 else ''}. Media files were kept."
+        )
     return redirect(request.get_full_path())
 
 
@@ -146,13 +164,19 @@ def change_time(request, file_ids):
                     earliest_captured_at=Min("captured_at"), latest_captured_at=Max("captured_at")
                 )
                 UploadedArchive.objects.filter(pk=archive.pk).update(**bounds)
-            messages.success(request, f"Updated capture times for {len(updates)} media file{'s' if len(updates) != 1 else ''}.")
+            messages.success(
+                request, f"Updated capture times for {len(updates)} media file{'s' if len(updates) != 1 else ''}."
+            )
             return redirect(request.get_full_path())
-    return render(request, "caidapp/bulk_time_review.html", {
-        "form": form,
-        "time_review": SIGNER.sign(scope),
-        "selection_fields": list(selection_fields(request.POST)),
-        "count": len(dated),
-        "skipped": len(records) - len(dated),
-        "filtered": any(request.POST.get(key) == "on" for key in ("select_all_filtered", "select_all")),
-    })
+    return render(
+        request,
+        "caidapp/bulk_time_review.html",
+        {
+            "form": form,
+            "time_review": SIGNER.sign(scope),
+            "selection_fields": list(selection_fields(request.POST)),
+            "count": len(dated),
+            "skipped": len(records) - len(dated),
+            "filtered": any(request.POST.get(key) == "on" for key in ("select_all_filtered", "select_all")),
+        },
+    )

@@ -46,6 +46,7 @@ def revision(member, media, *, sequence=False, lock=False):
 
 
 def conflict(request):
+    """Tell the editor that the record changed since it was opened."""
     return render(request, "caidapp/observation_conflict.html", status=409)
 
 
@@ -55,6 +56,7 @@ class EditorRevisionMixin:
     sequence_action = False
 
     def get(self, request, *args, **kwargs):
+        """Record the revision the editor was opened with."""
         media = self.get_object()
         member = request.user.caiduser
         self.editor_revision = revision(member, media)
@@ -63,6 +65,7 @@ class EditorRevisionMixin:
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
+        """Pass the opening revisions to the template without refreshing them."""
         context = super().get_context_data(**kwargs)
         for key in ("editor_revision", "sequence_revision"):
             context[key] = getattr(self, key, self.request.POST.get(key, ""))
@@ -82,12 +85,14 @@ class EditorRevisionMixin:
         return super().dispatch(request, *args, **kwargs)
 
     def dispatch(self, request, *args, **kwargs):
+        """Check posted edits against the revision the editor was opened with."""
         if request.method == "POST":
             return self._checked_post(request, *args, **kwargs)
         return super().dispatch(request, *args, **kwargs)
 
 
 def review_absence(request, media, observations):
+    """Ask for confirmation before replacing real observations with a no-detection record."""
     labels = [(row.pk, str(row.taxon), row.identity.name if row.identity_id else None) for row in observations]
     scope = bulk_review.review_scope(request, "no-detection", labels, request.POST["editor_revision"])
     if "absence_review" in request.POST:
@@ -121,8 +126,15 @@ def review_verification(request, observations, action, verify):
         rows = rows.select_for_update(of=("self",))
     rows = list(
         rows.select_related("taxon", "mediafile").only(
-            "pk", "taxon__name", "mediafile__original_filename", "taxon_verified", "updated_at",
-            "bbox_x_center", "bbox_y_center", "bbox_width", "bbox_height",
+            "pk",
+            "taxon__name",
+            "mediafile__original_filename",
+            "taxon_verified",
+            "updated_at",
+            "bbox_x_center",
+            "bbox_y_center",
+            "bbox_width",
+            "bbox_height",
         )
     )
     scope = bulk_review.review_scope(

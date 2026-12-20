@@ -123,13 +123,17 @@ class WorkgroupForm(forms.ModelForm):
             "detection_model_architecture": "Architecture",
         }
         help_texts = {
-            "default_taxon_for_identification": "Changing this resets the default for all members and existing uploads.",
+            "default_taxon_for_identification": (
+                "Changing this resets the default for all members and existing uploads."
+            ),
             "check_taxon_before_identification": "",
             "identity_code_regex": "Regular expression for extracting codes such as B75 from identity names.",
             "identity_merge_distinguishing_regex": (
                 "When both names match this regular expression, different extracted values prevent a merge suggestion."
             ),
-            "detection_model_path": "Use weights compatible with the architecture. Leave blank to analyze whole media files.",
+            "detection_model_path": (
+                "Use weights compatible with the architecture. Leave blank to analyze whole media files."
+            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -375,6 +379,7 @@ class ReviewedIdentityMergeForm(IndividualIdentityForm):
                 self.fields[field].disabled = True
 
     def clean(self):
+        """Keep the values not chosen for conflicting fields in the note."""
         data = super().clean()
         note = data.get("note", "")
         for field, values in self.conflicts.items():
@@ -918,7 +923,9 @@ class MediaFileBulkForm(forms.Form):
     """Bulk operation inputs, deliberately independent of legacy MediaFile fields."""
 
     taxon = forms.ModelChoiceField(queryset=models.Taxon.objects.none(), required=False)
-    identity = forms.ModelChoiceField(queryset=IndividualIdentity.objects.none(), required=False, empty_label="Clear identity")
+    identity = forms.ModelChoiceField(
+        queryset=IndividualIdentity.objects.none(), required=False, empty_label="Clear identity"
+    )
     identity_is_representative = forms.BooleanField(required=False, label="Use as reference")
     taxon_verified = forms.BooleanField(required=False)
 
@@ -988,7 +995,10 @@ class MediaFileFilenameMetadataForm(forms.Form):
     force_rewrite_filled_data = forms.BooleanField(
         label="Overwrite existing values",
         required=False,
-        help_text="By default, the extraction fills only empty fields. Overwriting can reassign selected observations. Existing identity profiles stay unchanged.",
+        help_text=(
+            "By default, the extraction fills only empty fields. Overwriting can reassign selected observations. "
+            "Existing identity profiles stay unchanged."
+        ),
     )
 
     def clean_path_regex(self):
@@ -1002,6 +1012,7 @@ class ChangeMediaFilesTimeForm(forms.Form):
     change_by_years = forms.IntegerField(label="Change by years", required=False)
 
     def clean(self):
+        """Require a nonzero time adjustment."""
         values = super().clean()
         if not self.errors and not any(values.values()):
             raise forms.ValidationError("Enter a nonzero time adjustment.")

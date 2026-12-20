@@ -20,7 +20,7 @@ from django.shortcuts import HttpResponse, get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 from django.views.generic import ListView
 
-from . import record_review, forms, model_tools, models, views_general
+from . import forms, model_tools, models, record_review, views_general
 from .filters import LocalityFilter
 from .forms import LocalityForm
 from .model_extra import prepare_dataframe_for_uploads_in_one_locality, user_has_rw_acces_to_uploadedarchive
@@ -39,17 +39,35 @@ def _spreadsheet_cell_requests_clear(value) -> bool:
 @login_required
 @record_review.reviewed_action
 def delete_locality(request, locality_id):
+    """Review and delete a locality while keeping its media files and uploads."""
     localities = Locality.objects.filter(**user_has_access_filter_params(request.user.caiduser, "owner"))
     locality = get_object_or_404(record_review.writable(request, localities), pk=locality_id)
     media = record_review.rows(request, locality.mediafiles.all(), "original_filename")
     uploads = UploadedArchive.objects.filter(locality_at_upload_object=locality)
     links = record_review.rows(request, uploads, "name", "locality_at_upload")
     response = record_review.review(
-        request, locality, "Delete locality", reverse_lazy("caidapp:update_locality", args=[locality.pk]),
-        (locality.pk, locality.name, locality.visible_name, locality.note, str(locality.location), locality.area_id, media, links),
+        request,
+        locality,
+        "Delete locality",
+        reverse_lazy("caidapp:update_locality", args=[locality.pk]),
+        (
+            locality.pk,
+            locality.name,
+            locality.visible_name,
+            locality.note,
+            str(locality.location),
+            locality.area_id,
+            media,
+            links,
+        ),
         [("Media file links", len(media)), ("Upload links", len(links))],
-        name=locality.name, files=media, uploads=links,
-        detail="You are about to delete locality data, including notes and coordinates. Media files, observations and uploads stay intact. Their links to this locality will be cleared.",
+        name=locality.name,
+        files=media,
+        uploads=links,
+        detail=(
+            "You are about to delete locality data, including notes and coordinates. "
+            "Media files, observations and uploads stay intact. Their links to this locality will be cleared."
+        ),
     )
     if response is not None:
         return response
@@ -484,17 +502,25 @@ class LocalityListView(LoginRequiredMixin, ListView):
         # Separate counts avoid multiplying media files by checks in a join.
         files = MediaFile.objects.filter(locality_id=OuterRef("pk"))
         checks = UploadedArchive.objects.filter(locality_at_upload_object_id=OuterRef("pk"))
-        objects = Locality.objects.filter(
-            **user_has_access_filter_params(self.request.user.caiduser, "owner")
-        ).select_related("area").annotate(
-            mediafile_count=Coalesce(Subquery(
-                files.order_by().values("locality_id").annotate(n=Count("*")).values("n")
-            ), 0),
-            check_count=Coalesce(Subquery(
-                checks.order_by().values("locality_at_upload_object_id").annotate(n=Count("*")).values("n")
-            ), 0),
-            preview_id=Subquery(MediaFile.objects.card_candidates().filter(locality_id=OuterRef("pk")).values("pk")[:1]),
-        ).order_by("name", "pk")
+        objects = (
+            Locality.objects.filter(**user_has_access_filter_params(self.request.user.caiduser, "owner"))
+            .select_related("area")
+            .annotate(
+                mediafile_count=Coalesce(
+                    Subquery(files.order_by().values("locality_id").annotate(n=Count("*")).values("n")), 0
+                ),
+                check_count=Coalesce(
+                    Subquery(
+                        checks.order_by().values("locality_at_upload_object_id").annotate(n=Count("*")).values("n")
+                    ),
+                    0,
+                ),
+                preview_id=Subquery(
+                    MediaFile.objects.card_candidates().filter(locality_id=OuterRef("pk")).values("pk")[:1]
+                ),
+            )
+            .order_by("name", "pk")
+        )
         self.filterset = LocalityFilter(self.request.GET, queryset=objects)
         qs = self.filterset.qs
         # objects = Locality.objects.filter(**params)
@@ -589,11 +615,17 @@ def suggest_merge_localities_view(request):
     localities = Locality.objects.filter(**user_has_access_filter_params(member, "owner")).in_bulk(ids)
     suggestions = [
         (localities[first], localities[second], distance)
-        for first, second, distance in pairs if first in localities and second in localities
+        for first, second, distance in pairs
+        if first in localities and second in localities
     ]
-    return render(request, "caidapp/suggest_merge_localities.html", {
-        "suggestions": suggestions, "can_merge": member.can_edit("other"),
-    })
+    return render(
+        request,
+        "caidapp/suggest_merge_localities.html",
+        {
+            "suggestions": suggestions,
+            "can_merge": member.can_edit("other"),
+        },
+    )
 
 
 @login_required
@@ -604,9 +636,7 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
         messages.error(request, "Choose two different localities.")
         return redirect("caidapp:suggest_merge_localities")
     localities = Locality.objects.filter(**user_has_access_filter_params(request.user.caiduser, "owner"))
-    pair = record_review.writable(request, localities).filter(
-        pk__in=[locality_from_id, locality_to_id]
-    ).order_by("pk")
+    pair = record_review.writable(request, localities).filter(pk__in=[locality_from_id, locality_to_id]).order_by("pk")
     by_id = {loc.pk: loc for loc in pair}
     if len(by_id) != 2:
         raise Http404
@@ -615,8 +645,10 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
     uploads = UploadedArchive.objects.filter(locality_at_upload_object=source)
     media = record_review.rows(request, files, "original_filename")
     links = record_review.rows(request, uploads, "name", "locality_at_upload")
-    metadata = [(loc.pk, loc.name, loc.visible_name, loc.note, str(loc.location), loc.area_id,
-                 loc.preserve_exact_coordinates) for loc in (source, target)]
+    metadata = [
+        (loc.pk, loc.name, loc.visible_name, loc.note, str(loc.location), loc.area_id, loc.preserve_exact_coordinates)
+        for loc in (source, target)
+    ]
     parts = [target.note, f"Merged from {source.name} (#{source.pk})", source.note]
     detail = "Both notes are kept."
     if source.location and target.location:
@@ -634,9 +666,18 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
         detail += " The source area will be used."
     target.note = "\n\n".join(part for part in parts if part)
     response = record_review.review(
-        request, source, "Merge localities", reverse_lazy("caidapp:suggest_merge_localities"),
-        (metadata, media, links, target.note), [("Media files", len(media)), ("Uploads", len(links))],
-        name=source.name, destination=target, detail=detail, notes=target.note, files=media, uploads=links,
+        request,
+        source,
+        "Merge localities",
+        reverse_lazy("caidapp:suggest_merge_localities"),
+        (metadata, media, links, target.note),
+        [("Media files", len(media)), ("Uploads", len(links))],
+        name=source.name,
+        destination=target,
+        detail=detail,
+        notes=target.note,
+        files=media,
+        uploads=links,
     )
     if response is not None:
         return response
@@ -645,5 +686,7 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
     uploads.update(locality_at_upload_object=target, locality_at_upload=target.name)
     source.delete()
     request.session.pop("merge_localities_suggestions", None)
-    messages.success(request, f"Merged into locality #{target.pk}. Moved {len(media)} media files and {len(links)} upload links.")
+    messages.success(
+        request, f"Merged into locality #{target.pk}. Moved {len(media)} media files and {len(links)} upload links."
+    )
     return redirect("caidapp:suggest_merge_localities")

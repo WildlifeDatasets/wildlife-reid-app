@@ -56,6 +56,7 @@ OPERATIONS = {
 
 
 def empty_files():
+    """Return media files without a stored source file, in a stable order."""
     return MediaFile.objects.filter(Q(mediafile__isnull=True) | Q(mediafile="")).order_by("pk")
 
 

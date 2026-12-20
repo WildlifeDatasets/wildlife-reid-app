@@ -12,6 +12,7 @@ class PhaseTimer:
         self.estimate = {}
 
     def sample(self, phase, completed, total, now):
+        """Update the remaining-time estimate from the work completed in this phase."""
         key = (phase, total)
         if key != self.key or completed < self.last:
             self.key = key

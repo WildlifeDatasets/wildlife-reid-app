@@ -15,6 +15,8 @@ from .models import MediaFile, TaskRun
 
 
 def installation_admin_required(view):
+    """Allow the view only to accounts that may manage the installation."""
+
     @wraps(view)
     def checked(request, *args, **kwargs):
         if not model_weight_runs.can_manage(request.user):

@@ -41,8 +41,12 @@ urlpatterns = [
     ),
     path("data-cleaning/", views_data_cleaning.dashboard, name="data_cleaning"),
     path("data-cleaning/history/", views_data_cleaning.history, name="cleaning_history"),
-    path("data-cleaning/history/<int:pk>/undo-identity/", views_data_cleaning.undo,
-         {"identity": True}, name="undo_identity_decision"),
+    path(
+        "data-cleaning/history/<int:pk>/undo-identity/",
+        views_data_cleaning.undo,
+        {"identity": True},
+        name="undo_identity_decision",
+    ),
     path("data-cleaning/history/<int:pk>/undo-duplicate/", views_data_cleaning.undo, name="undo_duplicate_decision"),
     path("duplicates/", views_duplicates.duplicate_list, name="duplicates"),
     path("duplicates/bulk-review/", views_duplicates.bulk_review, name="duplicate_bulk_review"),
@@ -599,7 +603,11 @@ urlpatterns = [
     path("check_date/<str:date>/", views_uploads.camera_trap_check_date_view, name="check_date"),
     path("check_date/", views_uploads.camera_trap_check_date_view, name="check_date_empty"),
     # urls.py
-    path("users_stats/", views_admin.installation_admin_required(views.ImageUploadGraphView.as_view()), name="users_stats"),
+    path(
+        "users_stats/",
+        views_admin.installation_admin_required(views.ImageUploadGraphView.as_view()),
+        name="users_stats",
+    ),
     # path("select_reid_model/", views.select_reid_model, name="select_reid_model"),
     path(
         "merge_identities/<int:individual_identity_from_id>/<int:individual_identity_to_id>/",

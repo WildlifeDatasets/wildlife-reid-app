@@ -1,16 +1,17 @@
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from caidapp import tasks
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
-from caidapp import tasks
 from .factories import AnimalObservationFactory, MediaFileFactory, UploadedArchiveFactory
 
 
 class TaxonRetryTest(TestCase):
     def setUp(self):
+        """Create an upload with a reviewed media file, a pending one and a confirmed absence."""
         self.archive = UploadedArchiveFactory(outputdir="retry")
         staff = self.archive.owner.user
         staff.is_staff = True
@@ -28,9 +29,11 @@ class TaxonRetryTest(TestCase):
         self.absence.save()
 
     def snapshot(self):
+        """Return the stored values of the reviewed media file's observations."""
         return list(self.reviewed.observations.order_by("pk").values())
 
     def assert_preserved(self):
+        """Assert the upload stays imported and the reviewed observations and confirmed absence are unchanged."""
         self.archive.refresh_from_db()
         self.assertTrue(self.archive.import_finished)
         self.assertEqual(self.original, self.snapshot())
@@ -38,6 +41,7 @@ class TaxonRetryTest(TestCase):
         self.assertTrue(self.absence.is_no_detection_placeholder and self.absence.taxon_verified)
 
     def start(self, error=None):
+        """Confirm the retry review and return the publish arguments for the single pending media file."""
         with patch("caidapp.tasks.signature") as signature:
             submit = signature.return_value.apply_async
             submit.side_effect = error
@@ -52,6 +56,7 @@ class TaxonRetryTest(TestCase):
             return submit.call_args.kwargs
 
     def result(self):
+        """Return a worker result with two detections for the pending media file."""
         return dict(
             media_id=self.pending.pk,
             predicted_category="Lynx",
@@ -64,16 +69,19 @@ class TaxonRetryTest(TestCase):
         )
 
     def test_broker_failure(self):
+        """Mark the upload failed and keep the no-detection placeholder when the broker rejects the job."""
         self.start(RuntimeError("queue unavailable"))
         self.assertEqual(self.archive.taxon_status, "F")
         self.assertEqual(self.pending.observations.get().uuid, self.placeholder.uuid)
 
     def test_worker_failure(self):
+        """Mark the upload failed and keep reviewed observations when the worker reports an error."""
         self.start()["link_error"].apply(throw=True)
         self.assert_preserved()
         self.assertEqual(self.archive.taxon_status, "F")
 
     def test_cancel_invalidates_callback(self):
+        """Ignore a late worker result after the retry was cancelled."""
         job = self.start()
         with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
             self.assertTrue(tasks.reset_taxon_processing(self.archive.pk, job["task_id"]))
@@ -82,6 +90,7 @@ class TaxonRetryTest(TestCase):
         self.assertTrue(self.pending.observations.get().is_no_detection_placeholder)
 
     def test_complete_result_reuses_placeholder(self):
+        """Reuse the no-detection placeholder for the first detection and add an observation for the second."""
         job = self.start()
         tasks.apply_taxon_retry([self.result()], *job["link"].args)
         self.assert_preserved()
@@ -91,6 +100,7 @@ class TaxonRetryTest(TestCase):
         )
 
     def test_missing_result_rejected(self):
+        """Reject a worker response that lacks the result for the pending media file."""
         job = self.start()
         with self.assertRaises(ValidationError):
             tasks.apply_taxon_retry([], *job["link"].args)
@@ -98,6 +108,7 @@ class TaxonRetryTest(TestCase):
         self.assertTrue(self.pending.observations.get().is_no_detection_placeholder)
 
     def test_review_while_running_blocks_application(self):
+        """Refuse to apply results to an observation that was verified while the retry was running."""
         job = self.start()
         self.pending.observations.update(taxon_verified=True)
         with self.assertRaises(ValidationError):
@@ -106,6 +117,7 @@ class TaxonRetryTest(TestCase):
         self.assertTrue(self.pending.observations.get().taxon_verified)
 
     def test_changed_selection_requires_new_review(self):
+        """Refuse to queue a retry when the eligible media files changed after the review."""
         review = self.client.get(self.url).context["review"]
         MediaFileFactory(parent=self.archive)
         with patch("caidapp.tasks.queue_taxon_retry") as queue:
@@ -114,11 +126,13 @@ class TaxonRetryTest(TestCase):
         self.assert_preserved()
 
     def test_direct_force_reinitialization_cannot_delete_records(self):
+        """Reject a direct forced reinitialization and keep the reviewed records."""
         with self.assertRaises(ValidationError):
             tasks.run_species_prediction_async(self.archive, force_init=True)
         self.assert_preserved()
 
     def test_normal_processing_also_requires_review(self):
+        """Refuse to start normal processing for an imported upload without a review token."""
         url = reverse("caidapp:run_processing", args=[self.archive.pk])
         with patch("caidapp.views.run_species_prediction_async") as start:
             with self.captureOnCommitCallbacks(execute=True):
@@ -128,6 +142,7 @@ class TaxonRetryTest(TestCase):
         self.assert_preserved()
 
     def test_empty_archive_requires_confirmation_before_initial_import(self):
+        """Start the initial import of an empty upload only after the confirmation is posted."""
         archive = UploadedArchiveFactory(owner=self.archive.owner, import_finished=False)
         url = reverse("caidapp:run_processing", args=[archive.pk])
         with patch("caidapp.views.run_species_prediction_async") as start:
@@ -139,6 +154,7 @@ class TaxonRetryTest(TestCase):
             start.assert_called_once_with(archive, extract_identites=archive.contains_identities, require_empty=True)
 
     def test_bad_second_result_rolls_back_first_file(self):
+        """Leave both media files on their no-detection placeholders when the second result is malformed."""
         other = MediaFileFactory(parent=self.archive)
         with patch("caidapp.tasks.signature") as signature, self.captureOnCommitCallbacks(execute=True):
             token = self.client.get(self.url).context["review"]

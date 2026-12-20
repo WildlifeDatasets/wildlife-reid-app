@@ -1,9 +1,6 @@
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from django.test import TestCase
-from django.urls import reverse
-
 from caidapp import beta_review, pair_review
 from caidapp.models import (
     AnimalObservation,
@@ -13,12 +10,15 @@ from caidapp.models import (
     WorkflowSelection,
 )
 from caidapp.observation_embeddings import database_input
+from django.test import TestCase
+from django.urls import reverse
 
 from .factories import AnimalObservationFactory, CaidUserFactory, MediaFileFactory
 
 
 class PairReviewTests(TestCase):
     def setUp(self):
+        """Log in the owner of a media file with three observations and use temporary storage."""
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.enterContext(self.settings(MEDIA_ROOT=directory.name, PRIVATE_DATA_PATH=directory.name))
@@ -36,6 +36,7 @@ class PairReviewTests(TestCase):
         self.url = reverse("caidapp:observations")
 
     def start(self, *items):
+        """Start a pair review for the given observations and return its URL."""
         return self.client.post(
             self.url,
             {
@@ -45,6 +46,7 @@ class PairReviewTests(TestCase):
         ).url
 
     def run_job(self, url):
+        """Run the queued pair review job for the selection in the URL and return its final state."""
         selection = WorkflowSelection.objects.get(pk=url.split("selection=")[1])
         token = selection.payload["job"]["token"]
         pair_review.compute.run(str(selection.pk), token)
@@ -54,6 +56,7 @@ class PairReviewTests(TestCase):
         return job
 
     def test_decide_resume_correct_and_download_without_assigning_identities(self):
+        """Save one answer per pair, allow revising it and export it without assigning identities."""
         self.assertContains(self.client.get(self.url), "Annotate pairs")
         url = self.start(self.b, self.a)
         page = self.client.get(url)
@@ -74,6 +77,7 @@ class PairReviewTests(TestCase):
         self.assertFalse(self.media.observations.filter(identity__isnull=False).exists())
 
     def test_reject_stale_invalid_and_unauthorized_answers(self):
+        """Reject invalid decisions, answers for a changed bbox and answers from other or unauthorized members."""
         url = self.start(self.a, self.b)
         pair = self.client.get(url).context["pair_key"]
         self.assertEqual(
@@ -94,6 +98,7 @@ class PairReviewTests(TestCase):
         self.assertFalse(ObservationPairAnnotation.objects.exists())
 
     def test_skip_placeholders_and_videos(self):
+        """Skip no-detection placeholders and video observations when starting a pair review."""
         empty = MediaFileFactory(parent=self.media.parent).observations.first()
         video = AnimalObservationFactory(mediafile=MediaFileFactory(parent=self.media.parent, media_type="video"))
         page = self.client.get(self.start(empty, video, self.a, self.b))
@@ -102,6 +107,7 @@ class PairReviewTests(TestCase):
         self.assertEqual(self.start(self.a, video), self.url)
 
     def test_guided_review_uses_shared_current_embeddings_and_updates_groups(self):
+        """Propose pairs from stored embeddings, regroup after an answer and flag a changed bbox."""
         url = self.start(self.a, self.b, self.c)
         self.assertContains(self.client.get(url), "Waiting for the review worker")
         missing = self.run_job(url)
@@ -139,6 +145,7 @@ class PairReviewTests(TestCase):
         self.assertContains(self.client.get(url), "Review needs an update")
 
     def test_guided_review_uses_upstream_engine_with_contiguous_nodes(self):
+        """Map sparse observation ids onto the upstream engine and advance after an undecided answer."""
         from beta_stability.stability.algorithm import BetaStabilityAlgorithm
 
         vectors = {7: [1, 0], 24: [0.8, 0.6], 900: [0.8, -0.6]}
@@ -155,10 +162,12 @@ class PairReviewTests(TestCase):
         self.assertEqual(next_pair, tuple(sorted(ids[i] for i in expected[0][:2])) if expected else None)
 
     def test_identical_embeddings_do_not_result_in_false_stability(self):
+        """Raise an invalid threshold error when all embeddings are identical."""
         with self.assertRaises(beta_review.InvalidThreshold):
             beta_review.suggest({pk: [1, 0] for pk in (4, 17, 52)}, [])
 
     def add_embeddings(self, items):
+        """Store a reproducible random embedding for each of the given observations."""
         import numpy as np
 
         profile = EmbeddingProfile.objects.create(dimension=16, specification={"dimension": 16})
@@ -177,6 +186,7 @@ class PairReviewTests(TestCase):
         )
 
     def test_contested_pair_allows_new_request_but_not_duplicate_submission(self):
+        """Record a second attempt for a contested pair but ignore a duplicate submission."""
         url = self.start(self.a, self.b, self.c)
         labels = {item.pk: 0 for item in (self.a, self.b, self.c)}
         self.add_embeddings([self.a, self.b, self.c])
@@ -197,6 +207,7 @@ class PairReviewTests(TestCase):
             )
 
     def test_large_review_is_queued_private_and_paginated(self):
+        """Queue a large review after commit, paginate its groups and hide it from other members."""
         items = AnimalObservationFactory.create_batch(103, mediafile=self.media)
         with patch.object(pair_review.compute, "apply_async") as publish, self.captureOnCommitCallbacks(execute=True):
             url = self.start(*items)
@@ -222,6 +233,7 @@ class PairReviewTests(TestCase):
         self.assertRedirects(self.client.get(url), self.url, fetch_redirect_response=False)
 
     def test_publish_failure_and_retry_ignore_late_delivery(self):
+        """Report a failed publish and ignore a delivery carrying the superseded token after a retry."""
         with (
             patch.object(pair_review.compute, "apply_async", side_effect=RuntimeError),
             self.captureOnCommitCallbacks(execute=True),
@@ -235,6 +247,7 @@ class PairReviewTests(TestCase):
         self.assertContains(self.client.get(url), "Waiting for the review worker")
 
     def test_large_mode_rechecks_weak_bridges_before_declaring_completion(self):
+        """Request a weak bridge pair again before reporting a large review as complete."""
         from beta_stability.stability.graph import EdgeLabel, StabilityGraph
 
         vectors = {i: [1, i] for i in range(3)}
@@ -252,10 +265,10 @@ class PairReviewTests(TestCase):
         self.assertEqual(beta_review._check_completion(engine, next_batch), ([], True))
 
     def test_block_neighbors_preserve_exact_scores_and_neighbor_sets(self):
+        """Match the upstream scores, positive pair counts and top neighbor edges with blocked neighbors."""
         import numpy as np
         from beta_stability.algorithm_preparation import count_pccs_from_all_positives
         from beta_stability.embeddings.embeddings import Embeddings
-
         from caidapp.beta_neighbors import BlockNeighbors
 
         vectors = np.random.default_rng(42).normal(size=(155, 16))
@@ -272,6 +285,7 @@ class PairReviewTests(TestCase):
         )
 
     def test_large_mode_queues_and_resumes_with_current_answers(self):
+        """Report a large-mode review as busy until its job finishes."""
         items = [self.a, self.b, self.c]
         self.add_embeddings(items)
         url = self.client.post(
@@ -287,6 +301,7 @@ class PairReviewTests(TestCase):
         self.assertContains(self.client.get(url), "Large selection mode")
 
     def test_embedding_request_uses_saved_review_scope(self):
+        """Start embeddings for the saved review observations and reject another member's request."""
         from django.core.exceptions import ValidationError
 
         url = self.start(self.a, self.b, self.c)

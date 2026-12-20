@@ -6,6 +6,7 @@ from .models import AnimalObservation, MediaFile
 
 
 def detection_status(row):
+    """Describe whether a row is missing, a detected object, or a pending or confirmed absence."""
     if row is None:
         return "missing"
     if not row.is_no_detection_placeholder:

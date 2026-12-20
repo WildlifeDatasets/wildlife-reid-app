@@ -278,6 +278,7 @@ class BetaStabilityExportTests(TestCase):
             self.assertEqual(json.loads(archive.read("manifest.json"))["observation_uuids"], [str(self.first.uuid)])
 
     def test_observations_menu_opens_beta_export_for_checked_or_matching_rows(self):
+        """Offer beta export scopes in the observations menu and open the export for checked or matching rows."""
         self.client.force_login(self.user.user)
         menu = self.client.get(reverse("caidapp:observations"))
         self.assertContains(menu, 'value="beta_selected"')

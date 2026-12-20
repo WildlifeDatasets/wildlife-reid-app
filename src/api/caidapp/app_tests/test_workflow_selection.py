@@ -3,10 +3,6 @@
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from django.test import TestCase
-from django.urls import reverse
-from django.utils import timezone
-
 from caidapp import models
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -14,13 +10,18 @@ from caidapp.app_tests.factories import (
     MediaFileFactory,
     UploadedArchiveFactory,
 )
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
 
 
 def url(name):
+    """Return the URL of the named caidapp view."""
     return reverse("caidapp:" + name)
 
 
 def key(response):
+    """Return the selection key from the redirect URL of the response."""
     return parse_qs(urlsplit(response.url).query)["selection"][0]
 
 
@@ -28,6 +29,7 @@ class WorkflowSelectionTest(TestCase):
     pattern = {"path_regex": r"^(?P<locality>[^/]+)/[^/]+$"}
 
     def setUp(self):
+        """Log in a workgroup admin owning an upload with two media files in separate folders."""
         self.member = CaidUserFactory(workgroup_admin=True)
         self.client.force_login(self.member.user)
         self.archive = UploadedArchiveFactory(owner=self.member)
@@ -36,6 +38,7 @@ class WorkflowSelectionTest(TestCase):
         ]
 
     def start(self, *files, action="btnDownloadSequences"):
+        """Start a workflow for the given media files and return the redirect response."""
         return self.client.post(
             url("sequences"),
             {
@@ -45,12 +48,14 @@ class WorkflowSelectionTest(TestCase):
         )
 
     def preview(self, *files):
+        """Preview filename metadata extraction and return its URL with the data needed to apply it."""
         location = self.start(*files, action="btnExtractFilenameMetadata").url
         response = self.client.post(location, {**self.pattern, "action": "preview"})
         self.assertContains(response, 'name="preview_token"')
         return location, {**self.pattern, "action": "apply", "preview_token": response.context["preview_token"]}
 
     def test_interleaved_exports_use_their_own_files_and_return_urls(self):
+        """Keep each interleaved export tied to its own media files and return URL."""
         back = url("sequences") + "?page=1&media_type=image"
         first = self.client.post(back, {"btnDownloadSequences": "selected", "selected_mediafile_ids": [self.a.pk]})
         second = self.start(self.b)
@@ -74,6 +79,7 @@ class WorkflowSelectionTest(TestCase):
         self.assertNotIn("sequence_download_mediafile_ids", self.client.session)
 
     def test_sibling_selections_stay_separate_in_csv_zip_and_beta_links(self):
+        """Keep two observation selections separate in their CSV, ZIP and beta stability links."""
         first, second = AnimalObservationFactory.create_batch(2, mediafile=self.a)
         starts = [
             self.client.post(
@@ -101,6 +107,7 @@ class WorkflowSelectionTest(TestCase):
             self.assertEqual([row["observation_id"] for row in records], [obs.pk])
 
     def test_no_fallback_to_another_export(self):
+        """Reject missing, invalid, stale, foreign and expired selections instead of using another export."""
         old = self.start(self.a, self.b)
         other = self.start(self.b)
         endpoint = url("download_csv_for_sequences")
@@ -119,6 +126,7 @@ class WorkflowSelectionTest(TestCase):
         self.assertRedirects(navigation, url("sequences"), fetch_redirect_response=False)
 
     def test_two_previews_can_apply_in_either_order_but_not_swap_tokens(self):
+        """Apply two previews independently and reject a token used with other data or a second time."""
         a_url, a_data = self.preview(self.a)
         b_url, b_data = self.preview(self.b)
         for data in (
@@ -140,6 +148,7 @@ class WorkflowSelectionTest(TestCase):
         self.assertEqual(self.b.locality.name, "South")
 
     def test_change_outside_sample_blocks_entire_application(self):
+        """Save nothing when a media file outside the previewed sample changed or was deleted."""
         files = MediaFileFactory.create_batch(11, parent=self.archive, original_filename="Other/file.jpg")
         location, data = self.preview(self.a, *files)
         models.MediaFile.objects.filter(pk=files[-1].pk).update(original_filename="Changed/file.jpg")
@@ -150,6 +159,7 @@ class WorkflowSelectionTest(TestCase):
         self.assertIsNone(self.a.locality_id)
 
     def test_overlapping_previews_cannot_overwrite_a_completed_extraction(self):
+        """Reject an overlapping preview after another extraction changed one of its media files."""
         first, data = self.preview(self.a)
         other, old = self.preview(self.a, self.b)
         self.assertEqual(self.client.post(first, data).status_code, 302)
@@ -158,6 +168,7 @@ class WorkflowSelectionTest(TestCase):
         self.assertIsNone(self.b.locality_id)
 
     def test_failed_apply_rolls_back_and_preserves_the_review(self):
+        """Roll back all changes when applying fails midway and allow the same preview to be applied again."""
         from caidapp.views import _apply_filename_metadata_to_mediafile
 
         location, data = self.preview(self.a, self.b)

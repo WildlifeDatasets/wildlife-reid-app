@@ -114,7 +114,9 @@ class NotificationNavbarTest(TestCase):
         page = self.client.get(reverse("caidapp:notifications"))
         self.assertContains(page, f'href="{detail}?open=related"')
         self.assertContains(page, f'href="{detail}"')
-        self.assertRedirects(self.client.get(detail + "?open=related"), reverse("caidapp:home"), fetch_redirect_response=False)
+        self.assertRedirects(
+            self.client.get(detail + "?open=related"), reverse("caidapp:home"), fetch_redirect_response=False
+        )
         own.refresh_from_db()
         other.refresh_from_db()
         self.assertTrue(own.read)

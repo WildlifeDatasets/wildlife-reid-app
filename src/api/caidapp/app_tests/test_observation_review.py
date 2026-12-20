@@ -1,8 +1,5 @@
 """Interleaved submissions from independent editors in one login session."""
 
-from django.test import TestCase
-from django.urls import reverse
-
 from caidapp import models
 from caidapp.app_tests.factories import (
     AlbumFactory,
@@ -14,9 +11,12 @@ from caidapp.app_tests.factories import (
     TaxonFactory,
     UploadedArchiveFactory,
 )
+from django.test import TestCase
+from django.urls import reverse
 
 
 def fields(response):
+    """Collect the hidden review fields from the response context into a POST dictionary."""
     data = {}
     for key, value in response.context["fields"]:
         data.setdefault(key, []).append(value)
@@ -25,6 +25,7 @@ def fields(response):
 
 class ObservationReviewTest(TestCase):
     def setUp(self):
+        """Create an admin, a two-file sequence with one unverified observation per media file, and review URLs."""
         self.member = CaidUserFactory(workgroup_admin=True)
         self.client.force_login(self.member.user)
         self.archive = UploadedArchiveFactory(
@@ -40,6 +41,7 @@ class ObservationReviewTest(TestCase):
         self.queue = reverse("caidapp:verify_taxa")
 
     def test_explicit_absence_review_rejects_new_sibling_at_both_stages(self):
+        """Reject marking a media file empty at preview and confirmation after another observation was added."""
         revision = self.client.get(self.editor).context["editor_revision"]
         request = {"editor_revision": revision, "mark_empty_image": "1"}
         review = self.client.post(self.editor, request)
@@ -55,6 +57,7 @@ class ObservationReviewTest(TestCase):
         self.assertFalse(self.first.is_no_detection_placeholder)
 
     def test_stale_save_cannot_erase_another_tab_note_or_album(self):
+        """Reject a stale editor save so a note and album membership set in another tab survive."""
         page = self.client.get(self.editor)
         album = AlbumFactory(owner=self.member)
         album.mediafiles.add(self.media)
@@ -74,6 +77,7 @@ class ObservationReviewTest(TestCase):
         self.assertTrue(album.mediafiles.filter(pk=self.media.pk).exists())
 
     def test_focused_review_cannot_verify_a_replaced_taxon(self):
+        """Reject verifying an observation whose taxon was replaced after the focused review page loaded."""
         url = reverse("caidapp:verify_taxon_mediafile", args=[self.media.pk])
         page = self.client.get(url)
         replacement = TaxonFactory(name="Wolf")
@@ -95,6 +99,7 @@ class ObservationReviewTest(TestCase):
         self.assertFalse(self.first.taxon_verified)
 
     def test_sequence_propagation_checks_other_files_before_saving_editor(self):
+        """Reject sequence taxon propagation, and the editor save with it, when another media file changed."""
         page = self.client.get(self.editor)
         models.AnimalObservation.objects.filter(pk=self.second.pk).update(taxon_verified=True)
         response = self.client.post(
@@ -112,6 +117,7 @@ class ObservationReviewTest(TestCase):
         self.assertNotEqual(self.media.note, "Do not save")
 
     def test_legacy_links_never_verify_a_session_page_or_prediction(self):
+        """Ignore legacy GET links that used to verify a session page or confirm a predicted taxon."""
         session = self.client.session
         session["mediafile_ids_page"] = [self.other.pk]
         session.save()
@@ -126,6 +132,8 @@ class ObservationReviewTest(TestCase):
         self.assertFalse(self.second.taxon_verified)
 
     def test_interleaved_queue_reviews_bind_selected_rows_and_recheck_boxes(self):
+        """Bind each queue review to its selected observation and reject it once that observation's bbox changed."""
+
         def review(row):
             return self.client.post(
                 self.queue,
@@ -148,6 +156,7 @@ class ObservationReviewTest(TestCase):
         self.assertFalse(self.second.taxon_verified)
 
     def test_file_verification_reviews_all_objects_and_can_reopen_them(self):
+        """Verify and reopen every observation of the selected media file without touching other media files."""
         sibling = AnimalObservationFactory(mediafile=self.media, taxon=self.taxon, taxon_verified=False)
         url = reverse("caidapp:sequences")
         for verify in (True, False):
@@ -167,6 +176,7 @@ class ObservationReviewTest(TestCase):
         self.assertFalse(self.second.taxon_verified)
 
     def test_file_taxon_assignment_skips_ambiguous_animals(self):
+        """Skip media files with multiple observations when assigning a taxon by media file."""
         sibling = AnimalObservationFactory(mediafile=self.media, taxon=self.taxon)
         replacement = TaxonFactory(name="Wolf")
         response = self.client.post(
@@ -186,6 +196,7 @@ class ObservationReviewTest(TestCase):
         self.assertEqual(self.second.taxon, replacement)
 
     def test_review_cannot_discard_a_new_identity_assignment(self):
+        """Reject the empty-file confirmation after an identity was assigned to the observation."""
         revision = self.client.get(self.editor).context["editor_revision"]
         review = self.client.post(self.editor, {"editor_revision": revision, "mark_empty_image": "1"})
         identity = IndividualIdentityFactory(owner_workgroup=self.member.workgroup)
@@ -196,6 +207,7 @@ class ObservationReviewTest(TestCase):
         self.assertEqual(self.first.identity, identity)
 
     def test_manual_assignment_preserves_sibling_edit_from_another_tab(self):
+        """Reject a stale manual assignment so a sibling observation's identity set in another tab survives."""
         self.member.workgroup.check_taxon_before_identification = False
         self.member.workgroup.save(update_fields=["check_taxon_before_identification"])
         self.archive.is_for_identification = True
@@ -225,6 +237,7 @@ class ObservationReviewTest(TestCase):
         self.assertIsNone(self.first.identity_id)
 
     def test_review_cannot_expand_to_more_files_or_switch_direction(self):
+        """Reject a confirmed review that adds media files or switches between verify and reopen."""
         url = reverse("caidapp:sequences")
         review = self.client.post(
             url,

@@ -5,15 +5,15 @@ import resource
 import time
 
 import numpy as np
-from django.core.management.base import BaseCommand, CommandError
-
 from caidapp import beta_review
+from django.core.management.base import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
     help = "Benchmark β-Stability with seeded synthetic embeddings and a simulated reviewer."
 
     def add_arguments(self, parser):
+        """Define the size, seed and noise of the synthetic benchmark."""
         parser.add_argument("--size", type=int, default=500)
         parser.add_argument("--large", action="store_true")
         parser.add_argument("--seed", type=int, default=42)
@@ -22,6 +22,7 @@ class Command(BaseCommand):
         parser.add_argument("--noise", type=float, default=1.0)
 
     def handle(self, *args, **options):
+        """Time pair suggestions on synthetic vectors and print the results as JSON."""
         size, per_id = options["size"], options["per_identity"]
         if size < 3 or per_id < 1 or options["reviews"] < 0:
             raise CommandError("Use at least three observations, positive group size and a nonnegative review count.")

@@ -30,9 +30,15 @@ class TaxonProgressApiTest(TestCase):
         async_result.return_value = Mock(
             state="PROGRESS",
             info={
-                "percent": 54, "stage": "detection", "message": "Detecting objects",
-                "completed": 2, "total": 5, "detected": 7, "classified": -1,
-                "stages": ["detection", "classification"], "stage_remaining": 45,
+                "percent": 54,
+                "stage": "detection",
+                "message": "Detecting objects",
+                "completed": 2,
+                "total": 5,
+                "detected": 7,
+                "classified": -1,
+                "stages": ["detection", "classification"],
+                "stage_remaining": 45,
             },
         )
 
@@ -50,11 +56,16 @@ class TaxonProgressApiTest(TestCase):
 
     @patch("caidapp.views.AsyncResult")
     def test_returns_ocr_counts_and_current_file(self, async_result):
+        """Return OCR stage counts and the current file from the running task's progress."""
         async_result.return_value = Mock(
             state="PROGRESS",
             info={
-                "percent": 11, "stage": "read_ocr", "message": "Reading timestamps with OCR",
-                "completed": 17, "total": 107, "current_file": "camera-018.jpg",
+                "percent": 11,
+                "stage": "read_ocr",
+                "message": "Reading timestamps with OCR",
+                "completed": 17,
+                "total": 107,
+                "current_file": "camera-018.jpg",
             },
         )
         self.archive.status_message = "Processing will be done in a minute"
@@ -70,6 +81,7 @@ class TaxonProgressApiTest(TestCase):
         self.assertEqual(item["progress"]["current_file"], "camera-018.jpg")
 
     def test_upload_and_dashboard_render_live_progress_for_visible_jobs(self):
+        """Render live progress for the member's active upload on the uploads and home pages only."""
         self.archive.name = "Active camera upload"
         self.archive.status_message = "Processing will be done in a minute"
         self.archive.save(update_fields=["name", "status_message"])
@@ -201,18 +213,30 @@ class TaxonTaskDispatchTest(TestCase):
 
             archive.refresh_from_db()
             prepared["predicted_category"] = "Canis lupus"
-            prepared["detection_results"] = repr([
-                {
-                    "bbox": [1, 1, 4, 4], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
-                    "predicted_category": "Canis lupus", "predicted_prob": 0.9,
-                    "predicted_category_raw": "Canis lupus", "predicted_prob_raw": 0.9,
-                },
-                {
-                    "bbox": [4, 4, 7, 7], "size": [8, 8], "orientation": "unknown", "orientation_score": 0,
-                    "predicted_category": "Vulpes vulpes", "predicted_prob": 0.8,
-                    "predicted_category_raw": "Vulpes vulpes", "predicted_prob_raw": 0.8,
-                },
-            ])
+            prepared["detection_results"] = repr(
+                [
+                    {
+                        "bbox": [1, 1, 4, 4],
+                        "size": [8, 8],
+                        "orientation": "unknown",
+                        "orientation_score": 0,
+                        "predicted_category": "Canis lupus",
+                        "predicted_prob": 0.9,
+                        "predicted_category_raw": "Canis lupus",
+                        "predicted_prob_raw": 0.9,
+                    },
+                    {
+                        "bbox": [4, 4, 7, 7],
+                        "size": [8, 8],
+                        "orientation": "unknown",
+                        "orientation_score": 0,
+                        "predicted_category": "Vulpes vulpes",
+                        "predicted_prob": 0.8,
+                        "predicted_category_raw": "Vulpes vulpes",
+                        "predicted_prob_raw": 0.8,
+                    },
+                ]
+            )
             prepared.to_csv(metadata_file)
             with patch("caidapp.models.MediaFile.make_thumbnail_for_mediafile_if_necessary"):
                 tasks.on_success_predict_taxon(
@@ -236,6 +260,7 @@ class TaxonTaskDispatchTest(TestCase):
 
 class TaxonProgressTemplateTest(TestCase):
     def test_live_status_uses_one_overall_meter_and_expands_only_on_detail(self):
+        """Render one overall meter always and the stage meter and timeline only when expanded."""
         archive = UploadedArchiveFactory(taxon_status="TAIP")
         for expanded in (True, False):
             html = render_to_string(

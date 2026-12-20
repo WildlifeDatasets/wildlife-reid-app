@@ -16,6 +16,7 @@ from . import models
 
 
 def create(request, kind, file_ids, return_url, *, lifetime=timedelta(hours=2), **options):
+    """Store a member's selection for a follow-up workflow and discard expired ones."""
     member = request.user.caiduser
     now = timezone.now()
     models.WorkflowSelection.objects.filter(expires_at__lte=now).delete()
@@ -32,6 +33,7 @@ def create(request, kind, file_ids, return_url, *, lifetime=timedelta(hours=2), 
 
 
 def start(request, kind, file_ids, return_url, *, beta_stability=False, **options):
+    """Store a selection and redirect to the workflow that uses it."""
     selection = create(request, kind, file_ids, return_url, **options)
     route = {
         "metadata": "apply_filename_metadata_to_mediafiles",
@@ -42,6 +44,7 @@ def start(request, kind, file_ids, return_url, *, beta_stability=False, **option
 
 
 def resolve(request, kind, *, lock=False):
+    """Return the member's unexpired selection named in the request, if any."""
     try:
         key = uuid.UUID(request.GET.get("selection", ""))
     except ValueError:
@@ -81,6 +84,7 @@ def export(kind, *, configuration=False):
 
 
 def visible_files(member, kind):
+    """Return the media files the member may use in this kind of workflow."""
     if kind == "sequences":
         visible = models.MediaFile.objects.for_user(member)
     else:
@@ -91,6 +95,7 @@ def visible_files(member, kind):
 
 
 def accessible(member, payload, kind):
+    """Return whether the selection is still visible to the member and unchanged."""
     files = payload["files"]
     if visible_files(member, kind).filter(pk__in=files).count() != len(files):
         return False
@@ -98,6 +103,7 @@ def accessible(member, payload, kind):
 
 
 def membership(files, ids):
+    """Fingerprint which observations belong to the selected media files."""
     observations = models.AnimalObservation.objects.filter(mediafile_id__in=files)
     if ids is not None:
         observations = observations.filter(pk__in=ids)

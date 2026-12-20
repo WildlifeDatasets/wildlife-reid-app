@@ -195,7 +195,9 @@ class BboxDerivativeInvalidationMixin:
         return response
 
 
-class MediaFileUpdateView(LoginRequiredMixin, observation_review.EditorRevisionMixin, BboxDerivativeInvalidationMixin, UpdateWithInlinesView):
+class MediaFileUpdateView(
+    LoginRequiredMixin, observation_review.EditorRevisionMixin, BboxDerivativeInvalidationMixin, UpdateWithInlinesView
+):
     model = MediaFile
     sequence_action = True
     form_class = MediaFileForm
@@ -370,16 +372,25 @@ class MediaFileUpdateView(LoginRequiredMixin, observation_review.EditorRevisionM
 @login_required
 @record_review.reviewed_action
 def delete_observation(request, pk):
+    """Review and delete one observation while keeping its media file."""
     files = MediaFile.objects.for_user(request.user.caiduser)
     observations = AnimalObservation.objects.filter(mediafile__in=files, is_no_detection_placeholder=False)
     observation = get_object_or_404(record_review.writable(request, observations), pk=pk)
     media = observation.mediafile
     editor = reverse("caidapp:media_file_update", args=[media.pk])
     response = record_review.review(
-        request, observation, "Delete observation", editor,
+        request,
+        observation,
+        "Delete observation",
+        editor,
         (observation.pk, media.pk, media.original_filename, observation.identity_id, observation.taxon_id),
-        [("Observations", 1)], name="", files=[(media.pk, media.original_filename)],
-        detail="Only this observation and its bounding box will be removed. The media file and all other observations remain.",
+        [("Observations", 1)],
+        name="",
+        files=[(media.pk, media.original_filename)],
+        detail=(
+            "Only this observation and its bounding box will be removed. "
+            "The media file and all other observations remain."
+        ),
     )
     if response is not None:
         return response

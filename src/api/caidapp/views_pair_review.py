@@ -18,6 +18,7 @@ from .models import EmbeddingProfile, MediaFile, ObservationEmbedding, Observati
 
 @transaction.atomic
 def start_review(request, selected):
+    """Start pair annotation for the selected real observations in images."""
     if not request.user.caiduser.can_edit("identity"):
         return HttpResponseForbidden()
     rows = dict(pair_review.eligible(selected).values_list("pk", "mediafile_id"))
@@ -73,6 +74,7 @@ def _csv(answers, observations):
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def review(request):
+    """Show the next pair to annotate and store the member's decision."""
     member = request.user.caiduser
     if not member.can_edit("identity"):
         return HttpResponseForbidden()

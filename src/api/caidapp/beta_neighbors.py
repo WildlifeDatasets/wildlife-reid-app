@@ -23,6 +23,7 @@ class BlockNeighbors:
         self.unit = matrix / np.linalg.norm(matrix, axis=1, keepdims=True)
 
     def get_score(self, a, b):
+        """Return the similarity score of one pair from the wrapped matcher."""
         return self.base.get_score(a, b)
 
     def get_all_scores(self):
@@ -46,6 +47,7 @@ class BlockNeighbors:
     def get_edges(
         self, *, topk, upper_threshold=None, botk=0, target_edges=0, target_proportion=None, lower_threshold=None
     ):
+        """Return the nearest-neighbor edges that keep the review graph connected."""
         if botk or target_edges or target_proportion or lower_threshold is not None:
             raise ValueError("Block review requires nearest-neighbor initialization.")
         n = len(self.ids)

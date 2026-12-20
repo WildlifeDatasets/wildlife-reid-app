@@ -7,9 +7,9 @@ import random
 import re
 import traceback
 import urllib.parse
-from copy import copy
 import uuid
 from collections import Counter
+from copy import copy
 from functools import cached_property, wraps
 from io import BytesIO
 from pathlib import Path
@@ -74,21 +74,21 @@ from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
 from . import (
-    identity_changes,
-    observation_review,
-    spreadsheet_review,
-    workflow_selection,
-    record_review,
     bulk_review,
     filters,
     forms,
+    identity_changes,
     model_tools,
     models,
+    observation_review,
+    record_review,
+    spreadsheet_review,
     tasks,
     upload_services,
     views_general,
     views_locality,
     views_uploads,
+    workflow_selection,
 )
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
@@ -104,8 +104,6 @@ from .forms import (  # WorkgroupUsersForm,
 from .model_extra import (
     best_identity_merge_candidate,
     compute_identity_suggestions,
-    user_has_rw_acces_to_uploadedarchive,
-    user_has_rw_access_to_mediafile,
 )
 from .models import (
     Album,
@@ -124,10 +122,10 @@ from .models import (
 )
 from .observation_embeddings import embedding_generation
 from .permissions import can_send_taxon_archive, user_can_use_new_upload
+from .services import cleaning
 from .services.home_dashboard import getting_started, render_home_dashboard_context
 from .services.identification_coverage import workgroup_coverage
 from .services.identification_dashboard import identification_dashboard_context
-from .services import cleaning
 from .services.identity_review import input_version, model_version, outlier_is_current
 from .services.individual_summary import summarize_individuals
 from .services.media_bboxes import mediafile_bbox_unions
@@ -1681,17 +1679,24 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 @login_required
 @record_review.reviewed_action
 def delete_individual_identity(request, individual_identity_id):
+    """Review and delete an identity."""
     identities = _identity_workspace_queryset(request.user.caiduser)
     identity = get_object_or_404(record_review.writable(request, identities, "identity"), pk=individual_identity_id)
-    assignments = record_review.rows(request, models.AnimalObservation.objects.filter(identity=identity),
-                                     "mediafile_id", permission="identity")
-    children = record_review.rows(request, IndividualIdentity.objects.filter(Q(mother=identity) | Q(father=identity)),
-                                  permission="identity")
+    assignments = record_review.rows(
+        request, models.AnimalObservation.objects.filter(identity=identity), "mediafile_id", permission="identity"
+    )
+    children = record_review.rows(
+        request, IndividualIdentity.objects.filter(Q(mother=identity) | Q(father=identity)), permission="identity"
+    )
     response = record_review.review(
-        request, identity, "Delete identity", reverse("caidapp:individual_identities"),
+        request,
+        identity,
+        "Delete identity",
+        reverse("caidapp:individual_identities"),
         (identity.pk, identity.name, assignments, children),
         [("Observation assignments", len(assignments)), ("Parent links", len(children))],
-        name=identity.name, observation_ids=[row[0] for row in assignments],
+        name=identity.name,
+        observation_ids=[row[0] for row in assignments],
         detail="Observations will become unassigned. Media files and other identities stay intact.",
     )
     if response is not None:
@@ -3079,15 +3084,20 @@ def album_update(request, album_hash):
 @login_required
 @record_review.reviewed_action
 def delete_album(request, album_hash):
+    """Review and delete an album owned by the member."""
     albums = Album.objects.filter(owner=request.user.caiduser)
     album = get_object_or_404(record_review.writable(request, albums), hash=album_hash)
     entries = record_review.rows(request, Album.mediafiles.through.objects.filter(album=album), "mediafile_id")
     shares = record_review.rows(request, models.AlbumShareRole.objects.filter(album=album), "user_id", "role_id")
     response = record_review.review(
-        request, album, "Delete album", reverse("caidapp:albums"),
+        request,
+        album,
+        "Delete album",
+        reverse("caidapp:albums"),
         (album.pk, album.name, album.description, entries, shares),
         [("Album entries", len(entries)), ("Sharing permissions", len(shares))],
-        name=album.name, detail="The album and its shared links will be removed. Media files and observations stay intact.",
+        name=album.name,
+        detail="The album and its shared links will be removed. Media files and observations stay intact.",
     )
     if response is not None:
         return response
@@ -3194,7 +3204,9 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
 
         with zip_result.file:
             blocking_import_log = [
-                line for line in zip_result.import_log.splitlines() if "too shallow" in line or "no relative paths" in line
+                line
+                for line in zip_result.import_log.splitlines()
+                if "too shallow" in line or "no relative paths" in line
             ]
             if blocking_import_log:
                 html = render_to_string(
@@ -3224,7 +3236,10 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
                 is_for_identification=form.cleaned_data.get("is_for_identification", False),
                 taxon_for_identification=form.cleaned_data.get("taxon_for_identification"),
                 import_log=zip_result.import_log,
-                import_mapping={**zip_result.import_mapping, "read_timestamp_ocr": form.cleaned_data["read_timestamp_ocr"]},
+                import_mapping={
+                    **zip_result.import_mapping,
+                    "read_timestamp_ocr": form.cleaned_data["read_timestamp_ocr"],
+                },
                 path_structure_regex=zip_result.import_mapping.get("path_regex", ""),
             )
             uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
@@ -3322,7 +3337,9 @@ def upload_archive(
                 if not caiduser.ml_consent_given:
                     if form.cleaned_data.get("ml_consent"):
                         caiduser.ml_consent_given = True
-                        caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(request.user.caiduser.timezone))
+                        caiduser.ml_consent_given_date = timezone.now().astimezone(
+                            ZoneInfo(request.user.caiduser.timezone)
+                        )
                         caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
                     else:
                         messages.error(
@@ -3455,6 +3472,7 @@ def update_uploadedarchive(request, uploadedarchive_id):
 @login_required
 @record_review.reviewed_action
 def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
+    """Review and delete an upload with its media files."""
     member = request.user.caiduser
     archives = UploadedArchive.objects.filter(**models.user_has_access_filter_params(member, "owner"))
     archive = get_object_or_404(record_review.writable(request, archives), pk=uploadedarchive_id)
@@ -3466,6 +3484,7 @@ def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
 @login_required
 @record_review.reviewed_action
 def delete_mediafile(request, mediafile_id):
+    """Review and delete one media file."""
     files = MediaFile.objects.for_user(request.user.caiduser)
     mediafile = get_object_or_404(record_review.writable(request, files), pk=mediafile_id)
     parent_id = mediafile.parent_id
@@ -3480,10 +3499,12 @@ def albums(request):
     albums = (
         Album.objects.filter(Q(albumsharerole__user=request.user.caiduser) | Q(owner=request.user.caiduser))
         .distinct()
-        .annotate(preview_id=Coalesce(
-            Subquery(MediaFile.objects.card_candidates().filter(pk=OuterRef("cover_id")).values("pk")[:1]),
-            Subquery(MediaFile.objects.card_candidates().filter(album=OuterRef("pk")).values("pk")[:1]),
-        ))
+        .annotate(
+            preview_id=Coalesce(
+                Subquery(MediaFile.objects.card_candidates().filter(pk=OuterRef("cover_id")).values("pk")[:1]),
+                Subquery(MediaFile.objects.card_candidates().filter(album=OuterRef("pk")).values("pk")[:1]),
+            )
+        )
         .order_by("created_at")
     )
     MediaFile.objects.load_collection_previews(albums)
@@ -4379,8 +4400,10 @@ def observations(request: HttpRequest) -> HttpResponse:
                     .select_for_update()
                 )
                 for observation in targets:
-                    if field_name == "identity_is_representative" and field_value and (
-                        not observation.identity_id or observation.is_no_detection_placeholder
+                    if (
+                        field_name == "identity_is_representative"
+                        and field_value
+                        and (not observation.identity_id or observation.is_no_detection_placeholder)
                     ):
                         skipped_count += 1
                         continue
@@ -4390,7 +4413,9 @@ def observations(request: HttpRequest) -> HttpResponse:
                         else getattr(observation, field_name)
                     )
                     new_value = (
-                        field_value.id if field_name in {"taxon", "identity"} and field_value is not None else field_value
+                        field_value.id
+                        if field_name in {"taxon", "identity"} and field_value is not None
+                        else field_value
                     )
                     if previous_value == new_value:
                         continue
@@ -4467,8 +4492,12 @@ def observations(request: HttpRequest) -> HttpResponse:
 
         if "btnDownloadObservations" in request.POST:
             return workflow_selection.start(
-                request, "observations", selected_mediafile_ids, request.get_full_path(),
-                observations=None, beta_ids=selected_observation_ids,
+                request,
+                "observations",
+                selected_mediafile_ids,
+                request.get_full_path(),
+                observations=None,
+                beta_ids=selected_observation_ids,
             )
 
     group_ordering = []
@@ -4666,15 +4695,21 @@ def observations(request: HttpRequest) -> HttpResponse:
             del display_query[key]
 
     # Project identifiers only. The permission and album joins can repeat rows.
-    editable_counts = editable_observations.order_by().values("pk", "mediafile_id", "mediafile__sequence_id").aggregate(
-        observations=Count("pk", distinct=True),
-        files=Count("mediafile_id", distinct=True),
-        sequences=Count("mediafile__sequence_id", distinct=True),
-        sequenced_files=Count("mediafile_id", distinct=True, filter=Q(mediafile__sequence_id__isnull=False)),
+    editable_counts = (
+        editable_observations.order_by()
+        .values("pk", "mediafile_id", "mediafile__sequence_id")
+        .aggregate(
+            observations=Count("pk", distinct=True),
+            files=Count("mediafile_id", distinct=True),
+            sequences=Count("mediafile__sequence_id", distinct=True),
+            sequenced_files=Count("mediafile_id", distinct=True, filter=Q(mediafile__sequence_id__isnull=False)),
+        )
     )
     editable_sequence_mediafile_count = (
-        MediaFile.objects.for_user(request.user.caiduser).filter(sequence_id__in=editable_sequence_ids).count()
-    ) if editable_counts["sequences"] else 0
+        (MediaFile.objects.for_user(request.user.caiduser).filter(sequence_id__in=editable_sequence_ids).count())
+        if editable_counts["sequences"]
+        else 0
+    )
     context = {
         **page_context,
         "page_title": "Observations",
@@ -4699,7 +4734,9 @@ def observations(request: HttpRequest) -> HttpResponse:
         "observation_display_query": display_query,
         "reference_counts": dict(
             editable_observations.filter(identity_is_representative=True, identity_id__isnull=False)
-            .order_by().values("identity_id").annotate(total=Count("pk", distinct=True))
+            .order_by()
+            .values("identity_id")
+            .annotate(total=Count("pk", distinct=True))
             .values_list("identity_id", "total")
         ),
         "number_of_editable_observations": editable_counts["observations"],
@@ -5444,7 +5481,8 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             elif regex is not None and not (applying and bulk_review.confirmed(request, scope, "preview_token")):
                 form.add_error(
                     None,
-                    "This preview expired or no longer matches the settings or records. Nothing was saved. Preview again.",
+                    "This preview expired or no longer matches the settings or records. "
+                    "Nothing was saved. Preview again.",
                 )
             elif regex is not None:
                 status_counts = {
@@ -5470,7 +5508,9 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                 if "taxon" in regex.groupindex or identity_plan:
                     _refresh_taxon_archive_statuses(AnimalObservation.objects.filter(mediafile_id__in=mediafile_ids))
                 if identity_plan and identity_plan.skipped:
-                    messages.warning(request, f"Skipped unclear identity matches for {len(identity_plan.skipped)} media files.")
+                    messages.warning(
+                        request, f"Skipped unclear identity matches for {len(identity_plan.skipped)} media files."
+                    )
                 selection.delete()
                 updated_count = status_counts["updated"] + status_counts["updated_skipped_multiple_observations"]
                 skipped_multiple_observations = (
@@ -5581,7 +5621,9 @@ def sequences(
     if request.method == "POST" and "btnChangeDatetime" in request.POST:
         return bulk_review.change_time(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
     if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
-        return bulk_review.review_or_delete(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
+        return bulk_review.review_or_delete(
+            request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
+        )
 
     active_uploadedarchive = _get_active_uploadedarchive_from_request(request, uploadedarchive_id)
     active_taxon = _get_active_taxon_from_request(request)
@@ -5804,8 +5846,10 @@ def sequences(
             selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
         return workflow_selection.start(request, "sequences", selected_mediafile_ids, request.get_full_path())
 
-    totals = full_mediafiles.order_by().values("pk", "sequence_id").aggregate(
-        files=Count("pk", distinct=True), sequences=Count("sequence_id", distinct=True)
+    totals = (
+        full_mediafiles.order_by()
+        .values("pk", "sequence_id")
+        .aggregate(files=Count("pk", distinct=True), sequences=Count("sequence_id", distinct=True))
     )
     context = {
         **page_context,
@@ -5901,9 +5945,17 @@ def sequences(
     context["media_filter_chips"] = filter_chips
     context["media_display_query"] = display_query
     context["has_media_filters"] = bool(
-        filter_chips or request.GET.get("search") or active_uploadedarchive or active_taxon or active_album
-        or active_identity or active_identities or active_locality or request.GET.get("sequence")
-        or request.GET.get("taxon_verified") or request.GET.get("init_identification_candidates")
+        filter_chips
+        or request.GET.get("search")
+        or active_uploadedarchive
+        or active_taxon
+        or active_album
+        or active_identity
+        or active_identities
+        or active_locality
+        or request.GET.get("sequence")
+        or request.GET.get("taxon_verified")
+        or request.GET.get("init_identification_candidates")
     )
     context["has_expandable_sequences"] = any(sequence.mediafile_count > 1 for sequence in ordered_sequences)
     return render(request, "caidapp/sequences.html", context)
@@ -7775,8 +7827,12 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
             individual_identity.updated_by = request.user.caiduser
             try:
                 with transaction.atomic():
-                    cleaning.record_merge(request.user.caiduser, individual_from, individual_identity,
-                                          review_queue["result"].pk if review_queue else None)
+                    cleaning.record_merge(
+                        request.user.caiduser,
+                        individual_from,
+                        individual_identity,
+                        review_queue["result"].pk if review_queue else None,
+                    )
                     _finish_identity_merge(individual_from, individual_identity)
             except ValidationError as exc:
                 form.add_error(None, " ".join(exc.messages))
@@ -8247,15 +8303,19 @@ class MyPygWalkerView(_ScopedPygWalkerView):
         # Access mediafile_ids from the session
         mediafile_ids = request.session.get("mediafile_ids", [])
         # Filter MediaFile objects based on the retrieved IDs
-        queryset = MediaFile.objects.for_user(request.user.caiduser).filter(id__in=mediafile_ids).annotate(
-            latitude=Cast(
-                SplitPart(F("locality__location"), Value(","), 1),
-                output_field=django.db.models.FloatField(),
-            ),
-            longitude=Cast(
-                SplitPart(F("locality__location"), Value(","), 2),
-                output_field=django.db.models.FloatField(),
-            ),
+        queryset = (
+            MediaFile.objects.for_user(request.user.caiduser)
+            .filter(id__in=mediafile_ids)
+            .annotate(
+                latitude=Cast(
+                    SplitPart(F("locality__location"), Value(","), 1),
+                    output_field=django.db.models.FloatField(),
+                ),
+                longitude=Cast(
+                    SplitPart(F("locality__location"), Value(","), 2),
+                    output_field=django.db.models.FloatField(),
+                ),
+            )
         )
         return self.render_queryset(request, queryset)
 
@@ -8615,7 +8675,9 @@ def exclude_merge_identity_suggestion(request):
 
     identities = {
         identity.id: identity
-        for identity in IndividualIdentity.objects.select_for_update().order_by("pk").filter(
+        for identity in IndividualIdentity.objects.select_for_update()
+        .order_by("pk")
+        .filter(
             id__in=[identity_id1, identity_id2],
             owner_workgroup=workgroup,
         )
@@ -8836,9 +8898,11 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
         result = queryset.first()
 
     if result is None:
-        return render(request, "caidapp/identification_outlier_suggestions.html", {
-            "can_start": request.user.caiduser.can_edit("other")
-        })
+        return render(
+            request,
+            "caidapp/identification_outlier_suggestions.html",
+            {"can_start": request.user.caiduser.can_edit("other")},
+        )
 
     def _mediafile_card_data(mediafile: MediaFile | None, observation=None) -> dict | None:
         if mediafile is None:
@@ -8873,7 +8937,9 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
     identity_ids.update(candidate.get("identity_id") for candidate in candidates)
     identities = group_identities.in_bulk(identity_ids - {None})
     observations = {
-        row.pk: row for media in mediafiles.values() for row in media.observations.all()
+        row.pk: row
+        for media in mediafiles.values()
+        for row in media.observations.all()
         if not row.is_no_detection_placeholder
     }
     reviewed = cleaning.reviewed_versions(workgroup.pk, observations.values())
@@ -9031,7 +9097,8 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
             "current_count": sum(card["is_current"] for card in suggestion_cards),
             "correction_choices": (
                 group_identities.order_by("name", "pk").only("name", "code")
-                if request.user.caiduser.can_edit("identity") and result.status == "done" else []
+                if request.user.caiduser.can_edit("identity") and result.status == "done"
+                else []
             ),
             "csv_url": csv_url,
             "extended_csv_url": extended_csv_url,
@@ -9102,9 +9169,10 @@ def accept_identification_outlier_suggestion_view(request):
         messages.warning(request, "This suggestion no longer identifies a single observation.")
         return redirect(next_url)
     observation = matches[0]
-    if not outlier_is_current(suggestion, observation) or not IndividualIdentity.objects.filter(
-        owner_workgroup_id=workgroup_id, pk=observation.identity_id
-    ).exists():
+    if (
+        not outlier_is_current(suggestion, observation)
+        or not IndividualIdentity.objects.filter(owner_workgroup_id=workgroup_id, pk=observation.identity_id).exists()
+    ):
         messages.warning(request, "This observation changed. Run outlier detection again to get an updated suggestion.")
         return redirect(next_url)
     replacement = None
@@ -9112,10 +9180,10 @@ def accept_identification_outlier_suggestion_view(request):
         if not suggested_identity_id or suggested_identity_id == observation.identity_id:
             messages.warning(request, "Select a different existing identity.")
             return redirect(next_url)
-        replacement = get_object_or_404(
-            IndividualIdentity, pk=suggested_identity_id, owner_workgroup_id=workgroup_id
-        )
-    if not cleaning.decide_outlier(request.user.caiduser, result, index, observation, suspicious_mediafile, replacement):
+        replacement = get_object_or_404(IndividualIdentity, pk=suggested_identity_id, owner_workgroup_id=workgroup_id)
+    if not cleaning.decide_outlier(
+        request.user.caiduser, result, index, observation, suspicious_mediafile, replacement
+    ):
         messages.warning(request, "This assignment has already been reviewed.")
     elif replacement:
         messages.success(request, f"Observation #{observation.pk} was reassigned to {replacement}.")
@@ -9153,9 +9221,11 @@ def similar_identity_pairs_view(request, result_id: int = None):
     queryset = models.IdentificationSimilarPairResult.objects.filter(workgroup=workgroup)
     result = get_object_or_404(queryset, pk=result_id) if result_id is not None else queryset.first()
     if result is None:
-        return render(request, "caidapp/similar_identity_pairs.html", {
-            "result": None, "can_start": request.user.caiduser.can_edit("other")
-        })
+        return render(
+            request,
+            "caidapp/similar_identity_pairs.html",
+            {"result": None, "can_start": request.user.caiduser.can_edit("other")},
+        )
 
     show_resolved = request.GET.get("show_resolved") == "1"
     raw_pairs = result.ordered_pairs()
@@ -9178,10 +9248,14 @@ def similar_identity_pairs_view(request, result_id: int = None):
     identity_ids = {
         pair.get(f"class_id_{side}") for pair in raw_pairs for side in ("a", "b") if pair.get(f"class_id_{side}")
     }
-    mediafiles = MediaFile.objects.filter(
-        id__in=mediafile_ids,
-        parent__owner__workgroup=workgroup,
-    ).select_related("locality", "sequence").in_bulk()
+    mediafiles = (
+        MediaFile.objects.filter(
+            id__in=mediafile_ids,
+            parent__owner__workgroup=workgroup,
+        )
+        .select_related("locality", "sequence")
+        .in_bulk()
+    )
     identities = (
         IndividualIdentity.objects.filter(
             id__in=identity_ids,
@@ -9313,18 +9387,21 @@ def download_similar_identity_pairs_csv(request, result_id: int, kind: str):
 @login_required
 @require_POST
 def exclude_similar_identity_pairs_view(request, result_id):
+    """Exclude the selected similar identity pairs from merge suggestions."""
     return _review_identity_batch(request, result_id, exclude=True)
 
 
 @login_required
 @require_POST
 def merge_similar_identity_pairs_view(request, result_id):
+    """Merge the selected similar identity pairs."""
     return _review_identity_batch(request, result_id)
 
 
 @login_required
 @require_POST
 def merge_selected_identities_view(request):
+    """Merge the identity pairs selected in the suggestion list."""
     return _review_identity_batch(request)
 
 
@@ -9358,8 +9435,10 @@ def _review_identity_batch(request, result_id=None, *, exclude=False):
     fallback = reverse("caidapp:suggest_merge_identities")
     if result_id:
         result = get_object_or_404(
-            models.IdentificationSimilarPairResult.objects.select_for_update(), pk=result_id,
-            workgroup_id=member.workgroup_id, status__in=("done", "error"),
+            models.IdentificationSimilarPairResult.objects.select_for_update(),
+            pk=result_id,
+            workgroup_id=member.workgroup_id,
+            status__in=("done", "error"),
         )
         fallback = reverse("caidapp:similar_identity_pairs_result", args=[result.pk])
     return_url = _review_return_url(request, request.POST.get("next")) or fallback
@@ -9374,9 +9453,10 @@ def _review_identity_batch(request, result_id=None, *, exclude=False):
         return redirect(return_url)
     _lock_identity_pedigree(member.workgroup_id)
     identities = {
-        row.pk: row for row in IndividualIdentity.objects.select_for_update().filter(
-            pk__in=ids, owner_workgroup_id=member.workgroup_id
-        ).order_by("pk")
+        row.pk: row
+        for row in IndividualIdentity.objects.select_for_update()
+        .filter(pk__in=ids, owner_workgroup_id=member.workgroup_id)
+        .order_by("pk")
     }
     if ids != identities.keys():
         messages.error(request, "Some identities are no longer available. Nothing was changed.")
@@ -9385,8 +9465,12 @@ def _review_identity_batch(request, result_id=None, *, exclude=False):
     if any(tuple(sorted(pair)) in excluded for pair in selected):
         messages.warning(request, "A selected pair was marked Never suggest. Nothing was changed.")
         return redirect(return_url)
-    assignments = list(AnimalObservation.objects.select_for_update().filter(identity_id__in=ids)
-                       .order_by("pk").values_list("pk", "identity_id", "mediafile_id", "updated_at"))
+    assignments = list(
+        AnimalObservation.objects.select_for_update()
+        .filter(identity_id__in=ids)
+        .order_by("pk")
+        .values_list("pk", "identity_id", "mediafile_id", "updated_at")
+    )
     counts = Counter(row[1] for row in assignments)
     rows = []
     for source_id, target_id in selected:
@@ -9404,16 +9488,24 @@ def _review_identity_batch(request, result_id=None, *, exclude=False):
         fields = [
             (key, value) for key in ("pairs", "reverse_pairs", "suggestions") for value in request.POST.getlist(key)
         ]
-        return render(request, "caidapp/cleaning_batch.html", {
-            "rows": rows, "exclude": exclude, "fields": fields, "return_url": return_url,
-            "batch_review": bulk_review.SIGNER.sign(scope), "moving": sum(row[2] for row in rows),
-        })
+        return render(
+            request,
+            "caidapp/cleaning_batch.html",
+            {
+                "rows": rows,
+                "exclude": exclude,
+                "fields": fields,
+                "return_url": return_url,
+                "batch_review": bulk_review.SIGNER.sign(scope),
+                "moving": sum(row[2] for row in rows),
+            },
+        )
     if not bulk_review.confirmed(request, scope, "batch_review"):
         messages.warning(request, "The preview expired or the selection changed. Nothing was changed. Review it again.")
         return redirect(return_url)
     batch = uuid.uuid4()
     try:
-        for source, target, _, _ in rows:
+        for source, target, *_details in rows:
             if exclude:
                 cleaning.exclude_pair(member, source, target, result_id, batch)
             else:
@@ -10875,15 +10967,21 @@ class NotificationUpdateView(StaffRequiredMixin, UpdateView):
 @login_required
 @record_review.reviewed_action
 def remove_notification(request, pk):
+    """Review and remove a notification from the member's inbox."""
     recipients = models.NotificationRecipient.objects.filter(user=request.user.caiduser)
     if request.method == "POST":
         recipients = recipients.select_for_update()
     recipient = get_object_or_404(recipients, notification_id=pk)
     notification = recipient.notification
     response = record_review.review(
-        request, notification, "Remove notification", reverse("caidapp:notifications"),
-        (recipient.pk, notification.pk, notification.message), [("Inbox entries", 1)],
-        name=notification.message, detail="Only your inbox entry will be removed. Other recipients keep their copies.",
+        request,
+        notification,
+        "Remove notification",
+        reverse("caidapp:notifications"),
+        (recipient.pk, notification.pk, notification.message),
+        [("Inbox entries", 1)],
+        name=notification.message,
+        detail="Only your inbox entry will be removed. Other recipients keep their copies.",
     )
     if response is not None:
         return response

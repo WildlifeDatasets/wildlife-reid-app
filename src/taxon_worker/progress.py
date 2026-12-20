@@ -43,6 +43,7 @@ class ProgressReporter:
         self.last_update_at = 0.0
 
     def configure(self, weights):
+        """Divide the progress range among the weighted stages."""
         self.weights = weights
         total_weight = sum(weight for _, weight in weights)
         offset = 0.0
@@ -53,6 +54,7 @@ class ProgressReporter:
             offset += width
 
     def omit(self, stage):
+        """Drop a stage and redistribute its share of the progress range."""
         self.configure([(key, weight) for key, weight in self.weights if key != stage])
 
     def object_callback(self, metadata, key):

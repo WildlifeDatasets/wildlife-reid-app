@@ -14,6 +14,7 @@ PERMANENT = (Action.MERGE, Action.REMOVE)
 
 
 def record(member, action, summary, **values):
+    """Store one cleaning decision in the workgroup's history."""
     return Decision.objects.create(
         reviewer=member,
         reviewer_name=str(member.user),
@@ -36,6 +37,7 @@ def reviewed_versions(group_id, observations):
 
 
 def set_assignment(member, observation, media, identity, representative):
+    """Assign an identity to an observation and reset identification state that depended on it."""
     if observation.identity_is_representative or representative or media.used_for_init_identification:
         models.WorkGroup.objects.filter(pk=member.workgroup_id).update(identification_initialized_model=None)
     models.MediafileIdentificationSuggestion.objects.filter(reference_observation=observation).delete()
@@ -80,6 +82,7 @@ def decide_outlier(member, result, index, observation, media, replacement):
 
 
 def exclude_pair(member, left, right, run_id=None, batch=None):
+    """Remember that two identities must not be suggested for merging."""
     a, b = sorted((left, right), key=lambda identity: identity.pk)
     exclusion, created = models.MergeIdentitySuggestionExclusion.objects.get_or_create(
         workgroup_id=member.workgroup_id,
@@ -98,6 +101,7 @@ def exclude_pair(member, left, right, run_id=None, batch=None):
 
 
 def record_merge(member, source, target, run_id=None, batch=None):
+    """Record an identity merge in the workgroup's cleaning history."""
     if not member.workgroup_id:
         # Personal collections have no shared cleaning history.
         return
@@ -113,6 +117,7 @@ def record_merge(member, source, target, run_id=None, batch=None):
 
 
 def can_undo(member, decision):
+    """Return whether the member may undo this cleaning decision."""
     if decision.undone_at or decision.action in PERMANENT:
         return False
     if not member.workgroup_admin and member.pk != decision.reviewer_id:
@@ -198,6 +203,7 @@ def _reopen_duplicate(member, decision):
 
 @transaction.atomic
 def undo(member, pk):
+    """Reverse one cleaning decision after checking permission."""
     decision = Decision.objects.select_for_update().get(pk=pk, workgroup_id=member.workgroup_id)
     if not can_undo(member, decision):
         raise PermissionDenied

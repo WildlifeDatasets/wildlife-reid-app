@@ -1224,7 +1224,9 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.content.decode()
-        rows = html.split('id="observation-forms"', 1)[1].split('id="empty-form"', 1)[0].split('class="observation-form"')
+        rows = (
+            html.split('id="observation-forms"', 1)[1].split('id="empty-form"', 1)[0].split('class="observation-form"')
+        )
         first_row = next(row for row in rows if f'data-obs-id="{first.pk}"' in row)
         second_row = next(row for row in rows if f'data-obs-id="{second.pk}"' in row)
         self.assertNotIn("js-use-taxon", first_row)
@@ -1757,7 +1759,9 @@ class IdentityListBulkActionsTest(TestCase):
         url = reverse("caidapp:individual_identities")
         self.client.get(url, {"sort": "last_seen", "dir": "desc", "per_page": 12})
         response = self.client.get(url, {"search": "alpha"})
-        self.assertContains(response, 'href="?search=alpha&amp;view=list&amp;sort=last_seen&amp;dir=desc&amp;per_page=12"')
+        self.assertContains(
+            response, 'href="?search=alpha&amp;view=list&amp;sort=last_seen&amp;dir=desc&amp;per_page=12"'
+        )
 
     def test_identity_search_supports_explicit_regex(self):
         """Apply the explicitly enabled regex option to identity list search."""
@@ -2029,10 +2033,12 @@ class IdentityListBulkActionsTest(TestCase):
 
 
 def selection_payload(response):
+    """Return the payload of the workflow selection named in the redirect URL."""
     return models.WorkflowSelection.objects.get(pk=response.url.split("selection=")[1]).payload
 
 
 def apply_preview(client, url, data):
+    """Preview the posted data and apply it with the returned preview token."""
     preview = client.post(url, {**data, "action": "preview"})
     return client.post(url, {**data, "action": "apply", "preview_token": preview.context["preview_token"]})
 
@@ -2398,7 +2404,7 @@ class SequenceViewTest(TestCase):
         self.assertContains(response, f'data-sequence-id="{three_file_sequence.id}"')
 
         list_response = self.client.get(reverse("caidapp:sequences"), {"view": "list"})
-        self.assertContains(list_response, '<table ', count=1)
+        self.assertContains(list_response, "<table ", count=1)
         self.assertContains(list_response, 'class="sequence-list-row"', count=2)
         self.assertContains(list_response, f'id="sequence-checkbox-list-{one_file_sequence.id}"')
         self.assertContains(list_response, 'data-mediafile-count="1"')
@@ -3481,7 +3487,9 @@ class SequenceViewTest(TestCase):
         response = self.client.get(
             url, {"view": "list", "per_page": 12, "search": "lynx", "sequence_files_min": 2, "page": 1}
         )
-        self.assertContains(response, f'href="{url}?view=list&amp;per_page=12&amp;search=lynx" aria-label="Remove filter')
+        self.assertContains(
+            response, f'href="{url}?view=list&amp;per_page=12&amp;search=lynx" aria-label="Remove filter'
+        )
         self.assertContains(response, f'class="media-clear-filters" href="{url}?view=list&amp;per_page=12"')
         self.assertContains(response, 'class="media-advanced-filters" open')
 
@@ -4120,6 +4128,7 @@ class ObservationViewTest(TestCase):
         self.client.login(username=self.user.username, password="test123")
 
     def test_reference_loss_counts_are_filtered_across_pages(self):
+        """Count an identity's reference observations across all pages of the filtered list."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
         for i in range(25):
@@ -4127,7 +4136,9 @@ class ObservationViewTest(TestCase):
                 mediafile=MediaFileFactory(parent=archive), identity=identity, identity_is_representative=True
             )
         other = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
-        AnimalObservationFactory(mediafile=MediaFileFactory(parent=archive), identity=other, identity_is_representative=True)
+        AnimalObservationFactory(
+            mediafile=MediaFileFactory(parent=archive), identity=other, identity_is_representative=True
+        )
         page = self.client.get(reverse("caidapp:observations"), {"identity": identity.pk, "per_page": 24})
         self.assertEqual(page.context["reference_counts"], {identity.pk: 25})
         self.assertContains(page, f'data-reference-identity="{identity.pk}"', count=24)
@@ -4227,7 +4238,9 @@ class ObservationViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["active_observation_filters"], 1)
-        self.assertContains(response, f'href="{url}?view=list&amp;group=none&amp;search=lynx" aria-label="Remove filter Captured"')
+        self.assertContains(
+            response, f'href="{url}?view=list&amp;group=none&amp;search=lynx" aria-label="Remove filter Captured"'
+        )
         self.assertContains(response, f'<a class="observation-clear-filters" href="{url}?view=list&amp;group=none">')
         self.assertContains(response, "No observations matched the current filter.")
 
@@ -5358,7 +5371,9 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertContains(review, "1 more reference")
         self.assertEqual(review.context["reid_suggestions"][0].score, 0.9)
         for match in pending[2].top_mediafiles.all():
-            self.assertContains(review, reverse("caidapp:get_individual_identity_zoomed", args=[pending[2].pk, match.pk]))
+            self.assertContains(
+                review, reverse("caidapp:get_individual_identity_zoomed", args=[pending[2].pk, match.pk])
+            )
         tied_review = self.client.get(reverse("caidapp:get_individual_identity", args=[pending[3].id]))
         self.assertEqual(tied_review.context["next_foridentification"], pending[4])
 
@@ -5677,7 +5692,9 @@ class IdentificationUploadsViewTest(TestCase):
         )
 
         response = self.client.get(reverse("caidapp:uploads"))
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={species_archive.id}', count=1)
+        self.assertContains(
+            response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={species_archive.id}', count=1
+        )
 
         details = reverse("caidapp:uploadedarchive_detail", args=[species_archive.pk])
         self.assertContains(response, f'href="{details}"', count=1)

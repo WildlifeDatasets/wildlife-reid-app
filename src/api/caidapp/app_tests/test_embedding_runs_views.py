@@ -51,6 +51,7 @@ class EmbeddingRunViewsTests(TestCase):
         return self.client.post(self.start_url, data, HTTP_ACCEPT="application/json")
 
     def test_refresh_estimate_uses_remaining_steps_and_live_phase_floor(self):
+        """Estimate a refresh from earlier step durations and stop estimating once the run has finished."""
         from caidapp.phase_estimates import task_estimate
 
         now = timezone.now()
@@ -81,6 +82,7 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertIsNone(task_estimate(run))
 
     def test_embedding_estimate_scales_by_uncached_work(self):
+        """Scale the embedding estimate by uncached work and omit it when no earlier run is comparable in size."""
         from caidapp.phase_estimates import task_estimate
 
         now = timezone.now()

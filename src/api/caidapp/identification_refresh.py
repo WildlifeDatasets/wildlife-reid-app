@@ -29,6 +29,7 @@ LEGACY_CHECKS = {
 
 
 def recorded_steps(steps):
+    """Return the labels of the known steps recorded for a refresh."""
     return {key: label for key, label in (STEPS | LEGACY_CHECKS).items() if key in steps}
 
 
@@ -254,7 +255,9 @@ def dashboard_progress(workgroup_id):
             elif step.get("record_id"):
                 data["analysis_progress"] = analysis_progress(key, step["record_id"], workgroup_id)
             if data.get("feature_status") != "attention":
-                data["task_estimate"] = task_estimate(run, data.get("feature_progress") or data.get("analysis_progress"))
+                data["task_estimate"] = task_estimate(
+                    run, data.get("feature_progress") or data.get("analysis_progress")
+                )
             break
     return data
 

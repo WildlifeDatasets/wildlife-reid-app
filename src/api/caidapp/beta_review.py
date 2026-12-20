@@ -101,12 +101,7 @@ def suggest(vectors, decisions, *, cache_key=None, scalable=False, load_vectors=
     ids = sorted(vectors)
     index = {pk: i for i, pk in enumerate(ids)}
     applied = 0
-    if (
-        cache_key is not None
-        and _warm is not None
-        and _warm[0] == cache_key
-        and decisions[: len(_warm[1])] == _warm[1]
-    ):
+    if cache_key is not None and _warm is not None and _warm[0] == cache_key and decisions[: len(_warm[1])] == _warm[1]:
         _, previous, algorithm, batch = _warm
         applied = len(previous)
         _warm = None  # Do not reuse a graph if an update fails halfway through.

@@ -35,6 +35,7 @@ class DuplicateInterfaceTest(TestCase):
         return first, second, obs_a, obs_b
 
     def test_undo_dismissal_preserves_earlier_review_details(self):
+        """Restore a dismissed proposal to pending with its earlier decision details when the dismissal is undone."""
         proposal = self.group_proposal([self.media(), self.media()])
         proposal.decision = {"previous": "retained"}
         proposal.save(update_fields=["decision"])
@@ -49,6 +50,7 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(proposal.decision, {"previous": "retained"})
 
     def test_changed_media_cannot_reopen_old_duplicate_evidence(self):
+        """Refuse to undo a dismissal after one of the media files has had its hashes invalidated."""
         first, second = self.media(), self.media()
         proposal = self.group_proposal([first, second])
         duplicate_services.dismiss_proposal(proposal.pk, self.user)
@@ -60,6 +62,7 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(proposal.status, "dismissed")
 
     def test_skip_navigates_without_changing_review_state(self):
+        """Navigate between pending duplicate groups without changing any proposal status."""
         first = self.group_proposal([self.media(), self.media()])
         second = self.group_proposal([self.media(), self.media()])
         url = reverse("caidapp:duplicate_review", args=[first.uuid])
