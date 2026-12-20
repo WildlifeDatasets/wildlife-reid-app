@@ -202,12 +202,10 @@ services:
     restart: "no"
     environment:
       TZ: Europe/Prague
-      RABBITMQ_HOST: broker_dev
-      RABBITMQ_URL: "amqp://user:22pmDB%c@broker_dev:5672"
-      REDIS_HOST: redis_dev
-      REDIS_URL: "redis://:password@redis_dev:6379/1"
     env_file:
       - "src/variables.env"
+      # Share the API's Celery broker and result backend for task progress.
+      - "src/variables.dev.env"
       - path: .env
         required: false
     deploy:
