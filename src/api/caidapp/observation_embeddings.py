@@ -131,6 +131,14 @@ def _publish_preparation(workgroup_id, task_id, eta):
     )
 
 
+def _publish_preparation_after_commit(workgroup_id, task_id, eta):
+    # Django uses the callback's __qualname__ when logging robust callback failures.
+    def publish():
+        _publish_preparation(workgroup_id, task_id, eta)
+
+    transaction.on_commit(publish, robust=True)
+
+
 def schedule_embeddings(workgroup_id, delay_minutes=None):
     """Debounce input changes with one pending preparation task per workgroup."""
     if delay_minutes is None:
@@ -149,7 +157,7 @@ def schedule_embeddings(workgroup_id, delay_minutes=None):
         task_id = pending or str(uuid.uuid4())
         ObservationEmbeddingSchedule.objects.filter(workgroup_id=workgroup_id).update(task_id=task_id, eta=eta)
         if not pending:
-            transaction.on_commit(partial(_publish_preparation, workgroup_id, task_id, eta), robust=True)
+            _publish_preparation_after_commit(workgroup_id, task_id, eta)
     return task_id
 
 
@@ -163,7 +171,7 @@ def prepare_scheduled_embeddings(workgroup_id, task_id):
         if schedule.eta and schedule.eta > timezone.now():
             next_id = str(uuid.uuid4())
             ObservationEmbeddingSchedule.objects.filter(workgroup_id=workgroup_id).update(task_id=next_id)
-            transaction.on_commit(partial(_publish_preparation, workgroup_id, next_id, schedule.eta), robust=True)
+            _publish_preparation_after_commit(workgroup_id, next_id, schedule.eta)
             return {"status": "deferred", "task_id": next_id}
         from .identification_refresh import active_refresh, create_refresh
         from .tasks import advance_identification_refresh

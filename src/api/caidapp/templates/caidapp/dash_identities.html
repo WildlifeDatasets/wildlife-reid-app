@@ -188,7 +188,7 @@
                                href="{% if refresh_progress %}{% url 'caidapp:task_detail' refresh_progress.uuid %}{% else %}{% url 'caidapp:task_list' %}{% endif %}"
                                title="{% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
                                aria-label="{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }} · {% endif %}Refresh task details. {% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
-                               style="--refresh-angle: {% if status == 'succeeded' or status == 'partial' %}360{% elif step %}{% widthratio step total 360 %}{% else %}0{% endif %}deg; --refresh-section: {% if total %}{% widthratio 1 total 360 %}{% else %}60{% endif %}deg">
+                               style="--refresh-angle: {% if status == 'succeeded' or status == 'partial' %}360{% elif step %}{% widthratio step total 360 %}{% else %}0{% endif %}deg; --refresh-section: {% if total %}{% widthratio 1 total 360 %}{% else %}120{% endif %}deg">
                                 <span aria-hidden="true">{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }}{% elif status == "succeeded" %}✓{% elif status == "cancelled" %}■{% else %}!{% endif %}</span>
                             </a>
                         {% endwith %}

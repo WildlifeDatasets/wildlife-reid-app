@@ -17,7 +17,7 @@
             </li>
         </ul>
     </div>
-    <a class="identity-control" href="{% url 'caidapp:not_identified_mediafiles' %}">Review suggestions</a>
+    <a class="identity-control" href="{% url 'caidapp:not_identified_mediafiles' %}"><span><span class="identity-review-prefix">Review </span>suggestions</span></a>
     {% if can_edit_identities %}
         <a class="upload-link" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add identity</a>
     {% endif %}

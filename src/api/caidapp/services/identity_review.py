@@ -35,3 +35,18 @@ def model_version(model):
         "source": model.get_runtime_model_source(),
         "checkpoint": model.get_runtime_checkpoint_path(),
     }
+
+
+def outlier_is_current(item, observation):
+    """Match a suggestion to an unchanged observation, including unambiguous legacy results."""
+    return (
+        observation is not None
+        and observation.identity_id is not None
+        and not observation.is_no_detection_placeholder
+        and observation.mediafile_id == item.get("suspicious_mediafile_id")
+        and observation.identity_id == item.get("current_identity_id")
+        and (
+            not item.get("observation_id")
+            or item.get("input_version") == input_version(observation, observation.mediafile)
+        )
+    )

@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from .models import AnimalObservation, EmbeddingRunItem, TaskRun, WorkGroup
 from .observation_embeddings import backfill_observations, embedding_generation
+from .phase_estimates import add_estimate
 
 TERMINAL = {"succeeded", "partial", "failed", "cancelled"}
 TASK_STAGES = {"prepare": "Preparing inputs", "compute": "Computing image features", "store": "Saving results"}
@@ -245,7 +246,8 @@ def refresh_run(run):
                         for key in ("label", "completed", "total", "features_completed", "features_total")
                     }
                 )
-                execution_progress = evidence
+                execution_progress = evidence.copy()
+                add_estimate(execution_progress, progress)
             if (
                 run.status != "running"
                 or not seen
@@ -345,6 +347,9 @@ def observation_progress(run, counts):
             ):
                 if phase is not None:
                     phase.update(completed=phase_completed, total=phase_total)
+                    if seen.get("estimate") and phase_completed < phase_total:
+                        phase["estimate"] = seen["estimate"]
+                        phase["remaining_seconds"] = seen["remaining_seconds"]
                 if label == "Computing ALIKED features" and seen.get("features_total") is None:
                     # The worker excludes cache hits and reports before starting the next observation.
                     completed = max(completed, eligible - phase_total + phase_completed)

@@ -185,7 +185,6 @@
 .upload-section-chevron { font-size: .85rem }
 .upload-page .badge { background: var(--tint) !important; color: var(--accent) !important; padding: .4rem .65rem; border-radius: 2rem }
 .upload-page .form-check { margin-top: 1rem }
-.upload-page .form-check-input:checked { background-color: var(--accent); border-color: var(--accent) }
 .upload-page :is(.form-control,.form-select) { border-radius: 9px; color: var(--ink); background-color: var(--surface) }
 .upload-page :is(.form-control,.form-select):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint) }
 .upload-page .form-control { padding: .7rem .8rem; min-height: 3rem }

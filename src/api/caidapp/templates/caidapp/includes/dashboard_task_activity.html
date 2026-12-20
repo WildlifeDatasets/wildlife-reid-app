@@ -20,6 +20,8 @@
                             <div>
                                 <a href="{{ run.detail_url }}">{{ run.operation_label }}</a>
                                 {% if run.scope_label %}<p class="identity-muted">{{ run.scope_label }}</p>{% endif %}
+                                {% if run.task_estimate %}<p class="identity-muted">{{ run.task_estimate }}</p>{% endif %}
+                                {% if run.estimate %}<p class="identity-muted">{{ run.estimate|capfirst }}</p>{% endif %}
                             </div>
                             <span class="task-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
                         </li>

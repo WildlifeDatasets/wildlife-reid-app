@@ -6,6 +6,8 @@ import logging
 import time
 from pathlib import Path
 
+from progress import PhaseTimer
+
 logger = logging.getLogger(__name__)
 FEATURE_BATCH_SIZE = 512
 
@@ -30,6 +32,7 @@ def compute_manifest(manifest_path, report_progress=None):
         row for row in manifest["observations"] if f"{row['observation_id']}:{row['input_fingerprint']}" not in cached
     ]
     marker = manifest_path.with_name("cancelled")
+    timer = PhaseTimer()
     last_label = None
     next_report = 0
     crop_count = 0
@@ -47,8 +50,17 @@ def compute_manifest(manifest_path, report_progress=None):
         last_label = label
         next_report = now + 2
         if report_progress:
+            estimate = {}
+            if completed is not None and total and label != "Writing feature batches":
+                # Encoding repeats each phase per batch, with cumulative worker counters.
+                batched = label != "Checking source files" and total > FEATURE_BATCH_SIZE
+                end = min(written + FEATURE_BATCH_SIZE, total) if batched else total
+                estimate = timer.sample((label, written), completed, end, now)
+                if estimate and batched:
+                    estimate = {**estimate, "batch_phase": True}
             report_progress(
                 {
+                    **estimate,
                     "label": label,
                     "completed": completed,
                     "total": total,

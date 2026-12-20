@@ -15,8 +15,8 @@
             </td>
             <th scope="row">{% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}</th>
             <td>{{ locality.area|default_if_none:"" }}</td>
-            <td><a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }}<span class="d-sm-none"> checks</span></a></td>
-            <td><a href="{% url 'caidapp:media_files_locality' locality.hash %}">{{ locality.mediafile_count }}<span class="d-sm-none"> media files</span></a></td>
+            <td><a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }}<span class="locality-count-label"> checks</span></a></td>
+            <td><a href="{% url 'caidapp:media_files_locality' locality.hash %}">{{ locality.mediafile_count }}<span class="locality-count-label"> media files</span></a></td>
             <td><a href="{% url 'caidapp:sequences' %}?locality_hash={{ locality.hash }}">Sequences</a></td>
             <td class="locality-row-actions"><a href="{% url 'caidapp:observations' %}?locality={{ locality.pk }}">Observations</a>
               {% if can_edit_localities %}<a href="{% url 'caidapp:update_locality' locality.pk %}?next={{ request.get_full_path|urlencode }}" {% include 'caidapp/includes/locality_edit_guard.html' %}>Edit</a>{% endif %}</td>

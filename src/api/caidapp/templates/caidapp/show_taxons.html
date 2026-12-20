@@ -24,20 +24,25 @@
         {% endif %}
     </header>
 
-    <form method="get" class="taxon-search">
+    <form method="get" class="taxon-search" role="search">
         <input type="hidden" name="view" value="{{ view_mode }}">
         <input type="hidden" name="sort" value="{{ sort }}">
         <label class="visually-hidden" for="taxon-search">Search taxa</label>
         <input type="search" class="form-control" id="taxon-search" name="search" value="{{ search }}" placeholder="Search taxa">
-        <button class="taxon-control" type="submit">Search</button>
+        <button class="taxon-control" type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i></button>
+        {% if search %}<a href="{% url 'caidapp:show_taxons' %}{% querystring request.GET search=None page=None %}">Clear search</a>{% endif %}
     </form>
 
     {% if page_obj %}
         <div class="taxon-toolbar">
             {% with total=page_obj.paginator.count %}
-                <p>{% if page_obj.has_other_pages %}Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ total }} {% if total == 1 %}taxon{% else %}taxa{% endif %}</p>
+                <p>{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total }} {% if total == 1 %}taxon{% else %}taxa{% endif %}<span class="taxon-sort-label"> · {{ sort_label }}</span></p>
             {% endwith %}
-            <div class="taxon-controls">
+            <button type="button" class="taxon-control taxon-options" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
+                <i class="bi bi-sliders" aria-hidden="true"></i> View options
+            </button>
+            <div class="collapse" id="view-options">
+              <div class="taxon-controls">
                 <div class="dropdown">
                     <button class="taxon-control dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
@@ -60,6 +65,7 @@
                         <i class="bi bi-list-ul" aria-hidden="true"></i> List
                     </a>
                 </div>
+              </div>
             </div>
         </div>
 
@@ -68,12 +74,12 @@
                 <li>
                     <article data-browse-item="t{{ taxon.pk }}" class="taxon-entry" aria-labelledby="taxon-name-{{ taxon.pk }}">
                         {% if view_mode == 'cards' %}
-                            <div class="taxon-preview" aria-hidden="true">
-                                <i class="bi bi-image"></i>
+                            <a class="taxon-preview" href="{% url 'caidapp:sequences' %}?taxon={{ taxon.pk }}" aria-label="View media files for {{ taxon.name }}">
+                                <span aria-hidden="true"><i class="bi bi-image"></i>Preview unavailable</span>
                                 {% if taxon.catalog_preview %}
                                     <img src="{{ taxon.catalog_preview.url }}" alt="" loading="lazy" decoding="async">
                                 {% endif %}
-                            </div>
+                            </a>
                         {% endif %}
                         <div>
                             <h2 id="taxon-name-{{ taxon.pk }}">{{ taxon.name }}</h2>
@@ -83,18 +89,16 @@
                             </small>
                         </div>
                         <a class="taxon-media-link" href="{% url 'caidapp:sequences' %}?taxon={{ taxon.pk }}">
-                            <i class="bi bi-images" aria-hidden="true"></i>
                             {{ taxon.mediafile_count }} media file{{ taxon.mediafile_count|pluralize }}
-                            <i class="bi bi-arrow-right" aria-hidden="true"></i>
                         </a>
                         <div class="taxon-links">
                             <a href="{% url 'caidapp:observations' %}?taxon={{ taxon.pk }}">
-                                <i class="bi bi-bounding-box" aria-hidden="true"></i> Observations
+                                Observations
                             </a>
 
                             {% if can_edit_taxa %}
                                 <a href="{% url 'caidapp:update_taxon' taxon_id=taxon.pk %}?next={{ request.get_full_path|urlencode }}">
-                                    <i class="bi bi-pencil" aria-hidden="true"></i> Edit
+                                    Edit
                                 </a>
                             {% endif %}
                         </div>

@@ -33,3 +33,18 @@ def test_identification_progress_is_monotonic():
 
     last_meta = task.update_state.call_args.kwargs["meta"]
     assert last_meta["percent"] == 99
+
+
+def test_phase_estimate_updates_only_on_progress_and_resets():
+    from progress import PhaseTimer
+
+    timer = PhaseTimer()
+    assert not timer.sample("pairs", 0, 100, 0)
+    assert not timer.sample("pairs", 1, 100, 2)
+    estimate = timer.sample("pairs", 10, 100, 10)
+    assert estimate["estimated_seconds"] == 90
+    assert timer.sample("pairs", 10, 100, 15) == estimate
+    assert timer.sample("pairs", 50, 100, 20)["estimated_seconds"] == 20
+    assert not timer.sample("pairs", 100, 100, 30)
+    assert not timer.sample("batches", 1, 100, 40)
+    assert not timer.sample("batches", 0, 100, 50)

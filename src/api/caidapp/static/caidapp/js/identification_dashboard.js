@@ -33,11 +33,13 @@ document.addEventListener("DOMContentLoaded", async function pollIdentificationR
                 parts.push(hasCount
                     ? `${phase.label} (${percent}% · ${phase.completed.toLocaleString()} / ${total.toLocaleString()}${phase.unit ? ` ${phase.unit}` : ""})`
                     : phase.label);
+                if (phase.estimate) parts.push(phase.estimate);
             } else if (refresh.feature_status === "finalizing") {
                 parts.push("Saving results");
             } else if (refresh.feature_status === "attention") {
                 parts.push("Status could not be confirmed");
             }
+            if (refresh.task_estimate) parts.push(refresh.task_estimate);
             const description = parts.join(" · ");
             const step = refresh.step || 0;
             const fullCircle = ["succeeded", "partial"].includes(refresh.status);

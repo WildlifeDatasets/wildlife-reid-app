@@ -70,6 +70,8 @@
                             {% elif run.message and not run.download_url %}
                                 <p>{{ run.message }}</p>
                             {% endif %}
+                            {% if run.task_estimate %}<p class="identity-muted">{{ run.task_estimate }}</p>{% endif %}
+                            {% if run.estimate and not run.observation_progress %}<p class="identity-muted">{{ run.estimate|capfirst }}</p>{% endif %}
                             {% if run.download_url %}
                                 <a class="identity-detail-button" href="{{ run.download_url }}"><i class="bi bi-download" aria-hidden="true"></i> Download</a>
                                 {% if run.expires_at_display %}<p class="identity-muted">Available until {{ run.expires_at_display|date:"j M Y, H:i" }}</p>{% endif %}

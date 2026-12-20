@@ -15,23 +15,27 @@ from django.utils import timezone
 from . import models
 
 
-def start(request, kind, file_ids, return_url, **options):
+def create(request, kind, file_ids, return_url, *, lifetime=timedelta(hours=2), **options):
     member = request.user.caiduser
     now = timezone.now()
     models.WorkflowSelection.objects.filter(expires_at__lte=now).delete()
     file_ids = sorted(set(file_ids))
     if kind != "metadata":
         options["membership"] = membership(file_ids, options.get("observations"))
-    selection = models.WorkflowSelection.objects.create(
+    return models.WorkflowSelection.objects.create(
         owner=member,
         workgroup_id=member.workgroup_id,
         kind=kind,
-        expires_at=now + timedelta(hours=2),
+        expires_at=now + lifetime,
         payload={"files": file_ids, "return_url": return_url, **options},
     )
+
+
+def start(request, kind, file_ids, return_url, *, beta_stability=False, **options):
+    selection = create(request, kind, file_ids, return_url, **options)
     route = {
         "metadata": "apply_filename_metadata_to_mediafiles",
-        "observations": "download_observations",
+        "observations": "beta_stability_export" if beta_stability else "download_observations",
         "sequences": "download_sequences",
     }[kind]
     return redirect(f"{reverse('caidapp:' + route)}?selection={selection.pk}")

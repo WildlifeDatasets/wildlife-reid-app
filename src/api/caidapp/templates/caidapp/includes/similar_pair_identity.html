@@ -6,5 +6,6 @@
     {% else %}
         <strong>{{ side.label }}</strong>
     {% endif %}
+    {% if side.mediafile %}{% include "caidapp/includes/cleaning_metadata.html" with file=side.mediafile only %}{% endif %}
     {% if side.filename %}<p class="identity-muted" title="{{ side.filename }}">{{ side.filename }}</p>{% endif %}
 </div>

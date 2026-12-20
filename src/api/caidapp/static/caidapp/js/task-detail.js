@@ -21,7 +21,8 @@
       (progress.skipped ? " · " + progress.skipped + " skipped" : "");
     const phase = progress.phase;
     container.querySelector("[data-progress-phase]").textContent = phase
-      ? phase.label + (phase.total ? " · " + phase.completed + " / " + phase.total : "")
+      ? phase.label + (phase.total ? " · " + phase.completed + " / " + phase.total : "") +
+        (phase.estimate ? " · " + phase.estimate : "")
       : "";
   }
   function updateAnalysisProgress(container, progress) {
@@ -30,7 +31,8 @@
     if (!progress) return;
     const bar = container.querySelector("progress");
     container.querySelector("[data-analysis-phase]").textContent = progress.label + (progress.total
-      ? " · " + progress.completed + " / " + progress.total + " " + progress.unit + " completed" : "");
+      ? " · " + progress.completed + " / " + progress.total + " " + progress.unit + " completed" : "") +
+      (progress.estimate ? " · " + progress.estimate : "");
     if (progress.total) {
       bar.max = progress.total;
       bar.value = progress.completed;
@@ -69,6 +71,9 @@
       document.getElementById("task-live").hidden = data.is_terminal;
       if (status.textContent !== data.status_label) status.textContent = data.status_label;
       status.dataset.status = data.status;
+      const estimate = document.getElementById("task-estimate");
+      estimate.hidden = !data.task_estimate;
+      estimate.textContent = data.task_estimate || "";
       document.getElementById("task-message").textContent = data.message || "";
       document.getElementById("task-result-summary").textContent = data.result_summary === data.message ? "" : data.result_summary || "";
       updateProgress(detail.querySelector(".task-overview [data-observation-progress]"), data.observation_progress);

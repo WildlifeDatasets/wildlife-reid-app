@@ -1,40 +1,18 @@
-@font-face {
-    font-family: "DM Sans";
-    src: url("../public/dm-sans.woff2") format("woff2");
-    font-weight: 100 900;
-    font-display: swap;
-}
-
 .dashboard {
     --navbar-height: 68px;
     --sidebar-width: 236px;
     --sidebar-collapsed-width: 74px;
-    --paper: #f6f8f4;
-    --surface: #fff;
-    --ink: #102a20;
-    --muted: #52665c;
-    --rule: #dce4dd;
-    --accent: #265b41;
-    --tint: #e7f2de;
     --leaf: #d2f594;
     --images: #266248;
     --videos: #9dc963;
     --gap: clamp(16px, 1.5vw, 24px);
     background: var(--paper);
     color: var(--ink);
-    font-family: "DM Sans", sans-serif;
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
 }
 
 [data-bs-theme="dark"] .dashboard {
-    --paper: #101a16;
-    --surface: #192720;
-    --ink: #f1f7ed;
-    --muted: #b7c8be;
-    --rule: #35473d;
-    --accent: #c3ec9f;
-    --tint: #293e30;
     --images: #70bea0;
     --videos: #d2f594;
 }
@@ -195,9 +173,6 @@
     .dashboard > .navbar .navbar-brand::before { width: 30px; height: 30px }
     .dashboard > .navbar .btn, .dashboard > .navbar .nav-link { padding-inline: .5rem }
 }
-@media (max-width: 370px) {
-    .dashboard > .navbar:has([aria-label="Admin tools"]) .navbar-brand { font-size: 0 }
-}
 @media (max-width: 360px) {
     .dashboard .content-wrapper { padding-inline: .75rem !important }
 }
@@ -253,7 +228,7 @@
 /* A light inner edge and a dark outer ring stay visible over media and both themes. */
 .dashboard :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible,
 .dashboard label:has(> input.visually-hidden:focus-visible) {
-    outline: 3px solid #073952 !important;
+    outline: 3px solid #102a20 !important;
     outline-offset: 2px;
     box-shadow: 0 0 0 2px #fff, 0 0 0 6px #fff !important;
 }
@@ -265,7 +240,7 @@
 .dashboard :is(a, button, input, select, textarea, summary, [tabindex]) {
     scroll-margin-block: calc(var(--navbar-height) + 1rem) 1rem;
 }
-.dashboard #appbody :is(.form-control, .form-select, .form-check-input):not(:disabled, :checked, :indeterminate, .is-invalid, [aria-invalid="true"]) {
+.dashboard #appbody :is(.form-control, .form-select, .form-check-input):not(:disabled, :focus, :checked, :indeterminate, .is-invalid, [aria-invalid="true"]) {
     border-color: #78877e;
 }
 .dashboard #appbody :is(input, select, textarea)[aria-invalid="true"] {

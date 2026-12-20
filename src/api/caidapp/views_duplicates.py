@@ -2,10 +2,12 @@
 
 import json
 import math
+from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Q
@@ -85,7 +87,7 @@ def _describe_proposals(page):
         proposal.identity_merges = service.identity_merge_candidates(proposal)
 
 
-def _proposal_page(rows, number):
+def _ranked_ids(rows):
     """Rank the whole visible catalogue before pagination, retaining only IDs between batches."""
     ranked = []
     for proposal in rows.iterator(chunk_size=100):
@@ -93,7 +95,19 @@ def _proposal_page(rows, number):
         count = summary["total_difference_count"]
         ranked.append((not summary["perfect"], count if count is not None else float("inf"), proposal.pk))
     ranked.sort()
-    page = Paginator([pk for _, _, pk in ranked], 20).get_page(number)
+    return [pk for _, _, pk in ranked]
+
+
+def _queue_key(request, scan):
+    scope = f"group-{scan.workgroup_id}" if scan.workgroup_id else f"scan-{scan.pk}"
+    return f"duplicate-order:{request.user.pk}:{scope}"
+
+
+def _proposal_page(rows, number, queue_key=None):
+    ids = _ranked_ids(rows)
+    if queue_key:
+        cache.set(queue_key, ids, timeout=1800)
+    page = Paginator(ids, 20).get_page(number)
     ids = list(page.object_list)
     by_id = {proposal.pk: proposal for proposal in rows.filter(pk__in=ids)}
     page.object_list = [by_id[pk] for pk in ids if pk in by_id]
@@ -130,7 +144,11 @@ def duplicate_list(request):
     media = hashes.group_media(user.workgroup_id)
     scan = models.DuplicateScan.objects.filter(workgroup_id=user.workgroup_id).order_by("-pk").first()
     status = request.GET.get("status", "pending")
-    page = _proposal_page(_visible_proposals(request, scan, status), request.GET.get("page"))
+    page = _proposal_page(
+        _visible_proposals(request, scan, status),
+        request.GET.get("page"),
+        _queue_key(request, scan) if scan and status == "pending" else None,
+    )
     schedule = models.DuplicateHashSchedule.objects.filter(workgroup_id=user.workgroup_id).first()
     batch = (
         schedule.active_scan.hash_batches.filter(status="queued").first()
@@ -371,9 +389,42 @@ def scan_matches(request, scan_uuid):
     )
 
 
+def _review_navigation(request, proposal):
+    """Reuse the list order, checking live access and membership on every visit."""
+    if proposal.status != "pending":
+        return {}
+    rows = _visible_proposals(request, proposal.scan, "pending")
+    visible = dict(rows.values_list("pk", "uuid"))
+    if proposal.pk not in visible:
+        return {}
+    key = _queue_key(request, proposal.scan)
+    order = cache.get(key)
+    if order is None or visible.keys() - set(order):
+        order = _ranked_ids(rows)
+        cache.set(key, order, timeout=1800)
+    ids = [pk for pk in order if pk in visible]
+    if proposal.pk not in ids:
+        return {}
+    index = ids.index(proposal.pk)
+    return {
+        "position": index + 1,
+        "total": len(ids),
+        "previous": visible[ids[index - 1]] if index else None,
+        "following": visible[ids[(index + 1) % len(ids)]] if len(ids) > 1 else None,
+        "page": index // 20 + 1,
+    }
+
+
 def _next_proposal(request, scan, kept_id=None):
     rows = _visible_proposals(request, scan, "pending")
     next_row = rows.filter(members__mediafile_id=kept_id).first() if kept_id else None
+    if next_row is None and request.POST.get("following"):
+        try:
+            candidate = UUID(request.POST["following"])
+        except ValueError:
+            pass
+        else:
+            next_row = rows.filter(uuid=candidate).first()
     if next_row is None:
         next_page = _proposal_page(rows, 1)
         next_row = next_page[0] if next_page else None
@@ -458,7 +509,11 @@ def review(request, proposal_uuid):
     )
     cards = []
     for media in chosen:
-        real = media.observations.filter(is_no_detection_placeholder=False).select_related("identity", "taxon")
+        real = (
+            media.observations.filter(is_no_detection_placeholder=False)
+            .select_related("identity", "taxon")
+            .order_by("pk")
+        )
         identities = ", ".join(sorted({str(obs.identity) for obs in real if obs.identity_id}))
         taxa = ", ".join(sorted({str(obs.taxon) for obs in real if obs.taxon_id}))
         differences = {warning["field"] for warning in plan["warnings"]} if plan else set()
@@ -531,6 +586,7 @@ def review(request, proposal_uuid):
         "caidapp/duplicate_review.html",
         {
             "proposal": proposal,
+            "queue": _review_navigation(request, proposal),
             "can_review": request.user.caiduser.can_edit("other"),
             "members": cards,
             "all_members": members,

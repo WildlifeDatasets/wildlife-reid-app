@@ -1,0 +1,46 @@
+<section class="identity-detail-panel cleaning-card" aria-label="{{ title }}">
+    <div class="identity-panel-heading">
+        <i class="bi bi-{{ icon }}" aria-hidden="true"></i>
+        {% if count %}<span class="cleaning-state needs-review">Needs review</span>
+        {% elif status == "processing" or status == "queued" or status == "pending" %}<span class="cleaning-state checking">Running</span>
+        {% elif status == "scheduled" %}<span class="cleaning-state">Scheduled</span>
+        {% elif status == "error" %}<span class="cleaning-state failed">Failed</span>
+        {% elif status == "partial" %}<span class="cleaning-state needs-review">Partial results</span>
+        {% elif stale %}<span class="cleaning-state needs-review">Outdated</span>
+        {% elif status == "done" %}<span class="cleaning-state clear">Up to date</span>
+        {% else %}<span class="cleaning-state">Not checked</span>{% endif %}
+    </div>
+    <h2>{{ title }}</h2>
+    <p class="identity-muted">{{ description }}</p>
+    <div class="cleaning-summary">
+        {% if count %}<strong>{{ count }}</strong> {{ unit }}{{ count|pluralize }} to review
+        {% elif status == "error" %}Check failed
+        {% elif status == "done" or status == "partial" %}No pending suggestions
+        {% elif status %}Awaiting results
+        {% else %}No runs yet{% endif %}
+    </div>
+    <p class="identity-muted">
+        {% if status == "scheduled" %}Check scheduled{% if schedule.eta %} · {{ schedule.eta|date:"j M, H:i" }}{% endif %}
+        {% elif run %}
+            {% if status == "done" and stale %}Inputs changed or incomplete
+            {% elif status == "done" %}Last check{% elif status == "error" %}Run failed{% elif status == "partial" %}Some checks failed{% else %}Running since{% endif %}
+            · <time datetime="{{ run.created_at|date:'c' }}">{{ run.created_at|date:"j M Y, H:i" }}</time>
+        {% else %}{{ hint }}{% endif %}
+    </p>
+    <div class="workspace-actions">
+        {% if count or not can_run or status == "error" or status == "partial" or status == "processing" or status == "pending" %}
+            <a class="identity-detail-button is-primary" href="{% url review %}{% if count and review == 'caidapp:duplicates' %}?status=pending{% endif %}">
+                {% if count %}Review {{ unit }}s{% elif status == "error" or status == "partial" %}View details{% elif status == "done" %}View results{% elif status %}View progress{% else %}Open tool{% endif %}<span class="visually-hidden"> for {{ title }}</span>
+            </a>
+        {% endif %}
+        {% if can_run and status != "processing" and status != "pending" %}
+            <form method="post" action="{% url start %}">
+                {% csrf_token %}
+                <button class="identity-detail-button{% if not count and status != 'error' and status != 'partial' %} is-primary{% endif %}" type="submit">{% if run %}Run again{% else %}{{ action }}{% endif %}<span class="visually-hidden"> · {{ title }}</span></button>
+            </form>
+            {% if not count and status != "error" and status != "partial" %}
+                <a class="identity-detail-button" href="{% url review %}">{% if run %}View results{% else %}Details{% endif %}<span class="visually-hidden"> · {{ title }}</span></a>
+            {% endif %}
+        {% endif %}
+    </div>
+</section>

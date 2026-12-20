@@ -5,7 +5,7 @@
 <a class="identity-detail-back" href="{% url 'caidapp:task_list' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> All tasks</a>
 <header class="dashboard-title">
     <div><h1>{{ run.operation_label }}</h1></div>
-    {% if can_start_comparison %}<a class="identity-detail-button" href="{% url 'caidapp:pre_identify' %}">New comparison <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
+    {% if can_start_comparison %}<a class="identity-detail-button" href="{% if run.kind == 'review_known' %}{% url 'caidapp:data_cleaning' %}{% else %}{% url 'caidapp:pre_identify' %}{% endif %}">New comparison <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
 </header>
 <section class="identity-detail-panel comparison-model-summary" aria-labelledby="comparison-run-heading">
     <div class="identity-panel-heading">

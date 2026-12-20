@@ -7,6 +7,7 @@ from dateutil.relativedelta import relativedelta
 from django.contrib import messages
 from django.core import signing
 from django.db import transaction
+from django.db.models import Max, Min
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
@@ -138,6 +139,13 @@ def change_time(request, file_ids):
             form.add_error(None, "This adjustment puts a capture time outside the supported date range.")
         else:
             MediaFile.objects.bulk_update(updates, ["captured_at"])
+            parents = MediaFile.objects.filter(pk__in=[pk for pk, _ in dated]).values("parent_id")
+            archives = UploadedArchive.objects.filter(pk__in=parents).order_by("pk").select_for_update()
+            for archive in archives:
+                bounds = archive.mediafile_set.aggregate(
+                    earliest_captured_at=Min("captured_at"), latest_captured_at=Max("captured_at")
+                )
+                UploadedArchive.objects.filter(pk=archive.pk).update(**bounds)
             messages.success(request, f"Updated capture times for {len(updates)} media file{'s' if len(updates) != 1 else ''}.")
             return redirect(request.get_full_path())
     return render(request, "caidapp/bulk_time_review.html", {

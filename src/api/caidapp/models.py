@@ -736,6 +736,8 @@ class CaIDUser(models.Model):
     # identification_model = models.ForeignKey(IdentificationModel, on_delete=models.SET_NULL, null=True, blank=True)
     show_taxon_classification = models.BooleanField(default=True)
     show_reid = models.BooleanField(default=True)
+    hide_getting_started = models.BooleanField(default=False, editable=False)
+    exported_observation_metadata = models.BooleanField(default=False, editable=False)
     show_wellcome_message_on_next_login = models.BooleanField(default=False)
     show_base_dataset = models.BooleanField(default=False)
     show_base_between_regular_uploads = models.BooleanField(default=False)
@@ -2325,7 +2327,7 @@ class AnimalObservation(models.Model):
             or self.orientation != "N"
         )
 
-    def save(self, *args, taxon_confidence=_UNCHANGED_TAXON_CONFIDENCE, **kwargs):
+    def save(self, *args, taxon_confidence=_UNCHANGED_TAXON_CONFIDENCE, schedule_identification=True, **kwargs):
         """Save the observation and schedule ReID initialization after representative changes."""
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
@@ -2364,7 +2366,7 @@ class AnimalObservation(models.Model):
         super().save(*args, **kwargs)
         if reopened_absence and self.mediafile.parent_id:
             UploadedArchive.objects.get(pk=self.mediafile.parent_id).update_status()
-        if representative_changed:
+        if representative_changed and schedule_identification:
             from .tasks import schedule_init_identification_for_workgroup
 
             workgroup = self.mediafile.parent.owner.workgroup
@@ -3110,3 +3112,63 @@ class WorkflowSelection(models.Model):
     kind = models.CharField(max_length=24)
     payload = models.JSONField()
     expires_at = models.DateTimeField(db_index=True)
+
+
+class ObservationPairAnnotation(models.Model):
+    """One reviewer's judgment for an unordered pair of specific observation inputs."""
+
+    class Decision(models.TextChoices):
+        SAME = "correct", "Same individual"
+        DIFFERENT = "incorrect", "Different individuals"
+        UNSURE = "cant_tell", "Unsure"
+
+    reviewer = models.ForeignKey(CaIDUser, on_delete=models.CASCADE)
+    workgroup = models.ForeignKey(WorkGroup, null=True, on_delete=models.CASCADE)
+    left = models.ForeignKey(AnimalObservation, related_name="+", on_delete=models.CASCADE)
+    right = models.ForeignKey(AnimalObservation, related_name="+", on_delete=models.CASCADE)
+    input_version = models.CharField(max_length=64)
+    attempt = models.PositiveIntegerField(default=1)
+    decision = models.CharField(max_length=12, choices=Decision.choices)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(left_id__lt=F("right_id")), name="ordered_annotation_pair"),
+            models.UniqueConstraint(
+                fields=["reviewer", "left", "right", "input_version", "attempt"], name="unique_pair_review_attempt"
+            ),
+        ]
+
+
+class CleaningDecision(models.Model):
+    """A workgroup review decision that survives deletion of the reviewed records."""
+
+    class Action(models.TextChoices):
+        KEEP = "keep", "Kept current identity"
+        CORRECT = "correct", "Changed identity"
+        EXCLUDE = "exclude", "Marked different individuals"
+        MERGE = "merge", "Merged identities"
+        DISMISS = "dismiss", "Kept duplicate files"
+        REMOVE = "remove", "Removed duplicate files"
+
+    workgroup = models.ForeignKey(WorkGroup, on_delete=models.CASCADE)
+    reviewer = models.ForeignKey(CaIDUser, on_delete=models.SET_NULL, null=True, related_name="+")
+    reviewer_name = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=12, choices=Action.choices)
+    summary = models.TextField()
+    run_id = models.PositiveBigIntegerField(null=True)
+    batch = models.UUIDField(null=True)
+    observation_uuid = models.UUIDField(null=True)
+    version = models.CharField(max_length=64, blank=True)
+    details = models.JSONField(default=dict)
+    undone_at = models.DateTimeField(null=True)
+    undone_by = models.ForeignKey(CaIDUser, on_delete=models.SET_NULL, null=True, related_name="+")
+    undone_by_name = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [
+            models.Index(fields=["workgroup", "-id"], name="cleaning_history_idx"),
+            models.Index(fields=["workgroup", "observation_uuid", "version"], name="cleaning_observation_idx"),
+        ]

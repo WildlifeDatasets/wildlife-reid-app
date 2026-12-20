@@ -25,10 +25,6 @@
                 <input type="radio" name="task" value="compare_unknown" class="form-check-input" {% if not workgroup.identification_model_is_initialized %}checked{% endif %}>
                 <span><strong>Group unidentified observations</strong><small>Compare observations with each other and confirm pairs to build temporary identities.</small></span>
             </label>
-            <label class="comparison-gallery-choice">
-                <input type="radio" name="task" value="review_known" class="form-check-input">
-                <span><strong>Review assigned identities</strong><small>Find possible mismatches using the closest matches within and across identities.</small></span>
-            </label>
         </fieldset>
     </section>
     <section class="identity-detail-panel comparison-method">
@@ -49,8 +45,6 @@
         <button class="identity-detail-button is-primary" type="submit" data-task="suggest"{% if not workgroup.identification_model_is_initialized %} disabled{% endif %}>Suggest identities</button>
         <button class="identity-detail-button is-primary" type="submit" name="mode" value="compare_unknown" data-task="compare_unknown"
                 formaction="{% url 'caidapp:start_observation_comparison' %}"{% if not workgroup.identification_model %} disabled{% endif %}>Group unidentified observations</button>
-        <button class="identity-detail-button is-primary" type="submit" name="mode" value="review_known" data-task="review_known"
-                formaction="{% url 'caidapp:start_observation_comparison' %}"{% if not workgroup.identification_model %} disabled{% endif %}>Review assigned identities</button>
     </section>
 </form>
 <details class="identity-detail-panel workspace-details comparison-coverage">

@@ -156,3 +156,11 @@ whitenoise==6.4.0
 widgetsnbextension==4.0.16
 wrapt==2.5.0
 xlwt==1.3.0
+
+# Imageomics β-Stability, pinned for reproducible interactive review.
+beta-stability @ https://github.com/Imageomics/beta-stability/archive/e250c03b68d0413626e3014b31dc732876f2f923.tar.gz
+h5py==3.16.0
+hdbscan==0.8.44
+omegaconf==2.4.0
+scikit-learn==1.10.0
+threadpoolctl==3.8.0

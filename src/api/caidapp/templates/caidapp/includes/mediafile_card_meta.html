@@ -1,11 +1,28 @@
-<div class="media-metadata-field small text-muted"><i class="bi bi-archive" role="img" aria-label="Upload" title="Upload"></i><span>{{ mediafile.parent.name|default:'—' }}</span></div>
-{% if mediafile.captured_at %}<div class="media-metadata-field small text-muted"><i class="bi bi-calendar3" role="img" aria-label="Captured" title="Captured"></i><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'Y-m-d H:i' }}</time></div>{% endif %}
-{% if mediafile.taxons %}
-  <div class="media-metadata-field small"><i class="bi bi-tag" role="img" aria-label="Taxa" title="Taxa"></i><span>{% for taxon in mediafile.taxons %}<a class="link-secondary" href="{% url 'caidapp:media_files' %}?taxon={{ taxon.id }}">{{ taxon }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</span></div>
+{% with taxa=item.taxons identities=item.identities %}
+<div class="media-card-taxon">
+  {% if is_sequence and taxa|length > 1 %}{{ taxa|length }} taxa{% else %}
+    {% for taxon in taxa %}<a href="{% url 'caidapp:media_files' %}?taxon={{ taxon.id }}">{{ taxon }}</a>{% if not forloop.last %}, {% endif %}{% empty %}{% if item.has_objects %}No taxon{% else %}No detection{% endif %}{% endfor %}
+  {% endif %}
+</div>
+{% if identities or item.has_objects %}
+  <div class="media-card-identity">
+    {% if is_sequence and identities|length > 1 %}{{ identities|length }} identities{% else %}
+      {% for identity in identities %}<a href="{% url 'caidapp:individual_identity_mediafiles' identity.id %}">{{ identity }}</a>{% if not forloop.last %}, {% endif %}{% empty %}No identity{% endfor %}
+    {% endif %}
+    {% if identities and item.unassigned_count %} · {{ item.unassigned_count }} unassigned{% endif %}
+  </div>
 {% endif %}
-{% if mediafile.identities %}
-  <div class="media-metadata-field small"><i class="bi bi-fingerprint" role="img" aria-label="Identities" title="Identities"></i><span>{% for identity in mediafile.identities %}<a class="link-secondary" href="{% url 'caidapp:individual_identity_mediafiles' identity.id %}">{{ identity }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</span></div>
-{% endif %}
-{% if mediafile.locality and show_locality %}
-  <div class="media-metadata-field small"><i class="bi bi-geo-alt" role="img" aria-label="Locality" title="Locality"></i><a class="link-secondary" href="{% url 'caidapp:media_files_locality' mediafile.locality.hash %}">{% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}</a></div>
-{% endif %}
+{% endwith %}
+<div class="media-card-context">
+  {% if is_sequence %}
+    {% if item.additional_localities %}
+      <span>{{ item.localities|length }} localities</span>
+    {% elif item.primary_locality %}
+      <a href="{% url 'caidapp:media_files_locality' item.primary_locality.hash %}">{% if request.session.private_mode %}{{ item.primary_locality.visible_name }}{% else %}{{ item.primary_locality.name }}{% endif %}</a>
+    {% endif %}
+    {% include "caidapp/includes/sequence_capture_range.html" with sequence=item only %}
+  {% else %}
+    {% if item.locality %}<a href="{% url 'caidapp:media_files_locality' item.locality.hash %}">{% if request.session.private_mode %}{{ item.locality.visible_name }}{% else %}{{ item.locality.name }}{% endif %}</a>{% endif %}
+    {% if item.captured_at %}<time datetime="{{ item.captured_at|date:'c' }}">{{ item.captured_at|date:'Y-m-d H:i' }}</time>{% endif %}
+  {% endif %}
+</div>

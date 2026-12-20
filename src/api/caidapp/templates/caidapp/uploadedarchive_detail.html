@@ -45,7 +45,7 @@
             {% endif %}
         </div>
         <div data-archive-id="{{ uploadedarchive.pk }}">
-            {% include "caidapp/upload_live_status.html" with archive_status=processing_status %}
+            {% include "caidapp/upload_live_status.html" with archive_status=processing_status expanded=True %}
         </div>
         {% if uploadedarchive.taxon_status != "TAIP" and uploadedarchive.processing_status_message %}
             <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>

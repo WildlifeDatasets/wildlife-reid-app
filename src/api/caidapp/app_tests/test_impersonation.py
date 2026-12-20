@@ -116,7 +116,7 @@ class ImpersonationTest(TestCase):
         self.assertContains(response, "No group administrator")
         self.assertContains(response, "Empty group")
         self.assertEqual(list(response.context["form"].fields["user"].queryset), [group_admin])
-        self.assertNotContains(response, inactive.username)
+        self.assertNotIn(inactive.username, str(response.context["form"]["user"]))
         self.assertEqual({g.pk: g.admin_count for g in response.context["groups"]}[empty.pk], 0)
         self.assertContains(response, "Group admin")
         response = self.client.post(f"{url}?workgroup={group.pk}&role=admin", {"user": member.pk})

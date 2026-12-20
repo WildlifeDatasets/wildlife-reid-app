@@ -189,6 +189,11 @@ class ObservationGroupSummaryTest(TestCase):
                     groups = response.context["observation_groups"]
                     self.assertEqual(sorted(group["mediafile_count"] for group in groups), sizes)
                     self.assertContains(response, title)
+                    self.assertNotContains(response, 'class="metadata-disclosure js-observation-group-summary" open')
+                    self.assertNotContains(response, "First observation details")
+                    if view != "list" and grouping == "sequence":
+                        self.assertContains(response, "1 unassigned")
+                        self.assertContains(response, "Show 3 observations")
                     self.assertContains(response, "Displayed observations · current filter and page")
                     self.assertContains(response, f'href="{reverse("caidapp:observations")}?taxon={self.taxon.pk}"')
                     self.assertContains(
@@ -210,6 +215,7 @@ class ObservationGroupSummaryTest(TestCase):
             AnimalObservationFactory(mediafile=self.first, identity=None, taxon=self.taxon)
         response = self.client.get(reverse("caidapp:observations"), {"group": "sequence", "per_page": 24})
         group = response.context["observation_groups"][0]
+        self.assertContains(response, "Groups may continue on another page")
         self.assertEqual(len(group["observations"]), 24)
         self.assertEqual(group["individuals_summary"]["unidentified_observations"], 23)
         self.assertFalse(group["individuals_summary"]["is_exact"])

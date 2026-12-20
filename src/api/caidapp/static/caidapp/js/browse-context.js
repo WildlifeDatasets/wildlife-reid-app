@@ -11,7 +11,7 @@
     const all = document.querySelector('#observation-select-all-filtered, #select-all-filtered');
     const total = all?.dataset.total ?? all?.dataset.matchingCount;
     const boxKey = box => [box.name, box.value, box.dataset.mediafileCount].join(':');
-    const panels = ['view-options', 'observation-filters', 'media-browser-filters'];
+    const panels = ['view-options', 'observation-filters', 'media-browser-filters', 'identity-filters'];
     const toggles = '.js-toggle-observation-group, .js-toggle-observation-list-group, .js-toggle-sequence';
     const groupId = button => button.dataset.groupId || button.dataset.sequenceId;
     let destination;

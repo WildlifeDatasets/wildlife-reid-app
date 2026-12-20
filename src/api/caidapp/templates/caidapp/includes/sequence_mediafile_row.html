@@ -3,7 +3,9 @@
 <tr data-browse-item="m{{ mediafile.id }}" class="media-file-row{% if not mediafile.matches_current_filter %} media-file-row-context{% endif %}">
   <td style="width:40px;">
     {% if not profile.is_observer or profile.workgroup_admin %}
-    {% if not sequence or sequence.mediafile_count > 1 %}
+    {% if sequence.mediafile_count == 1 %}
+      {% include "caidapp/includes/sequence_checkbox.html" with sequence=sequence profile=profile list_mode=True only %}
+    {% else %}
       <div class="form-check m-0">
         <input class="form-check-input js-mediafile-checkbox" type="checkbox" name="selected_mediafile_ids"
                value="{{ mediafile.id }}" id="mediafile-checkbox-list-{{ mediafile.id }}" aria-label="Select {{ mediafile.original_filename|default:'media file' }}"
@@ -40,6 +42,9 @@
   </td>
   <td class="small">
     <a class="link-secondary media-list-filename" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}">{{ mediafile.original_filename|default:mediafile.id }}</a>
+    {% if sequence.mediafile_count == 1 %}
+      {% include "caidapp/includes/sequence_disclosure.html" with sequence=sequence request=request list_mode=True only %}
+    {% endif %}
     {% if not mediafile.matches_current_filter %}<span class="media-context-label">Outside current filter</span>{% endif %}
   </td>
   <td class="small">

@@ -34,6 +34,44 @@ class DuplicateInterfaceTest(TestCase):
         obs_b = AnimalObservationFactory(mediafile=second, identity=b, **box)
         return first, second, obs_a, obs_b
 
+    def test_undo_dismissal_preserves_earlier_review_details(self):
+        proposal = self.group_proposal([self.media(), self.media()])
+        proposal.decision = {"previous": "retained"}
+        proposal.save(update_fields=["decision"])
+        duplicate_services.dismiss_proposal(proposal.pk, self.user)
+        entry = models.CleaningDecision.objects.get()
+        self.assertEqual(entry.action, "dismiss")
+        self.assertContains(self.client.get(reverse("caidapp:cleaning_history")), "Kept duplicate files")
+        url = reverse("caidapp:undo_duplicate_decision", args=[entry.pk])
+        self.assertEqual(self.client.post(url).status_code, 302)
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, "pending")
+        self.assertEqual(proposal.decision, {"previous": "retained"})
+
+    def test_changed_media_cannot_reopen_old_duplicate_evidence(self):
+        first, second = self.media(), self.media()
+        proposal = self.group_proposal([first, second])
+        duplicate_services.dismiss_proposal(proposal.pk, self.user)
+        entry = models.CleaningDecision.objects.get()
+        duplicate_hashes.invalidate_hashes(models.MediaFile.objects.filter(pk=first.pk))
+        url = reverse("caidapp:undo_duplicate_decision", args=[entry.pk])
+        self.assertContains(self.client.post(url, follow=True), "Nothing was undone")
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, "dismissed")
+
+    def test_skip_navigates_without_changing_review_state(self):
+        first = self.group_proposal([self.media(), self.media()])
+        second = self.group_proposal([self.media(), self.media()])
+        url = reverse("caidapp:duplicate_review", args=[first.uuid])
+        page = self.client.get(url)
+        self.assertContains(page, "Group 1 of 2 pending")
+        self.assertEqual(page.context["queue"]["following"], second.uuid)
+        following = self.client.get(reverse("caidapp:duplicate_review", args=[second.uuid]))
+        self.assertEqual(following.context["queue"]["previous"], first.uuid)
+        self.assertContains(following, "Skip for now")
+        self.assertContains(following, "Compare with zoom")
+        self.assertEqual(models.DuplicateProposal.objects.filter(status="pending").count(), 2)
+
     def test_ring_handles_complete_partial_empty_and_failed_groups(self):
         """Show distinct progress states for complete, partial, empty and failed groups."""
         for total, ready, failed, label, pending in [

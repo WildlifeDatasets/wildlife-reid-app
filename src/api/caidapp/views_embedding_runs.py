@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from . import (
+    admin_runs,
     duplicate_jobs,
     embedding_runs,
     export_runs,
@@ -23,6 +24,7 @@ from . import (
     observation_comparisons,
 )
 from .observation_embeddings import reset_workgroup_embeddings
+from .phase_estimates import task_estimate
 from .services import note_mention_review
 from .services.identity_review import input_version
 
@@ -63,14 +65,16 @@ def _runs_for(request):
     if workgroup_id:
         scope |= Q(kind__in=duplicate_jobs.KINDS, requested_by=member, workgroup_id=workgroup_id)
     if model_weight_runs.can_manage(request.user):
-        scope |= Q(kind=model_weight_runs.KIND)
+        scope |= Q(kind__in=[model_weight_runs.KIND, *admin_runs.OPERATIONS])
     if request.user.is_staff and workgroup_id:
         scope |= Q(kind=note_mention_review.KIND, requested_by=request.user.caiduser, workgroup_id=workgroup_id)
-    return models.TaskRun.objects.filter(scope).select_related("artifact")
+    return models.TaskRun.objects.filter(scope).select_related("artifact", "workgroup")
 
 
 def _refresh(run):
     """Dispatch status checks without applying embedding lifecycle rules to exports."""
+    if run.kind in admin_runs.OPERATIONS:
+        return run
     if run.kind == model_weight_runs.KIND:
         return model_weight_runs.refresh(run)
     if run.kind in observation_comparisons.COMPARISON_LABELS:
@@ -112,6 +116,13 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             operation_label="Review identity mentions in notes", scope_label="Workgroup", result_summary=run.message
         )
         return payload
+    if run.kind in admin_runs.OPERATIONS:
+        payload.update(
+            operation_label=admin_runs.OPERATIONS[run.kind].title,
+            scope_label=run.workgroup.name if run.workgroup_id else "All workgroups",
+            result_summary=run.message,
+        )
+        return payload
     if run.kind == model_weight_runs.KIND:
         payload.update(
             operation_label="Download model weights",
@@ -131,7 +142,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
         return payload
     if run.kind == identification_refresh.KIND:
         steps = []
-        for key, label in identification_refresh.STEPS.items():
+        for key, label in identification_refresh.recorded_steps(run.result.get("steps", {})).items():
             entry = result["steps"].get(key)
             if entry is None:
                 continue
@@ -140,7 +151,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             analysis_progress = None
             status = entry["status"]
             message = entry.get("message", "")
-            if include_items and entry.get("record_id"):
+            if (include_items or status == "running") and entry.get("record_id"):
                 if key == "features":
                     child = models.TaskRun.objects.filter(
                         pk=entry["record_id"],
@@ -168,8 +179,12 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
                             entry["record_id"],
                             run.workgroup_id,
                         )
-                    if staff_links or key not in {"outliers", "merges"}:
+                    if include_items and (staff_links or key not in {"outliers", "merges"}):
                         detail_url = _refresh_step_url(key, entry["record_id"], run.workgroup_id)
+            if status == "running":
+                phase = (progress or {}).get("phase") or analysis_progress or {}
+                payload["estimate"] = phase.get("estimate")
+                payload["task_estimate"] = task_estimate(run, phase)
             steps.append(
                 {
                     "key": key,
@@ -238,6 +253,10 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
         payload["result_summary"] = run.message
     if run.kind == "embedding" and (include_items or run.status in {"running", "finalizing"}):
         payload["observation_progress"] = embedding_runs.observation_progress(run, payload["counts"])
+        phase = (payload["observation_progress"] or {}).get("phase") or {}
+        payload["estimate"] = phase.get("estimate")
+    if run.kind == "embedding":
+        payload["task_estimate"] = task_estimate(run, (payload.get("observation_progress") or {}).get("phase"), payload["counts"])
     if include_items and run.kind == "embedding":
         payload["diagnostics"] = embedding_runs.run_diagnostics(run)
         if run.manifest_path and (manifest_access or run.status == "attention"):
@@ -324,11 +343,20 @@ def embedding_run_start(request):
     if not caiduser.workgroup_id:
         return JsonResponse({"message": "Join a workgroup before generating embeddings."}, status=400)
     scope = request.POST.get("scope")
-    if scope not in {"observations", "mediafiles", "filtered_observations"}:
+    if scope == "pair_review":
+        from .workflow_selection import resolve
+
+        selection = resolve(request, "pair_review")
+        if not selection or not caiduser.can_edit("identity"):
+            return JsonResponse({"message": "This review selection is no longer available."}, status=403)
+    if scope not in {"observations", "mediafiles", "filtered_observations", "pair_review"}:
         return JsonResponse({"message": "Choose a valid embedding scope."}, status=400)
     try:
         ids = []
-        if scope in {"observations", "mediafiles"}:
+        if scope == "pair_review":
+            ids = selection.payload["observations"]
+            scope = "observations"
+        elif scope in {"observations", "mediafiles"}:
             ids = sorted({int(value) for value in request.POST.getlist(f"{scope[:-1]}_ids")})
             if not ids or any(value <= 0 for value in ids):
                 raise ValueError
@@ -707,7 +735,7 @@ def start_observation_comparison(request):
         )
     except ValidationError as exc:
         messages.error(request, exc.message)
-        return redirect("caidapp:pre_identify")
+        return redirect("caidapp:data_cleaning" if request.POST.get("mode") == "review_known" else "caidapp:pre_identify")
     return redirect("caidapp:task_detail", run_uuid=run.uuid)
 
 

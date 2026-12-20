@@ -56,7 +56,7 @@
 
     <div class="check-state">
         <p class="check-field-label">Processing</p>
-        {% if check_locality and archive.is_for_identification %}
+        {% if archive.is_for_identification %}
             {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=archive.get_identification_status %}
         {% else %}
             {% include "caidapp/upload_live_status.html" with badge_class="check-status" %}

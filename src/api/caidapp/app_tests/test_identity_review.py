@@ -91,9 +91,12 @@ class IdentityReviewTest(TestCase):
         self.assertFalse(IndividualIdentity.objects.filter(code="K17").exists())
 
     def bulk(self, source, target):
-        return self.client.post(
-            reverse("caidapp:merge_selected_identities"), {"suggestions": [f"{source.pk}|{target.pk}"]}
-        )
+        url = reverse("caidapp:merge_selected_identities")
+        data = {"suggestions": [f"{source.pk}|{target.pk}"]}
+        preview = self.client.post(url, data)
+        if preview.status_code == 200:
+            return self.client.post(url, dict(data, batch_review=preview.context["batch_review"]))
+        return preview
 
     def test_bulk_preserves_codes(self):
         source = self.identity("Source", "K17", "P17")

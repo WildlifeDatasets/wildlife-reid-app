@@ -25,7 +25,7 @@
                 {% include "caidapp/includes/upload_archive_sort.html" %}
             </div>
             <p class="small text-warning-emphasis" role="status" data-upload-warning hidden></p>
-            <ul class="check-list" role="list" data-upload-status-url="{% if check_locality %}{% url 'caidapp:uploads_status_api' 'mixed' %}{% else %}{% url 'caidapp:uploads_status_api' 'species' %}{% endif %}">
+            <ul class="check-list" role="list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'mixed' %}">
                 {% for uploadedarchive in page_obj %}
                     <li>{% include "caidapp/includes/camera_check_row.html" %}</li>
                 {% endfor %}

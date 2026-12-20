@@ -8,32 +8,41 @@
 {% block body %}
 {% include 'caidapp/includes/browse_context.html' %}
   {% load widget_tweaks custom_filters %}
+  <div class="locality-catalog">
   <header class="dashboard-title">
     <h1>Localities</h1>
     {% include 'caidapp/localities_include_menu.html' %}
   </header>
-  <form method="get" class="collection-toolbar locality-search" role="search">
+  <form method="get" class="locality-search" role="search">
     {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ request.GET.sort }}">{% endif %}
     {% if request.GET.dir %}<input type="hidden" name="dir" value="{{ request.GET.dir }}">{% endif %}
     {% if request.GET.view == 'list' %}<input type="hidden" name="view" value="list">{% endif %}
-    <label class="visually-hidden" for="{{ filter.form.search.id_for_label }}">Search localities</label>
-    {% render_field filter.form.search type="search" class="form-control" placeholder="Search locality or area" %}
+    <div class="locality-query">
+      <label class="visually-hidden" for="{{ filter.form.search.id_for_label }}">Search localities</label>
+      {% render_field filter.form.search type="search" class="form-control" placeholder="Search locality or area" %}
+      <button type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i></button>
+    </div>
     <details {% if filter.form.area.value or filter.form.name__icontains.value or filter.form.errors %}open{% endif %}>
       <summary>Filters</summary>
       <div class="collection-actions">
         <label>Area {% render_field filter.form.area class="form-select" %}{{ filter.form.area.errors }}</label>
         <label>Name contains {% render_field filter.form.name__icontains class="form-control" %}</label>
+        <button class="workspace-button" type="submit">Apply filters</button>
       </div>
     </details>
-    <button class="workspace-button is-primary" type="submit">Search</button>
     {% if request.GET.search or request.GET.area or request.GET.name__icontains %}
-      <a class="workspace-button" href="{% url 'caidapp:localities' %}{% if request.GET.view == 'list' %}?view=list{% endif %}">Clear filters</a>
+      <a href="{% url 'caidapp:localities' %}{% querystring request.GET search=None area=None name__icontains=None page=None %}">Clear filters</a>
     {% endif %}
   </form>
   {% if localities %}
-    <div class="collection-toolbar">
+    <div class="collection-toolbar locality-display">
       <span>{{ paginator.count }} localit{{ paginator.count|pluralize:"y,ies" }}</span>
-      {% include 'caidapp/localities_order_by.html' %}
+      <button class="workspace-button" type="button" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
+        <i class="bi bi-sliders" aria-hidden="true"></i> View options
+      </button>
+      <div class="collapse" id="view-options">
+        {% include 'caidapp/localities_order_by.html' %}
+      </div>
     </div>
     {% block results %}
       <div class="collection-grid" id="row-of-cards">
@@ -51,8 +60,8 @@
               </h2>
               {% if locality.area %}<p>{{ locality.area }}</p>{% endif %}
               <div class="collection-counts">
-                <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}"><strong>{{ locality.check_count }}</strong> Camera trap checks</a>
-                <a href="{% url 'caidapp:media_files_locality' locality.hash %}"><strong>{{ locality.mediafile_count }}</strong> Media files</a>
+                <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }} camera trap check{{ locality.check_count|pluralize }}</a>
+                <a href="{% url 'caidapp:media_files_locality' locality.hash %}">{{ locality.mediafile_count }} media file{{ locality.mediafile_count|pluralize }}</a>
               </div>
               <footer class="collection-actions">
                 <a href="{% url 'caidapp:sequences' %}?locality_hash={{ locality.hash }}">Sequences</a>
@@ -76,4 +85,5 @@
   {% else %}
     <p class="collection-empty">No localities found.</p>
   {% endif %}
+  </div>
 {% endblock %}

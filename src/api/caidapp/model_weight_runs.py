@@ -19,7 +19,7 @@ EXPIRES = timedelta(days=1)
 
 
 def can_manage(user):
-    """Use the same installation administrator access as the Admin Tools menu."""
+    """Restrict installation maintenance to active staff superusers."""
     return user.is_active and user.is_staff and user.is_superuser
 
 

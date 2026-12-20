@@ -192,12 +192,14 @@ def _set_box(observation, box, user, timestamp):
         setattr(observation, field, value)
     observation.updated_by = user
     observation.updated_at = timestamp
-    if box is not None:
+    if box is not None and observation.is_no_detection_placeholder:
+        observation.taxon_verified = False
+        observation.taxon_verified_at = None
         observation.is_no_detection_placeholder = False
     observation.save()
 
 
-def _invalidate_reid(mediafile, observations, observation_ids=None):
+def _invalidate_reid(mediafile, observations, observation_ids=None, *, schedule_identification=True):
     reviews = models.MediafilesForIdentification.objects.filter(observation__mediafile=mediafile)
     references = models.MediafileIdentificationSuggestion.objects.filter(mediafile=mediafile)
     if observation_ids is not None:
@@ -213,9 +215,10 @@ def _invalidate_reid(mediafile, observations, observation_ids=None):
         workgroup = mediafile.parent.owner.workgroup
         if workgroup is not None:
             models.WorkGroup.objects.filter(pk=workgroup.pk).update(identification_initialized_model=None)
-            transaction.on_commit(
-                partial(schedule_init_identification_for_workgroup, workgroup, delay_minutes=10), robust=True
-            )
+            if schedule_identification:
+                transaction.on_commit(
+                    partial(schedule_init_identification_for_workgroup, workgroup, delay_minutes=10), robust=True
+                )
     mediafile.used_for_init_identification = False
     # Do not expose the old import-time crop after changing its underlying bbox.
     metadata = dict(mediafile.metadata_json) if isinstance(mediafile.metadata_json, dict) else {}

@@ -97,7 +97,7 @@ def workgroup_coverage(workgroup):
     known = comparison_ids.get("review_known", set())
     return {
         **counts,
-        "with_suggestions": len(pending_ids | unknown | known),
+        "with_suggestions": len(pending_ids | unknown),
         "identity_suggestions": len(pending_ids),
         "unknown_comparisons": len(unknown),
         "known_comparisons": len(known),

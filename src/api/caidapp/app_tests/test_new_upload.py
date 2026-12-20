@@ -27,6 +27,51 @@ def make_zip_file(filename, entries):
 
 
 class UploadZipServiceTest(SimpleTestCase):
+    def test_media_members_use_bounded_reads_and_disk_backed_output(self):
+        class BoundedUpload(SimpleUploadedFile):
+            def read(self, size=-1):
+                if not 0 < size <= 1024 * 1024:
+                    raise AssertionError(f"Unbounded upload read of {size} bytes")
+                return self.file.read(size)
+
+        content = os.urandom(2 * 1024 * 1024 + 17)
+        video = BoundedUpload("camera.mp4", content)
+        photo = BoundedUpload("frame.jpg", b"frame")
+        result = upload_services.build_upload_zip([video, photo])
+        with result.file as output:
+            self.assertEqual(os.fstat(output.fileno()).st_size, output.size)
+            self.assertEqual(output.tell(), 0)
+            self.assertEqual(video.tell(), 0)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(archive.read(video.name), content)
+                self.assertEqual(archive.read(photo.name), b"frame")
+
+    def test_repack_streams_embedded_metadata_and_preserves_media(self):
+        source = make_zip_file("camera.zip", {"a.jpg": b"photo", "data.csv": b"original_path\na.jpg\n"})
+        with patch.object(zipfile.ZipFile, "read", side_effect=AssertionError("whole member read")):
+            result = upload_services.build_upload_zip([source])
+        with result.file as output, zipfile.ZipFile(output) as archive:
+            self.assertEqual(os.fstat(output.fileno()).st_size, output.size)
+            self.assertEqual(archive.read("a.jpg"), b"photo")
+            csv = archive.read(upload_services.NORMALIZED_SPREADSHEET_FILENAME)
+            self.assertEqual(csv.decode("utf-8-sig").splitlines(), ["original_path", "a.jpg"])
+
+    def test_failed_copy_closes_temporary_archive(self):
+        upload = SimpleUploadedFile("camera.jpg", b"photo")
+        with tempfile.TemporaryFile() as output:
+            with patch.object(upload_services.tempfile, "TemporaryFile", return_value=output):
+                with patch.object(upload_services, "copyfileobj", side_effect=OSError("interrupted")):
+                    with self.assertRaisesMessage(OSError, "interrupted"):
+                        upload_services.build_upload_zip([upload])
+            self.assertTrue(output.closed)
+
+    def test_unmodified_zip_needs_no_temporary_archive(self):
+        source = make_zip_file("camera.zip", {"a.jpg": b"photo"})
+        with patch.object(upload_services.tempfile, "TemporaryFile", side_effect=AssertionError("repacked")):
+            with upload_services.build_upload_zip([source]).file as output:
+                self.assertIs(output, source)
+                self.assertEqual(output.tell(), 0)
+
     def test_explicit_and_inline_spreadsheets_cannot_be_combined(self):
         with self.assertRaisesMessage(ValueError, "Keep one CSV or XLSX spreadsheet per upload."):
             upload_services.build_upload_zip(
@@ -49,7 +94,7 @@ class UploadZipServiceTest(SimpleTestCase):
 
                 result = upload_services.build_upload_zip(files, relative_path_manifest=manifest)
 
-                with zipfile.ZipFile(result.file) as archive:
+                with result.file, zipfile.ZipFile(result.file) as archive:
                     self.assertEqual(archive.namelist()[:2], [path for path, _ in media])
                     for path, content in media:
                         self.assertEqual(archive.read(path), content)
@@ -60,7 +105,7 @@ class UploadZipServiceTest(SimpleTestCase):
             [SimpleUploadedFile("photo.jpg", b"photo")],
             relative_path_manifest=[{"filename": "photo.jpg", "relative_path": "camera/metadata.csv"}],
         )
-        with zipfile.ZipFile(result.file) as archive:
+        with result.file, zipfile.ZipFile(result.file) as archive:
             self.assertEqual(archive.namelist(), ["photo.jpg"])
             self.assertEqual(archive.read("photo.jpg"), b"photo")
 

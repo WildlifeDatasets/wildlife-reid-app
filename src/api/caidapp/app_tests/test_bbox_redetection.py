@@ -7,6 +7,7 @@ from caidapp import models, tasks
 from django.core import signing
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .factories import (
     AnimalObservationFactory,
@@ -66,6 +67,16 @@ class BboxRedetectionTest(TestCase):
         self.assertEqual(left.taxon_id, original_taxon)
         self.assertTrue(left.taxon_verified)
         self.assertEqual(self.mediafile.observations.count(), 2)
+
+    def test_redetection_reopens_confirmed_absence(self):
+        placeholder = self.mediafile.observations.get()
+        self.mediafile.observations.update(taxon_verified=True, taxon_verified_at=timezone.now())
+        service.finish_job(self.job().pk, self.result([0, 0, 0.3, 0.3]))
+        row = self.mediafile.observations.get()
+        self.assertEqual(row.uuid, placeholder.uuid)
+        self.assertFalse(row.is_no_detection_placeholder)
+        self.assertFalse(row.taxon_verified)
+        self.assertIsNone(row.taxon_verified_at)
 
     def test_placeholder_reused_and_excess_detections_created_without_identity(self):
         """Reuse the placeholder for the first detection and leave new detections without identities."""

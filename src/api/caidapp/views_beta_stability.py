@@ -78,6 +78,7 @@ def beta_stability_export(request):
         {
             "profiles": profiles,
             "selection": request.workflow.pk,
+            "return_url": request.workflow.payload["return_url"],
             "observation_count": observations.count(),
         },
     )

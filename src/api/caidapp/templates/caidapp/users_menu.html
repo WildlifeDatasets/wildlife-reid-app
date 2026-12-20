@@ -1,21 +1,4 @@
 {% if user.is_authenticated %}
-    {% if request.user.is_superuser %}
-        <div class="dropdown">
-            <button type="button" class="nav-link dropdown-toggle text-light" aria-expanded="false"
-               aria-label="Admin tools"
-               data-bs-toggle="dropdown">
-                <i class="bi bi-tools"></i>
-                <span class="d-none d-md-inline ms-1">Admin Tools</span>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-                <li><h6 class="dropdown-header">Admin Tools</h6></li>
-                {% if user.is_staff %}
-                    {% include 'caidapp/do_admin_stuff.html' %}
-                {% endif %}
-            </ul>
-        </div>
-    {% endif %}
-
     <div class="dropdown">
         <button type="button" class="nav-link dropdown-toggle text-light" aria-expanded="false"
            data-bs-toggle="dropdown"
@@ -108,18 +91,6 @@
                     <span>Sample data</span>
                 </a>
             </li>
-            {% if user.is_staff %}
-                <li>
-                    <hr class="dropdown-divider">
-                </li>
-                <li>
-                    <a class="dropdown-item d-flex align-items-center" href="{% url 'admin:index' %}">
-                        <i class="bi bi-lock"></i>
-                        <span>Admin</span>
-                    </a>
-                </li>
-                {#                            {% include 'caidapp/do_admin_stuff.html' %}#}
-            {% endif %}
             <li >
                 <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:update_caiduser' %}">
                     <i class="bi bi-person-gear"></i>
@@ -137,28 +108,6 @@
                     <span>Sign out</span>
                 </a>
             </li>
-{#            <li><h6 class="dropdown-header">{{ user.username }}</h6></li>#}
-{##}
-{#            {% if user.caiduser.workgroup %}#}
-{#                <li><span class="dropdown-item-text small"><i class="bi bi-people"></i> {{ user.caiduser.workgroup }}</span></li>#}
-{#            {% endif %}#}
-{##}
-{#            <li><hr class="dropdown-divider"></li>#}
-{##}
-{#            {% if request.user.is_superuser %}#}
-{#                <li><a class="dropdown-item" href="{% url 'caidapp:impersonate_user' %}">Impersonate User</a></li>#}
-{#            {% endif %}#}
-{##}
-{#            {% if request.session.impersonate_user_id %}#}
-{#                <li><a class="dropdown-item" href="{% url 'caidapp:stop_impersonation' %}">Stop Impersonation</a></li>#}
-{#            {% endif %}#}
-{##}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:switch_private_mode' %}">#}
-{#                {% if request.session.private_mode %}Turn off private mode{% else %}Turn on private mode{% endif %}#}
-{#            </a></li>#}
-{##}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:update_caiduser' %}">User Settings</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:logout_view' %}">Sign out</a></li>#}
         </ul>
     </div>
 {% endif %}

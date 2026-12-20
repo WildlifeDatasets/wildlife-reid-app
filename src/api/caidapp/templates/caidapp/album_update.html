@@ -1,39 +1,32 @@
-{% extends 'base.html' %}
-
+{% extends 'caidapp/dashboard_base.html' %}
+{% load widget_tweaks %}
+{% block title %}{{ headline }} · Wildlife ReID{% endblock %}
 {% block body %}
-    {#<div class="container">#}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>{{ headline }}</h1>
-            {% if mediafile.pk %}{% include 'caidapp/includes/comparison_button.html' with kind='album' source_id=mediafile.hash label=mediafile.name %}{% endif %}
-            <nav>
-                <ol class="breadcrumb">
-{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded#}
-{#                        Archive: {{ mediafile.parent }}</a></li>#}
-                </ol>
-            </nav>
-        </div><!-- End Page Title -->
-        <div class="section">
-            <div class="card">
-                <div class="card-header">
-
-
-                    <form method="post" enctype="multipart/form-data">
-                        {% csrf_token %}
-                        {{ form }}
-                        {#                {{ form.as_p }}#}
-                        <button class="btn btn-primary" id="btnUpload" type="submit">
-                            {{ button }}
-                        </button>
-
-                        <a class="btn btn-danger" href="{% url 'caidapp:delete_album' mediafile.hash %}?next={{ request.get_full_path|urlencode }}"><i class="bi-trash"></i> Delete album…</a>
-
-                    </form>
-                </div>
-                {% if mediafile.cover.thumbnail %}<img class="card-img-bottom w-25" src="{{ mediafile.cover.thumbnail.url }}" class="card-img-bottom" alt="Camera trap image">{% endif %}
-            </div>
-        </div>
+<header class="dashboard-title">
+    <h1>{{ headline }}</h1>
+    {% if mediafile.pk %}
+        {% include 'caidapp/includes/comparison_button.html' with kind='album' source_id=mediafile.hash label=mediafile.name %}
     {% endif %}
-    {#</div>#}
+</header>
+<form method="post" class="card card-body col-lg-7">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+        <div class="mb-3">
+            {{ field.label_tag }}
+            {{ field|add_class:"form-control" }}
+            {{ field.errors }}
+        </div>
+    {% endfor %}
+    {% if mediafile.cover.thumbnail %}
+        <img class="w-25 mb-3" src="{{ mediafile.cover.thumbnail.url }}" alt="Album cover">
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">{{ button }}</button>
+        <a class="btn btn-outline-secondary" href="{% url 'caidapp:albums' %}">Cancel</a>
+        {% if mediafile.pk %}
+            <a class="btn btn-outline-danger ms-auto" href="{% url 'caidapp:delete_album' mediafile.hash %}?next={{ request.get_full_path|urlencode }}">Delete album…</a>
+        {% endif %}
+    </div>
+</form>
 {% endblock %}

@@ -42,21 +42,18 @@ class IdentificationRefreshTest(TestCase):
             bbox_height=0.2,
         )
 
-    def test_refresh_compares_identified_observations_with_other_known_observations(self):
-        """Use observations with known identities as inputs to the known-identity comparison."""
-        identity = IndividualIdentityFactory(owner_workgroup=self.group)
-        self.observation.identity = identity
-        self.observation.save(update_fields=["identity"])
-        AnimalObservationFactory(mediafile=self.observation.mediafile, identity=identity)
-        with patch.object(refresh.observation_comparisons, "start") as submit:
-            refresh._launch("known", self.group)
-        submit.assert_called_once_with(
-            self.group,
-            None,
-            "review_known",
-            include_non_representative=True,
-            defer_submission=True,
-        )
+    def test_refresh_cannot_launch_cleaning_jobs(self):
+        """Keep even an old queued refresh from dispatching a cleaning job."""
+        run = refresh.request_refresh(self.group.pk, self.member)
+        self.assertEqual(list(run.result["steps"]), ["features", "identify", "unknown"])
+        for key in ("known", "outliers", "merges"):
+            run.result["steps"][key] = {"status": "queued"}
+        run.save(update_fields=["result"])
+        with patch.object(refresh, "_launch", return_value="No inputs") as launch:
+            refresh.advance(run.pk)
+        run.refresh_from_db()
+        self.assertEqual([call.args[0] for call in launch.call_args_list], list(refresh.STEPS))
+        self.assertTrue(all(run.result["steps"][key]["status"] == "skipped" for key in refresh.LEGACY_CHECKS))
 
     def test_coverage_counts_observations_once_and_excludes_stale_comparisons(self):
         """Deduplicate coverage and exclude comparison results whose inputs changed."""
@@ -95,7 +92,7 @@ class IdentificationRefreshTest(TestCase):
         self.assertContains(response, "Observation coverage")
         counts = response.context["coverage"]
         self.assertEqual((counts["images"], counts["observations"], counts["embedded"]), (1, 2, 1))
-        self.assertEqual((counts["known_comparisons"], counts["with_suggestions"]), (1, 1))
+        self.assertEqual((counts["known_comparisons"], counts["with_suggestions"]), (1, 0))
         other.orientation = "L"
         other.save(update_fields=["orientation"])
         self.assertEqual(workgroup_coverage(self.group)["known_comparisons"], 0)
@@ -149,15 +146,15 @@ class IdentificationRefreshTest(TestCase):
         records = [Mock(pk=pk) for pk in range(1, 7)]
         with (
             patch.object(refresh, "_launch", side_effect=records) as launch,
-            patch.object(refresh, "_child_status", side_effect=["succeeded"] * 4 + ["failed", "succeeded"]),
+            patch.object(refresh, "_child_status", side_effect=["succeeded", "failed", "succeeded"]),
         ):
             for _ in range(7):
                 refresh.advance(run.pk)
         run.refresh_from_db()
         self.assertEqual([call.args[0] for call in launch.call_args_list], list(refresh.STEPS))
         self.assertEqual(run.status, "partial")
-        self.assertEqual(run.result["steps"]["outliers"]["status"], "failed")
-        self.assertEqual(run.result["steps"]["merges"]["status"], "succeeded")
+        self.assertEqual(run.result["steps"]["identify"]["status"], "failed")
+        self.assertEqual(run.result["steps"]["unknown"]["status"], "succeeded")
 
     def test_menu_opens_observable_refresh_and_reset_stops_followup(self):
         """Expose the refresh task and cancel its follow-up when resetting features."""
@@ -168,7 +165,7 @@ class IdentificationRefreshTest(TestCase):
         response = self.client.post(reverse("caidapp:manage_workgroup_embeddings"), {"action": "refresh"})
         run = models.TaskRun.objects.get(workgroup=self.group, kind=refresh.KIND)
         self.assertRedirects(response, reverse("caidapp:task_detail", args=[run.uuid]))
-        self.assertContains(
+        self.assertNotContains(
             self.client.get(reverse("caidapp:task_detail", args=[run.uuid])), "Find possible identity merges"
         )
         self.assertContains(

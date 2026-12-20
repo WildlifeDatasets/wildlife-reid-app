@@ -28,15 +28,13 @@ class ProgressReporter:
         ("finalize", 20),
     )
 
-    def __init__(self, task, do_init: bool, *, cancellation_marker=None):
+    def __init__(self, task, do_init: bool, *, cancellation_marker=None, retry=False):
         weights = self.INIT_STAGE_WEIGHTS if do_init else self.RESUME_STAGE_WEIGHTS
-        total_weight = sum(weight for _, weight in weights)
-        offset = 0.0
-        self.ranges = {}
-        for name, weight in weights:
-            width = 99.0 * weight / total_weight
-            self.ranges[name] = (offset, offset + width)
-            offset += width
+        if retry:
+            weights = (("detection", 20), ("classification", 15))
+        self.objects = {}
+        self.stage_started = time.monotonic()
+        self.configure(weights)
         self.task = task
         self.cancellation_marker = cancellation_marker
         self.stage_name = weights[0][0]
@@ -44,8 +42,38 @@ class ProgressReporter:
         self.last_percent = -1
         self.last_update_at = 0.0
 
+    def configure(self, weights):
+        self.weights = weights
+        total_weight = sum(weight for _, weight in weights)
+        offset = 0.0
+        self.ranges = {}
+        for name, weight in weights:
+            width = 99.0 * weight / total_weight
+            self.ranges[name] = (offset, offset + width)
+            offset += width
+
+    def omit(self, stage):
+        self.configure([(key, weight) for key, weight in self.weights if key != stage])
+
+    def object_callback(self, metadata, key):
+        """Count each finished row once, including multiple objects per media file."""
+        previous = 0
+        self.objects[key] = 0
+        message = self.message
+
+        def report(completed, total):
+            nonlocal previous
+            for boxes in metadata["detection_results"].iloc[previous:completed]:
+                if isinstance(boxes, list):
+                    self.objects[key] += len(boxes)
+            previous = completed
+            self.update(completed, total, force=completed == total, message=message)
+
+        return report
+
     def stage(self, name: str, message: str):
         """Start a named stage and publish its initial progress."""
+        self.stage_started = time.monotonic()
         self.stage_name = name
         self.message = message
         self.update(0, 0, force=True)
@@ -68,6 +96,10 @@ class ProgressReporter:
         now = time.monotonic()
         if not force and percent < self.last_percent + 1 and now - self.last_update_at < 1.0:
             return
+        elapsed = now - self.stage_started
+        remaining = None
+        if elapsed >= 5 and 0 < completed < total:
+            remaining = max(1, round(elapsed * (total - completed) / completed))
         self.message = message or self.message
         try:
             self.task.update_state(
@@ -79,6 +111,9 @@ class ProgressReporter:
                     "completed": completed,
                     "total": total,
                     "current_file": current_file,
+                    "stages": list(self.ranges),
+                    "stage_remaining": remaining,
+                    **self.objects,
                 },
             )
         except Exception:

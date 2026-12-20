@@ -16,6 +16,7 @@
       <span class="task-status" id="task-status" data-status="{{ run.status }}" role="status">{{ run.status_label }}</span>
     </div>
     <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }} <span id="task-live"{% if run.is_terminal %} hidden{% endif %}>· Updates automatically</span></p>
+    <p id="task-estimate"{% if not run.task_estimate %} hidden{% endif %}>{{ run.task_estimate|default:"" }}</p>
     <p id="task-message">{{ run.message }}</p>
     <p id="task-result-summary">{% if run.result_summary != run.message %}{{ run.result_summary }}{% endif %}</p>
     {% if run.kind == 'embedding' %}
@@ -71,7 +72,7 @@
             {% elif run.kind == 'identification_refresh' %}
               {% with progress=step.analysis_progress %}
                 <div class="small mt-2" data-analysis-progress{% if not progress %} hidden{% endif %}>
-                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total }} {{ progress.unit }} completed{% endif %}</div>
+                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total }} {{ progress.unit }} completed{% endif %}{% if progress.estimate %} · {{ progress.estimate }}{% endif %}</div>
                   <progress class="w-100 d-block" aria-label="{{ step.label }} progress"{% if progress.total %} value="{{ progress.completed|unlocalize }}" max="{{ progress.total|unlocalize }}"{% endif %}></progress>
                 </div>
               {% endwith %}

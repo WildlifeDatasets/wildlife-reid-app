@@ -40,3 +40,6 @@ numpy>=2.2,<3
 scipy>=1.10,<2
 python-Levenshtein>=0.27,<1
 whitenoise==6.4.0
+
+# Imageomics β-Stability, pinned for reproducible interactive review.
+beta-stability @ https://github.com/Imageomics/beta-stability/archive/e250c03b68d0413626e3014b31dc732876f2f923.tar.gz

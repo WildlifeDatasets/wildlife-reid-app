@@ -29,7 +29,11 @@ class TaxonProgressApiTest(TestCase):
         """Return the taxon worker's detection stage and 54 percent progress."""
         async_result.return_value = Mock(
             state="PROGRESS",
-            info={"percent": 54, "stage": "detection", "message": "Detecting animals"},
+            info={
+                "percent": 54, "stage": "detection", "message": "Detecting objects",
+                "completed": 2, "total": 5, "detected": 7, "classified": -1,
+                "stages": ["detection", "classification"], "stage_remaining": 45,
+            },
         )
 
         response = self.client.get(self.url, {"ids": str(self.archive.id)})
@@ -38,6 +42,10 @@ class TaxonProgressApiTest(TestCase):
         progress = response.json()["archives"][0]["progress"]
         self.assertEqual(progress["percent"], 54)
         self.assertEqual(progress["stage"], "detection")
+        self.assertEqual(progress["detected"], 7)
+        self.assertNotIn("classified", progress)
+        self.assertEqual(progress["stage_remaining"], 45)
+        self.assertEqual(progress["stages"], ["detection", "classification"])
         async_result.assert_called_once_with("taxon-task-1")
 
     @patch("caidapp.views.AsyncResult")
@@ -227,6 +235,17 @@ class TaxonTaskDispatchTest(TestCase):
 
 
 class TaxonProgressTemplateTest(TestCase):
+    def test_live_status_uses_one_overall_meter_and_expands_only_on_detail(self):
+        archive = UploadedArchiveFactory(taxon_status="TAIP")
+        for expanded in (True, False):
+            html = render_to_string(
+                "caidapp/upload_live_status.html", {"uploadedarchive": archive, "expanded": expanded}
+            )
+            self.assertEqual(html.count("data-upload-meter"), 1)
+            self.assertIn("data-upload-objects", html)
+            self.assertEqual("data-stage-meter" in html, expanded)
+            self.assertEqual("data-upload-timeline" in html, expanded)
+
     def test_processing_archive_renders_progress_indicator(self):
         """Render a visible progress ring associated with the processing archive ID."""
         archive = UploadedArchiveFactory(taxon_status="TAIP", status_message="Processing upload")

@@ -4,6 +4,8 @@
     <button type="button" class="btn btn-sm btn-outline-primary mb-2" data-saved-identity-review="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.pk }}">
       <i class="bi bi-fingerprint" aria-hidden="true"></i> Review identity suggestions
     </button>
+  {% elif card %}
+    <a class="observation-review" href="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23{{ observation_anchor }}{{ observation.pk }}">Review identity<span class="visually-hidden"> suggestions</span></a>
   {% else %}
     <a class="btn btn-sm btn-outline-primary" href="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23{{ observation_anchor }}{{ observation.pk }}"{% if compact %} title="Review identity suggestions"{% endif %}>
       <i class="bi bi-fingerprint" aria-hidden="true"></i> {% if compact %}<span class="visually-hidden">Review identity suggestions</span>{% else %}Review identity suggestions{% endif %}

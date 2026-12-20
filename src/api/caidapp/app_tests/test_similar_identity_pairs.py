@@ -12,6 +12,7 @@ from caidapp.app_tests.factories import (
     UploadedArchiveFactory,
 )
 from caidapp.models import (
+    CleaningDecision,
     IdentificationModel,
     IdentificationOutlierSuggestionResult,
     IdentificationSimilarPairResult,
@@ -26,6 +27,11 @@ from django.urls import reverse
 
 
 class SimilarIdentityPairsTest(TestCase):
+    def confirm_batch(self, url, data):
+        preview = self.client.post(url, data)
+        self.assertTemplateUsed(preview, "caidapp/cleaning_batch.html")
+        return self.client.post(url, {**data, "batch_review": preview.context["batch_review"]})
+
     def setUp(self):
         """Prepare staff, a regular member, and temporary media for similar-identity pair searches."""
         self.staff = CaidUserFactory(admin=False)
@@ -51,17 +57,17 @@ class SimilarIdentityPairsTest(TestCase):
         self.pixel_queue = pixel_queue.start()
         self.addCleanup(pixel_queue.stop)
 
-    def test_missing_references_offer_preparation_to_workgroup_admins(self):
-        """Offer whole-group preparation to admins and explain the restriction to other members."""
+    def test_missing_references_do_not_launch_predictions(self):
+        """Keep prediction setup separate from cleaning even for administrators."""
         url = reverse("caidapp:similar_identity_pairs")
         response = self.client.get(url)
         self.assertContains(response, "Visual merge suggestions need identification reference embeddings")
-        self.assertContains(response, "disabled>Prepare identification references")
+        self.assertContains(response, "Name and exact-image checks can still run")
         self.assertNotContains(response, f'action="{reverse("caidapp:init_identification")}"')
         self.staff.workgroup_admin = True
         self.staff.save(update_fields=["workgroup_admin"])
         response = self.client.get(url)
-        self.assertContains(response, f'action="{reverse("caidapp:init_identification")}"')
+        self.assertNotContains(response, f'action="{reverse("caidapp:init_identification")}"')
         self.assertNotContains(response, "disabled>Prepare identification references")
 
     def test_pending_initialization_shows_progress_instead_of_another_start_action(self):
@@ -221,8 +227,10 @@ class SimilarIdentityPairsTest(TestCase):
         self.assertContains(response, f"from_mediafile_id={first_media.id}")
         self.assertContains(response, f"to_mediafile_id={second_media.id}")
         info = self.client.get(reverse("caidapp:identification_information"))
-        self.assertContains(info, "Similar identity pairs")
-        self.assertContains(info, "1 Mega pairs, 1 Local pairs")
+        self.assertNotContains(info, "Similar identity pairs")
+        cleaning = self.client.get(reverse("caidapp:data_cleaning"))
+        self.assertContains(cleaning, reverse("caidapp:similar_identity_pairs_result", args=[result.pk]))
+        self.assertEqual(cleaning.context["pair_count"], 1)
 
     def test_pair_mediafile_count_deduplicates_observations_and_excludes_placeholders(self):
         """Count real media files once even when an identity has multiple observations per file."""
@@ -528,7 +536,7 @@ class SimilarIdentityPairsTest(TestCase):
         )
         return_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk]) + "?show_resolved=1"
 
-        response = self.client.post(
+        response = self.confirm_batch(
             reverse("caidapp:merge_similar_identity_pairs", args=[result.pk]),
             {"pairs": ["0", "1", "3"], "next": return_url},
         )
@@ -622,8 +630,9 @@ class SimilarIdentityPairsTest(TestCase):
             merge_identities_helper(request, source, target)
 
         with patch("caidapp.views.merge_identities_helper", side_effect=fail_second), self.assertRaises(RuntimeError):
-            self.client.post(reverse("caidapp:merge_similar_identity_pairs", args=[result.pk]), {"pairs": ["0", "1"]})
+            self.confirm_batch(reverse("caidapp:merge_similar_identity_pairs", args=[result.pk]), {"pairs": ["0", "1"]})
 
+        self.assertFalse(CleaningDecision.objects.exists())
         self.assertEqual(IndividualIdentity.objects.filter(pk__in=original_ids).count(), 4)
 
     def test_row_layout_and_direction_preserve_list_state_and_media_previews(self):
@@ -699,7 +708,7 @@ class SimilarIdentityPairsTest(TestCase):
             self.assertTrue(IndividualIdentity.objects.filter(pk=second.pk).exists())
         return_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk]) + "?layout=rows&reversed=0"
 
-        response = self.client.post(url, {"pairs": ["0"], "reverse_pairs": ["0"], "next": return_url})
+        response = self.confirm_batch(url, {"pairs": ["0"], "reverse_pairs": ["0"], "next": return_url})
 
         self.assertRedirects(response, return_url, fetch_redirect_response=False)
         self.assertTrue(IndividualIdentity.objects.filter(pk=first.pk).exists())
@@ -851,7 +860,7 @@ class SimilarIdentityPairsTest(TestCase):
         self.assertEqual(parse_qs(urlparse(merged.url).query)["review_index"], ["1"])
         self.staff.workgroup_admin = True
         self.staff.save(update_fields=["workgroup_admin"])
-        bulk = self.client.post(
+        bulk = self.confirm_batch(
             reverse("caidapp:merge_similar_identity_pairs", args=[result.pk]), {"pairs": ["1"], "next": url}
         )
         self.assertRedirects(bulk, url, fetch_redirect_response=False)
@@ -890,7 +899,7 @@ class SimilarIdentityPairsTest(TestCase):
         self.assertEqual(parse_qs(urlparse(merged.url).query)["review_index"], ["2"])
         self.staff.workgroup_admin = True
         self.staff.save(update_fields=["workgroup_admin"])
-        bulk = self.client.post(
+        bulk = self.confirm_batch(
             reverse("caidapp:merge_similar_identity_pairs", args=[result.pk]), {"pairs": ["2"], "next": url}
         )
         self.assertRedirects(bulk, url, fetch_redirect_response=False)
@@ -929,8 +938,8 @@ class SimilarIdentityPairsTest(TestCase):
         return_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk]) + "?layout=rows"
         url = reverse("caidapp:exclude_similar_identity_pairs", args=[result.pk])
 
-        for _ in range(2):
-            response = self.client.post(url, {"pairs": ["0", "1", "2"], "next": return_url})
+        for submit in (self.confirm_batch, self.client.post):
+            response = submit(url, {"pairs": ["0", "1", "2"], "next": return_url})
             self.assertRedirects(response, return_url, fetch_redirect_response=False)
 
         self.assertEqual(MergeIdentitySuggestionExclusion.objects.filter(workgroup=self.workgroup).count(), 2)

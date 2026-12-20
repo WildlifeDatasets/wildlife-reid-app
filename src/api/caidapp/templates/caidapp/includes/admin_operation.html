@@ -1,0 +1,17 @@
+<li>
+    <div>
+        <strong>{{ row.operation.title }}</strong>
+        {% if scoped %}<span class="badge text-bg-secondary">{{ group.name }}</span>{% endif %}
+        <p class="identity-muted mb-0">{{ row.operation.description }}</p>
+        {% include 'caidapp/includes/admin_last_run.html' with last=row.last %}
+    </div>
+    {% if row.confirm %}
+        <a class="identity-detail-button{% if danger %} task-danger{% endif %}" href="?review={{ row.kind }}">{{ row.operation.button }}</a>
+    {% else %}
+        <form method="post" action="{% url 'caidapp:do_admin_stuff' row.kind %}">
+            {% csrf_token %}
+            {% if scoped %}<input type="hidden" name="workgroup" value="{{ group.pk }}">{% endif %}
+            <button type="submit" class="identity-detail-button">{{ row.operation.button }}</button>
+        </form>
+    {% endif %}
+</li>

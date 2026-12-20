@@ -35,6 +35,7 @@ IDENTITY_WRITE_ROUTES = {
     "cancel_merge_identity_suggestions",
     "clear_identity_suggestions",
     "accept_identification_outlier_suggestion",
+    "undo_identity_decision",
     "apply_identity_code_suggestion",
     "apply_selected_identity_code_suggestions",
     "start_identity_code_suggestions",
@@ -149,8 +150,8 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
         # Switching accounts is an authenticated-superuser action, not a record edit.
         if route_name == "impersonate_user":
             return None
-        # The welcome form saves personal preferences and limits workflow changes to workgroup admins.
-        if route_name == "wellcome" and request.resolver_match.namespace == "caidapp":
+        # Personal preferences are available to observers. The welcome form checks workflow permissions.
+        if route_name in {"wellcome", "checklist_visibility"} and request.resolver_match.namespace == "caidapp":
             return None
         explicit_area = None
         if route_name in IDENTITY_WRITE_ROUTES:

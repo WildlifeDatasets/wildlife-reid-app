@@ -1,7 +1,7 @@
 {% if cards %}
     <div class="similar-pair-rows">
         {% for card in cards %}
-            <article class="similar-pair-row" data-pair-index="{{ card.review_index }}" data-name-a="{{ card.a.identity.name }}" data-name-b="{{ card.b.identity.name }}">
+            <article class="similar-pair-row" data-pair-index="{{ card.review_index }}" {% if not card.is_resolved %}data-review-key="{{ card.a.identity.pk }}-{{ card.b.identity.pk }}"{% endif %} data-name-a="{{ card.a.identity.name }}" data-name-b="{{ card.b.identity.name }}">
                 {% include 'caidapp/similar_identity_pair_row_side.html' with side=card.a side_class='similar-pair-left' %}
                 {% include 'caidapp/includes/similar_pair_direction.html' %}
                 {% include 'caidapp/similar_identity_pair_row_side.html' with side=card.b side_class='similar-pair-right' %}

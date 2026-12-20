@@ -151,3 +151,13 @@ class TaxonRetryTest(TestCase):
         self.assert_preserved()
         self.assertTrue(self.pending.observations.get().is_no_detection_placeholder)
         self.assertTrue(other.observations.get().is_no_detection_placeholder)
+
+    def test_force_rejection_preserves_pending_uuid_and_archive_state(self):
+        """Reject a direct reset before changing task state or publishing work."""
+        before = type(self.archive).objects.values().get(pk=self.archive.pk)
+        with patch("caidapp.tasks.signature") as submit, self.assertRaises(ValidationError):
+            tasks.run_species_prediction_async(self.archive, force_init=True)
+        submit.assert_not_called()
+        self.assertEqual(self.pending.observations.get().uuid, self.placeholder.uuid)
+        self.assertEqual(type(self.archive).objects.values().get(pk=self.archive.pk), before)
+        self.assert_preserved()

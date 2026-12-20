@@ -2,11 +2,25 @@
 {% load mediafile_info static %}
 {% block title %}{{ kind_label }} · Wildlife ReID{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% if proposal.scan.workgroup_id %}{% url 'caidapp:duplicates' %}{% else %}{% url 'caidapp:duplicate_scan' proposal.scan.uuid %}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Suggestion list</a>
+<a class="identity-detail-back" href="{% if proposal.scan.workgroup_id %}{% url 'caidapp:duplicates' %}{% else %}{% url 'caidapp:duplicate_scan' proposal.scan.uuid %}{% endif %}{% if queue %}?status=pending&amp;page={{ queue.page }}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Suggestion list</a>
 <header class="dashboard-title">
     <div><h1>{{ kind_label }}</h1><p>{{ all_members|length }} media file{{ all_members|length|pluralize }} in this group</p></div>
     {% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}
 </header>
+{% if queue %}
+<nav class="cleaning-nav" aria-label="Review suggestions" data-cleaning-nav data-scope="duplicates-{{ user.pk }}-{{ proposal.scan.workgroup_id|default:proposal.scan.uuid }}" data-current="{{ proposal.uuid }}">
+    <strong>Group {{ queue.position }} of {{ queue.total }} pending</strong>
+    {% if queue.previous %}<a class="identity-detail-button" data-previous href="{% url 'caidapp:duplicate_review' queue.previous %}">Previous</a>{% endif %}
+    {% if queue.following %}
+        <a class="identity-detail-button" data-next href="{% url 'caidapp:duplicate_review' queue.following %}">Next</a>
+        <a class="identity-detail-button" data-skip href="{% url 'caidapp:duplicate_review' queue.following %}">Skip for now</a>
+    {% endif %}
+    {% if members|length == 2 %}
+        <a class="identity-detail-button" href="{% url 'caidapp:comparison' %}?a_kind=mediafile&amp;a_id={{ members.0.media.pk }}&amp;b_kind=mediafile&amp;b_id={{ members.1.media.pk }}&amp;next={{ request.get_full_path|urlencode }}">Compare with zoom</a>
+    {% endif %}
+    <small>← Previous · → Next · S Skip</small>
+</nav>
+{% endif %}
 {% if proposal.kind == "reference_exact" %}
     <p class="workspace-notice">These videos share a reference frame. Review both recordings before deciding whether either file can be removed.</p>
 {% endif %}
@@ -49,15 +63,16 @@
 </details>{% endif %}
 {% if can_review %}
 <p class="identity-muted">Confirmation permanently deletes the marked file and its observations. Only the edits you select are saved on the retained file.</p>
-<form method="post" id="duplicate-delete-form">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button class="identity-detail-button is-destructive" type="submit">Save, delete and show next</button></form>
+<form method="post" id="duplicate-delete-form" onsubmit="return confirm('Delete the selected media file and save the proposed changes?')">{% csrf_token %}<input type="hidden" name="following" value="{{ queue.following|default:'' }}"><input type="hidden" name="token" value="{{ token }}"><button class="identity-detail-button is-destructive" type="submit">Save, delete and show next</button></form>
 {% endif %}
 {% endif %}
-{% if proposal.status == 'pending' and can_review %}<form method="post">{% csrf_token %}<button class="identity-detail-button" type="submit" name="action" value="dismiss">Dismiss suggestion and show next</button></form>{% endif %}
+{% if proposal.status == 'pending' and can_review %}<form method="post">{% csrf_token %}<button class="identity-detail-button" type="submit" name="action" value="dismiss">Keep all files and dismiss group</button><input type="hidden" name="following" value="{{ queue.following|default:'' }}"></form>{% endif %}
 {% if proposal.decision %}<details class="mt-3"><summary>Decision history</summary>{% for merge in proposal.decision.merges %}<p>{{ merge.at }}: retained media file #{{ merge.kept }}, removed {{ merge.removed }}.</p>{% endfor %}{% if proposal.decision.dismissed_by %}<p>The remaining suggestion was dismissed.</p>{% endif %}</details>{% endif %}
 </aside></div>
 {{ evidence_json|json_script:'duplicate-evidence' }}
 {{ bbox_data|json_script:'duplicate-bboxes' }}
 {% endblock %}
 {% block script %}
+<script src="{% static 'caidapp/js/cleaning-review.js' %}"></script>
 <script src="{% static 'caidapp/js/duplicate-review.js' %}"></script>
 {% endblock %}

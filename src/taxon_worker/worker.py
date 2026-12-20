@@ -110,18 +110,18 @@ def infer_prepared_media(metadata, progress=None, *, save_detection_images=True)
     metadata["detection_results"] = None
     on_sam3_download = None
     if progress is not None:
-        progress.stage("detection", "Detecting animals")
+        progress.stage("detection", "Detecting objects")
         on_sam3_download = progress.report_sam3_download
     metadata = inference_detection.detect_animal_on_metadata(
         metadata,
-        progress_callback=progress.callback("Detecting animals") if progress is not None else None,
+        progress_callback=progress.object_callback(metadata, "detected") if progress is not None else None,
         save_detection_images=save_detection_images,
         on_sam3_download=on_sam3_download,
     )
     if progress is not None:
         progress.stage("classification", "Classifying taxa")
     data_processing_pipeline.run_taxon_classification_inference(
-        metadata, progress_callback=progress.callback("Classifying taxa") if progress is not None else None
+        metadata, progress_callback=progress.object_callback(metadata, "classified") if progress is not None else None
     )
     return metadata
 
@@ -166,7 +166,9 @@ def predict_prepared_media(self, files=None, *, archive=None):
             }
         )
 
-    metadata = infer_prepared_media(pd.DataFrame(rows), save_detection_images=False)
+    metadata = infer_prepared_media(
+        pd.DataFrame(rows), ProgressReporter(self, do_init=False, retry=True), save_detection_images=False
+    )
     results = metadata.drop(columns=["full_image_path", "absolute_media_path"])
     return json.loads(results.to_json(orient="records", double_precision=15))
 
@@ -189,6 +191,8 @@ def _prepare_archive_metadata(
     num_cores = 1
     logger.info("Import pipeline stage: prepare metadata")
     if do_init:
+        if not read_timestamp_ocr:
+            progress.omit("read_ocr")
         progress.stage("prepare_metadata", "Extracting uploaded archive")
         shutil.rmtree(output_images_dir, ignore_errors=True)
         post_update_csv_path.unlink(missing_ok=True)
@@ -207,14 +211,17 @@ def _prepare_archive_metadata(
         metadata, df_failing0 = data_processing_pipeline.keep_correctly_loaded_images(metadata)
         logger.debug("Prepared metadata from archive: %s rows", len(metadata))
         logger.info("Import pipeline stage: build video previews")
-        progress.stage("video_previews", "Extracting preview images from videos")
         metadata["full_image_path"] = metadata["image_path"].apply(lambda x: str(output_images_dir / x))
         metadata["absolute_media_path"] = [pth for pth in metadata["full_image_path"]]
         metadata["detection_results"] = [None] * len(metadata)
-        metadata = create_image_from_video(
-            metadata,
-            progress_callback=progress.callback("Extracting preview images from videos"),
-        )
+        if metadata["media_type"].eq("video").any():
+            progress.stage("video_previews", "Extracting preview images from videos")
+            metadata = create_image_from_video(
+                metadata,
+                progress_callback=progress.callback("Extracting preview images from videos"),
+            )
+        else:
+            progress.omit("video_previews")
         metadata, df_failing1 = data_processing_pipeline.keep_correctly_loaded_images(metadata)
         pd.concat([df_failing0, df_failing1]).to_csv(
             output_metadata_file.with_suffix(".failed.csv"), encoding="utf-8-sig"
@@ -279,19 +286,22 @@ def prepare_taxon_archive(
     output_metadata_file = Path(output_metadata_file)
     do_init = force_init or not output_metadata_file.exists()
     read_timestamp_ocr = (self.request.headers or {}).get("read_timestamp_ocr", True) is True
+    progress = _archive_progress(self, output_dir, do_init=do_init)
     metadata = _prepare_archive_metadata(
         Path(input_archive_file),
         output_dir,
         output_metadata_file,
-        _archive_progress(self, output_dir, do_init=do_init),
+        progress,
         do_init=do_init,
         contains_identities=contains_identities,
         path_structure_regex=path_structure_regex,
         path_structure_mapping=path_structure_mapping,
         read_timestamp_ocr=read_timestamp_ocr,
     )
+    # Carry the plan across registration in the internal manifest only.
+    metadata["_progress_stages"] = ",".join(progress.ranges)
     metadata.to_csv(manifest_path, encoding="utf-8-sig")
-    return {"status": "PREPARED"}
+    return {"status": "PREPARED", "percent": int(progress.ranges["detection"][0]), "stages": list(progress.ranges)}
 
 
 def _predict_prepared_manifest(task, manifest_path, output_dir, output_archive_file, output_metadata_file):
@@ -299,7 +309,11 @@ def _predict_prepared_manifest(task, manifest_path, output_dir, output_archive_f
     metadata = pd.read_csv(manifest_path, index_col=0)
     if metadata["media_id"].isna().any() or not metadata["media_id"].is_unique:
         raise ValueError("Each prepared media row must have a unique registered media ID.")
-    progress = _archive_progress(task, output_dir, do_init=True)
+    stages = metadata.pop("_progress_stages").iloc[0].split(",") if "_progress_stages" in metadata else []
+    progress = _archive_progress(task, output_dir, do_init="load_metadata" not in stages)
+    for optional in ("read_ocr", "video_previews"):
+        if stages and optional in progress.ranges and optional not in stages:
+            progress.omit(optional)
     metadata = infer_prepared_media(metadata, progress)
     if metadata["detection_results"].isna().any():
         raise ValueError("Detection did not produce results for all registered media.")
@@ -311,7 +325,7 @@ def _predict_prepared_manifest(task, manifest_path, output_dir, output_archive_f
         progress,
         do_init=True,
     )
-    return {"status": "DONE"}
+    return {"status": "DONE", "stages": list(progress.ranges), **progress.objects}
 
 
 # TODO(remove-legacy-predict): Remove this block with the cleanup in TODO.md.

@@ -1,0 +1,107 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block title %}Annotate pairs · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/pair_review.css' %}">
+{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Observations</a>
+<header class="dashboard-title">
+    <div>
+        <h1>{% if ids|length > 2 %}β-Stability review{% else %}Annotate pair{% endif %}</h1>
+        {% if scalable and profile %}<p>Large selection mode · Up to 100,000 sampled scores and 64 neighbors per observation. Groups may differ from the standard run.</p>{% endif %}
+        {% if profile %}<p>{{ ids|length }} observations · {{ groups|length }} proposed groups · {{ profile.specification.model_source|default:profile.uuid }}</p>{% endif %}
+        <p>{{ reviewed }} answer{{ reviewed|pluralize }} saved · Your answers are saved separately from identity assignments.</p>
+    </div>
+    {% if reviewed %}
+    <div class="workspace-actions">
+        {% if previous %}
+            <a class="identity-detail-button" href="{{ review_url }}">Cancel correction</a>
+        {% else %}
+            <a class="identity-detail-button" href="{{ review_url }}&amp;revise=1"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Review last answer</a>
+        {% endif %}
+        <a class="identity-detail-button" href="{{ review_url }}&amp;download=1"><i class="bi bi-download" aria-hidden="true"></i> Annotations CSV</a>
+    </div>
+    {% endif %}
+</header>
+{% if skipped %}<p class="workspace-notice">Skipped {{ skipped }} selection{{ skipped|pluralize }}. Only real observations with a usable image are included.</p>{% endif %}
+{% if items %}
+<section class="identity-detail-panel pair-review">
+    <h2>Do these observations show the same individual?</h2>
+    {% if repeat %}<p>β-Stability requested another review of this pair because the evidence is still uncertain.</p>{% endif %}
+    {% if previous %}<p>Your last answer was <strong>{{ previous.get_decision_display }}</strong>.</p>{% endif %}
+    <div class="pair-grid">
+        {% for item in items %}
+        <figure>
+            <div class="pair-frame">
+                <img src="{{ item.source.url }}" alt="Observation {{ item.pk }}">
+                {% if item.box %}<span data-box="{{ item.box }}"></span>{% endif %}
+            </div>
+            <figcaption>
+                Observation #{{ item.pk }}
+                {% if item.box %}
+                    <button class="identity-detail-button" type="button" aria-pressed="false">Zoom to animal</button>
+                {% else %}
+                    <span class="identity-muted">Full image</span>
+                {% endif %}
+            </figcaption>
+        </figure>
+        {% endfor %}
+    </div>
+    <p role="status" id="pair-status">Loading images…</p>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="pair" value="{{ pair_key }}">
+        {% for value, label in decisions %}
+        <button type="submit" class="identity-detail-button" name="decision" value="{{ value }}" disabled>
+            <kbd>{{ forloop.counter }}</kbd> {{ label }}
+        </button>
+        {% endfor %}
+    </form>
+    <noscript>Enable JavaScript to view bounding boxes and annotate pairs.</noscript>
+</section>
+{% else %}
+<section class="identity-detail-panel identity-empty">
+    <i class="bi bi-check-circle" aria-hidden="true"></i>
+    {% if unresolved %}
+        <h2>No new questions</h2>
+        <p>Some links remain uncertain. Check the proposed groups before using them.</p>
+    {% elif profile %}
+        <h2>The engine finished grouping</h2>
+    {% else %}
+        <h2>Pair reviewed</h2>
+    {% endif %}
+    {% if profile %}<p>Check the proposed groups before using them. Stability alone cannot confirm an identity.</p>{% endif %}
+    {% if reviewed %}<p>Select these observations again to retrieve your answers.</p>{% endif %}
+    <a class="identity-detail-button" href="{{ return_url }}">Return to observations</a>
+</section>
+{% endif %}
+{% if groups %}
+<details id="groups" class="identity-detail-panel" {% if not items or request.GET.page %}open{% endif %}>
+    <summary>Proposed groups ({{ groups|length }})</summary>
+    <p>β-Stability uses the newest shared embedding profile and your answers to choose uncertain pairs. The target margin is 0.5. Unsure leaves the evidence unchanged.</p>
+    <a class="identity-detail-button mb-3" href="{{ review_url }}&amp;download=groups"><i class="bi bi-download" aria-hidden="true"></i> Proposed groups CSV</a>
+    {% if group_page.has_other_pages %}
+    <p>Showing observations {{ group_page.start_index }}–{{ group_page.end_index }} of {{ ids|length }}. Groups can span pages.</p>
+    {% if group_page.has_previous %}<a class="identity-detail-button" href="{{ review_url }}&amp;page={{ group_page.previous_page_number }}#groups">Previous</a>{% endif %}
+    {% if group_page.has_next %}<a class="identity-detail-button" href="{{ review_url }}&amp;page={{ group_page.next_page_number }}#groups">Next</a>{% endif %}
+    {% endif %}
+    {% regroup group_page by group_number as preview_groups %}
+    {% for group in preview_groups %}
+        <h3 class="h6">Group {{ group.grouper }}</h3>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+        {% for obs in group.list %}
+            <a class="identity-detail-button" href="{% url 'caidapp:media_file_update' obs.mediafile_id %}?next={{ review_url|urlencode }}#observation-{{ obs.pk }}">
+                {% if obs.mediafile.card_image %}<img width="72" height="54" class="object-fit-contain" src="{{ obs.mediafile.card_image.url }}" loading="lazy" alt="">{% endif %}
+                #{{ obs.pk }}
+            </a>
+        {% endfor %}
+        </div>
+    {% endfor %}
+</details>
+{% endif %}
+{% endblock %}
+{% block script %}
+    {% if items %}<script src="{% static 'caidapp/js/pair_review.js' %}"></script>{% endif %}
+{% endblock %}

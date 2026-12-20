@@ -327,3 +327,16 @@ class ObservationInvariantTest(TestCase):
         with self.assertRaisesMessage(CommandError, "Resolve this conflict manually"):
             call_command("audit_mediafile_observations", "--repair", stdout=StringIO())
         self.assertEqual(list(media.observations.order_by("pk").values()), before)
+
+    def test_repair_preserves_full_editor_absence(self):
+        """Keep the editor's exact absence decision when repairing another media file."""
+        from caidapp.views_mediafile import _confirm_no_detection_in_full_editor
+
+        media = MediaFileFactory()
+        AnimalObservationFactory.create_batch(2, mediafile=media)
+        _confirm_no_detection_in_full_editor(media, media.parent.owner)
+        before = media.observations.values().get()
+        self.assertTrue(before["taxon_verified"] and before["is_no_detection_placeholder"])
+        MediaFileFactory().observations.all().delete()
+        call_command("audit_mediafile_observations", "--repair", stdout=StringIO())
+        self.assertEqual(media.observations.values().get(), before)

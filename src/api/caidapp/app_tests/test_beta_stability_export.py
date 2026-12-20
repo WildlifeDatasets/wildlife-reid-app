@@ -277,6 +277,38 @@ class BetaStabilityExportTests(TestCase):
         with zipfile.ZipFile(destination) as archive:
             self.assertEqual(json.loads(archive.read("manifest.json"))["observation_uuids"], [str(self.first.uuid)])
 
+    def test_observations_menu_opens_beta_export_for_checked_or_matching_rows(self):
+        self.client.force_login(self.user.user)
+        menu = self.client.get(reverse("caidapp:observations"))
+        self.assertContains(menu, 'value="beta_selected"')
+        self.assertContains(menu, 'value="beta_matching"')
+        prepare = reverse("caidapp:prepare_observation_download")
+        self.assertEqual(self.client.post(prepare, {"export_scope": "beta_selected"}).status_code, 400)
+        self.second.orientation = "L"
+        self.second.save(update_fields=["orientation"])
+        ObservationEmbedding.objects.filter(observation=self.second).delete()
+        for scope, query, expected in (
+            ("beta_selected", "", [self.first.pk]),
+            ("beta_matching", "", [self.first.pk, self.second.pk]),
+            ("beta_matching", "?orientation=L", [self.second.pk]),
+        ):
+            with self.subTest(scope=scope, query=query):
+                response = self.client.post(
+                    prepare + query,
+                    {"export_scope": scope, "selected_observation_ids": [self.first.pk]},
+                    follow=True,
+                )
+                self.assertTemplateUsed(response, "caidapp/beta_stability_export.html")
+                selection = WorkflowSelection.objects.get(pk=response.context["selection"])
+                self.assertCountEqual(selection.payload["beta_ids"], expected)
+                self.assertEqual(response.context["return_url"], reverse("caidapp:observations") + query)
+                if expected == [self.second.pk]:
+                    self.assertContains(response, "No embeddings are available")
+                    self.assertNotContains(response, "Prepare and download ZIP")
+                else:
+                    self.assertContains(response, "data-export-status")
+                    self.assertContains(response, "caidapp/download_button.js")
+
     def test_filter_capture_keeps_observation_scope(self):
         """Capturing a filtered download scope must not add other objects from the same image."""
         self.login()

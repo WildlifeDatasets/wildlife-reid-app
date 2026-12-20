@@ -11,12 +11,14 @@
             </a></li>
         {% endif %}
         {% if user.caiduser.workgroup_admin or user.is_staff %}
+            {% if user.caiduser.workgroup_admin %}
             <li>
                 <details>
                     <summary class="dropdown-item">Run individual steps</summary>
                     {% include 'caidapp/includes/identification_step_actions.html' %}
                 </details>
             </li>
+            {% endif %}
             <li>
                 <a class="dropdown-item" href="{% url 'caidapp:identification_information' %}">
                     <i class="bi bi-info-circle" aria-hidden="true"></i>
@@ -35,18 +37,6 @@
                     {% endif %}
                 </a>
 
-            </li>
-        {% endif %}
-        {% if user.is_staff %}
-            <li>
-                <a class="dropdown-item" href="{% url 'caidapp:identification_outlier_suggestions' %}">
-                    <i class="bi bi-grid"></i> Show ID outliers
-                </a>
-            </li>
-            <li>
-                <a class="dropdown-item" href="{% url 'caidapp:similar_identity_pairs' %}">
-                    <i class="bi bi-intersect"></i> Show similar identity pairs
-                </a>
             </li>
         {% endif %}
         {% if user.caiduser.workgroup_admin %}

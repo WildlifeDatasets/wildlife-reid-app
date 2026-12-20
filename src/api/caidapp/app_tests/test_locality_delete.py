@@ -23,7 +23,10 @@ class LocalityBrowserTest(TestCase):
             self.assertEqual(list(response.context["localities"]), [second, first])
             self.assertNotContains(response, reverse("caidapp:update_locality", args=[second.pk]))
             self.assertContains(response, "Clear filters")
-            self.assertContains(response, "Display options")
+            self.assertContains(response, 'aria-controls="view-options"')
+            self.assertContains(response, "Sort &amp; page size")
+            self.assertContains(response, "data-browse-view", count=2)
+            self.assertContains(response, f'?view={layout}&amp;sort=mediafile_count&amp;dir=desc">Clear filters')
 
 
 class DeleteLocalityTest(TestCase):

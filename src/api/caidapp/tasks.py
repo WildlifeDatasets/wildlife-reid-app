@@ -29,6 +29,7 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
 from PIL import Image
 
+from . import pair_review  # noqa: F401  (register the dedicated review worker task)
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
 from . import model_tools, models
 from .fs_data import make_thumbnail_from_file
@@ -285,11 +286,11 @@ def import_observations_task(self, observation_import_id: int) -> dict:
         logger.warning("Observation import %s no longer exists", observation_import_id)
         return {"status": "missing"}
 
-    observation_import.status = models.ObservationImport.STATUS_PROCESSING
-    observation_import.started_at = now()
-    observation_import.error_message = ""
-    observation_import.save(update_fields=["status", "started_at", "error_message"])
-    self.update_state(state="PROGRESS", meta={"completed": 0, "total": 0, "message": "Reading spreadsheet"})
+    claimed = models.ObservationImport.objects.filter(
+        pk=observation_import_id, status=models.ObservationImport.STATUS_QUEUED
+    ).update(status=models.ObservationImport.STATUS_PROCESSING, started_at=now(), error_message="")
+    if not claimed:
+        return {"status": "ignored"}
 
     def report_progress(completed: int, total: int) -> None:
         self.update_state(
@@ -298,6 +299,7 @@ def import_observations_task(self, observation_import_id: int) -> dict:
         )
 
     try:
+        self.update_state(state="PROGRESS", meta={"completed": 0, "total": 0, "message": "Reading spreadsheet"})
         # Imported lazily to avoid the views/tasks import cycle during Django startup.
         from .views import _import_observation_dataframe, _read_uploaded_spreadsheet
 
@@ -521,6 +523,14 @@ def prepare_observation_embeddings(workgroup_id, task_id):
     from .observation_embeddings import prepare_scheduled_embeddings
 
     return prepare_scheduled_embeddings(workgroup_id, task_id)
+
+
+@shared_task(queue="celery")
+def run_admin_operation(run_id):
+    """Run a confirmed administration request."""
+    from .admin_runs import execute
+
+    execute(run_id)
 
 
 @shared_task
@@ -1545,7 +1555,7 @@ def _run_taxon_classification_init(uploaded_archive, commit: bool = False):
     uploaded_archive.started_at = django.utils.timezone.now()
     output_archive_file = output_dir / "images.zip"
     output_metadata_file = output_dir / "metadata.csv"
-    uploaded_archive.csv_file = str(Path(uploaded_archive.outputdir) / "metadata.csv")
+    uploaded_archive.csv_file = output_metadata_file.relative_to(settings.MEDIA_ROOT).as_posix()
     if commit:
         uploaded_archive.save()
     return output_archive_file, output_dir, output_metadata_file
@@ -3266,7 +3276,7 @@ def _find_mediafiles_for_identification(
     pass
 
 
-def assign_unidentified_to_identification(caiduser: CaIDUser):
+def assign_unidentified_to_identification(caiduser: CaIDUser, *, progress=None):
     """Assign unidentified media files to identification for the workgroup of the given user."""
     workgroup = caiduser.workgroup
     if workgroup is None:
@@ -3280,7 +3290,8 @@ def assign_unidentified_to_identification(caiduser: CaIDUser):
     ).select_related("mediafile")
     identities = list(IndividualIdentity.objects.filter(owner_workgroup=workgroup).exclude(name=""))
 
-    for observation in observations.iterator():
+    records = progress(observations) if progress else observations.iterator()
+    for observation in records:
         with transaction.atomic():
             mediafile = MediaFile.objects.select_for_update().get(pk=observation.mediafile_id)
             target = observations.filter(pk=observation.pk).first()

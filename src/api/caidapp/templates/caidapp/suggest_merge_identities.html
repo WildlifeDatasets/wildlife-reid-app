@@ -54,9 +54,9 @@
                         <button type="button" class="identity-detail-button" id="clear-merge-suggestions">Clear</button>
                         <span id="merge-selected-count" role="status">0 selected</span>
                     </div>
-                    <button class="identity-detail-button identity-delete-button" type="submit" id="merge-selected-submit">Merge selected</button>
+                    <button class="identity-detail-button identity-delete-button" type="submit" id="merge-selected-submit">Preview merges</button>
                 </div>
-                <p class="identity-muted merge-bulk-note">Bulk merges follow the displayed direction. Overlapping pairs may be skipped.</p>
+                <p class="identity-muted merge-bulk-note">Bulk merges follow the displayed direction. Each identity can appear in only one selected pair.</p>
             {% elif can_manage %}
                 <p class="identity-muted merge-bulk-note">Only workgroup administrators can merge directly. Review individual pairs before merging.</p>
             {% else %}<p class="identity-muted merge-bulk-note">Read-only access to merge suggestions.</p>{% endif %}

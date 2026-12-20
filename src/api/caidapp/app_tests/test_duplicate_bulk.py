@@ -71,6 +71,12 @@ class DuplicateJobTest(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, "succeeded")
         self.assertEqual(run.result["removed"], 1)
+        decision = models.CleaningDecision.objects.get()
+        self.assertEqual(decision.action, "remove")
+        self.assertIsNotNone(decision.batch)
+        self.assertEqual(len(decision.details["removed"]), 1)
+        url = reverse("caidapp:undo_duplicate_decision", args=[decision.pk])
+        self.assertEqual(self.client.post(url).status_code, 403)
 
     def test_accepted_job_does_not_expire_while_waiting_in_queue(self):
         """An accepted confirmation remains authorized, but stale unaccepted previews still expire."""

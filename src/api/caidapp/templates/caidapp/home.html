@@ -18,7 +18,7 @@
         {% endif %}
     </div>
     {% if can_upload and not first_upload %}
-        <a class="upload-link" href="{% url 'caidapp:new_upload' %}">
+        <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">
             <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
         </a>
     {% endif %}
@@ -65,9 +65,11 @@
 {% elif can_upload and first_upload %}
     <div class="next-step">
         <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
-        <a href="{% url 'caidapp:new_upload' %}">Upload media <span class="queue-size">Images, videos, folders or ZIP files</span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <a href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">Upload media <span class="queue-size">Images, videos, folders or ZIP files</span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </div>
 {% endif %}
+
+{% include "caidapp/includes/getting_started.html" %}
 
 {% if processing_uploads %}
     <section class="upload-activity" aria-labelledby="upload-activity-title">
@@ -166,7 +168,7 @@
     {% if monthly_uploads or top_taxa %}
         <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     {% endif %}
-    <script defer src="{% static 'caidapp/js/home.js' %}"></script>
+    <script defer src="{% static 'caidapp/js/home.js' %}?v=checklist"></script>
     <script defer src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>
     {% if processing_uploads %}
         <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-feedback"></script>

@@ -1,6 +1,8 @@
 """Exercise embedding task scope, permissions and model-change integration."""
 
+import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -10,6 +12,7 @@ from django.conf import settings
 from django.contrib.messages import get_messages
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from .factories import AlbumFactory, CaidUserFactory, MediaFileFactory, SequenceFactory, UploadedArchiveFactory
 
@@ -46,6 +49,53 @@ class EmbeddingRunViewsTests(TestCase):
         }
         data.update(overrides)
         return self.client.post(self.start_url, data, HTTP_ACCEPT="application/json")
+
+    def test_refresh_estimate_uses_remaining_steps_and_live_phase_floor(self):
+        from caidapp.phase_estimates import task_estimate
+
+        now = timezone.now()
+        run = models.TaskRun.objects.create(
+            workgroup=self.workgroup,
+            kind="identification_refresh",
+            status="running",
+            started_at=now - timedelta(hours=2),
+            result={"steps": {"identify": {"record_id": 1, "status": "running", "started_ts": now.timestamp()}}},
+        )
+        self.assertIsNone(task_estimate(run))
+        for seconds in (180, 300, 3600):
+            models.TaskRun.objects.create(
+                workgroup=self.workgroup,
+                kind=run.kind,
+                status="succeeded",
+                started_at=now - timedelta(hours=5),
+                finished_at=now,
+                result={"steps": {"identify": {"record_id": 2, "started_ts": now.timestamp() - seconds}}},
+            )
+        self.assertIn("about 5 min", task_estimate(run))
+        self.assertIsNone(task_estimate(run, {"remaining_seconds": 400}))
+        response = self.client.get(reverse("caidapp:task_status", args=[run.uuid]))
+        self.assertIn("Whole task", response.json()["task_estimate"])
+        run.result["steps"]["identify"]["started_ts"] -= 120
+        self.assertIn("about 3 min", task_estimate(run))
+        run.status = "succeeded"
+        self.assertIsNone(task_estimate(run))
+
+    def test_embedding_estimate_scales_by_uncached_work(self):
+        from caidapp.phase_estimates import task_estimate
+
+        now = timezone.now()
+        models.TaskRun.objects.create(
+            workgroup=self.workgroup,
+            status="succeeded",
+            started_at=now - timedelta(minutes=10),
+            finished_at=now,
+            result={"computed": 100, "cached": 400},
+        )
+        run = models.TaskRun(workgroup=self.workgroup, status="running", started_at=now - timedelta(minutes=1))
+        run.execution_progress = {"features_total": 50}
+        self.assertIn("about 4 min", task_estimate(run, counts={"pending": 500}))
+        run.execution_progress = {"features_total": 500}
+        self.assertIsNone(task_estimate(run, counts={"pending": 500}))
 
     def test_active_export_appears_once_on_home_and_stays_in_export_history(self):
         """Reserve recent exports for finished work without narrowing export history."""
@@ -209,13 +259,19 @@ class EmbeddingRunViewsTests(TestCase):
         progress = self.client.get(child_status_url, {"summary": 1}).json()["observation_progress"]
         self.assertEqual(progress, {"completed": 2, "total": 4, "skipped": 1, "phase": backend.info})
         self.assertEqual(self.client.get(parent_status_url).json()["steps"][0]["observation_progress"], progress)
+        backend.info.update(estimated_seconds=110, estimated_at=time.time())
         active = self.client.get(reverse("caidapp:task_list"), {"state": "active"})
+        self.assertContains(active, "about 2 min left in this phase")
         self.assertContains(active, "2 / 4 observations processed · 1 skipped")
         for task in (parent, child):
             detail = self.client.get(reverse("caidapp:task_detail", args=[task.uuid]))
             self.assertContains(detail, "2 / 4 observations processed · 1 skipped")
             self.assertContains(detail, 'value="2" max="4"')
 
+            self.assertContains(detail, "about 2 min left in this phase")
+
+        backend.info["estimated_at"] -= 95
+        self.assertNotContains(self.client.get(child_status_url), "left in this phase")
         child.items.filter(observation_id_snapshot__lt=4).update(status="computed")
         models.TaskRun.objects.filter(pk=child.pk).update(status="partial")
         progress = self.client.get(child_status_url).json()["observation_progress"]
