@@ -13,7 +13,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
@@ -178,26 +177,14 @@ def email_import_settings(request):
         config = EmailImport.objects.filter(workgroup_id=user.workgroup_id).first()
         form = EmailImportForm(instance=config)
 
-    details = ["Gmail IMAP · imap.gmail.com:993 · TLS"]
-    if config and config.last_checked_at:
-        details.append(f"Last successful check: {timezone.localtime(config.last_checked_at):%Y-%m-%d %H:%M:%S %Z}")
-    if config and config.last_error:
-        details.append(config.last_error)
-    if config and config.last_rejection:
-        checked_at = (
-            f"{timezone.localtime(config.last_rejection_at):%Y-%m-%d %H:%M:%S %Z}"
-            if config.last_rejection_at
-            else "check time unavailable"
-        )
-        details.append(f"Last skipped message ({checked_at}): {config.last_rejection}")
     return render(
         request,
         "caidapp/email_import_settings.html",
         {
             "form": form,
             "headline": "Email photo import",
-            "nav_dict": {"Workgroup Settings": reverse("caidapp:workgroup-update", args=[user.workgroup_id])},
-            "details": details,
+            "config": config,
+            "mailbox_checking": bool(config and config.polling_until and config.polling_until > timezone.now()),
             "older_form": older_form,
             "older_result": _older_import_status(request.session.get(older_session_key)),
             "older_enabled": bool(config and config.encrypted_password),

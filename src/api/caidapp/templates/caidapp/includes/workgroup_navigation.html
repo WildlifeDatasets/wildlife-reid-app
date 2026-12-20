@@ -1,0 +1,7 @@
+{% with route=request.resolver_match.url_name %}
+<nav class="workspace-filters" aria-label="Workgroup administration">
+    <a class="identity-detail-button" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup_id %}"{% if route == 'workgroup-update' %} aria-current="page"{% endif %}>Settings</a>
+    <a class="identity-detail-button" href="{% url 'caidapp:workgroup_members' %}"{% if route == 'workgroup_members' %} aria-current="page"{% endif %}>Members</a>
+    <a class="identity-detail-button" href="{% url 'caidapp:workgroup_invitations' %}"{% if route == 'workgroup_invitations' %} aria-current="page"{% endif %}>Invitations</a>
+</nav>
+{% endwith %}

@@ -1,0 +1,40 @@
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}{{ headline }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:automation_rules' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Automation rules</a>
+<header class="dashboard-title">
+    <div><h1>{{ headline }}</h1><p>{{ user.caiduser.workgroup.name }}</p></div>
+    {% if rule.pk %}<a class="identity-detail-button" href="{% url 'caidapp:automation_rule_test' rule.pk %}"><i class="bi bi-play-circle" aria-hidden="true"></i> Test saved rule</a>{% endif %}
+</header>
+<div class="integration-grid">
+    <form method="post" class="workgroup-stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        <section class="identity-detail-panel workgroup-fields" aria-labelledby="rule-basics">
+            <h2 id="rule-basics">Rule details</h2>
+            {% include "caidapp/includes/workgroup_field.html" with field=form.name %}
+            {% include "caidapp/includes/workgroup_field.html" with field=form.enabled %}
+        </section>
+        <section class="identity-detail-panel workgroup-fields" aria-labelledby="rule-conditions">
+            <h2 id="rule-conditions">Match conditions</h2>
+            <p class="identity-muted">Choose a taxon or note text. All conditions you set must match the photo.</p>
+            {% include "caidapp/includes/workgroup_field.html" with field=form.predicted_taxon %}
+            {% include "caidapp/includes/workgroup_field.html" with field=form.minimum_confidence_percent %}
+            {% include "caidapp/includes/workgroup_field.html" with field=form.note_contains %}
+        </section>
+        <div class="identity-detail-save">
+            <a class="identity-detail-button" href="{% url 'caidapp:automation_rules' %}">Cancel</a>
+            <button type="submit" class="identity-detail-button is-primary">Save rule</button>
+        </div>
+    </form>
+    <aside class="identity-detail-panel workgroup-fields" aria-labelledby="rule-workflow">
+        <h2 id="rule-workflow">How this rule runs</h2>
+        <dl class="integration-workflow">
+            <div><dt><i class="bi bi-envelope" aria-hidden="true"></i> Trigger</dt><dd>{{ rule.get_trigger_display }}</dd></div>
+            <div><dt><i class="bi bi-funnel" aria-hidden="true"></i> Conditions</dt><dd>All specified conditions match</dd></div>
+            <div><dt><i class="bi bi-bell" aria-hidden="true"></i> Action</dt><dd>Send me an in-app notification</dd></div>
+        </dl>
+        {% if rule.pk %}<p class="identity-muted">Test uses the last saved rule. Save any edits before testing them.</p>{% endif %}
+    </aside>
+</div>
+{% endblock %}

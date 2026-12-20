@@ -1249,7 +1249,7 @@ class UploadedArchive(models.Model):
 
     def count_of_representative_mediafiles(self):
         """Return number of representative mediafiles in the archive."""
-        return MediaFile.objects.filter(parent=self, observations__identity_is_representative=True).count()
+        return MediaFile.objects.filter(parent=self, observations__identity_is_representative=True).distinct().count()
 
     def count_of_mediafiles_with_taxon_for_identification(self):
         """Return number of mediafiles with taxon for identification in the archive."""

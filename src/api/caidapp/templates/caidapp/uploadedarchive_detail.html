@@ -1,173 +1,61 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load custom_filters %}
-{% block body %}
-{% if user.is_authenticated %}
+{% extends 'caidapp/archive_base.html' %}
+{% load static custom_filters %}
+
+{% block title %}{{ archive_name }} · Wildlife ReID{% endblock %}
+
+{% block archive_content %}
 {% taxon_archive_actions request.user.caiduser uploadedarchive as taxon_actions %}
-<div class="pagetitle">
-  <div class="d-flex justify-content-between align-items-start gap-3">
+{% url collection_route as collection_url %}
+<a class="identity-detail-back" href="{{ collection_url }}">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> {{ collection_title }}
+</a>
+<header class="dashboard-title archive-heading">
     <div>
-      <h1>{{ headline }}</h1>
-      <nav>
-        <ol class="breadcrumb">
-          {% if uploadedarchive.is_for_identification and uploadedarchive.contains_identities %}
-            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_known_identities' %}">Base Dataset</a></li>
-          {% elif uploadedarchive.is_for_identification or uploadedarchive.contains_single_taxon %}
-            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identification Uploads</a></li>
-          {% else %}
-            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Taxon Uploads</a></li>
-          {% endif %}
-          <li class="breadcrumb-item active">{{ uploadedarchive }}</li>
-        </ol>
-      </nav>
+        <h1>{{ archive_name }}</h1>
+        {% if uploadedarchive.owner.workgroup %}
+            <p><i class="bi bi-people" aria-hidden="true"></i> {{ uploadedarchive.owner.workgroup.name }}</p>
+        {% endif %}
     </div>
-    <div class="dropdown">
-      <button class="btn btn-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Archive actions">
-        <i class="bi bi-three-dots"></i>
-      </button>
-      <ul class="dropdown-menu dropdown-menu-end">
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.id %}">
-            <i class="bi bi-images"></i> Media files
-          </a>
-        </li>
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.id }}">
-            <i class="bi bi-bounding-box"></i> Observations
-          </a>
-        </li>
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-            <i class="bi bi-collection"></i> Sequences
-          </a>
-        </li>
-        {% if taxon_actions.manage %}
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.id %}">
-            <i class="bi bi-pencil"></i> Edit
-          </a>
-        </li>
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' uploadedarchive.id %}?next={{ request.get_full_path|urlencode }}">
-            <i class="bi bi-magic"></i> Extract metadata from filenames
-          </a>
-        </li>
-        <li><hr class="dropdown-divider"></li>
-        {% endif %}
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_csv' uploadedarchive.id %}">
-            <i class="bi bi-table"></i> Download CSV
-          </a>
-        </li>
-        <li>
-          <a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_xlsx' uploadedarchive.id %}">
-            <i class="bi bi-file-earmark-excel"></i> Download XLSX
-          </a>
-        </li>
-        <li>
-          <a class="dropdown-item download-mediafiles-button" data-id="{{ uploadedarchive.id }}" href="#">
-            <i class="bi bi-archive"></i> Download media files
-          </a>
-        </li>
-        {% if request.user.is_staff or request.session.impersonate_user_id %}
-          <li><hr class="dropdown-divider"></li>
-          {% include "caidapp/reset_taxon_processing_item.html" %}
-          {% if uploadedarchive.import_finished %}
-            <li>
-              <form method="post" action="{% url 'caidapp:export_original_media' uploadedarchive.id %}">
-                {% csrf_token %}
-                <button type="submit" class="dropdown-item">
-                  <i class="bi bi-download"></i> Export original media
-                </button>
-              </form>
-            </li>
-          {% endif %}
-          {% if uploadedarchive.source_archive_available %}
-            <li>
-              <a class="dropdown-item" href="{{ uploadedarchive.archivefile.url }}">
-                <i class="bi bi-download"></i> Download uploaded archive
-              </a>
-            </li>
-          {% endif %}
-          {% if not uploadedarchive.email_import_month %}
-          <li>
-            <a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
-              <i class="bi bi-table"></i> Download internal taxon processing CSV
-            </a>
-          </li>
-          {% if uploadedarchive.source_archive_available %}
-          <li>
-            <a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
-              <i class="bi bi-arrow-clockwise"></i> Run taxon classification
-            </a>
-          </li>
-          <li>
-            <a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.id %}">
-              <i class="bi bi-arrow-clockwise"></i> Run taxon classification (force init)
-            </a>
-          </li>
-          {% endif %}
-          {% endif %}
-          <li>
-            <a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.id %}">
-              <i class="bi bi-pencil"></i> Edit in admin
-            </a>
-          </li>
-        {% endif %}
-        {% if can_start_reclassification and uploadedarchive.import_finished %}
-          <li>
-            <form method="post" action="{% url 'caidapp:start_capture_times' uploadedarchive.id %}">
-              {% csrf_token %}
-              <button type="submit" name="read_ocr" value="0" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
-                      onclick="return confirm('Read timestamps from original media metadata and recalculate sequences? Existing capture times may change.');">
-                <i class="bi bi-clock-history"></i> Re-read capture times
-              </button>
-              <button type="submit" name="read_ocr" value="1" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
-                      onclick="return confirm('Read timestamps from original media including OCR and recalculate sequences? Existing capture times may change.');">
-                <i class="bi bi-clock-history"></i> Re-read capture times with OCR
-              </button>
-            </form>
-          </li>
-          <li>
-            <form method="post" action="{% url 'caidapp:start_reclassification' uploadedarchive.id %}">
-              {% csrf_token %}
-              <button id="reclassify-upload" type="submit" class="dropdown-item" {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}disabled{% endif %}
-                      onclick="return confirm('Reclassify existing bounding boxes in this upload’s images? This updates predicted taxa and confidence only.');">
-                <i class="bi bi-arrow-clockwise"></i> Reclassify existing observations
-              </button>
-            </form>
-          </li>
-        {% endif %}
-        <li><hr class="dropdown-divider"></li>
-        {% if taxon_actions.delete %}
-        <li>
-          <a class="dropdown-item text-danger"
-             href="{% url 'caidapp:delete_upload' uploadedarchive.id 'caidapp:uploads' %}"
-             onclick="return confirm('Delete file {{ uploadedarchive }}?')">
-            <i class="bi bi-trash"></i> Delete
-          </a>
-        </li>
-        {% endif %}
-      </ul>
-    </div>
-  </div>
-</div>
+    {% include "caidapp/includes/archive_detail_actions.html" %}
+</header>
 
-<section class="section">
-  <div class="card">
-    <div class="card-body">
-      <div class="d-flex flex-wrap gap-2 mb-3">
-        {% if taxon_actions.next_step %}
-          <a class="btn btn-primary" href="{{ taxon_actions.next_step.1 }}">{{ taxon_actions.next_step.0 }}</a>
-        {% endif %}
-        <a class="btn btn-secondary" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-          <i class="bi bi-images"></i> Media files
-        </a>
-        <a class="btn btn-primary" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.id }}">
-          <i class="bi bi-bounding-box"></i> Observations
-        </a>
+<nav class="archive-links" aria-label="Browse this archive">
+    <a class="identity-detail-button{% if not taxon_actions.next_step %} is-primary{% endif %}"
+       href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
+        <i class="bi bi-images" aria-hidden="true"></i> Media files
+    </a>
+    <a class="identity-detail-button" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.pk }}">
+        <i class="bi bi-bounding-box" aria-hidden="true"></i> Observations
+    </a>
+    <a class="identity-detail-button" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.pk }}">
+        <i class="bi bi-collection" aria-hidden="true"></i> Sequences
+    </a>
+</nav>
 
-      </div>
+<div class="archive-layout">
+    <section class="identity-detail-panel archive-processing"
+             aria-labelledby="archive-processing-heading"
+             {% if uploadedarchive.taxon_status == "TAIP" %}data-upload-status-url="{% url 'caidapp:uploads_status_api' status_group %}" data-active-only{% endif %}>
+        <div class="identity-panel-heading">
+            <h2 id="archive-processing-heading">Processing</h2>
+            {% if taxon_actions.next_step %}
+                <a class="identity-detail-button is-primary" href="{{ taxon_actions.next_step.1 }}">
+                    {{ taxon_actions.next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </a>
+            {% endif %}
+        </div>
+        <div data-archive-id="{{ uploadedarchive.pk }}">
+            {% include "caidapp/upload_live_status.html" with archive_status=processing_status %}
+        </div>
+        {% if uploadedarchive.taxon_status != "TAIP" and uploadedarchive.processing_status_message %}
+            <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>
+        {% endif %}
+        {% if uploadedarchive.taxon_status != "TAIP" %}
+            <p class="archive-status-message identity-muted">
+                {% if not uploadedarchive.import_finished %}Media import incomplete{% else %}Media import complete{% endif %}
+                {% if uploadedarchive.is_for_identification %} · {{ uploadedarchive.get_taxon_status_display }}{% endif %}
+            </p>
+        {% endif %}
       {% if not uploadedarchive.source_archive_available and not uploadedarchive.email_import_month %}
         {% if uploadedarchive.import_finished %}
           <p class="text-body-secondary small">The source ZIP is unavailable. Registered media files and observations remain accessible, including export of stored originals. Force initialization requires the source ZIP.</p>
@@ -195,18 +83,76 @@
           {% endif %}
         </div>
       {% endif %}
-      {% if dictionary %}
-        <dl class="row mb-0">
-          {% for key, value in dictionary.items %}
-            <dt class="col-sm-4 col-lg-3">{{ key }}</dt>
-            <dd class="col-sm-8 col-lg-9">{{ value|default:"-" }}</dd>
-          {% endfor %}
+
+        <dl class="archive-counts">
+            <div><dt>Media files</dt><dd>{{ media_count }}</dd></div>
+            {% if uploadedarchive.import_finished %}
+                <div><dt>With taxon</dt><dd>{{ classified_count }}</dd></div>
+                <div><dt>Missing taxon</dt><dd>{{ missing_taxon_count }}</dd></div>
+                <div><dt>With verified taxa</dt><dd>{{ verified_count }}</dd></div>
+                <div><dt>Taxa</dt><dd>{{ taxon_count }}</dd></div>
+                <div><dt>Identities</dt><dd>{{ identity_count }}</dd></div>
+                <div><dt>Representative media files</dt><dd>{{ reference_count }}</dd></div>
+            {% endif %}
         </dl>
-      {% endif %}
-    </div>
-  </div>
-</section>
-<script src="{% static 'caidapp/download_button.js' %}"></script>
+    </section>
+
+    <section class="identity-detail-panel" aria-labelledby="archive-details-heading">
+        <h2 id="archive-details-heading">Archive details</h2>
+        {% if cover %}
+            <img class="archive-cover" src="{{ cover.url }}" alt="Preview from this archive" decoding="async"
+                 {% if uploadedarchive.thumbnail and cover != uploadedarchive.thumbnail %}data-fallback-src="{{ uploadedarchive.thumbnail.url }}"{% endif %}>
+        {% endif %}
+        <dl class="identity-detail-values">
+            <div>
+                <dt>Uploaded</dt>
+                <dd><time datetime="{{ uploadedarchive.uploaded_at|date:'c' }}">{{ uploadedarchive.uploaded_at|date:"j M Y, H:i" }}</time></dd>
+            </div>
+            <div>
+                <dt>Check date</dt>
+                <dd>{% if uploadedarchive.locality_check_at %}<time datetime="{{ uploadedarchive.locality_check_at|date:'c' }}">{{ uploadedarchive.locality_check_at|date:"j M Y, H:i" }}</time>{% else %}Not recorded{% endif %}</dd>
+            </div>
+            {% if uploadedarchive.earliest_captured_at %}
+                <div>
+                    <dt>Captured</dt>
+                    <dd>
+                        <time datetime="{{ uploadedarchive.earliest_captured_at|date:'Y-m-d' }}">{{ uploadedarchive.earliest_captured_at|date:"j M Y" }}</time>
+                        {% if uploadedarchive.latest_captured_at and uploadedarchive.earliest_captured_at|date:"Y-m-d" != uploadedarchive.latest_captured_at|date:"Y-m-d" %}
+                            – <time datetime="{{ uploadedarchive.latest_captured_at|date:'Y-m-d' }}">{{ uploadedarchive.latest_captured_at|date:"j M Y" }}</time>
+                        {% endif %}
+                    </dd>
+                </div>
+            {% endif %}
+            <div><dt>Uploaded by</dt><dd>{{ uploadedarchive.owner|default:"Not recorded" }}</dd></div>
+            <div class="archive-localities">
+                <dt>Localities</dt>
+                <dd>
+                    {% for locality in localities %}
+                        <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}</a>{% if not forloop.last %}, {% endif %}
+                    {% empty %}Not recorded{% endfor %}
+                </dd>
+            </div>
+            {% if uploadedarchive.contains_single_taxon or uploadedarchive.taxon_for_identification %}
+                <div class="archive-localities">
+                    <dt>Taxon for identification</dt>
+                    <dd>{{ uploadedarchive.taxon_for_identification|default:"Not assigned" }}</dd>
+                </div>
+            {% endif %}
+        </dl>
+    </section>
+</div>
+{% endblock %}
+
+{% block script %}
+    {{ block.super }}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+    <script src="{% static 'caidapp/download_button.js' %}"></script>
+    {% if cover %}
+        <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
+    {% endif %}
+    {% if uploadedarchive.taxon_status == "TAIP" %}
+        <script src="{% static 'caidapp/uploads.js' %}"></script>
+    {% endif %}
 {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}
 <script>
 (() => {
@@ -240,6 +186,5 @@
   setTimeout(poll, 3000);
 })();
 </script>
-{% endif %}
 {% endif %}
 {% endblock %}

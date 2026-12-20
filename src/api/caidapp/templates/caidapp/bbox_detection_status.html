@@ -1,21 +1,82 @@
-{% extends "base.html" %}
-{% block body %}
-<div class="pagetitle"><h1>Bounding box detection</h1></div>
-<p role="status">{{ completed }} / {{ total }} media files finished.{% if pending %} Waiting for the detector or applying results. This page refreshes automatically.{% endif %}</p>
-<div class="table-responsive"><table class="table"><thead><tr><th>Media file</th><th>Status</th><th>Result</th></tr></thead><tbody>
-{% for job in jobs %}<tr>
-  <td><a href="{% url 'caidapp:media_file_update' job.mediafile_id %}">{{ job.mediafile.original_filename|default:job.mediafile_id }}</a></td>
-  <td>{% if job.status == 'review' %}Needs assignment{% else %}{{ job.status }}{% endif %}</td>
-  <td>{% if job.result.counts %}
-    {{ job.result.counts.updated }} updated, {{ job.result.counts.created }} created,
-    {{ job.result.counts.cleared }} cleared, {{ job.result.counts.deleted }} deleted,
-    {{ job.result.counts.kept }} kept, {{ job.result.counts.ignored }} new detections ignored.
-    {% if job.result.counts.review %}<strong>{{ job.result.counts.review }} observations need review.</strong>
-      {% for match in job.result.matches %}{% if match.review %} #{{ match.observation_id }}{% endif %}{% endfor %}
+{% extends "caidapp/bbox_workspace_base.html" %}
+{% load static l10n %}
+{% block title %}Bounding box detection · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:observations' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Observations</a>
+<header class="dashboard-title">
+    <div><h1>Bounding box detection</h1><p>{% if purpose == "fill" %}Fill missing bounding boxes{% elif purpose == "replace" %}Detect bounding boxes again{% endif %}</p></div>
+    {% if pending %}
+        <div class="workspace-actions"><button type="button" class="identity-detail-button" id="bbox-refresh-toggle" aria-pressed="false">Pause auto-refresh</button><a class="identity-detail-button" href="{{ request.get_full_path }}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</a></div>
     {% endif %}
-  {% endif %}{{ job.message }}{% if job.status == 'review' %} <a href="{% url 'caidapp:media_file_update' job.mediafile_id %}?bbox_job={{ job.pk }}">Assign in media file detail</a>{% endif %}</td>
-</tr>{% endfor %}
-</tbody></table></div>
-<a class="btn btn-outline-primary" href="{% url 'caidapp:observations' %}">Observations</a>
-{% if pending %}<script>window.setTimeout(() => window.location.reload(), 3000);</script>{% endif %}
+</header>
+<section class="identity-detail-panel bbox-progress-panel" aria-labelledby="bbox-progress">
+    <div class="identity-panel-heading">
+        <h2 id="bbox-progress">Processing progress</h2>
+        <span class="bbox-state{% if pending %} is-queued{% elif issue_count or review_count %} is-review{% else %} is-succeeded{% endif %}">
+            {% if pending %}Processing{% elif review_count or issue_count %}Finished · Needs attention{% else %}Finished{% endif %}
+        </span>
+    </div>
+    <p role="status"><strong>{{ completed }} / {{ total }} media files finished.</strong> {% if pending %}Waiting for the detector or applying results.{% endif %}</p>
+    <progress class="bbox-progress-meter" aria-label="Media files finished" value="{{ completed|unlocalize }}" max="{{ total|unlocalize }}"></progress>
+    <dl class="bbox-summary bbox-result-metrics">
+        <div><dt>Waiting</dt><dd>{{ queued }}</dd></div>
+        <div><dt>Succeeded</dt><dd>{{ succeeded }}</dd></div>
+        <div><dt>Needs assignment</dt><dd>{{ review_count }}</dd></div>
+        <div><dt>Failed</dt><dd>{{ failed_count }}</dd></div>
+        <div><dt>Skipped due to changes</dt><dd>{{ conflict_count }}</dd></div>
+    </dl>
+</section>
+<section aria-labelledby="bbox-result-heading">
+    <div class="workspace-list-heading"><h2 id="bbox-result-heading">Media file results</h2><p class="identity-muted">{{ page_obj.paginator.count }} matching result{{ page_obj.paginator.count|pluralize }}</p></div>
+    <nav class="workspace-filters" aria-label="Detection result filters">
+        <a class="identity-detail-button" href="?state=all"{% if state == 'all' %} aria-current="page"{% endif %}>All ({{ total }})</a>
+        <a class="identity-detail-button" href="?state=review"{% if state == 'review' %} aria-current="page"{% endif %}>Needs assignment ({{ review_count }})</a>
+        <a class="identity-detail-button" href="?state=issues"{% if state == 'issues' %} aria-current="page"{% endif %}>Issues ({{ issue_count }})</a>
+        <a class="identity-detail-button" href="?state=queued"{% if state == 'queued' %} aria-current="page"{% endif %}>Waiting ({{ queued }})</a>
+    </nav>
+    {% if jobs %}
+        <ul class="workspace-list bbox-results" role="list">
+            {% for job in jobs %}
+                <li class="bbox-result">
+                    <div class="bbox-result-file">
+                        <h3><a href="{% url 'caidapp:media_file_update' job.mediafile_id %}">{{ job.mediafile.original_filename|default:job.mediafile_id }}</a></h3>
+                        <span class="identity-muted">Media file #{{ job.mediafile_id }}</span>
+                        <div><span class="bbox-state is-{{ job.status }}">
+                            {% if job.status == "review" %}Needs assignment{% elif job.status == "queued" %}Waiting{% elif job.status == "succeeded" %}Succeeded{% elif job.status == "conflict" %}Skipped{% elif job.status == "failed" %}Failed{% else %}{{ job.status|capfirst }}{% endif %}
+                        </span></div>
+                    </div>
+                    <div class="bbox-result-details">
+                        {% if job.result.counts %}
+                            {% with counts=job.result.counts %}
+                            <dl class="bbox-counts">
+                                <div><dt>Updated</dt><dd>{{ counts.updated|default_if_none:0 }}</dd></div>
+                                <div><dt>Created</dt><dd>{{ counts.created|default_if_none:0 }}</dd></div>
+                                <div><dt>Cleared</dt><dd>{{ counts.cleared|default_if_none:0 }}</dd></div>
+                                <div><dt>Deleted</dt><dd>{{ counts.deleted|default_if_none:0 }}</dd></div>
+                                <div><dt>Kept</dt><dd>{{ counts.kept|default_if_none:0 }}</dd></div>
+                                <div><dt>New detections ignored</dt><dd>{{ counts.ignored|default_if_none:0 }}</dd></div>
+                            </dl>
+                            {% if counts.review %}
+                                <p class="bbox-review-count"><strong>{{ counts.review }} observation{{ counts.review|pluralize }} need{{ counts.review|pluralize:"s," }} review.</strong>
+                                    {% for match in job.result.matches %}{% if match.review %} #{{ match.observation_id }}{% endif %}{% endfor %}
+                                </p>
+                            {% endif %}
+                            {% endwith %}
+                        {% endif %}
+                        {% if job.message %}<p class="bbox-job-message">{{ job.message }}</p>{% endif %}
+                        {% if job.status == "review" %}
+                            <a class="identity-detail-button is-primary" href="{% url 'caidapp:media_file_update' job.mediafile_id %}?bbox_job={{ job.pk }}">Assign in media file detail <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                        {% endif %}
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+        {% if page_obj.has_other_pages %}{% include "caidapp/includes/workspace_pagination.html" with pagination_label="Detection result pages" %}{% endif %}
+    {% else %}
+        <div class="identity-detail-panel identity-empty"><p>No media files match this status.</p><a class="identity-detail-button mt-3" href="?state=all">Show all results</a></div>
+    {% endif %}
+</section>
+{% endblock %}
+{% block script %}
+    {% if pending %}<script src="{% static 'caidapp/js/bbox-status.js' %}"></script>{% endif %}
 {% endblock %}

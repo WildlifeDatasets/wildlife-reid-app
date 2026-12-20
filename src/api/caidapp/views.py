@@ -445,13 +445,19 @@ def _start_selected_reclassification(request, mediafile_ids):
 @login_required
 def home_view(request):
     """Show the active workflows and the selected collection's statistics."""
+    from .views_embedding_runs import dashboard_tasks
+
+    task_context = dashboard_tasks(request)
+    if request.GET.get("fragment") == "tasks":
+        return render(request, "caidapp/includes/dashboard_task_activity.html", task_context)
+
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
     context["home_next_step"] = _home_next_step(profile)
     context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
         "-uploaded_at", "-pk"
     )
-    return render(request, "caidapp/home.html", context)
+    return render(request, "caidapp/home.html", {**context, **task_context})
 
 
 def landing(request):
@@ -679,51 +685,31 @@ class WellcomeView(View):
 
 @method_decorator(login_required, name="dispatch")
 class CaIDUserSettingsView(View):
-    template_name = "caidapp/update_form.html"
+    template_name = "caidapp/personal_settings.html"
+
+    def _render_settings(self, request, form):
+        profile = request.user.caiduser
+        nav_dict = {"Invitations": reverse("caidapp:workgroup_invitations_for_user")}
+        if profile.workgroup_admin and profile.workgroup_id:
+            nav_dict["Workgroup Settings"] = reverse("caidapp:workgroup-update", args=[profile.workgroup_id])
+        return render(
+            request,
+            self.template_name,
+            {"form": form, "nav_dict": nav_dict, "can_save": profile.can_edit("other")},
+        )
 
     def get(self, request):
         """Render the user settings page."""
-        form = forms.CaIDUserSettingsForm(
-            instance=request.user.caiduser,
-        )
-        context = {
-            "form": form,
-            "headline": "User settings",
-            "button": "Save",
-        }
-        context["nav_dict"] = {
-            "Invitations": reverse("caidapp:workgroup_invitations_for_user"),
-        }
-        if request.user.caiduser.workgroup_admin and request.user.caiduser.workgroup_id:
-            context["nav_dict"]["Workgroup Settings"] = reverse(
-                "caidapp:workgroup-update", args=[request.user.caiduser.workgroup_id]
-            )
-        return render(request, self.template_name, context)
+        return self._render_settings(request, forms.CaIDUserSettingsForm(instance=request.user.caiduser))
 
     def post(self, request):
         """Handle the form submission for user settings."""
-        form = forms.CaIDUserSettingsForm(
-            request.POST,
-            instance=request.user.caiduser,
-        )
+        form = forms.CaIDUserSettingsForm(request.POST, instance=request.user.caiduser)
         if form.is_valid():
             form.save(commit=False).save(update_fields=form.changed_data)
             messages.success(request, "Settings updated successfully.")
-            url = request.META.get("HTTP_REFERER", "/")
-            return redirect(url)
-        else:
-            messages.error(request, "Please correct the errors below.")
-        context = {
-            "form": form,
-        }
-        context["nav_dict"] = {
-            "Invitations": reverse("caidapp:workgroup_invitations_for_user"),
-        }
-        if request.user.caiduser.workgroup_admin and request.user.caiduser.workgroup_id:
-            context["nav_dict"]["Workgroup Settings"] = reverse(
-                "caidapp:workgroup-update", args=[request.user.caiduser.workgroup_id]
-            )
-        return render(request, self.template_name, context)
+            return redirect("caidapp:update_caiduser")
+        return self._render_settings(request, form)
 
 
 def get_filtered_mediafiles(
@@ -3375,42 +3361,40 @@ def upload_archive(
 @login_required
 def update_uploadedarchive(request, uploadedarchive_id):
     """Show and update uploaded archive."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to see this uploaded archive.")
-    uploaded_archive_locality_at_upload = uploaded_archive.locality_at_upload
+    profile = request.user.caiduser
+    uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    if not profile.can_edit("other"):
+        raise PermissionDenied("You do not have permission to edit this archive.")
 
-    if request.method == "POST":
-        form = UploadedArchiveUpdateForm(request.POST, instance=uploaded_archive)
-        if form.is_valid():
-            cleaned_locality_at_upload = form.cleaned_data["locality_at_upload"]
-            uploaded_archive = form.save()
-            logger.debug(f"{uploaded_archive.locality_at_upload=}, {cleaned_locality_at_upload=}")
-            if uploaded_archive_locality_at_upload != cleaned_locality_at_upload:
-                logger.debug("Locality has been changed.")
-                locality = get_locality(request.user.caiduser, cleaned_locality_at_upload)
+    archive_name = uploaded_archive.name or uploaded_archive.get_name() or "Upload"
+    private_mode = request.session.get("private_mode")
+    form = UploadedArchiveUpdateForm(
+        request.POST if request.method == "POST" else None,
+        instance=uploaded_archive,
+    )
+    if private_mode:
+        del form.fields["locality_at_upload"]
+
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            if "locality_at_upload" in form.changed_data:
+                locality = get_locality(profile, form.cleaned_data["locality_at_upload"])
                 _set_localities_to_mediafiles_of_uploadedarchive(request, uploaded_archive, locality)
                 uploaded_archive.locality_at_upload_object = locality
-                uploaded_archive.save()
-
-            if uploaded_archive.contains_identities:
-                return redirect("caidapp:uploads_identities")
-            elif uploaded_archive.contains_single_taxon:
-                return redirect("caidapp:uploads_known_identities")
+                uploaded_archive.save(update_fields=[*form.changed_data, "locality_at_upload_object"])
             else:
-                return redirect("caidapp:uploads")
-    else:
-        form = UploadedArchiveUpdateForm(instance=uploaded_archive)
+                uploaded_archive.save(update_fields=form.changed_data)
+        messages.success(request, "Archive details saved.")
+        return redirect("caidapp:uploadedarchive_detail", uploaded_archive.pk)
+
     return render(
         request,
-        "caidapp/update_form.html",
-        # "caidapp/update_form.html",
+        "caidapp/uploadedarchive_edit.html",
         {
             "form": form,
-            "headline": "Uploaded Archive",
-            "button": "Save",
+            "archive_name": archive_name,
             "uploadedarchive": uploaded_archive,
-            "localities": get_all_relevant_localities(request),
+            "localities": () if private_mode else get_all_relevant_localities(request),
         },
     )
 
@@ -5100,6 +5084,46 @@ def _apply_value_to_observation(
     return False
 
 
+def _filename_metadata_path(mediafile):
+    return (mediafile.original_filename or mediafile.mediafile.name or "").replace("\\", "/")
+
+
+def _filename_metadata_groups(regex, source_path):
+    match = regex.search(source_path)
+    if match is None:
+        return None
+    return {key: value.strip() for key, value in match.groupdict().items() if value and value.strip()}
+
+
+def _filename_metadata_preview(sample, regex, apply_to_manually_updated):
+    """Show sample captures without creating or changing any records."""
+    labels = {
+        "locality": "Locality",
+        "taxon": "Taxon",
+        "unique_name": "Identity name",
+        "identity": "Identity name",
+        "code": "Identity code",
+        "juv_code": "Juvenile code",
+        "check_date": "Capture date",
+        "date": "Capture date",
+    }
+    preview = []
+    for mediafile in sample:
+        path = _filename_metadata_path(mediafile)
+        groups = _filename_metadata_groups(regex, path)
+        captures = [(labels[key], value) for key, value in (groups or {}).items() if key in labels]
+        if mediafile.updated_by_id and not apply_to_manually_updated:
+            status = "Skipped · Manually updated"
+        elif groups is None:
+            status = "No match"
+        elif not captures:
+            status = "No supported values captured"
+        else:
+            status = "Matched"
+        preview.append({"path": path, "captures": captures, "status": status})
+    return preview
+
+
 def _apply_filename_metadata_to_mediafile(
     mediafile: MediaFile,
     regex,
@@ -5111,12 +5135,9 @@ def _apply_filename_metadata_to_mediafile(
     if mediafile.updated_by_id and not apply_to_manually_updated:
         return "skipped_manual"
 
-    source_path = (mediafile.original_filename or mediafile.mediafile.name or "").replace("\\", "/")
-    match = regex.search(source_path)
-    if not match:
+    groups = _filename_metadata_groups(regex, _filename_metadata_path(mediafile))
+    if groups is None:
         return "no_match"
-
-    groups = {key: value.strip() for key, value in match.groupdict().items() if value and value.strip()}
     if not groups:
         return "no_groups"
 
@@ -5272,9 +5293,7 @@ def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int)
     if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
         return HttpResponseNotAllowed("Not allowed to work with this uploaded archive.")
 
-    return_url = request.GET.get("next") or reverse_lazy(
-        "caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.id]
-    )
+    return_url = request.GET.get("next") or reverse("caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.pk])
     mediafile_ids = list(uploaded_archive.mediafile_set.values_list("id", flat=True))
     return _start_filename_metadata_session(
         request,
@@ -5290,7 +5309,9 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     """Configure and apply filename/path metadata extraction to a selected mediafile set."""
     caiduser = request.user.caiduser
     mediafile_ids = request.session.get("filename_metadata_mediafile_ids", [])
-    return_url = request.session.get("filename_metadata_return_url") or reverse_lazy("caidapp:sequences")
+    return_url = request.session.get("filename_metadata_return_url")
+    if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
+        return_url = reverse("caidapp:sequences")
     source_label = request.session.get("filename_metadata_source_label") or "Sequences"
     mediafiles = (
         MediaFile.objects.for_user(caiduser).filter(id__in=mediafile_ids).select_related("updated_by", "parent")
@@ -5303,32 +5324,38 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     )
 
     if mediafile_count == 0:
-        return message_view(
+        return render(
             request,
-            "No media files were selected.",
-            headline="Extract metadata from filenames",
-            link=return_url,
-            button_label="Back",
+            "caidapp/mediafiles_filename_metadata.html",
+            {"mediafile_count": 0, "return_url": return_url, "source_label": source_label},
         )
 
+    sample_mediafiles = list(mediafiles.order_by("id")[:10])
+    sample_paths = [_filename_metadata_path(mediafile) for mediafile in sample_mediafiles]
+    example_path = sample_paths[0] if sample_paths else ""
+    example_directory_parts = _directory_parts_from_path(example_path)
+
+    preview_regex = None
+    directory_mapping = {}
     if request.method == "POST":
         form = forms.MediaFileFilenameMetadataForm(request.POST)
         if form.is_valid():
-            path_regex = form.cleaned_data["path_regex"]
-            if not path_regex:
-                directory_mapping = upload_services.parse_json_mapping(form.cleaned_data.get("directory_mapping", ""))
-                path_regex = upload_services.build_path_regex_from_directory_mapping(directory_mapping)
-            if not path_regex:
-                form.add_error("path_regex", "Choose path parts to extract, or enter an advanced regex.")
-                regex = None
-            else:
-                regex = None
-            try:
-                if path_regex:
+            directory_mapping = upload_services.parse_json_mapping(form.cleaned_data["directory_mapping"])
+            path_regex = form.cleaned_data["path_regex"] or upload_services.build_path_regex_from_directory_mapping(
+                directory_mapping, directory_count=len(example_directory_parts)
+            )
+            regex = None
+            if path_regex:
+                try:
                     regex = re.compile(path_regex)
-            except re.error as exc:
-                form.add_error("path_regex", f"Invalid regex: {exc}")
-            if regex is not None:
+                except re.error as exc:
+                    form.add_error("path_regex", f"Invalid regex: {exc}")
+            else:
+                form.add_error("path_regex", "Choose path parts to extract, or enter an advanced regex.")
+
+            if request.POST.get("action") == "preview":
+                preview_regex = regex
+            elif regex is not None:
                 status_counts = {
                     "updated": 0,
                     "updated_skipped_multiple_observations": 0,
@@ -5368,20 +5395,15 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                 )
                 return redirect(return_url)
     else:
-        form = forms.MediaFileFilenameMetadataForm(
-            initial={
-                "path_regex": r"^(?:.*/)?(?P<locality>[^/]+)/(?P<unique_name>[^/]+)/[^/]+$",
-            }
-        )
+        form = forms.MediaFileFilenameMetadataForm()
 
-    sample_mediafiles = list(mediafiles.order_by("id")[:10])
-    sample_paths = [
-        (mediafile.original_filename or mediafile.mediafile.name or "").replace("\\", "/")
-        for mediafile in sample_mediafiles[:5]
-    ]
-    regex_chatgpt_prompt = _build_filename_metadata_regex_prompt(sample_paths)
-    example_path = sample_paths[0] if sample_paths else ""
-    example_filename = str(example_path or "").replace("\\", "/").split("/")[-1] if example_path else ""
+    preview = (
+        _filename_metadata_preview(sample_mediafiles, preview_regex, form.cleaned_data["apply_to_manually_updated"])
+        if preview_regex is not None
+        else None
+    )
+    regex_chatgpt_prompt = _build_filename_metadata_regex_prompt(sample_paths[:5])
+    example_filename = example_path.rsplit("/", 1)[-1]
 
     return render(
         request,
@@ -5393,14 +5415,13 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             "manual_count": mediafiles.exclude(updated_by__isnull=True).count(),
             "return_url": return_url,
             "source_label": source_label,
-            "sample_mediafiles": sample_mediafiles,
-            "example_path": example_path,
+            "sample_paths": sample_paths,
+            "preview": preview,
+            "directory_mapping": directory_mapping,
             "example_filename": example_filename,
-            "example_directory_parts": _directory_parts_from_path(example_path),
+            "example_directory_parts": example_directory_parts,
             "regex_chatgpt_prompt": regex_chatgpt_prompt,
             "regex_chatgpt_url": f"https://chatgpt.com/?q={urllib.parse.quote(regex_chatgpt_prompt)}",
-            "path_regex_chatgpt_prompt_prefix_lines": PATH_REGEX_CHATGPT_PROMPT_PREFIX_LINES,
-            "path_regex_chatgpt_prompt_suffix": PATH_REGEX_CHATGPT_PROMPT_SUFFIX,
         },
     )
 
@@ -6399,10 +6420,11 @@ def create_new_album(request, name="New Album"):
     return album
 
 
-class WorkgroupAdminRequiredMixin(UserPassesTestMixin):
+class WorkgroupAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     def test_func(self):
-        """Check if user is workgroup admin."""
-        return self.request.user.caiduser.workgroup_admin
+        """Require an administrator assigned to a workgroup."""
+        member = self.request.user.caiduser
+        return member.workgroup_admin and member.workgroup_id is not None
 
 
 def _build_identity_merge_regex_chatgpt_prompt(current_regex: str) -> str:
@@ -6432,15 +6454,12 @@ def _build_identity_merge_regex_chatgpt_prompt(current_regex: str) -> str:
 class WorkgroupUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
     model = WorkGroup
     form_class = forms.WorkgroupForm
-    template_name = "caidapp/update_form.html"
-    # go_back = request.META.get("HTTP_REFERER", "/")
+    template_name = "caidapp/workgroup_settings.html"
     success_url = reverse_lazy("caidapp:home")
 
-    def get_object(self, queryset=None):
-        """Get the workgroup object to be updated."""
-        # workgroup_hash = self.kwargs.get("workgroup_hash")
-        # return get_object_or_404(WorkGroup, hash=workgroup_hash)
-        return self.request.user.caiduser.workgroup
+    def get_queryset(self):
+        """Restrict settings to the current workgroup."""
+        return WorkGroup.objects.filter(pk=self.request.user.caiduser.workgroup_id)
 
     def form_valid(self, form):
         """If the form is valid, save the associated model."""
@@ -6456,25 +6475,9 @@ class WorkgroupUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
     def get_context_data(self, **kwargs):
         """Get context data for the template."""
         context = super().get_context_data(**kwargs)
-        context["headline"] = "Update workgroup"
-        context["embedding_model_change_warning"] = True
-        context["button"] = "Save"
         regex_prompt = _build_identity_merge_regex_chatgpt_prompt(self.object.get_identity_merge_distinguishing_regex())
         context["identity_merge_regex_chatgpt_prompt"] = regex_prompt
         context["identity_merge_regex_chatgpt_url"] = f"https://chatgpt.com/?q={urllib.parse.quote(regex_prompt)}"
-        context["nav_dict"] = {
-            "Personal Settings": reverse_lazy("caidapp:update_caiduser"),
-            "Users": reverse_lazy("caidapp:workgroup_members"),
-            "Email photo import": reverse_lazy("caidapp:email_import_settings"),
-            "Automation rules": reverse_lazy("caidapp:automation_rules"),
-            "Invitations": reverse_lazy("caidapp:workgroup_invitations"),
-            "Invite User": reverse_lazy("caidapp:workgroup_invitation"),
-        }
-        if self.request.user.is_staff:
-            context["nav_dict"]["Add model from HuggingFace"] = (
-                reverse_lazy("admin:caidapp_identificationmodel_add")
-                + f"?workgroup={self.request.user.caiduser.workgroup_id}"
-            )
         return context
 
 
@@ -6491,37 +6494,16 @@ class WorkgroupMemberListView(WorkgroupAdminRequiredMixin, ListView):
             .order_by("user__username")
         )
 
-    def get_context_data(self, **kwargs):
-        """Add workgroup settings and invitation navigation to the member list."""
-        context = super().get_context_data(**kwargs)
-        context["headline"] = "Workgroup users"
-        context["nav_dict"] = {
-            "Workgroup Settings": reverse_lazy(
-                "caidapp:workgroup-update", args=[self.request.user.caiduser.workgroup_id]
-            ),
-            "Invitations": reverse_lazy("caidapp:workgroup_invitations"),
-            "Invite User": reverse_lazy("caidapp:workgroup_invitation"),
-        }
-        return context
-
 
 class WorkgroupMemberUpdateView(WorkgroupAdminRequiredMixin, UpdateView):
     model = models.CaIDUser
     form_class = forms.WorkgroupMemberWorkflowForm
-    template_name = "caidapp/update_form.html"
+    template_name = "caidapp/workgroup_member_settings.html"
     success_url = reverse_lazy("caidapp:workgroup_members")
 
     def get_queryset(self):
         """Restrict workflow-access edits to members of the current user's workgroup."""
         return models.CaIDUser.objects.filter(workgroup=self.request.user.caiduser.workgroup).select_related("user")
-
-    def get_context_data(self, **kwargs):
-        """Add the member workflow form heading and return navigation."""
-        context = super().get_context_data(**kwargs)
-        context["headline"] = f"Workflow access: {self.object}"
-        context["button"] = "Save"
-        context["cancel_button_url"] = reverse("caidapp:workgroup_members")
-        return context
 
 
 # remove, depreceated
@@ -6928,39 +6910,105 @@ def _get_sequence_export_columns(request: HttpRequest) -> List[str]:
     return selected_columns or SEQUENCE_EXPORT_DEFAULT_COLUMNS
 
 
-@login_required
-def download_sequences_view(request) -> HttpResponse:
-    """Configure downloads created from the current Sequences selection."""
-    mediafiles = _get_sequence_download_mediafiles(request)
-    mediafile_count = mediafiles.count()
-    return_url = request.session.get(SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY) or reverse_lazy("caidapp:sequences")
-    if mediafile_count == 0:
-        return message_view(
-            request,
-            "No media files were selected for download.",
-            headline="Download sequences",
-            link=return_url,
-            button_label="Back to sequences",
-        )
+def _export_column_groups():
+    """Present all existing metadata columns in domain-specific groups."""
+    groups = [
+        ("Identity", {"unique_name", "code", "juv_code", "identity_id", "identity_is_representative"}),
+        (
+            "Taxon and detection",
+            {
+                "taxon_id",
+                "predicted_category",
+                "taxon_verified",
+                "predicted_taxon",
+                "predicted_taxon_id",
+                "predicted_taxon_confidence",
+                "orientation",
+                "bbox_cx",
+                "bbox_cy",
+                "bbox_w",
+                "bbox_h",
+            },
+        ),
+        (
+            "Location",
+            {
+                "locality name",
+                "locality_id",
+                "mediafile_location",
+                "locality_location",
+                "location_source",
+                "locality coordinates",
+                "latitude",
+                "longitude",
+            },
+        ),
+        (
+            "Media file and observation",
+            {
+                "original_path",
+                "export_path",
+                "datetime",
+                "uploaded_archive",
+                "locality_check_at",
+                "mediafile_id",
+                "sequence_id",
+                "observation_id",
+                "media_type",
+                "mediafile_note",
+                "note",
+            },
+        ),
+    ]
+    return [
+        (title, [(column, label) for column, label in SEQUENCE_EXPORT_COLUMNS if column in names])
+        for title, names in groups
+    ]
 
+
+def _render_export_configuration(request, mediafiles, *, observations=False):
+    """Render the shared export workspace without changing the saved selection."""
+    if observations:
+        collection = "Observations"
+        return_key = OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY
+        route = "caidapp:observations"
+        csv_route = "caidapp:download_csv_for_observations_selection"
+        xlsx_route = "caidapp:download_xlsx_for_observations_selection"
+        zip_route = "caidapp:download_zip_for_observations"
+    else:
+        collection = "Sequences"
+        return_key = SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY
+        route = "caidapp:sequences"
+        csv_route = "caidapp:download_csv_for_sequences"
+        xlsx_route = "caidapp:download_xlsx_for_sequences"
+        zip_route = "caidapp:download_zip_for_sequences"
+    return_url = request.session.get(return_key) or reverse(route)
     return render(
         request,
         "caidapp/sequences_download.html",
         {
-            "mediafile_count": mediafile_count,
+            "mediafile_count": mediafiles.count(),
             "return_url": return_url,
-            "export_columns": SEQUENCE_EXPORT_COLUMNS,
+            "export_column_groups": _export_column_groups(),
             "default_export_columns": SEQUENCE_EXPORT_DEFAULT_COLUMNS,
             "export_schemas": MEDIAFILE_EXPORT_SCHEMAS,
-            "download_title": "Download sequences",
-            "breadcrumb_url": "caidapp:sequences",
-            "breadcrumb_label": "Sequences",
-            "download_csv_url_name": "caidapp:download_csv_for_sequences",
-            "download_xlsx_url_name": "caidapp:download_xlsx_for_sequences",
-            "download_zip_url_name": "caidapp:download_zip_for_sequences",
-            "show_import_link": True,
+            "download_title": f"Download {collection.lower()}",
+            "breadcrumb_label": collection,
+            "download_csv_url_name": csv_route,
+            "download_xlsx_url_name": xlsx_route,
+            "download_zip_url_name": zip_route,
+            "show_import_link": not observations,
+            "show_beta_stability_export": observations,
+            "observation_selection": observations
+            and OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY in request.session,
         },
     )
+
+
+@login_required
+def download_sequences_view(request) -> HttpResponse:
+    """Configure downloads created from the current Sequences selection."""
+    return _render_export_configuration(request, _get_sequence_download_mediafiles(request))
 
 
 @login_required
@@ -7039,39 +7087,8 @@ def download_zip_for_sequences_view(request) -> JsonResponse:
 
 @login_required
 def download_observations_view(request: HttpRequest) -> HttpResponse:
-    """Configure the image and metadata export prepared from Observations."""
-    mediafiles = _get_observation_download_mediafiles(request)
-    mediafile_count = mediafiles.count()
-    return_url = request.session.get(OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY) or reverse_lazy(
-        "caidapp:observations"
-    )
-    if mediafile_count == 0:
-        return message_view(
-            request,
-            "No media files matched the current observation filter.",
-            headline="Download observations",
-            link=return_url,
-            button_label="Back to observations",
-        )
-    return render(
-        request,
-        "caidapp/sequences_download.html",
-        {
-            "mediafile_count": mediafile_count,
-            "return_url": return_url,
-            "export_columns": SEQUENCE_EXPORT_COLUMNS,
-            "default_export_columns": SEQUENCE_EXPORT_DEFAULT_COLUMNS,
-            "export_schemas": MEDIAFILE_EXPORT_SCHEMAS,
-            "download_title": "Download observations",
-            "show_beta_stability_export": True,
-            "breadcrumb_url": "caidapp:observations",
-            "breadcrumb_label": "Observations",
-            "download_csv_url_name": "caidapp:download_csv_for_observations_selection",
-            "download_xlsx_url_name": "caidapp:download_xlsx_for_observations_selection",
-            "download_zip_url_name": "caidapp:download_zip_for_observations",
-            "show_import_link": False,
-        },
-    )
+    """Configure the media-file and metadata export prepared from Observations."""
+    return _render_export_configuration(request, _get_observation_download_mediafiles(request), observations=True)
 
 
 @login_required
@@ -9837,7 +9854,6 @@ def apply_selected_identity_code_suggestions(request, rename: bool = True):
 @login_required
 def uploads_status_api(request, group: str):
     """Return upload status and live progress for archives visible to the caller."""
-    species = group == "species"
     user = request.user
     if not user.is_authenticated:
         return JsonResponse({"error": "Unauthorized"}, status=401)
@@ -9854,7 +9870,7 @@ def uploads_status_api(request, group: str):
 
     data = []
     for ua in uploaded_archives:
-        if species:
+        if group == "species" or (group == "mixed" and not ua.is_for_identification):
             st = ua.get_status()
         else:
             st = ua.get_identification_status()
@@ -10194,21 +10210,14 @@ def import_identities_view(request):
         form = forms.SpreadsheetFileImportForm()
     return render(
         request,
-        # "caidapp/model_form_upload.html",
-        "caidapp/update_form.html",
+        "caidapp/spreadsheet_import.html",
         {
             "form": form,
             "headline": "Import identities",
-            "button": "Import",
-            "text_note": "Upload CSV or XLSX file. "
-            + "There should be columns 'id', 'name' or 'code' in the file. "
-            + "Optional columns are 'sex', 'coat_type', 'birth_date', 'death_date', 'note'. "
-            + "For parents, use mother_id, mother_code or mother_name and father_id, father_code or father_name. "
-            + "If several fields are filled for a parent, ID takes precedence, then code, then name. "
-            + "Blank cells keep existing values. "
-            + f"Use {forms.SPREADSHEET_CLEAR_TOKEN} to clear supported nullable fields such as "
-            "code, juv_code, note, birth_date, death_date, mother_id and father_id.",
-            "next": "caidapp:individual_identities",
+            "import_kind": "identities",
+            "return_url": reverse("caidapp:individual_identities"),
+            "return_label": "Identities",
+            "clear_token": forms.SPREADSHEET_CLEAR_TOKEN,
         },
     )
 
@@ -10644,7 +10653,7 @@ def _collect_observation_import_errors(
 def import_observations_view(request):
     """Import observation and related mediafile metadata from CSV or XLSX."""
     if request.method == "POST":
-        form = forms.SpreadsheetFileImportForm(request.POST, request.FILES)
+        form = forms.ObservationSpreadsheetImportForm(request.POST, request.FILES)
         if form.is_valid():
             observation_import = None
             stored_file = None
@@ -10681,27 +10690,20 @@ def import_observations_view(request):
                 observation_import.save(update_fields=["task_id"])
                 return redirect("caidapp:observation_import_status", pk=observation_import.id)
     else:
-        form = forms.SpreadsheetFileImportForm()
+        form = forms.ObservationSpreadsheetImportForm()
+    return_url = request.GET.get("next")
+    if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
+        return_url = reverse("caidapp:observations")
     return render(
         request,
-        "caidapp/update_form.html",
+        "caidapp/spreadsheet_import.html",
         {
             "form": form,
             "headline": "Import observations",
-            "button": "Import",
-            "text_note": (
-                "Upload an exported CSV or XLSX. observation_id updates an existing observation; "
-                "a blank observation_id creates one for mediafile_id, except for a completely blank observation row "
-                "from an export (which preserves an image without observations). Blank cells leave values unchanged. "
-                f"Use {OBSERVATION_IMPORT_CLEAR} to clear supported nullable values. "
-                "mediafile_note updates the note on the media file; the legacy note column is also accepted. "
-                "Rows for the same mediafile_id must not contain conflicting note values. "
-                "Optional checkboxes can create missing localities from locality name and identities from unique_name. "
-                "Identity creation rejects values that look like original file paths. "
-                "The import is atomic: if any row is invalid, no rows from the file are saved. "
-                "BBox uses YOLO-style normalized bbox_cx, bbox_cy, bbox_w and bbox_h values in the range 0-1."
-            ),
-            "next": "caidapp:media_files",
+            "import_kind": "observations",
+            "return_url": return_url,
+            "return_label": "Observations",
+            "clear_token": OBSERVATION_IMPORT_CLEAR,
         },
     )
 
@@ -10781,47 +10783,29 @@ class NotificationListView(LoginRequiredMixin, ListView):
     model = models.Notification
     template_name = "caidapp/notification_list.html"
     context_object_name = "notifications"
-    # title = "Notifications"
+    paginate_by = 25
 
     def get_queryset(self):
-        """Limit queryset to notifications of the current user."""
+        """Limit the inbox and optional unread filter to the current recipient."""
         user = self.request.user.caiduser
-
         recipient_qs = models.NotificationRecipient.objects.filter(notification=OuterRef("pk"), user=user)
-
-        return (
+        notifications = (
             models.Notification.objects.filter(recipients__user=user)
-            .annotate(
-                recipient=Subquery(recipient_qs.values("user__user__username")[:1]),
-                read=Subquery(recipient_qs.values("read")[:1]),
-            )
-            .order_by("-created_at")
+            .annotate(read=Subquery(recipient_qs.values("read")[:1]))
+            .order_by("-created_at", "-pk")
         )
-
-        # return models.Notification.objects.filter(user=self.request.user.caiduser).order_by("-created_at")
-        # return (
-        #     models.Notification.objects
-        #     .filter(notificationrecipient__user=self.request.user.caiduser)
-        #     .distinct()
-        #     .order_by("-notification__created_at")
-        # )
+        if self.request.GET.get("state") == "unread":
+            notifications = notifications.filter(read=False)
+        return notifications
 
     def get_context_data(self, **kwargs):
-        """Set up context data for the list view."""
+        """Provide the inbox's unread count and current filter."""
         context = super().get_context_data(**kwargs)
         context["title"] = _("Notifications")
-        context["list_display"] = [
-            "created_at",
-            # "level",
-            "message",
-            # "recipient",
-            # "read",
-        ]
-        context["object_detail_url"] = "caidapp:notification-detail"
-        # context["object_detail_url"] = "caidapp:notification-detail"
-        # context["object_update_url"] = "caidapp:notification-update"
-        # context["object_delete_url"] = "caidapp:notification-delete"
-        # context["object_create_url"] = "caidapp:notification-create"
+        context["unread_only"] = self.request.GET.get("state") == "unread"
+        context["unread_count"] = models.NotificationRecipient.objects.filter(
+            user=self.request.user.caiduser, read=False
+        ).count()
         return context
 
 
@@ -10838,63 +10822,23 @@ def mark_all_notifications_as_read(request):
 
 class NotificationDetailView(LoginRequiredMixin, DetailView):
     model = models.Notification
-    template_name = "caidapp/generic_detail.html"
+    template_name = "caidapp/notification_detail.html"
     context_object_name = "notification"
-    title = "Notification Detail"
-    # paginate_by = 20
-    fields = ["message", "level", "created_at"]
-    cancel_url = reverse_lazy("caidapp:notifications")
-
-    # def get_queryset(self):
-    #     """Limit queryset to notifications of the current user."""
-    #     qs = super().get_queryset()
-    #     # např. jen zprávy pro aktuálního uživatele
-    #     return qs.filter(user=self.request.user.caiduser)
 
     def get_queryset(self):
         """Restrict notification detail access to notifications addressed to the current user."""
-        user = self.request.user.caiduser
-        return super().get_queryset().filter(recipients__user=user).prefetch_related("recipients").distinct()
+        return super().get_queryset().filter(recipients__user=self.request.user.caiduser).distinct()
 
     def get(self, request, *args, **kwargs):
-        """Handle GET request and mark notification as read."""
-        response = super().get(request, *args, **kwargs)
-        # Mark as read when viewed
-        me_as_recipient = self.object.recipients.filter(user=request.user.caiduser).first()
-        if me_as_recipient and not me_as_recipient.read:
-            me_as_recipient.read = True
-            me_as_recipient.read_at = timezone.now()
-            me_as_recipient.save(update_fields=["read", "read_at"])
-        # if not self.object.read:
-        #     self.object.read = True
-        #     self.object.save(update_fields=["read"])
-        return response
+        """Mark the notification as read for the current recipient before rendering."""
+        self.object = self.get_object()
+        self.object.recipients.filter(user=request.user.caiduser, read=False).update(read=True, read_at=timezone.now())
+        return self.render_to_response(self.get_context_data(object=self.object))
 
     def get_context_data(self, **kwargs):
-        """Set up context data for the detail view."""
+        """Expose the resolved internal link to the related record."""
         context = super().get_context_data(**kwargs)
-        field_data = []
-
-        for field_name in self.fields:
-            field = self.model._meta.get_field(field_name)
-            value = getattr(self.object, field_name)
-            field_data.append(
-                {
-                    "name": field_name,
-                    "verbose_name": field.verbose_name,
-                    "value": value,
-                }
-            )
-        context["fields"] = field_data
-        link_url = self.object.get_link_url()
-        if link_url:
-            context["bottom_button_list"] = [
-                {
-                    "label": self.object.link_label or _("Open"),
-                    "style": "primary",
-                    "url": link_url,
-                }
-            ]
+        context["link_url"] = self.object.get_link_url()
         return context
 
 
@@ -10913,31 +10857,17 @@ class NotificationDeleteView(DeleteView):
     title = "Delete Notification"
 
 
-class WorkGroupInvitationCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
+class WorkGroupInvitationCreateView(WorkgroupAdminRequiredMixin, CreateView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_form.html"
+    template_name = "caidapp/workgroup_invitation_create.html"
     form_class = forms.WorkGroupInvitationForm
     success_url = reverse_lazy("caidapp:workgroup_invitations")
-
-    def test_func(self):
-        """Allow invitation creation only for admins assigned to a workgroup."""
-        user = self.request.user.caiduser
-        return user.workgroup_admin and user.workgroup_id is not None
 
     def get_form_kwargs(self):
         """Pass the current user's workgroup to the invitation form for validation."""
         kwargs = super().get_form_kwargs()
         kwargs["target_workgroup"] = self.request.user.caiduser.workgroup
         return kwargs
-
-    # def dispatch(self, request, *args, **kwargs):
-    #     """Check if the user is a workgroup admin and set the target workgroup for the invitation."""
-    #     response
-    #     if not request.user.caiduser.workgroup_admin:
-    #         raise PermissionDenied
-    #
-    #     self.target_workgroup = request.user.caiduser.workgroup
-    #     return super().dispatch(request, *args, **kwargs)
 
     @django.db.transaction.atomic
     def form_valid(self, form):
@@ -10956,148 +10886,74 @@ class WorkGroupInvitationCreateView(LoginRequiredMixin, UserPassesTestMixin, Cre
         return response
 
 
-class WorkGroupInvitationListView(LoginRequiredMixin, ListView):
+class WorkGroupInvitationListView(WorkgroupAdminRequiredMixin, ListView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_list_table.html"
-    context_object_name = "WorkGroupInvitation"
-    title = "Workgroup Invitations"
-
-    def dispatch(self, request, *args, **kwargs):
-        """Require a workgroup admin and scope invitation filtering before dispatch."""
-        user = request.user
-        """Check if the user is a workgroup admin and set the target workgroup for filtering invitations."""
-        if not user.caiduser or not user.caiduser.workgroup_admin or not user.caiduser.workgroup_admin:
-            raise PermissionDenied
-
-        self.target_workgroup = request.user.caiduser.workgroup
-        return super().dispatch(request, *args, **kwargs)
+    template_name = "caidapp/workgroup_invitations.html"
+    context_object_name = "workgroup_invitations"
+    paginate_by = 25
+    title = "Workgroup invitations"
 
     def get_queryset(self):
-        """Limit queryset to invitations for the current user's workgroup."""
-        logger.debug(f"{self.target_workgroup=}")
-        invs = models.WorkGroupInvitation.objects.filter(target_workgroup=self.target_workgroup)
-        logger.debug(f"{invs.count()=}")
-        return invs.order_by("-created_at")
-
-    def get_context_data(self, **kwargs):
-        """Set up context data for the list view."""
-        context = super().get_context_data(**kwargs)
-        context["title"] = _("Workgroup Invitations")
-        context["list_display"] = [
-            "invited_user",
-            "invited_by",
-            "created_at",
-            "status",
-        ]
-        context["object_detail_url"] = "caidapp:workgroup_invitation_detail"
-        return context
+        """List invitations sent by the current workgroup."""
+        return (
+            self.model.objects.filter(target_workgroup_id=self.request.user.caiduser.workgroup_id)
+            .select_related("invited_user__user", "invited_by__user")
+            .order_by("-created_at", "-pk")
+        )
 
 
 class WorkGroupInvitationForUserListView(LoginRequiredMixin, ListView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_list_table.html"
+    template_name = "caidapp/workgroup_invitations.html"
     context_object_name = "workgroup_invitations"
-    title = "Your Workgroup Invitations"
+    paginate_by = 25
+    title = "Your workgroup invitations"
+    received = True
 
     def get_queryset(self):
-        """Limit queryset to invitations for the current user."""
-        return models.WorkGroupInvitation.objects.filter(invited_user=self.request.user.caiduser).order_by(
-            "-created_at"
+        """List invitations addressed to the signed-in user."""
+        return (
+            self.model.objects.filter(invited_user=self.request.user.caiduser)
+            .select_related("target_workgroup", "invited_by__user")
+            .order_by("-created_at", "-pk")
         )
-
-    def get_context_data(self, **kwargs):
-        """Set up context data for the list view."""
-        context = super().get_context_data(**kwargs)
-        context["title"] = _("Your Workgroup Invitations")
-        context["list_display"] = [
-            "invited_by",
-            "target_workgroup",
-            "created_at",
-            "status",
-        ]
-        context["object_detail_url"] = "caidapp:workgroup_invitation_detail"
-
-        return context
 
 
 class WorkGroupInvitationDetailView(LoginRequiredMixin, DetailView):
     model = models.WorkGroupInvitation
-    template_name = "caidapp/generic_detail.html"
+    template_name = "caidapp/workgroup_invitation_detail.html"
     context_object_name = "workgroup_invitation"
-    title = "Workgroup Invitation Detail"
-    fields = [
-        "invited_user",
-        "invited_by",
-        "target_workgroup",
-        "created_at",
-        "status",
-    ]
-    cancel_url = reverse_lazy("caidapp:workgroup_invitations")
 
-    def dispatch(self, request, *args, **kwargs):
-        """Check permissions and set the invitation object for later use in the view."""
-        invitation_id = kwargs.get("pk")
-        invitation = get_object_or_404(models.WorkGroupInvitation, pk=invitation_id)
-        self.invitation = invitation
-
-        if request.user.caiduser.workgroup_admin and invitation.target_workgroup == request.user.caiduser.workgroup:
-            pass
-        elif invitation.invited_user == request.user.caiduser:
-            pass
-        else:
+    def get_object(self, queryset=None):
+        """Allow the recipient or an administrator of the inviting workgroup to open it."""
+        invitation = super().get_object(
+            self.model.objects.select_related("invited_user__user", "invited_by__user", "target_workgroup")
+        )
+        member = self.request.user.caiduser
+        is_recipient = invitation.invited_user_id == member.pk
+        is_group_admin = member.workgroup_admin and member.workgroup_id == invitation.target_workgroup_id
+        if not (is_recipient or is_group_admin):
             raise PermissionDenied
-        return super().dispatch(request, *args, **kwargs)
+        return invitation
 
     def get_context_data(self, **kwargs):
-        """Set up context data for the detail view."""
+        """Expose responses only for the recipient of a pending invitation."""
         context = super().get_context_data(**kwargs)
-        field_data = []
-
-        for field_name in self.fields:
-            field = self.model._meta.get_field(field_name)
-            value = getattr(self.object, field_name)
-            field_data.append(
-                {
-                    "name": field_name,
-                    "verbose_name": field.verbose_name,
-                    "value": value,
-                }
-            )
-        context["fields"] = field_data
-        logger.debug(f"{self.request.user=}, {self.invitation.invited_user=}, {self.invitation.status=}")
-        if self.request.user.caiduser == self.invitation.invited_user and self.invitation.status == "pending":
-            context["bottom_button_list"] = [
-                {
-                    "label": "Accept Invitation",
-                    "style": "primary",
-                    "url": reverse_lazy(
-                        "caidapp:workgroup_invitation_accept",
-                        args=[self.object.pk],
-                    ),
-                    "method": "post",
-                },
-                {
-                    "label": "Decline Invitation",
-                    "style": "danger",
-                    "url": reverse_lazy(
-                        "caidapp:workgroup_invitation_decline",
-                        args=[self.object.pk],
-                    ),
-                    "method": "post",
-                },
-            ]
+        is_recipient = self.object.invited_user_id == self.request.user.caiduser.pk
+        context["can_respond"] = is_recipient and self.object.status == "pending"
+        context["received"] = is_recipient
         return context
 
 
 class WorkGroupInvitationDeclineView(LoginRequiredMixin, UpdateView):
     model = models.WorkGroupInvitation
     fields = []
-    template_name = "caidapp/generic_form.html"
+    template_name = "caidapp/workgroup_invitation_confirm.html"
 
     title = "Decline Workgroup Invitation"
-    description = "This invitation will be declined."
+    description = "Declining closes the invitation. Your current workgroup stays the same."
+    action_label = "Decline invitation"
 
-    cancel_url = reverse_lazy("caidapp:workgroup_invitations")
     success_url = reverse_lazy("caidapp:workgroup_invitations_for_user")
 
     def get_queryset(self):
@@ -11123,12 +10979,12 @@ class WorkGroupInvitationDeclineView(LoginRequiredMixin, UpdateView):
 
 class WorkGroupInvitationAcceptView(LoginRequiredMixin, UpdateView):
     model = models.WorkGroupInvitation
-    fields = []  # žádná pole ve formuláři
-    template_name = "caidapp/generic_form.html"
+    fields = []
+    template_name = "caidapp/workgroup_invitation_confirm.html"
 
     title = "Accept Workgroup Invitation"
-    description = "By accepting this invitation, you will be moved to the new workgroup " "together with all your data."
-    cancel_url = reverse_lazy("caidapp:workgroup_invitations")
+    description = "Your data will move with you. You can only join from a one-member personal workgroup."
+    action_label = "Accept invitation"
     success_url = reverse_lazy("caidapp:workgroup_invitations_for_user")
 
     def get_queryset(self):

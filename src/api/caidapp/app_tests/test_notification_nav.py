@@ -70,3 +70,35 @@ class NotificationNavbarTest(TestCase):
             response,
             reverse("caidapp:notifications-mark-all-as-read"),
         )
+
+    def test_unread_filter_and_detail_preserve_recipient_read_state(self):
+        """Show only the user's unread records and mark only their own receipt as read."""
+        notification = NotificationFactory(
+            message="Review completed",
+            link_url_name="caidapp:home",
+            link_label="Open dashboard",
+        )
+        own = NotificationRecipientFactory(notification=notification, user=self.caiduser)
+        other = NotificationRecipientFactory(notification=notification)
+        NotificationRecipientFactory(
+            notification=NotificationFactory(message="Already read"), user=self.caiduser, read=True
+        )
+        foreign = NotificationRecipientFactory(notification=NotificationFactory(message="Foreign notification"))
+        inbox = reverse("caidapp:notifications")
+        response = self.client.get(inbox, {"state": "unread"})
+        self.assertContains(response, notification.message)
+        self.assertNotContains(response, "Already read")
+        self.assertNotContains(response, foreign.notification.message)
+        self.assertEqual(response.context["unread_count"], 1)
+
+        detail = self.client.get(reverse("caidapp:notification-detail", args=[notification.pk]))
+        self.assertContains(detail, "Open dashboard")
+        self.assertNotContains(detail, "notification-unread-indicator")
+        own.refresh_from_db()
+        other.refresh_from_db()
+        self.assertTrue(own.read)
+        self.assertFalse(other.read)
+        self.assertEqual(
+            self.client.get(reverse("caidapp:notification-detail", args=[foreign.notification_id])).status_code, 404
+        )
+        self.assertContains(self.client.get(inbox, {"state": "unread"}), "You're all caught up")

@@ -325,8 +325,10 @@ def build_archive_name(has_single_zip_upload: bool, upload_files, relative_paths
     return fallback_name
 
 
-def build_path_regex_from_directory_mapping(directory_mapping: dict[str, Any]) -> str:
-    """Build a named-group path regex from valid directory-role positions."""
+def build_path_regex_from_directory_mapping(
+    directory_mapping: dict[str, Any], *, directory_count: int | None = None
+) -> str:
+    """Build a path regex from directory roles, including ignored folders at a known depth."""
     if not directory_mapping:
         return ""
 
@@ -336,7 +338,7 @@ def build_path_regex_from_directory_mapping(directory_mapping: dict[str, Any]) -
             position = int(raw_position)
         except (TypeError, ValueError):
             continue
-        if position < 0:
+        if position < 0 or (directory_count is not None and position >= directory_count):
             continue
         normalized_mapping[str(role)] = position
 
@@ -351,9 +353,9 @@ def build_path_regex_from_directory_mapping(directory_mapping: dict[str, Any]) -
         # Keep accepting mappings saved by older upload forms.
         "unique_name": r"(?P<unique_name>[^/]+)",
     }
-    max_position = max(normalized_mapping.values())
+    path_depth = directory_count if directory_count is not None else max(normalized_mapping.values()) + 1
     parts = []
-    for position in range(max_position + 1):
+    for position in range(path_depth):
         role = next((name for name, mapped_position in normalized_mapping.items() if mapped_position == position), None)
         parts.append(role_patterns.get(role, r"[^/]+"))
     return "^" + "/".join(parts) + r"/[^/]+$"

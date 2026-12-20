@@ -1,41 +1,45 @@
-{% extends "base.html" %}
-{% load mediafile_info %}
-{% block head %}<style>
-.duplicate-image{width:100%;height:320px;object-fit:contain}.duplicate-card{border:2px solid;border-radius:.6rem;height:100%}.duplicate-card-delete{border-color:var(--bs-danger);background:rgba(220,53,69,.04)}.duplicate-card-keep{border-color:var(--bs-success);background:rgba(25,135,84,.04)}.duplicate-card-candidate{border-color:var(--bs-border-color)}.duplicate-role{font-size:1rem;font-weight:700;letter-spacing:.03em}.duplicate-facts dd{overflow-wrap:anywhere}.duplicate-choice{max-width:28rem}.duplicate-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}@media(max-width:575px){.duplicate-image{height:240px}}
-.duplicate-fact{padding:.5rem 0;border-bottom:1px solid var(--bs-border-color)}.duplicate-fact:last-child{border-bottom:0}.duplicate-fact-different{border-left:3px solid #b58100;padding-left:.65rem}.duplicate-fact dd{margin-bottom:0}.duplicate-difference{font-size:.7rem;background:var(--bs-warning-bg-subtle,#fff3cd);color:var(--bs-warning-text-emphasis,#664d03);border:1px solid #b58100;vertical-align:middle}.duplicate-take-status{display:block;margin-top:.25rem}.duplicate-take,.duplicate-copy-note{max-width:100%;white-space:normal;text-align:left}.duplicate-transfer-arrow-mobile{display:none}@media(max-width:991px){.duplicate-transfer-arrow-desktop{display:none}.duplicate-transfer-arrow-mobile{display:inline}}
-.duplicate-original{display:block;color:var(--bs-secondary-color);margin-top:.25rem}.duplicate-original[hidden]{display:none}.duplicate-help{position:relative;color:var(--bs-secondary-color);font-size:.85rem;vertical-align:baseline}.duplicate-help-text{display:none;position:absolute;z-index:10;bottom:calc(100% + .4rem);right:0;width:230px;max-width:65vw;padding:.5rem;border-radius:.35rem;background:var(--bs-body-color);color:var(--bs-body-bg);font-size:.8rem;font-weight:400;text-align:left;white-space:normal}.duplicate-help:hover .duplicate-help-text,.duplicate-help:focus .duplicate-help-text{display:block}.duplicate-fact dd{position:relative}.duplicate-fact-actions{display:inline-block;margin-left:.5rem}.duplicate-fact-value[aria-live]{font-weight:600}
-.duplicate-card{position:relative}.duplicate-card>.mediafile-info-trigger{position:absolute;top:.7rem;right:.7rem}.duplicate-role{padding-right:1.5rem}.duplicate-image{height:240px}.duplicate-fact{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:.5rem;padding:.2rem 0;border:0}.duplicate-fact-different{padding-left:0;border:0}.duplicate-fact dt{font-size:.85rem;align-self:start}.duplicate-fact-different dt{color:var(--bs-warning-text-emphasis,#664d03)}.duplicate-fact dd{min-width:0;font-size:.9rem}.duplicate-difference{padding:.1rem .2rem}.duplicate-fact-actions{margin-left:.25rem}.duplicate-fact-actions .btn{padding:.08rem .3rem;font-size:.75rem}.duplicate-original{font-size:.75rem;margin-top:.1rem}.duplicate-facts{margin-top:.65rem!important}.duplicate-help{font-size:.75rem}@media(max-width:575px){.duplicate-image{height:180px}.duplicate-fact{grid-template-columns:6rem minmax(0,1fr);gap:.35rem}}
-.duplicate-review-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}.duplicate-review-pair,.duplicate-review-actions{min-width:0}.duplicate-upload{overflow-wrap:anywhere}@media(min-width:1500px){.duplicate-review-layout{grid-template-columns:minmax(0,1fr) 15rem;align-items:start}.duplicate-review-actions{position:sticky;top:5rem}.duplicate-review-actions .btn{width:100%;white-space:normal}}
-.duplicate-image{display:block}
-</style>{% endblock %}
-{% block body %}
-<div class="pagetitle"><h1>{{ kind_label }}</h1></div>
-<p><a href="{% if proposal.scan.workgroup_id %}{% url 'caidapp:duplicates' %}{% else %}{% url 'caidapp:duplicate_scan' proposal.scan.uuid %}{% endif %}">Suggestion list</a> · Status: {{ proposal.status }}</p>
-{% if all_members|length > 2 and plan %}<p class="text-muted">{{ all_members|length }} media files · Review one pair at a time.</p>
-<form method="get" class="d-flex flex-wrap gap-3 align-items-end mb-3"><input type="hidden" name="subset" value="1">
+{% extends "caidapp/duplicates_base.html" %}
+{% load mediafile_info static %}
+{% block title %}{{ kind_label }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% if proposal.scan.workgroup_id %}{% url 'caidapp:duplicates' %}{% else %}{% url 'caidapp:duplicate_scan' proposal.scan.uuid %}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Suggestion list</a>
+<header class="dashboard-title">
+    <div><h1>{{ kind_label }}</h1><p>{{ all_members|length }} media file{{ all_members|length|pluralize }} in this group</p></div>
+    {% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}
+</header>
+{% if proposal.kind == "reference_exact" %}
+    <p class="workspace-notice">These videos share a reference frame. Review both recordings before deciding whether either file can be removed.</p>
+{% endif %}
+{% if all_members|length > 2 and plan %}
+<form method="get" class="identity-detail-panel duplicate-pair-form"><input type="hidden" name="subset" value="1">
 <div class="duplicate-choice"><label class="form-label" for="remove-member">Media file to delete</label><select class="form-select" id="remove-member" name="remove">{% for media in all_members %}<option value="{{ media.pk }}" {% if media.pk == selected_remove %}selected{% endif %}>{{ media.original_filename }} (#{{ media.pk }})</option>{% endfor %}</select></div>
 <div class="duplicate-choice"><label class="form-label" for="keep-member">Media file to retain</label><select class="form-select" id="keep-member" name="keep">{% for media in all_members %}<option value="{{ media.pk }}" {% if media.pk == selected_keep %}selected{% endif %}>{{ media.original_filename }} (#{{ media.pk }})</option>{% endfor %}</select></div>
-<button class="btn btn-outline-secondary" type="submit">Compare pair</button></form>{% endif %}
-{% if swap_url %}<div class="text-center mb-3"><span class="text-danger fw-bold">DELETE</span> <i class="bi bi-arrow-right mx-2" aria-hidden="true"></i> <span class="text-success fw-bold">RETAIN</span><br><a class="btn btn-outline-secondary mt-2" id="duplicate-swap" href="{{ swap_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Swap direction</a></div>{% endif %}
+<button class="identity-detail-button" type="submit">Compare pair</button></form>{% endif %}
+{% if swap_url %}
+    <div class="workspace-actions duplicate-direction">
+        <a class="identity-detail-button" id="duplicate-swap" href="{{ swap_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Swap retain and delete</a>
+    </div>
+{% endif %}
 <div class="duplicate-review-layout">
-<div class="duplicate-review-pair"><div class="row g-3 mb-3">
-{% for item in members %}<div class="col-12 col-lg-6"><section class="duplicate-card duplicate-card-{{ item.role }} p-3" data-media-id="{{ item.media.pk }}" data-role="{{ item.role }}">
+<div class="duplicate-review-pair">
+{% for item in members %}<section class="identity-detail-panel duplicate-card duplicate-card-{{ item.role }}" data-media-id="{{ item.media.pk }}" data-role="{{ item.role }}">
 {% mediafile_info item.media request %}
-<div class="duplicate-role {% if item.role == 'keep' %}text-success{% elif item.role == 'delete' %}text-danger{% endif %}">{% if item.role == 'keep' %}<i class="bi bi-check-circle" aria-hidden="true"></i> RETAIN THIS MEDIA FILE{% elif item.role == 'delete' %}<i class="bi bi-trash" aria-hidden="true"></i> DELETE THIS MEDIA FILE{% else %}REFERENCE COMPARISON{% endif %}</div>
-<h2 class="h5 mt-2">{{ item.media.original_filename }} (#{{ item.media.pk }})</h2>
-<p class="duplicate-upload small text-muted mb-2">Upload: {{ item.media.parent.name|default:'—' }}</p>
-<div class="position-relative">{% with image=item.media.card_image %}{% if image or item.media.media_type == 'image' %}<img class="duplicate-image" src="{% if image %}{{ image.url }}{% elif item.media.mediafile %}{{ item.media.mediafile.url }}{% endif %}" alt="{{ item.media.original_filename }}" data-media-id="{{ item.media.pk }}"><canvas class="duplicate-canvas" data-media-id="{{ item.media.pk }}" aria-hidden="true"></canvas>{% else %}<p>Video media file.</p>{% endif %}{% endwith %}</div>
+{% include "caidapp/includes/duplicate_member_label.html" with role=item.role only %}
+<h2>{{ item.media.original_filename }} (#{{ item.media.pk }})</h2>
+<p class="duplicate-upload identity-muted">Upload: {{ item.media.parent.name|default:'—' }}</p>
+<div class="position-relative">{% with image=item.media.card_image %}{% if image or item.media.media_type == 'image' and item.media.mediafile %}<img class="duplicate-image" src="{% if image %}{{ image.url }}{% elif item.media.mediafile %}{{ item.media.mediafile.url }}{% endif %}" alt="{{ item.media.original_filename }}" data-media-id="{{ item.media.pk }}"><canvas class="duplicate-canvas" data-media-id="{{ item.media.pk }}" aria-hidden="true"></canvas>{% else %}<p class="duplicate-image-empty">Preview unavailable</p>{% endif %}{% endwith %}</div>
 <dl class="duplicate-facts mt-3 mb-2">
 {% for fact in item.facts %}<div class="duplicate-fact {% if fact.different %}duplicate-fact-different{% endif %}" data-field="{{ fact.field }}">
 <dt>{{ fact.label }} {% if fact.different %}<span class="badge duplicate-difference" title="Different" aria-label="Different">≠</span>{% endif %}</dt>
-<dd>{% if fact.field == 'note' and item.role == 'keep' %}<label for="retained-note" class="visually-hidden">Note for retained media file</label><textarea class="form-control mt-1" id="retained-note" name="note" form="duplicate-delete-form" rows="2">{{ item.media.note }}</textarea>{% else %}<span class="duplicate-fact-value" {% if item.role == 'keep' %}aria-live="polite"{% endif %}>{{ fact.value|default:'—' }}</span>{% endif %}
-{% if item.role == 'keep' %}
+<dd>{% if fact.field == 'note' and item.role == 'keep' and can_review and plan %}<label for="retained-note" class="visually-hidden">Note for retained media file</label><textarea class="form-control mt-1" id="retained-note" name="note" form="duplicate-delete-form" rows="2">{{ item.media.note }}</textarea>{% else %}<span class="duplicate-fact-value" {% if item.role == 'keep' %}aria-live="polite"{% endif %}>{{ fact.value|default:'—' }}</span>{% endif %}
+{% if item.role == 'keep' and can_review and plan %}
 <small class="duplicate-original" hidden>Original: <span>{{ fact.value|default:'—' }}</span></small>
 {% for option in fact.options %}<span class="duplicate-fact-actions">{% if option.field == 'note' %}<button type="button" class="btn btn-sm btn-outline-primary duplicate-copy-note" data-value="{{ option.value }}" aria-pressed="false">Use other note</button>{% else %}<input type="hidden" form="duplicate-delete-form" name="take_{{ option.field }}" value="{{ option.source_id }}" id="take-{{ option.field }}-{{ option.source_id }}" disabled><button type="button" class="btn btn-sm btn-outline-primary duplicate-take" data-input="take-{{ option.field }}-{{ option.source_id }}" data-value="{{ option.value }}" aria-pressed="false" title="Use value from {{ option.source_name }}">Use other value</button>{% endif %}</span>{% empty %}{% if fact.manual %}<a class="small ms-2" href="{% url 'caidapp:media_file_update' selected_keep %}" target="_blank" rel="noopener">Edit</a> <button type="button" class="btn btn-link p-0 duplicate-help" aria-label="Why edit manually?" aria-describedby="help-{{ fact.field }}"><i class="bi bi-info-circle" aria-hidden="true"></i><span class="duplicate-help-text" id="help-{{ fact.field }}" role="tooltip">Quick replacement requires one real observation on each media file. Edit individual observations in the media file detail, then reload.</span></button>{% endif %}{% endfor %}
 {% endif %}</dd></div>{% endfor %}
 </dl>
-</section></div>{% endfor %}</div></div>
-<aside class="duplicate-review-actions" aria-label="Duplicate review actions">
+</section>{% endfor %}</div>
+<aside class="identity-detail-panel duplicate-review-actions" aria-label="Duplicate review actions">
+<h2>Review decision</h2>
 {% include "caidapp/includes/duplicate_identity_merges.html" %}
 {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
 {% if plan %}
@@ -43,72 +47,17 @@
 {% include "caidapp/includes/duplicate_difference_details.html" with differences=plan.warnings only %}
 {% include "caidapp/includes/duplicate_difference_details.html" with differences=plan.extra_differences only %}
 </details>{% endif %}
-<p class="small text-muted">Changes save on confirmation. Deletion is permanent.</p>
-<form method="post" id="duplicate-delete-form">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button class="btn btn-danger" type="submit">Save, delete and show next</button></form>
+{% if can_review %}
+<p class="identity-muted">Confirmation permanently deletes the marked file and its observations. Only the edits you select are saved on the retained file.</p>
+<form method="post" id="duplicate-delete-form">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button class="identity-detail-button is-destructive" type="submit">Save, delete and show next</button></form>
 {% endif %}
-{% if proposal.status == 'pending' %}<form method="post" class="my-3">{% csrf_token %}<button class="btn btn-outline-secondary" type="submit" name="action" value="dismiss">Dismiss suggestion and show next</button></form>{% endif %}
+{% endif %}
+{% if proposal.status == 'pending' and can_review %}<form method="post">{% csrf_token %}<button class="identity-detail-button" type="submit" name="action" value="dismiss">Dismiss suggestion and show next</button></form>{% endif %}
 {% if proposal.decision %}<details class="mt-3"><summary>Decision history</summary>{% for merge in proposal.decision.merges %}<p>{{ merge.at }}: retained media file #{{ merge.kept }}, removed {{ merge.removed }}.</p>{% endfor %}{% if proposal.decision.dismissed_by %}<p>The remaining suggestion was dismissed.</p>{% endif %}</details>{% endif %}
 </aside></div>
 {{ evidence_json|json_script:'duplicate-evidence' }}
 {{ bbox_data|json_script:'duplicate-bboxes' }}
-<script>
-(() => {
- document.querySelectorAll('.duplicate-copy-note').forEach(button=>button.addEventListener('click',()=>{
-   const note=document.getElementById('retained-note'),fact=button.closest('.duplicate-fact');
-   const active=button.getAttribute('aria-pressed')==='true';
-   if(!active)button.dataset.previous=note.value;
-   note.value=active?button.dataset.previous:button.dataset.value;
-   button.setAttribute('aria-pressed',String(!active));button.textContent=active?'Use other note':'Undo';
-   fact.querySelector('.duplicate-original').hidden=active;
-   note.dispatchEvent(new Event('input'));
- }));
- const note=document.getElementById('retained-note');
- if(note)note.addEventListener('input',()=>{
-   const original=note.closest('.duplicate-fact').querySelector('.duplicate-original');
-   original.hidden=note.value===note.defaultValue;
- });
- document.querySelectorAll('.duplicate-take').forEach(button=>button.addEventListener('click',()=>{
-   const input=document.getElementById(button.dataset.input),enable=input.disabled;
-   const fact=button.closest('.duplicate-fact'),value=fact.querySelector('.duplicate-fact-value');
-   const original=fact.querySelector('.duplicate-original');
-   document.querySelectorAll('.duplicate-take').forEach(other=>{
-     const candidate=document.getElementById(other.dataset.input);
-     if(candidate.name!==input.name)return;
-     candidate.disabled=true;other.setAttribute('aria-pressed','false');
-     other.classList.replace('btn-primary','btn-outline-primary');
-     other.textContent='Use other value';
-   });
-   value.textContent=enable?button.dataset.value:original.querySelector('span').textContent;
-   original.hidden=!enable;
-   if(enable){input.disabled=false;button.setAttribute('aria-pressed','true');
-     button.classList.replace('btn-outline-primary','btn-primary');
-     button.textContent='Undo';}
- }));
- const evidence=JSON.parse(document.getElementById('duplicate-evidence').textContent);
- const bboxData=JSON.parse(document.getElementById('duplicate-bboxes').textContent);
- document.querySelectorAll('.duplicate-image').forEach(image=>{
-   const canvas=[...document.querySelectorAll('.duplicate-canvas')].find(c=>c.dataset.mediaId===image.dataset.mediaId);
-   function draw(){
-     if(!image.naturalWidth||!image.naturalHeight)return;
-     const w=image.clientWidth,h=image.clientHeight,dpr=window.devicePixelRatio||1;
-     canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-     const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
-     const scale=Math.min(w/image.naturalWidth,h/image.naturalHeight),iw=image.naturalWidth*scale,ih=image.naturalHeight*scale;
-     const ox=(w-iw)/2,oy=(h-ih)/2;
-     ctx.save();ctx.beginPath();ctx.rect(ox,oy,iw,ih);ctx.clip();
-     (bboxData[image.dataset.mediaId]||[]).forEach(([x,y,bw,bh])=>{
-       const left=ox+(x-bw/2)*iw,top=oy+(y-bh/2)*ih;
-       ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.strokeRect(left,top,bw*iw,bh*ih);
-       ctx.strokeStyle='#dc3545';ctx.lineWidth=2;ctx.strokeRect(left,top,bw*iw,bh*ih);
-     });
-     if(evidence.polygon&&Number(image.dataset.mediaId)===evidence.source_id){
-       ctx.strokeStyle='#ff9900';ctx.lineWidth=3;ctx.beginPath();
-       evidence.polygon.forEach(([x,y],i)=>ctx[i?'lineTo':'moveTo'](ox+x*iw,oy+y*ih));ctx.closePath();ctx.stroke();
-     }
-     ctx.restore();
-   }
-   image.addEventListener('load',draw);new ResizeObserver(draw).observe(image);if(image.complete)draw();
- });
-})();
-</script>
+{% endblock %}
+{% block script %}
+<script src="{% static 'caidapp/js/duplicate-review.js' %}"></script>
 {% endblock %}

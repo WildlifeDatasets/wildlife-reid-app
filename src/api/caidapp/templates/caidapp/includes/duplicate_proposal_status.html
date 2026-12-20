@@ -1,0 +1,1 @@
+<span class="task-status" data-status="{{ status }}">{% if status == 'pending' %}To review{% elif status == 'stale' %}Obsolete{% else %}{{ status|capfirst }}{% endif %}</span>

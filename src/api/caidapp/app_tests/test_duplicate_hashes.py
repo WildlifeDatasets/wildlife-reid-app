@@ -286,7 +286,7 @@ class WorkgroupExactHashesTest(_HashTestSetup, TestCase):
         self.user.save(update_fields=["workgroup_admin"])
         response = self.client.get(reverse("caidapp:duplicates"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Check working group now")
+        self.assertContains(response, "Check workgroup now")
         self.assertNotContains(response, 'name="mediafile_ids"')
         self.assertNotContains(response, 'name="include_crops"')
         self.assertNotContains(response, "Recalculate all fingerprints")

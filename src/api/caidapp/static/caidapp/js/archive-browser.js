@@ -1,4 +1,4 @@
-document.querySelectorAll('.camera-checks .check-thumbnail img').forEach(image => {
+document.querySelectorAll('.camera-checks .check-thumbnail img, .archive-page .archive-cover').forEach(image => {
     const showFallback = () => {
         const fallbackSrc = image.dataset.fallbackSrc;
         if (fallbackSrc) {

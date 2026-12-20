@@ -176,6 +176,19 @@ class CaIDUserSettingsForm(forms.ModelForm):
             "show_wellcome_message_on_next_login",
         )
 
+        labels = {
+            "show_taxon_classification": "Show taxon classification",
+            "show_reid": "Show individual identification",
+            "show_base_between_regular_uploads": "Include reference uploads in Identification Uploads",
+            "default_taxon_for_identification": "Default taxon for identification",
+            "timezone": "Time zone",
+            "ml_consent_given": "I agree to the use of my uploaded images and videos for training AI models.",
+            "show_wellcome_message_on_next_login": "Show the welcome screen next time I sign in",
+        }
+        help_texts = {
+            "timezone": "Use a time zone name such as Europe/Prague or UTC.",
+        }
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if not self.instance.workgroup_admin:
@@ -392,17 +405,17 @@ class UploadedArchiveUpdateForm(forms.ModelForm):
 
     from .models import UploadedArchive
 
-    locality_at_upload = forms.CharField(widget=forms.TextInput(attrs={"class": "autocomplete"}), required=False)
+    locality_at_upload = forms.CharField(label="Locality at upload", max_length=255, required=False)
 
     class Meta:
         model = UploadedArchive
-        fields = (
-            # "archivefile",
-            "name",
-            "locality_at_upload",
-            "locality_check_at",
-            # "contains_identities"
-        )
+        fields = ("name", "locality_at_upload", "locality_check_at")
+        labels = {"name": "Archive name", "locality_check_at": "Check date and time"}
+        widgets = {
+            "locality_check_at": forms.DateTimeInput(
+                format="%Y-%m-%dT%H:%M:%S", attrs={"type": "datetime-local", "step": "1"}
+            ),
+        }
 
 
 class MultipleFileInput(forms.ClearableFileInput):
@@ -914,14 +927,14 @@ class MediaFileFilenameMetadataForm(forms.Form):
         ),
     )
     apply_to_manually_updated = forms.BooleanField(
-        label="Apply to manually updated files",
+        label="Include manually updated media files",
         required=False,
-        help_text="When unchecked, media files with updated_by set are skipped.",
+        help_text="By default, the extraction skips media files that were updated by hand.",
     )
     force_rewrite_filled_data = forms.BooleanField(
-        label="Force rewrite filled data",
+        label="Overwrite existing values",
         required=False,
-        help_text="When unchecked, only empty fields are filled.",
+        help_text="By default, the extraction fills only empty fields.",
     )
 
     def clean_path_regex(self):
@@ -936,7 +949,20 @@ class ChangeMediaFilesTimeForm(forms.Form):
 
 
 class SpreadsheetFileImportForm(forms.Form):
-    spreadsheet_file = forms.FileField()
+    spreadsheet_file = forms.FileField(
+        label="Spreadsheet file",
+        widget=forms.ClearableFileInput(attrs={"accept": ".csv,.xlsx"}),
+    )
+
+    def clean_spreadsheet_file(self):
+        """Accept only the spreadsheet formats supported by the import workflows."""
+        uploaded_file = self.cleaned_data["spreadsheet_file"]
+        if not uploaded_file.name.lower().endswith((".csv", ".xlsx")):
+            raise forms.ValidationError("Choose a CSV or XLSX file.")
+        return uploaded_file
+
+
+class ObservationSpreadsheetImportForm(SpreadsheetFileImportForm):
     create_missing_localities = forms.BooleanField(
         required=False,
         label="Create missing localities",

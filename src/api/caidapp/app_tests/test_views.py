@@ -642,6 +642,24 @@ class SpreadsheetIdentityLocalityImportExportTest(TestCase):
             content_type="text/csv",
         )
 
+    def test_import_forms_show_only_applicable_options_and_reject_wrong_formats(self):
+        """Keep creation options on the observation import and show file errors in each workspace."""
+        for route in ("import_identities", "import_localities", "import_observations"):
+            with self.subTest(route=route):
+                url = reverse(f"caidapp:{route}")
+                response = self.client.get(url)
+                self.assertContains(response, "Column guide")
+                self.assertContains(response, "__CLEAR__")
+                self.assertContains(response, 'accept=".csv,.xlsx"')
+                if route == "import_observations":
+                    self.assertContains(response, 'name="create_missing_localities"')
+                    self.assertContains(response, 'name="create_missing_identities"')
+                else:
+                    self.assertNotContains(response, 'name="create_missing_localities"')
+                    self.assertNotContains(response, 'name="create_missing_identities"')
+                response = self.client.post(url, {"spreadsheet_file": SimpleUploadedFile("unsupported.txt", b"sample")})
+                self.assertContains(response, "Choose a CSV or XLSX file.")
+
     def test_identity_export_includes_id_column(self):
         """Export stable identity IDs and distinct media-file counts in CSV output."""
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha", code="A-01")
@@ -2520,6 +2538,11 @@ class SequenceViewTest(TestCase):
 
         self.assertContains(response, "Download sequences")
         self.assertContains(response, reverse("caidapp:download_zip_for_sequences"))
+        self.assertEqual(
+            {column for _, group in response.context["export_column_groups"] for column, _ in group},
+            {column for column, _ in views.SEQUENCE_EXPORT_COLUMNS},
+        )
+        self.assertContains(response, "Restore defaults")
 
     def test_dissolve_selected_sequences_splits_mediafiles_into_singletons(self):
         """Split selected sequences into singleton sequences and leave unselected sequences untouched."""
@@ -3634,6 +3657,40 @@ class SequenceViewTest(TestCase):
         self.assertEqual(observation.taxon.name, "Lynx")
         self.assertEqual(observation.identity.name, "Charles")
 
+    def test_filename_metadata_preview_uses_selected_pattern_without_writing(self):
+        """Show the same named captures Apply uses and leave the selected records untouched."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        matching = MediaFileFactory(parent=archive, original_filename="Brdy/Charles/first.jpg", locality=None)
+        unmatched = MediaFileFactory(parent=archive, original_filename="no-directories.jpg")
+        manually_updated = MediaFileFactory(
+            parent=archive, original_filename="Brdy/Aria/second.jpg", updated_by=self.caiduser
+        )
+        self.client.get(reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[archive.pk]))
+        url = reverse("caidapp:apply_filename_metadata_to_mediafiles")
+        mapping = '{"locality": 0, "unique_name": 1}'
+        locality_only = self.client.post(url, {"directory_mapping": '{"locality": 0}', "action": "preview"})
+        self.assertEqual(locality_only.context["preview"][0]["captures"], [("Locality", "Brdy")])
+
+        response = self.client.post(url, {"directory_mapping": mapping, "action": "preview"})
+
+        first, second, third = response.context["preview"]
+        self.assertEqual(first["captures"], [("Locality", "Brdy"), ("Identity name", "Charles")])
+        self.assertEqual(second["path"], unmatched.original_filename)
+        self.assertEqual(second["status"], "No match")
+        self.assertEqual(third["path"], manually_updated.original_filename)
+        self.assertIn("Manually updated", third["status"])
+        matching.refresh_from_db()
+        self.assertIsNone(matching.locality_id)
+        self.assertFalse(models.Locality.objects.filter(name="Brdy").exists())
+        self.assertFalse(models.IndividualIdentity.objects.filter(name="Charles").exists())
+
+        response = self.client.post(url, {"directory_mapping": mapping, "action": "apply"})
+        self.assertRedirects(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.pk]))
+        matching.refresh_from_db()
+        self.assertEqual(matching.locality.name, "Brdy")
+        self.assertEqual(matching.observations.get().identity.name, "Charles")
+        self.assertContains(self.client.get(url), "No media files were selected")
+
     def test_sequence_filename_metadata_chatgpt_prompt_includes_sample_paths(self):
         """Include five sample paths and supported named-group guidance in the regex consultation prompt."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
@@ -4659,7 +4716,7 @@ class ObservationViewTest(TestCase):
 
         self.assertRedirects(response, reverse("caidapp:download_observations"))
         download_response = self.client.get(reverse("caidapp:download_observations"))
-        self.assertContains(download_response, "Export 1 media files")
+        self.assertContains(download_response, "Export 1 media file")
         self.assertContains(download_response, reverse("caidapp:download_zip_for_observations"))
         self.assertNotContains(download_response, "Import observation metadata")
         self.assertNotContains(download_response, "Download sequences")
@@ -5386,6 +5443,80 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={archive.id}')
         self.assertContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.id]))
         self.assertContains(response, "bi-three-dots")
+
+    def test_archive_edit_updates_metadata_and_returns_to_details(self):
+        """Return to the edited archive and apply a confirmed locality change to its media files."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=True)
+        other_archive = UploadedArchiveFactory(owner=self.caiduser)
+        old_locality = LocalityFactory(owner=self.caiduser)
+        new_locality = LocalityFactory(owner=self.caiduser)
+        mediafile = MediaFileFactory(parent=archive, locality=old_locality)
+        other_mediafile = MediaFileFactory(parent=other_archive, locality=old_locality)
+        edit_url = reverse("caidapp:update_uploadedarchive", args=[archive.pk])
+        detail_url = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+
+        invalid = self.client.post(edit_url, {"name": "Field archive", "locality_check_at": "invalid"})
+        self.assertContains(invalid, "Enter a valid date/time.")
+        self.assertContains(invalid, "Field archive")
+        archive.refresh_from_db()
+        self.assertNotEqual(archive.name, "Field archive")
+
+        response = self.client.post(
+            edit_url,
+            {
+                "name": "Field archive",
+                "locality_at_upload": new_locality.name,
+                "locality_check_at": "2026-03-04T13:15:25",
+            },
+        )
+
+        self.assertRedirects(response, detail_url)
+        archive.refresh_from_db()
+        mediafile.refresh_from_db()
+        other_mediafile.refresh_from_db()
+        self.assertEqual(archive.name, "Field archive")
+        self.assertEqual(archive.locality_at_upload_object, new_locality)
+        self.assertEqual(mediafile.locality, new_locality)
+        self.assertEqual(other_mediafile.locality, old_locality)
+        self.assertContains(self.client.get(edit_url), 'value="2026-03-04T13:15:25"')
+
+    def test_archive_edit_requires_edit_permission_and_archive_visibility(self):
+        """Protect the edit page and submissions with the same permissions as the Edit button."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        foreign_archive = UploadedArchiveFactory()
+        edit_url = reverse("caidapp:update_uploadedarchive", args=[archive.pk])
+        foreign_edit_url = reverse("caidapp:update_uploadedarchive", args=[foreign_archive.pk])
+        detail_url = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+
+        self.assertEqual(self.client.get(foreign_edit_url).status_code, 404)
+        self.caiduser.workgroup_admin = False
+        self.caiduser.is_observer = True
+        self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
+        self.assertNotContains(self.client.get(detail_url), edit_url)
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+        self.assertEqual(self.client.post(edit_url, {"name": "Blocked"}).status_code, 403)
+
+    def test_archive_edit_keeps_locality_private(self):
+        """Allow metadata edits in private mode while keeping locality names and assignments private."""
+        locality = LocalityFactory(owner=self.caiduser, name="Private archive locality")
+        archive = UploadedArchiveFactory(
+            owner=self.caiduser, locality_at_upload=locality.name, locality_at_upload_object=locality
+        )
+        mediafile = MediaFileFactory(parent=archive, locality=locality)
+        edit_url = reverse("caidapp:update_uploadedarchive", args=[archive.pk])
+        session = self.client.session
+        session["private_mode"] = True
+        session.save()
+
+        self.assertNotContains(self.client.get(edit_url), locality.name)
+        response = self.client.post(edit_url, {"name": "Updated archive", "locality_at_upload": "Other locality"})
+
+        self.assertRedirects(response, reverse("caidapp:uploadedarchive_detail", args=[archive.pk]))
+        archive.refresh_from_db()
+        mediafile.refresh_from_db()
+        self.assertEqual(archive.name, "Updated archive")
+        self.assertEqual(archive.locality_at_upload, locality.name)
+        self.assertEqual(mediafile.locality, locality)
 
     def test_upload_filename_metadata_uses_all_mediafiles_in_archive(self):
         """Extract metadata across the selected archive without changing media files from another archive."""

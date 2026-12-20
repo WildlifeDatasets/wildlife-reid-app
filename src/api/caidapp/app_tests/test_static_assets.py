@@ -37,11 +37,10 @@ class BaseTemplateStaticAssetsTest(SimpleTestCase):
 class SignedInLayoutTest(TestCase):
     def test_existing_page_inherits_shared_shell_and_legacy_libraries(self):
         """Apply the shared shell to signed-in pages that use the base template directly."""
-        user = CaidUserFactory()
+        user = CaidUserFactory(user__is_staff=True)
         self.client.force_login(user.user)
-        archive = UploadedArchiveFactory(owner=user)
 
-        response = self.client.get(reverse("caidapp:uploadedarchive_detail", args=[archive.pk]))
+        response = self.client.get(reverse("caidapp:identification_information"))
 
         self.assertTemplateUsed(response, "base.html")
         self.assertContains(response, 'class="dashboard ')

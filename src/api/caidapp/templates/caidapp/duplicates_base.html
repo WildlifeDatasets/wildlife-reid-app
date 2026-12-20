@@ -1,0 +1,9 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/duplicates.css' %}">
+{% endblock %}
+
+{% block workspace_class %}duplicates-workspace{% endblock %}

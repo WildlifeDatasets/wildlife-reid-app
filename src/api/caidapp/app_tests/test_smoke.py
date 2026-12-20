@@ -47,6 +47,7 @@ class UrlSmokeTest(TestCase):
         "reset_taxon_processing",
         "retry_duplicate_job",
         "retry_embedding_run",
+        "run_identification_outlier_detection",
         "run_similar_identity_pairs",
         "set_individual_identity",
         "start_observation_comparison",
@@ -201,7 +202,7 @@ class UrlSmokeTest(TestCase):
             return self.mediafile.pk
         if name == "manual_identification_mediafile":
             return self.manual_identification_mediafile.pk
-        if name == "missing_taxon_annotation_for_mediafile":
+        if name in {"missing_taxon_annotation_for_mediafile", "verify_taxon_mediafile"}:
             return self.mediafile.pk
         if name == "toggle_identity_representative":
             return self.mediafile.pk

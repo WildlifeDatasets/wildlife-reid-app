@@ -209,6 +209,41 @@ class CameraTrapCheckQueryTest(TestCase):
                 if order.startswith("-mediafile_count"):
                     self.assertEqual(page[0].pk, extra.pk)
 
+    def test_locality_checks_use_shared_pagination_with_private_scoped_exports(self):
+        """Paginate distinct archive matches and scope both the list and its exports."""
+        self.add_archives(2)
+        archive = UploadedArchiveFactory(owner=self.user, name="First matching check")
+        elsewhere = LocalityFactory(owner=self.user)
+        MediaFileFactory(parent=archive, locality=elsewhere, static_thumbnail="different-locality.webp")
+        MediaFileFactory(parent=archive, locality=self.locality, static_thumbnail="locality-preview.webp")
+        foreign = UploadedArchiveFactory(name="Outside workgroup")
+        MediaFileFactory(parent=foreign, locality=self.locality)
+        session = self.client.session
+        session["item_number_uploaded_archives"] = 1
+        session["sort_uploaded_archives_by"] = "name"
+        session["private_mode"] = True
+        session.save()
+
+        url = reverse("caidapp:uploads_of_locality", args=[self.locality.hash])
+        response = self.client.get(url, {"page": 1})
+        page = response.context["page_obj"]
+        self.assertEqual(page.paginator.count, 3)
+        self.assertEqual(list(page), [archive])
+        self.assertContains(response, self.locality.visible_name)
+        self.assertNotContains(response, self.locality.name)
+        self.assertContains(response, "locality-preview.webp")
+        self.assertNotContains(response, "different-locality.webp")
+        self.assertNotContains(response, foreign.name)
+        self.assertContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.pk]))
+        self.assertEqual(self.client.get(url, {"page": 2}).context["page_obj"].number, 2)
+
+        csv_url = reverse("caidapp:download_records_from_locality_csv", args=[self.locality.hash])
+        csv = self.client.get(csv_url)
+        self.assertContains(csv, archive.name)
+        self.assertNotContains(csv, foreign.name)
+        xlsx_url = reverse("caidapp:download_records_from_locality_xls", args=[self.locality.hash])
+        self.assertEqual(self.client.get(xlsx_url).status_code, 200)
+
     def test_check_date_navigation_is_scoped_and_lists_each_date_once(self):
         """Browse unique local check dates, newest first, within the active workgroup."""
         for day, hour in ((8, 11), (8, 15), (3, 10)):

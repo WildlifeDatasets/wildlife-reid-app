@@ -127,6 +127,11 @@
                     Personal Settings</a>
                 {#              <span>Web Designer</span>#}
             </li>
+            <li>
+                <a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:workgroup_invitations_for_user' %}">
+                    <i class="bi bi-envelope" aria-hidden="true"></i> Your invitations
+                </a>
+            </li>
             {% if user.caiduser.workgroup and user.caiduser.workgroup_admin %}
                 <li>
 

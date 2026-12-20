@@ -1,0 +1,94 @@
+<div class="identity-detail-actions archive-actions">
+    {% if taxon_actions.manage %}
+        <a class="identity-detail-button" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.pk %}">
+            <i class="bi bi-pencil" aria-hidden="true"></i> Edit archive
+        </a>
+    {% endif %}
+    <div class="dropdown">
+        <button class="identity-detail-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-download" aria-hidden="true"></i> Export
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_csv' uploadedarchive.pk %}">Download CSV</a></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:download_uploadedarchive_xlsx' uploadedarchive.pk %}">Download XLSX</a></li>
+            <li><a class="dropdown-item download-mediafiles-button" href="{% url 'caidapp:download_zip_for_mediafiles' uploadedarchive.pk %}">Download media files (ZIP)</a></li>
+        </ul>
+    </div>
+    {% if taxon_actions.manage or request.user.is_staff or request.session.impersonate_user_id %}
+        <div class="dropdown">
+            <button class="identity-detail-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More archive actions">
+                <i class="bi bi-three-dots" aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                {% if taxon_actions.manage %}
+                    <li><a class="dropdown-item" href="{% url 'caidapp:apply_filename_metadata_to_uploadedarchive' uploadedarchive.pk %}?next={{ request.get_full_path|urlencode }}">
+                        <i class="bi bi-magic" aria-hidden="true"></i> Extract metadata from filenames
+                    </a></li>
+                {% endif %}
+                {% if request.user.is_staff or request.session.impersonate_user_id %}
+                    {% if taxon_actions.manage %}<li><hr class="dropdown-divider"></li>{% endif %}
+                    {% include "caidapp/reset_taxon_processing_item.html" %}
+                    {% if uploadedarchive.import_finished %}
+                        <li>
+                            <form method="post" action="{% url 'caidapp:export_original_media' uploadedarchive.pk %}">
+                                {% csrf_token %}
+                                <button type="submit" class="dropdown-item">
+                                    <i class="bi bi-download" aria-hidden="true"></i> Export original media
+                                </button>
+                            </form>
+                        </li>
+                    {% endif %}
+                    {% if uploadedarchive.source_archive_available %}
+                        <li><a class="dropdown-item" href="{{ uploadedarchive.archivefile.url }}">
+                            <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
+                        </a></li>
+                    {% endif %}
+                    {% if not uploadedarchive.email_import_month %}
+                        <li><a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
+                            <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
+                        </a></li>
+                        {% if uploadedarchive.source_archive_available %}
+                        <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
+                        </a></li>
+                        <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.pk %}">
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification (force init)
+                        </a></li>
+                        {% endif %}
+                    {% endif %}
+                    <li><a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.pk %}">
+                        <i class="bi bi-pencil" aria-hidden="true"></i> Edit in admin
+                    </a></li>
+                {% endif %}
+                {% if can_start_reclassification and uploadedarchive.import_finished %}
+                    <li><hr class="dropdown-divider"></li>
+                    <li><form method="post" action="{% url 'caidapp:start_capture_times' uploadedarchive.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" name="read_ocr" value="0" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
+                                onclick="return confirm('Read timestamps from original media metadata and recalculate sequences? Existing capture times may change.');">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i> Re-read capture times
+                        </button>
+                        <button type="submit" name="read_ocr" value="1" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
+                                onclick="return confirm('Read timestamps from original media including OCR and recalculate sequences? Existing capture times may change.');">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i> Re-read capture times with OCR
+                        </button>
+                    </form></li>
+                    <li><form method="post" action="{% url 'caidapp:start_reclassification' uploadedarchive.pk %}">
+                        {% csrf_token %}
+                        <button id="reclassify-upload" type="submit" class="dropdown-item" {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}disabled{% endif %}
+                                onclick="return confirm('Reclassify existing bounding boxes in this upload’s images? This updates predicted taxa and confidence only.');">
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reclassify existing observations
+                        </button>
+                    </form></li>
+                {% endif %}
+                {% if taxon_actions.delete %}
+                    <li><hr class="dropdown-divider"></li>
+                    <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' uploadedarchive.pk collection_route %}"
+                           onclick="return confirm('Delete this archive?')">
+                        <i class="bi bi-trash" aria-hidden="true"></i> Delete archive
+                    </a></li>
+                {% endif %}
+            </ul>
+        </div>
+    {% endif %}
+</div>

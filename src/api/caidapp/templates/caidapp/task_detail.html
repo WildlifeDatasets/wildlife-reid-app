@@ -1,25 +1,29 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/task_workspace_base.html' %}
 {% load l10n static %}
-{% block head %}<script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>{% endblock %}
-{% block body %}
-<div class="pagetitle"><h1>{{ run.operation_label }}</h1><a href="{% url 'caidapp:task_list' %}">All tasks</a></div>
-<section class="section" id="task-detail" data-status-url="{{ status_url }}" data-terminal="{{ run.is_terminal|yesno:'true,false' }}" data-page="{{ item_page.number }}">
+{% block title %}{{ run.operation_label }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:task_list' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> All tasks</a>
+<header class="dashboard-title">
+    <div><h1>{{ run.operation_label }}</h1><p>{{ run.scope_label }}</p></div>
+</header>
+<section id="task-detail" data-status-url="{{ status_url }}" data-terminal="{{ run.is_terminal|yesno:'true,false' }}" data-page="{{ item_page.number }}">
   {{ run.counts|json_script:"task-item-counts" }}
   {% csrf_token %}
-  <p class="small text-body-secondary">Task {{ run.uuid }} · {{ run.created_at }}</p>
-  {% if run.model_id %}<p class="small text-body-secondary">{{ run.trigger|capfirst }} · Model #{{ run.model_id }}{% if run.result.profile_uuid %} · Embedding profile {{ run.result.profile_uuid }}{% endif %}</p>{% endif %}
-  <p>{{ run.scope_label }}</p>
-  <div id="task-refresh-message" class="alert alert-warning" role="status" hidden></div>
-  <div class="card"><div class="card-body pt-3" aria-live="polite">
-    <h2 class="h5" id="task-status">{{ run.status_label }}</h2>
+  <div id="task-refresh-message" class="workspace-notice" role="status" hidden></div>
+  <section class="identity-detail-panel task-overview" aria-labelledby="task-overview-heading">
+    <div class="identity-panel-heading">
+      <h2 id="task-overview-heading">Progress</h2>
+      <span class="task-status" id="task-status" data-status="{{ run.status }}" role="status">{{ run.status_label }}</span>
+    </div>
+    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }}</p>
     <p id="task-message">{{ run.message }}</p>
     <p id="task-result-summary">{{ run.result_summary }}</p>
     {% if run.kind == 'embedding' %}
       {% include 'caidapp/includes/observation_task_progress.html' with progress=run.observation_progress only %}
     {% endif %}
-  </div></div>
+  </section>
   {% if run.diagnostics %}
-  <details class="mb-3"{% if run.diagnostics.failure or run.status == 'attention' %} open{% endif %}>
+  <details class="identity-detail-panel workspace-details"{% if run.diagnostics.failure or run.status == 'attention' %} open{% endif %}>
     <summary>Task diagnostics</summary>
     <p id="diagnostic-failure" class="mb-2">
       {% with failure=run.diagnostics.failure %}
@@ -29,7 +33,9 @@
         {% endif %}
       {% endwith %}
     </p>
-    <dl class="mb-0">
+    <dl class="workspace-facts">
+      <dt>Task ID</dt><dd><code>{{ run.uuid }}</code></dd>
+      {% if run.model_id %}<dt>Model</dt><dd>#{{ run.model_id }}{% if run.result.profile_uuid %} · Embedding profile {{ run.result.profile_uuid }}{% endif %}</dd>{% endif %}
       <dt>Preparation task ID</dt><dd><code data-task-id="prepare">{{ run.diagnostics.task_ids.prepare|default:"—" }}</code> <span data-task-state="prepare">{{ run.diagnostics.task_states.prepare }}</span></dd>
       <dt>Computation task ID</dt><dd><code data-task-id="compute">{{ run.diagnostics.task_ids.compute|default:"—" }}</code> <span data-task-state="compute">{{ run.diagnostics.task_states.compute }}</span></dd>
       <dt>Storage task ID</dt><dd><code data-task-id="store">{{ run.diagnostics.task_ids.store|default:"—" }}</code> <span data-task-state="store">{{ run.diagnostics.task_states.store }}</span></dd>
@@ -41,15 +47,16 @@
   </details>
   {% endif %}
   {% if run.steps %}
-  <div class="table-responsive">
-    <table class="table align-middle">
-      <thead><tr><th>Step</th><th>Status</th><th>Result</th></tr></thead>
-      <tbody>
+  <section class="identity-detail-panel task-step-panel" aria-labelledby="task-steps-heading">
+    <h2 id="task-steps-heading">Task steps</h2>
+    <ul class="workspace-list task-step-list" role="list">
         {% for step in run.steps %}
-        <tr data-refresh-step="{{ step.key }}">
-          <td>{{ step.label }}</td>
-          <td>
-            <span data-step-status>{{ step.status_label }}</span>
+        <li data-refresh-step="{{ step.key }}" class="task-step">
+          <div class="identity-panel-heading">
+            <h3>{{ step.label }}</h3>
+            <span class="task-status" data-step-status>{{ step.status_label }}</span>
+          </div>
+          <div>
             {% if step.key == 'features' %}
               {% include 'caidapp/includes/observation_task_progress.html' with progress=step.observation_progress only %}
             {% elif run.kind == 'identification_refresh' %}
@@ -60,181 +67,52 @@
                 </div>
               {% endwith %}
             {% endif %}
-          </td>
-          <td>
-            <span data-step-message>{{ step.message }}</span>
-            <a data-step-link {% if step.detail_url %}href="{{ step.detail_url }}"{% else %}hidden{% endif %}>View result</a>
-          </td>
-        </tr>
+          </div>
+          <p data-step-message>{{ step.message }}</p>
+          <a data-step-link {% if step.detail_url %}href="{{ step.detail_url }}"{% else %}hidden{% endif %}>View result</a>
+        </li>
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
+    </ul>
+  </section>
   {% elif run.kind == 'export' %}
-  <p id="export-expiry">{% if run.expires_at %}Available until {{ run.expires_at }} · {{ run.size }} bytes{% endif %}</p>
-  <a id="export-download" class="btn btn-primary"{% if run.download_url %} href="{{ run.download_url }}"{% else %} hidden{% endif %}>Download</a>
-  <p class="small text-body-secondary">This export is private to you. You can return here to download it until it expires. The task history remains after the file is removed.</p>
-  {% else %}
-  <p class="small text-body-secondary">Results describe saved inputs captured during preparation. Later edits can require new embeddings without changing this run's outcome. Videos and no-detection placeholders are not embedding inputs.</p>
-  {% if item_page %}
-  <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
-    {% if item_page.paginator.num_pages > 1 %}
-    <nav class="d-flex align-items-center flex-wrap gap-2" aria-label="Observation result pages">
-      {% if item_page.has_previous %}
-        <a class="btn btn-sm btn-outline-secondary" href="?page=1">First</a>
-        <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.previous_page_number }}">Previous</a>
-      {% endif %}
-      <span>Page {{ item_page.number }} of {{ item_page.paginator.num_pages }} · {{ item_page.start_index }}–{{ item_page.end_index }} of {{ item_page.paginator.count }} observations</span>
-      {% if item_page.has_next %}
-        <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.next_page_number }}">Next</a>
-        <a class="btn btn-sm btn-outline-secondary" href="?page={{ item_page.paginator.num_pages }}">Last</a>
-      {% endif %}
-    </nav>
-    {% endif %}
-    <a href="{{ result_url }}?page={{ item_page.number }}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
+  <section class="identity-detail-panel task-step-panel" aria-labelledby="task-export-heading">
+    <h2 id="task-export-heading">Export file</h2>
+    <p id="export-expiry"{% if not run.download_url or not run.expires_at %} hidden{% endif %}>Available until {{ run.expires_at_display|date:"j M Y, H:i" }}</p>
+    <div class="workspace-actions">
+      <a id="export-download" class="identity-detail-button is-primary"{% if run.download_url %} href="{{ run.download_url }}"{% else %} hidden{% endif %}><i class="bi bi-download" aria-hidden="true"></i> Download</a>
+    </div>
+    <p class="identity-muted">Only you can download this export. Its task history remains after the file expires.</p>
+  </section>
+  {% elif run.kind == 'embedding' %}
+  <section class="identity-detail-panel task-results" aria-labelledby="task-results-heading">
+  <div class="identity-panel-heading">
+      <h2 id="task-results-heading">Observation results</h2>
+      <a href="{{ result_url }}?page={{ item_page.number }}" class="identity-detail-button">View result JSON</a>
   </div>
-  {% endif %}
-  <div class="table-responsive"><table class="table"><thead><tr><th>Observation</th><th>Media file</th><th>Result</th><th>Details</th></tr></thead>
-    <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% empty %}<tr><td colspan="4">Preparing task inputs.</td></tr>{% endfor %}</tbody>
+  <p class="identity-muted">These results describe the observations saved when the task was prepared.</p>
+  <nav id="task-item-navigation" class="workspace-pagination" aria-label="Observation result pages"{% if not item_page.has_other_pages %} hidden{% endif %}>
+      <a class="identity-detail-button" href="?page=1" data-task-page="first"{% if not item_page.has_previous %} hidden{% endif %}>First</a>
+      <a class="identity-detail-button" data-task-page="previous"{% if item_page.has_previous %} href="?page={{ item_page.previous_page_number }}"{% else %} hidden{% endif %}>Previous</a>
+      <span class="identity-muted" data-task-page-label>Page {{ item_page.number }} of {{ item_page.paginator.num_pages }} · {{ item_page.start_index }}–{{ item_page.end_index }} of {{ item_page.paginator.count }} observations</span>
+      <a class="identity-detail-button" data-task-page="next"{% if item_page.has_next %} href="?page={{ item_page.next_page_number }}"{% else %} hidden{% endif %}>Next</a>
+      <a class="identity-detail-button" href="?page={{ item_page.paginator.num_pages }}" data-task-page="last"{% if not item_page.has_next %} hidden{% endif %}>Last</a>
+  </nav>
+  <div class="table-responsive" role="region" aria-label="Observation results" tabindex="0"><table class="table"><thead><tr><th>Observation</th><th>Media file</th><th>Result</th><th>Details</th></tr></thead>
+    <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% empty %}<tr><td colspan="4">{% if run.is_terminal %}No observation results.{% else %}Preparing task inputs.{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% if item_page %}
   <form id="embedding-retry" method="post" action="{% url 'caidapp:retry_embedding_run' run.uuid %}"
         class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="request_key" value="{{ retry_key }}">
-    <button type="submit" class="btn btn-sm btn-outline-primary">Retry unfinished observations in this run</button>
+    <button type="submit" class="identity-detail-button">Retry unfinished observations in this run</button>
   </form>
+  </section>
   {% endif %}
-  {% endif %}
-  {% if not item_page %}
-    <a href="{{ result_url }}" class="btn btn-sm btn-outline-secondary">View result JSON</a>
+  {% if run.kind != 'embedding' %}
+    <a href="{{ result_url }}" class="identity-detail-button">View result JSON</a>
   {% endif %}
 </section>
 {% endblock %}
 {% block script %}
-<script>
-(function () {
-  const detail = document.getElementById("task-detail");
-  const warning = document.getElementById("task-refresh-message");
-  if (detail.dataset.terminal === "true") return;
-  const pageUrl = new URL(detail.dataset.statusUrl, window.location.href);
-  if (detail.dataset.page) pageUrl.searchParams.set("page", detail.dataset.page);
-  const summaryUrl = new URL(pageUrl);
-  if (detail.dataset.page) summaryUrl.searchParams.set("summary", "1");
-  const options = {headers: {Accept: "application/json"}, credentials: "same-origin"};
-  let itemCounts = document.getElementById("task-item-counts").textContent;
-  itemCounts = JSON.stringify(JSON.parse(itemCounts));
-  function updateProgress(container, progress) {
-    if (!container) return;
-    container.hidden = !progress;
-    if (!progress) return;
-    const bar = container.querySelector("progress");
-    bar.max = progress.total;
-    bar.value = progress.completed;
-    container.querySelector("[data-progress-count]").textContent =
-      progress.completed + " / " + progress.total + " observations processed" +
-      (progress.skipped ? " · " + progress.skipped + " skipped" : "");
-    const phase = progress.phase;
-    container.querySelector("[data-progress-phase]").textContent = phase
-      ? phase.label + (phase.total ? " · " + phase.completed + " / " + phase.total : "")
-      : "";
-  }
-  function updateAnalysisProgress(container, progress) {
-    if (!container) return;
-    container.hidden = !progress;
-    if (!progress) return;
-    const bar = container.querySelector("progress");
-    container.querySelector("[data-analysis-phase]").textContent = progress.label + (progress.total
-      ? " · " + progress.completed + " / " + progress.total + " " + progress.unit + " completed" : "");
-    if (progress.total) {
-      bar.max = progress.total;
-      bar.value = progress.completed;
-    } else {
-      bar.removeAttribute("value");
-      bar.removeAttribute("max");
-    }
-  }
-  async function refresh() {
-    try {
-      const response = await fetch(summaryUrl, options);
-      if (!response.ok || response.redirected) throw new Error("Refresh failed");
-      const data = await response.json();
-      document.getElementById("task-status").textContent = data.status_label;
-      document.getElementById("task-message").textContent = data.message || "";
-      document.getElementById("task-result-summary").textContent = data.result_summary || "";
-      updateProgress(detail.querySelector(".card [data-observation-progress]"), data.observation_progress);
-      const diagnostic = document.getElementById("diagnostic-failure");
-      if (diagnostic && data.diagnostics) {
-        for (const [stage, taskId] of Object.entries(data.diagnostics.task_ids)) {
-          detail.querySelector('[data-task-id="' + stage + '"]').textContent = taskId || "—";
-          detail.querySelector('[data-task-state="' + stage + '"]').textContent = data.diagnostics.task_states[stage] || "";
-        }
-        const seen = data.diagnostics.last_execution;
-        document.getElementById("diagnostic-last-execution").textContent = seen
-          ? "Last observed at " + seen.at + " · " + (seen.label || seen.state) + (seen.total ? " (" + seen.completed + "/" + seen.total + ")" : "")
-          : "";
-        const available = data.diagnostics.output_available;
-        document.getElementById("diagnostic-output").textContent =
-          available === undefined ? "" : (available ? "Worker output file found." : "Worker output file not found.");
-        const manifest = document.getElementById("diagnostic-manifest");
-        manifest.hidden = !data.diagnostics.manifest_url;
-        if (data.diagnostics.manifest_url) manifest.href = data.diagnostics.manifest_url;
-        if (data.status === "attention") diagnostic.closest("details").open = true;
-        const failure = data.diagnostics.failure;
-        if (failure) {
-          diagnostic.closest("details").open = true;
-          diagnostic.textContent = [failure.stage_label, failure.state, failure.error_type].filter(Boolean).join(" · ");
-          if (!(data.message || "").includes(failure.reason)) diagnostic.textContent += ". " + failure.reason;
-        }
-      }
-      for (const step of data.steps || []) {
-        const row = detail.querySelector('[data-refresh-step="' + step.key + '"]');
-        if (!row) continue;
-        row.querySelector("[data-step-status]").textContent = step.status_label;
-        updateProgress(row.querySelector("[data-observation-progress]"), step.observation_progress);
-        updateAnalysisProgress(row.querySelector("[data-analysis-progress]"), step.analysis_progress);
-        row.querySelector("[data-step-message]").textContent = step.message || "";
-        const link = row.querySelector("[data-step-link]");
-        link.hidden = !step.detail_url;
-        if (step.detail_url) link.href = step.detail_url;
-      }
-      const retry = document.getElementById("embedding-retry");
-      if (retry) retry.hidden = !data.retry_available;
-      const download = document.getElementById("export-download");
-      if (download) {
-        download.hidden = !data.download_url;
-        if (data.download_url) download.href = data.download_url;
-        document.getElementById("export-expiry").textContent = data.expires_at ? "Available until " + data.expires_at + " · " + data.size + " bytes" : "";
-      }
-      const body = document.getElementById("task-items");
-      const newCounts = JSON.stringify(data.counts);
-      if (body && detail.dataset.page && (newCounts !== itemCounts || data.is_terminal)) {
-        const pageResponse = await fetch(pageUrl, options);
-        if (!pageResponse.ok || pageResponse.redirected) throw new Error("Page refresh failed");
-        const page = await pageResponse.json();
-        body.replaceChildren();
-        page.items.forEach(function (item) {
-          const row = document.createElement("tr");
-          [item.observation_id || "—", item.mediafile_label || item.mediafile_id || "—", item.status_label || item.status, item.message || ""].forEach(function (value, index) {
-            const cell = document.createElement("td");
-            if (index === 1 && item.mediafile_url) {
-              const link = document.createElement("a"); link.href = item.mediafile_url; link.textContent = value; cell.appendChild(link);
-            } else cell.textContent = value;
-            row.appendChild(cell);
-          });
-          body.appendChild(row);
-        });
-        itemCounts = JSON.stringify(page.counts);
-      }
-      warning.hidden = true;
-      if (data.is_terminal) return;
-    } catch (error) {
-      warning.textContent = "The task status could not be refreshed. Retrying automatically; this does not mean the task failed.";
-      warning.hidden = false;
-    }
-    window.setTimeout(refresh, 4000);
-  }
-  window.setTimeout(refresh, 4000);
-})();
-</script>
+<script src="{% static 'caidapp/js/task-detail.js' %}"></script>
 {% endblock %}

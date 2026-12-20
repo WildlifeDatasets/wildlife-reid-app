@@ -1,0 +1,15 @@
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}Invite member · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:workgroup_invitations' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Invitations</a>
+<header class="dashboard-title"><div><h1>Invite member</h1><p>Invite an existing Wildlife ReID user to {{ user.caiduser.workgroup.name }}.</p></div></header>
+<form method="post" class="identity-detail-panel workgroup-fields workgroup-narrow">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% include "caidapp/includes/workgroup_field.html" with field=form.user_identifier %}
+    <div class="workspace-actions">
+        <button class="identity-detail-button is-primary" type="submit">Send invitation</button>
+        <a class="identity-detail-button" href="{% url 'caidapp:workgroup_invitations' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

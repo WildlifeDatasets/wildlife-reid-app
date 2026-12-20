@@ -1,6 +1,12 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/task_workspace.css' %}">
+{% endblock %}
+
 {% block body %}
 {% with profile=user.caiduser %}
 <header class="dashboard-title">
@@ -82,6 +88,9 @@
     </section>
 {% endif %}
 
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+{% include "caidapp/includes/dashboard_task_activity.html" %}
+
 <section id="overview" aria-labelledby="overview-title">
     <div class="overview-heading">
         <h2 id="overview-title">Collection overview</h2>
@@ -156,6 +165,7 @@
         <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     {% endif %}
     <script defer src="{% static 'caidapp/js/home.js' %}"></script>
+    <script defer src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>
     {% if processing_uploads %}
         <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-activity"></script>
     {% endif %}

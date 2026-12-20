@@ -1,29 +1,49 @@
-{% extends 'base.html' %}
-{% load i18n %}
-
-{% block content %}
-{% trans "Open" as open_label %}
-<div class="d-flex justify-content-between align-items-center gap-3 mb-3">
-  <h2 class="mb-0">{{ title }}</h2>
-  <form method="post" action="{% url 'caidapp:notifications-mark-all-as-read' %}">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-outline-secondary">Mark all as read</button>
-  </form>
-</div>
-<div class="list-group">
-  {% for notification in notifications %}
-    <a class="list-group-item list-group-item-action{% if not notification.read %} fw-bold{% endif %}"
-       href="{% url 'caidapp:notification-detail' notification.pk %}">
-      <div class="d-flex justify-content-between gap-3">
-        <span>{{ notification.message }}</span>
-        <small class="text-nowrap">{{ notification.created_at }}</small>
-      </div>
-      {% if notification.get_link_url %}
-        <small class="text-primary">{{ notification.link_label|default:open_label }}</small>
-      {% endif %}
-    </a>
-  {% empty %}
-    <div class="list-group-item">{% trans "No notifications" %}</div>
-  {% endfor %}
-</div>
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block title %}Notifications · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/notifications.css' %}">
+{% endblock %}
+{% block workspace_class %}notification-workspace{% endblock %}
+{% block workspace %}
+<header class="dashboard-title">
+    <div><h1>Notifications</h1><p>{{ unread_count }} unread notification{{ unread_count|pluralize }}</p></div>
+    <form method="post" action="{% url 'caidapp:notifications-mark-all-as-read' %}">
+        {% csrf_token %}
+        <button type="submit" class="identity-detail-button" {% if not unread_count %}disabled{% endif %}><i class="bi bi-check2-all" aria-hidden="true"></i> Mark all as read</button>
+    </form>
+</header>
+<nav class="workspace-filters" aria-label="Notification filters">
+    <a class="identity-detail-button" href="{% url 'caidapp:notifications' %}"{% if not unread_only %} aria-current="page"{% endif %}>All</a>
+    <a class="identity-detail-button" href="{% url 'caidapp:notifications' %}?state=unread"{% if unread_only %} aria-current="page"{% endif %}>Unread ({{ unread_count }})</a>
+</nav>
+{% if notifications %}
+    <div class="workspace-list-heading"><p class="identity-muted">Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ paginator.count }} notification{{ paginator.count|pluralize }}</p></div>
+    <ul class="workspace-list notification-list" role="list">
+        {% for notification in notifications %}
+            <li class="notification-row{% if not notification.read %} is-unread{% endif %}">
+                <a class="notification-entry" href="{% url 'caidapp:notification-detail' notification.pk %}">
+                    <span class="notification-icon" aria-hidden="true">{% include "caidapp/includes/notification_icon.html" %}</span>
+                    <div class="notification-main">
+                        <div class="notification-meta">
+                            <span class="notification-level">{{ notification.get_level_display }}</span>
+                            {% if not notification.read %}<span class="notification-new">Unread</span>{% endif %}
+                        </div>
+                        <p class="notification-message">{{ notification.message|default:"Notification" }}</p>
+                        {% if notification.get_link_url %}<span class="notification-related">{{ notification.link_label|default:"Open related record" }} <i class="bi bi-arrow-right" aria-hidden="true"></i></span>{% endif %}
+                    </div>
+                    <time datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"j M Y, H:i" }}</time>
+                </a>
+            </li>
+        {% endfor %}
+    </ul>
+    {% if is_paginated %}{% include "caidapp/includes/workspace_pagination.html" with pagination_label="Notification pages" %}{% endif %}
+{% else %}
+    <section class="identity-detail-panel identity-empty notification-empty">
+        <i class="bi bi-chat-square-text" aria-hidden="true"></i>
+        <h2>{% if unread_only %}You're all caught up{% else %}No notifications{% endif %}</h2>
+        {% if unread_only %}<a class="identity-detail-button mt-3" href="{% url 'caidapp:notifications' %}">View all notifications</a>{% else %}<p>Updates about your work and invitations will appear here.</p>{% endif %}
+    </section>
+{% endif %}
 {% endblock %}

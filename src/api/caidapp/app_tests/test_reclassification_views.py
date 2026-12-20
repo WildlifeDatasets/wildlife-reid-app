@@ -31,6 +31,19 @@ class ReclassificationViewsTest(TestCase):
         self.assertRedirects(self.client.post(self.start), self.detail, fetch_redirect_response=False)
         start.assert_called_once_with(self.archive.pk, requested_by=self.member)
 
+    def test_retired_source_archive_retains_original_export_and_registered_media_actions(self):
+        """Hide unavailable source ZIP actions while retaining processing of registered originals."""
+        self.archive.archivefile = "missing-retired-source.zip"
+        self.archive.save(update_fields=["archivefile"])
+
+        response = self.client.get(self.detail)
+
+        self.assertContains(response, reverse("caidapp:export_original_media", args=[self.archive.pk]))
+        self.assertContains(response, self.start)
+        self.assertContains(response, reverse("caidapp:start_capture_times", args=[self.archive.pk]))
+        self.assertNotContains(response, reverse("caidapp:run_taxon_classification_force_init", args=[self.archive.pk]))
+        self.assertNotContains(response, "Download uploaded archive")
+
     @patch("caidapp.services.reclassification.start_reclassification")
     def test_upload_action_requires_csrf_and_staff(self, start):
         """Reject unchecked POST and ordinary workgroup members even when they own the upload."""
