@@ -107,7 +107,10 @@
                 <div><dt>Individual identities</dt><dd>{{ identification_stats.identities }}</dd></div>
                 <div><dt>Media files in uploads with a selected taxon</dt><dd>{{ identification_stats.mediafiles }}</dd></div>
                 <div><dt>Media files with known identity in those archives</dt><dd>{{ identification_stats.known_identity }}</dd></div>
-                <div><dt>Representative media files</dt><dd>{{ identification_stats.representative }}</dd></div>
+                <div><dt>Reference files</dt><dd>
+                    {% if identification_stats.reference_files != None %}{{ identification_stats.reference_files }}{% endif %}
+                    <span class="d-block fs-6 fw-normal">{{ identification_stats.representative }} eligible for this model</span>
+                </dd></div>
             </dl>
             {% endif %}
             {% if identification_stats.identities or identification_stats.mediafiles or identification_stats.representative or workgroup.identification_init_status == "Processing" or workgroup.identification_reid_status == "Processing" %}
@@ -119,16 +122,17 @@
             {% endif %}
             <div class="identity-collection-tools">
                 <article class="identity-panel">
-                    <h3>Representative media files</h3>
-                    <p>Use observations with known identities as references for matching.</p>
+                    <h3>Reference files</h3>
+                    <p>Only finished uploads with an assigned identity qualify.{% if workgroup.check_taxon_before_identification and workgroup.default_taxon_for_identification %} The observation taxon must match {{ workgroup.default_taxon_for_identification }} exactly.{% endif %}</p>
                     {% with candidate=identities_by_representative_mediafiles.0 %}
                         {% if candidate and candidate.representative_mediafile_count == 0 and can_edit_identities %}
                             <a href="{% url 'caidapp:individual_identity_mediafiles' candidate.id %}">Select references for {{ candidate.name }}</a>
                         {% endif %}
                     {% endwith %}
                     <div class="identity-inline-actions">
+                        <a class="identity-button" href="{% url 'caidapp:observations' %}?identity_is_representative=true">View all references</a>
                         <a class="identity-button" href="{% url 'caidapp:media_files' %}?init_identification_candidates=true">
-                            <i class="bi bi-star" aria-hidden="true"></i> View references
+                            <i class="bi bi-star" aria-hidden="true"></i> View eligible references
                         </a>
                         {% if can_upload_references %}
                             <a class="identity-button" href="{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1">

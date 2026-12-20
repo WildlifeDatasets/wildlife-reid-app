@@ -33,6 +33,9 @@
         <i class="bi bi-archive" aria-hidden="true"></i> Camera trap checks
       </a>
     {% endif %}
+    {% if can_use_observation_bulk_actions %}
+      <a class="observation-checks" href="{% url 'caidapp:import_observations' %}?next={{ request.get_full_path|urlencode }}">Import observation metadata</a>
+    {% endif %}
   </header>
 
   <form method="get" class="observation-search-panel" aria-label="Filter observations">
@@ -69,6 +72,7 @@
       </div>
     </div>
   </form>
+  {{ reference_counts|json_script:"reference-counts" }}
   <form method="post" id="observation-workbench-form" data-bulk-actions="{{ can_use_observation_bulk_actions|yesno:'true,false' }}" data-filtered-observation-count="{{ number_of_editable_observations }}" data-filtered-mediafile-count="{{ number_of_editable_observation_mediafiles }}" data-filtered-sequence-count="{{ number_of_editable_observation_sequences }}" data-filtered-sequence-direct-mediafile-count="{{ number_of_editable_observation_sequence_mediafiles }}" data-filtered-sequence-mediafile-count="{{ number_of_mediafiles_in_editable_observation_sequences }}">
     {% csrf_token %}
     <input class="d-none" type="checkbox" name="select_all_filtered" id="observation-select-all-filtered" data-total="{{ number_of_editable_observations }}">
@@ -95,13 +99,14 @@
           <button type="submit" class="observation-button browse-selected js-observation-requires-selection" name="btnAnnotatePairs" title="Review selected observations in pairs and save same, different or unsure judgments"><i class="bi bi-person-check" aria-hidden="true"></i> Annotate pairs · β-Stability</button>
           {% endif %}
           <div class="dropdown{% if not can_use_observation_bulk_actions %} browse-selected{% endif %}">
-            <button id="observation-actions-toggle" class="observation-button dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-toggle-tooltip="true" title="Observation actions affect exactly the selected observations. Media-file and sequence actions use the containing media files or sequences."><i class="bi bi-lightning" aria-hidden="true"></i> Actions</button>
+            <button id="observation-actions-toggle" class="observation-button dropdown-toggle" type="button" data-bs-toggle="dropdown"><i class="bi bi-lightning" aria-hidden="true"></i> Actions</button>
             <ul id="observation-actions-menu" class="dropdown-menu dropdown-menu-start">
-              {% if can_use_observation_bulk_actions %}
-              <li><a class="dropdown-item" href="{% url 'caidapp:import_observations' %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-file-earmark-arrow-up"></i> Import observation metadata</a></li>
-              {% endif %}
+              <li class="action-sheet-header">
+                <strong id="action-selection"></strong>
+                <button type="button" class="btn-close" aria-label="Close actions"></button>
+              </li>
               {% if can_annotate_pairs %}
-              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" type="submit" name="btnAnnotatePairs" value="large" title="Use a sampled threshold, up to 64 nearest neighbors per observation and an extra check for uncertain links"><i class="bi bi-diagram-3"></i> β-Stability for large selections</button></li>
+              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" type="submit" name="btnAnnotatePairs" value="large" title="Use a sampled threshold, up to 64 nearest neighbors per observation and an extra check for uncertain links"><i class="bi bi-diagram-3"></i> Annotate pairs · β-Stability for large selections</button></li>
               {% endif %}
               <li class="browse-selected"><button class="dropdown-item" type="button" id="comparison-selected-observations" disabled aria-describedby="comparison-selection-message"><i class="bi bi-layout-split"></i> Compare 2 selected observations</button></li>
               {% if can_use_observation_bulk_actions %}
@@ -109,14 +114,14 @@
               <li><button class="dropdown-item" type="button" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-empty-scope="filtered_observations" data-filtered-scope="filtered_observations" data-filter-query="{{ request.GET.urlencode }}" title="Use the selected observations, or all editable observations matching the current filter across all pages when nothing is selected. Existing current embeddings are reused."><i class="bi bi-cpu"></i> <span data-embedding-label>Generate embeddings for all filtered observations</span></button></li>
               <li class="browse-selected"><h6 class="dropdown-header">Edit observations</h6></li>
               <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-bulk-fields" data-bs-toggle-tooltip="true" aria-expanded="false" aria-controls="observation-bulk-fields" title="Edit taxon, identity, verification, or representative status on the exact selected observations."><i class="bi bi-tags"></i> Edit metadata…</button></li>
-              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_set_full_image_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Changes only the selected observations; sibling observations in the same media file are not changed."><i class="bi bi-bounding-box"></i> Set selected observation bboxes to full image</button></li>
-              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_remove_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Removes bboxes only from the selected observations. Taxon and identity values are preserved."><i class="bi bi-bounding-box"></i> Remove bboxes from selected observations</button></li>
-              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnFillMissingBboxes" type="submit" data-action-scope="observations" title="Fill only missing bboxes in the selected observations. Existing bboxes are preserved; ambiguous assignments require review."><i class="bi bi-bounding-box"></i> Fill missing bboxes…</button></li>
+              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_set_full_image_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Changes only the selected observations; sibling observations in the same media file are not changed."><i class="bi bi-bounding-box"></i> Set selected observation bounding boxes to full image</button></li>
+              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_remove_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Removes bounding boxes only from the selected observations. Taxon and identity values are preserved."><i class="bi bi-bounding-box"></i> Remove bounding boxes from selected observations</button></li>
+              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnFillMissingBboxes" type="submit" data-action-scope="observations" title="Fill only missing bounding boxes in the selected observations. Existing bounding boxes are preserved; ambiguous assignments require review."><i class="bi bi-bounding-box"></i> Fill missing bounding boxes…</button></li>
               <li class="browse-selected"><button class="dropdown-item text-danger js-observation-requires-selection" name="btnDeleteObservations" type="submit"><i class="bi bi-trash"></i> Review observation deletion…</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Containing media files</h6></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnRedetectBboxes" type="submit" data-action-scope="mediafiles">Detect bounding boxes again in containing media files…</button></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnExtractFilenameMetadata" type="submit" data-action-scope="mediafiles" data-bs-toggle-tooltip="true" title="Uses each media file that contains at least one selected observation. A media file is processed only once."><i class="bi bi-regex"></i> Extract filename metadata from containing media files</button></li>
-              <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Sequences</h6></li>
+              <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Complete sequences</h6></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnCreateSequence" type="submit" data-action-scope="mediafiles" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Moves the media files containing selected observations into one new sequence. All affected files must belong to the same upload."><i class="bi bi-collection"></i> Merge containing media files into new sequence</button></li>
               <li class="browse-selected"><button class="dropdown-item text-warning js-observation-requires-selection" name="btnDissolveSequences" type="submit" data-action-scope="sequences" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Splits every complete sequence containing a selected observation. Media files outside the current filter may also be affected."><i class="bi bi-distribute-horizontal"></i> Split complete containing sequences</button></li>
               {% endif %}
@@ -128,7 +133,7 @@
               {% if can_use_observation_bulk_actions %}
               <li class="browse-selected"><h6 class="dropdown-header" id="export-selection-label">Current selection</h6></li>
               <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Selected observations only</button></li>
-              <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="beta_selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Beta-stability ZIP…</button></li>
+              <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="beta_selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
               <li class="browse-selected"><button class="dropdown-item" name="btnDownloadObservations" type="submit">All observations in selected media files</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li>
               {% endif %}
@@ -136,7 +141,7 @@
               <li><a class="dropdown-item" href="{% url 'caidapp:download_csv_for_observations' %}{% querystring request.GET export_scope=None %}">Quick CSV</a></li>
               <li><a class="dropdown-item" href="{% url 'caidapp:download_xlsx_for_observations' %}{% querystring request.GET export_scope=None %}">Quick XLSX</a></li>
               {% if can_use_observation_bulk_actions %}
-              <li><button class="dropdown-item" type="submit" name="export_scope" value="beta_matching" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Beta-stability ZIP…</button></li>
+              <li><button class="dropdown-item" type="submit" name="export_scope" value="beta_matching" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
               <li><hr class="dropdown-divider"></li>
               {% endif %}
               <li><h6 class="dropdown-header">All {{ number_of_mediafiles }} matching media file{{ number_of_mediafiles|pluralize }}</h6></li>
@@ -167,7 +172,7 @@
           <div class="observation-toolbar-label">Preview</div>
           <div class="observation-segmented" role="group" aria-label="Observation preview">
             <a class="observation-button {% if preview_mode == 'full' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET preview='full' %}"{% if preview_mode == 'full' %} aria-current="page"{% endif %}>Full</a>
-            <a class="observation-button {% if preview_mode == 'bbox' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET preview='bbox' %}" title="Zoom to each observation bbox while keeping some surrounding context"{% if preview_mode == 'bbox' %} aria-current="page"{% endif %}><i class="bi bi-crop" aria-hidden="true"></i> BBox zoom</a>
+            <a class="observation-button {% if preview_mode == 'bbox' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET preview='bbox' %}" title="Zoom to each observation bbox while keeping some surrounding context"{% if preview_mode == 'bbox' %} aria-current="page"{% endif %}><i class="bi bi-crop" aria-hidden="true"></i> Bounding box zoom</a>
           </div>
         </div>
         <div class="dropdown">
@@ -254,11 +259,11 @@
               <div data-browse-item="o{{ group.observations.0.id }}" class="observation-list-group-summary" data-group-id="{{ group.id }}">
                 <input class="form-check-input js-observation-group-checkbox flex-shrink-0" type="checkbox" data-group-id="{{ group.id }}" aria-label="Select all editable observations in {{ group.label }}">
                 {% with cover_observation=group.observations.0 %}
-                  {% if cover_observation.mediafile.card_image %}<button type="button" class="observation-list-group-cover observation-list-preview js-observation-media-preview{% if preview_mode == 'bbox' and cover_observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if cover_observation.bbox_x_center is not None %} data-bbox-x="{{ cover_observation.bbox_x_center }}" data-bbox-y="{{ cover_observation.bbox_y_center }}" data-bbox-width="{{ cover_observation.bbox_width }}" data-bbox-height="{{ cover_observation.bbox_height }}"{% endif %} aria-label="Toggle observations in {{ group.label }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" data-group-id="{{ group.id }}"><span class="observation-media-stage"><img class="{% if cover_observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ cover_observation.mediafile.card_image.url }}"{% if cover_observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ cover_observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="Preview of first media file in {{ group.label }}">{% if cover_observation.bbox_x_center is not None %}<span class="observation-bbox"></span>{% endif %}</span>{% if preview_mode == 'bbox' and cover_observation.bbox_x_center is not None %}<span class="observation-preview-crop-badge"><i class="bi bi-crop" aria-hidden="true"></i><span class="observation-preview-crop-label">BBox zoom</span></span>{% endif %}{% if cover_observation.mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}</button>{% else %}<span class="observation-list-thumb observation-list-group-cover observation-list-group-cover-placeholder rounded"><i class="bi bi-image" aria-hidden="true"></i></span>{% endif %}
+                  {% if cover_observation.mediafile.card_image %}<button type="button" class="observation-list-group-cover observation-list-preview js-observation-media-preview{% if preview_mode == 'bbox' and cover_observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if cover_observation.bbox_x_center is not None %} data-bbox-x="{{ cover_observation.bbox_x_center }}" data-bbox-y="{{ cover_observation.bbox_y_center }}" data-bbox-width="{{ cover_observation.bbox_width }}" data-bbox-height="{{ cover_observation.bbox_height }}"{% endif %} aria-label="Toggle observations in {{ group.label }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" data-group-id="{{ group.id }}"><span class="observation-media-stage"><img class="{% if cover_observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ cover_observation.mediafile.card_image.url }}"{% if cover_observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ cover_observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="Preview of first media file in {{ group.label }}">{% if cover_observation.bbox_x_center is not None %}<span class="observation-bbox"></span>{% endif %}</span>{% if preview_mode == 'bbox' and cover_observation.bbox_x_center is not None %}<span class="observation-preview-crop-badge"><i class="bi bi-crop" aria-hidden="true"></i><span class="observation-preview-crop-label">Bounding box zoom</span></span>{% endif %}{% if cover_observation.mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}</button>{% else %}<span class="observation-list-thumb observation-list-group-cover observation-list-group-cover-placeholder rounded"><i class="bi bi-image" aria-hidden="true"></i></span>{% endif %}
                 {% endwith %}
                 <div class="observation-list-group-main flex-grow-1">
                   <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observations|length }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observations|length }} observations</button>
+                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observations|length }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observations|length }} observations{% if page_obj.has_other_pages %} on this page{% endif %}</button>
                   </div>
                   {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
                 </div>
@@ -284,7 +289,7 @@
             <div class="observation-group-controls">
               <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
                       title="{{ group.observations|length }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} on this page">
-                <span class="observation-group-show">Show {{ group.observations|length }} observations</span>
+                <span class="observation-group-show">Show {{ group.observations|length }} observations{% if page_obj.has_other_pages %} on this page{% endif %}</span>
                 <span class="observation-group-hide">Collapse</span>
                 <span class="visually-hidden"> grouped by {{ group.label }}</span>
                 <i class="bi bi-chevron-down" aria-hidden="true"></i>
@@ -373,7 +378,7 @@ document.addEventListener("DOMContentLoaded", function() {
       if (cropBadge) cropBadge.remove();
       const invalidBboxElement = stage.querySelector(".observation-bbox");
       if (invalidBboxElement) invalidBboxElement.remove();
-      if ((frame.getAttribute("title") || "").startsWith("BBox zoom:")) frame.removeAttribute("title");
+      if ((frame.getAttribute("title") || "").startsWith("Bounding box zoom:")) frame.removeAttribute("title");
     }
     const useCrop = frame.classList.contains("observation-preview-crop") && bbox;
     let cropLeft = 0;
@@ -435,7 +440,7 @@ document.addEventListener("DOMContentLoaded", function() {
     window.addEventListener("resize", schedulePreviewUpdate);
   }
   document.querySelectorAll('[data-bs-toggle-tooltip="true"]').forEach(function(element) {
-    if (window.bootstrap && window.bootstrap.Tooltip) {
+    if (window.bootstrap && window.bootstrap.Tooltip && !element.closest("#observation-actions-menu")) {
       new bootstrap.Tooltip(element, {customClass: "observation-info-tooltip", placement: "top"});
     }
   });
@@ -721,6 +726,7 @@ document.addEventListener("DOMContentLoaded", function() {
         ? `${countLabel(explicitCounts.observationCount, "observation", "observations")} selected`
         : "Select two observations on this page.";
     }
+    document.getElementById("action-selection").textContent = hasExplicitSelection ? counter.textContent : "Observation actions";
     const pageCheckbox = document.getElementById("observation-select-page");
     if (pageCheckbox) {
       const editableCheckboxes = pageControls.filter(function(checkbox) { return !checkbox.disabled; });
@@ -795,7 +801,7 @@ document.addEventListener("DOMContentLoaded", function() {
     const destructive = Boolean(clearing || button.name === "btnBulkProcessing_remove_bbox" || scope === "sequences");
     scopeModalApply.classList.toggle("btn-danger", destructive);
     scopeModalApply.classList.toggle("btn-primary", !destructive);
-    scopeModalTitle.textContent = actionLabel;
+    scopeModalTitle.textContent = clearing && button.dataset.bulkField === "identity" ? "Clear identity" : actionLabel;
     if (scope === "sequences") {
       scopeModalMessage.textContent = `Based on ${selectionSource}, split ${sequenceLabel} containing ${sequenceMediafileLabel} into single-media sequences?`;
       const additionalCount = Math.max(0, counts.sequenceMediafileCount - counts.directSequenceMediafileCount);
@@ -816,6 +822,15 @@ document.addEventListener("DOMContentLoaded", function() {
       if (button.dataset.bulkField === "taxon") warning = "Changing a taxon resets its verification.";
       scopeModalApply.textContent = `Apply to ${observationLabel}`;
       scopeModalApply.disabled = counts.observationCount === 0;
+    }
+    if (button.dataset.bulkField === "identity") {
+      const byIdentity = JSON.parse(document.getElementById("reference-counts").textContent);
+      const lost = allFiltered
+        ? Object.entries(byIdentity).reduce((sum, [id, n]) => sum + (id === input.value ? 0 : n), 0)
+        : pageControls.filter(box => box.checked && !box.disabled && box.dataset.referenceIdentity &&
+            box.dataset.referenceIdentity !== input.value).length;
+      if (lost) warning = "This will also remove reference status from " + countLabel(lost, "observation", "observations") + ".";
+      scopeModalApply.textContent = clearing ? "Clear identity" : "Set identity";
     }
     scopeModalWarning.textContent = warning;
     if (scopeModal) scopeModal.show();
@@ -856,6 +871,11 @@ document.addEventListener("DOMContentLoaded", function() {
   const observationActionsToggle = document.getElementById("observation-actions-toggle");
   if (observationActionsMenu && observationActionsToggle && window.bootstrap) {
     const observationActionsDropdown = bootstrap.Dropdown.getOrCreateInstance(observationActionsToggle);
+    observationActionsMenu.querySelector(".btn-close").addEventListener("click", () => {
+      observationActionsDropdown.hide();
+      observationActionsToggle.focus();
+    });
+    observationActionsToggle.addEventListener("shown.bs.dropdown", () => observationActionsMenu.scrollTop = 0);
     observationActionsMenu.addEventListener("click", function(event) {
       const action = event.target.closest(".dropdown-item:not(:disabled)");
       if (action) {

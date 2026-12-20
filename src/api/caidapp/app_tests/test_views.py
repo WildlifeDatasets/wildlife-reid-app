@@ -1249,7 +1249,7 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         response = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Static frame + bbox")
+        self.assertContains(response, "Static frame + bounding box")
         self.assertContains(response, "Animated preview")
         self.assertContains(response, f'id="video-pane{mediafile.id}"')
         self.assertContains(response, 'id="annotCanvas"')
@@ -4119,6 +4119,20 @@ class ObservationViewTest(TestCase):
         self.user = self.caiduser.user
         self.client.login(username=self.user.username, password="test123")
 
+    def test_reference_loss_counts_are_filtered_across_pages(self):
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        for i in range(25):
+            AnimalObservationFactory(
+                mediafile=MediaFileFactory(parent=archive), identity=identity, identity_is_representative=True
+            )
+        other = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup)
+        AnimalObservationFactory(mediafile=MediaFileFactory(parent=archive), identity=other, identity_is_representative=True)
+        page = self.client.get(reverse("caidapp:observations"), {"identity": identity.pk, "per_page": 24})
+        self.assertEqual(page.context["reference_counts"], {identity.pk: 25})
+        self.assertContains(page, f'data-reference-identity="{identity.pk}"', count=24)
+        self.assertContains(page, "Clear identity")
+
     def test_observations_view_lists_each_observation_separately(self):
         """Render distinct observation cards grouped by media file with explicit action-scope controls."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
@@ -4264,7 +4278,7 @@ class ObservationViewTest(TestCase):
 
         self.assertEqual(bbox_response.status_code, 200)
         self.assertEqual(bbox_response.context["preview_mode"], "bbox")
-        self.assertContains(bbox_response, "BBox zoom")
+        self.assertContains(bbox_response, "Bounding box zoom")
         self.assertContains(bbox_response, "observation-preview-crop")
         self.assertContains(bbox_response, f'data-bbox-x="{observation.bbox_x_center}"')
         self.assertContains(bbox_response, "Keep four percentage points of the original media")

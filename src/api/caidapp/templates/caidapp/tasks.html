@@ -37,7 +37,7 @@
 <p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
 <div id="task-list-content" data-workspace-refresh="5000" data-refresh-error="The task list could not be refreshed. Retrying shortly.">
     {% if schedule.eta and state != 'downloads' and state != 'history' %}
-        <p class="workspace-notice"><i class="bi bi-clock" aria-hidden="true"></i> Identification refresh is scheduled for {{ schedule.eta }}. Further changes may postpone it.</p>
+        <p class="workspace-notice"><i class="bi bi-clock" aria-hidden="true"></i> <strong>Upcoming</strong> · Identification refresh scheduled for {{ schedule.eta|date:"j M, H:i T" }}. Further changes may postpone it.</p>
     {% endif %}
     <section aria-labelledby="task-list-heading">
         <div class="workspace-list-heading">
@@ -59,7 +59,7 @@
                         <div>
                             <span class="task-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
                             {% with created=run.created_at_display|default:run.created_at %}
-                                <p class="identity-muted task-created"><time datetime="{{ created|date:'c' }}">{{ created|date:"j M Y, H:i" }}</time></p>
+                                <p class="identity-muted task-created"><time datetime="{{ created|date:'c' }}">{{ created|date:"j M Y, H:i T" }}</time></p>
                             {% endwith %}
                         </div>
                         <div class="task-list-result">
@@ -74,7 +74,7 @@
                             {% if run.estimate and not run.observation_progress %}<p class="identity-muted">{{ run.estimate|capfirst }}</p>{% endif %}
                             {% if run.download_url %}
                                 <a class="identity-detail-button" href="{{ run.download_url }}"><i class="bi bi-download" aria-hidden="true"></i> Download</a>
-                                {% if run.expires_at_display %}<p class="identity-muted">Available until {{ run.expires_at_display|date:"j M Y, H:i" }}</p>{% endif %}
+                                {% if run.expires_at_display %}<p class="identity-muted">Available until {{ run.expires_at_display|date:"j M Y, H:i T" }}</p>{% endif %}
                             {% endif %}
                         </div>
                     </li>
@@ -83,7 +83,7 @@
         {% else %}
             <div class="identity-empty">
                 <i class="bi bi-list-task" aria-hidden="true"></i>
-                <h3>{% if state == 'active' %}No active tasks{% elif state == 'history' %}No completed tasks{% elif state == 'downloads' %}No exports requested{% else %}No tasks yet{% endif %}</h3>
+                <h3>{% if schedule.eta and state != 'downloads' and state != 'history' %}No runs have started{% elif state == 'active' %}No active tasks{% elif state == 'history' %}No completed tasks{% elif state == 'downloads' %}No exports requested{% else %}No tasks yet{% endif %}</h3>
 
             </div>
         {% endif %}

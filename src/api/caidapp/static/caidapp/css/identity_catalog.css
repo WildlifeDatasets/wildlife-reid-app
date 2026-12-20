@@ -116,3 +116,5 @@
     .identity-browser .identity-actions .identity-review-prefix { display: none }
     .identity-browser .identity-actions > a > span { text-transform: capitalize }
 }
+
+.identity-catalog .identity-check .js-select-all-identities { width: 24px; height: 24px; flex-shrink: 0 }

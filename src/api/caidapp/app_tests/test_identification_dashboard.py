@@ -42,6 +42,21 @@ class IdentificationDashboardTest(TestCase):
         self.assertEqual(snapshot.payload["identification_stats"]["known_identity"], 1)
         self.assertEqual(snapshot.payload["identification_stats"]["missing_identity"], 0)
 
+    def test_reference_files_include_taxa_excluded_by_model(self):
+        self.workgroup.check_taxon_before_identification = True
+        self.workgroup.default_taxon_for_identification = models.get_taxon("Animalia")
+        self.workgroup.save()
+        archive = UploadedArchiveFactory(owner=self.user, import_finished=True)
+        file = MediaFileFactory(parent=archive)
+        identity = IndividualIdentityFactory(owner_workgroup=self.workgroup)
+        for _ in range(2):
+            models.AnimalObservation.objects.create(
+                mediafile=file, identity=identity, taxon=models.get_taxon("Lynx lynx"), identity_is_representative=True
+            )
+        stats = refresh_identification_dashboard_snapshot(self.workgroup).payload["identification_stats"]
+        self.assertEqual(stats["reference_files"], 1)
+        self.assertEqual(stats["representative"], 0)
+
     def test_old_snapshot_is_read_without_recomputing(self):
         """Read an old dashboard snapshot as stale without recomputing it in the request."""
         snapshot = refresh_identification_dashboard_snapshot(self.workgroup)

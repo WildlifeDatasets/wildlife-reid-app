@@ -71,7 +71,7 @@ class IndividualIdentityFilter(django_filters.FilterSet):
     )
     identity_is_representative = django_filters.BooleanFilter(
         field_name="animalobservation__identity_is_representative",
-        label="Representative identity",
+        label="Used as reference",
     )
     taxon_verified = django_filters.BooleanFilter(
         field_name="animalobservation__taxon_verified",
@@ -316,10 +316,10 @@ class AnimalObservationFilter(django_filters.FilterSet):
     )
     orientation = django_filters.ChoiceFilter(choices=models.ORIENTATION_CHOICES)
     taxon_verified = django_filters.BooleanFilter(label="Taxon verified")
-    identity_is_representative = django_filters.BooleanFilter(label="Representative identity")
+    identity_is_representative = django_filters.BooleanFilter(label="Used as reference")
     has_bbox = django_filters.BooleanFilter(
         method="filter_has_bbox",
-        label="BBox of this observation",
+        label="Bounding box of this observation",
         help_text="Filters individual observations, independently of other observations in the same media file.",
     )
     has_identity = django_filters.BooleanFilter(method="filter_has_identity", label="Has identity")
@@ -333,7 +333,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
         label="Object observations per media file",
         choices=(("0", "0"), ("1", "1"), ("2", "2 or more")),
         help_text=(
-            "Counts all object observations in the media file, including those without a bbox. Excludes placeholders."
+            "Counts all object observations in the media file, including those without a bounding box. Excludes placeholders."
         ),
     )
     observations_per_mediafile_min = django_filters.NumberFilter(
@@ -349,18 +349,18 @@ class AnimalObservationFilter(django_filters.FilterSet):
     objects_per_image = django_filters.ChoiceFilter(
         method="filter_objects_per_image",
         choices=(
-            ("0", "0 bboxes"),
-            ("1", "1 bbox"),
-            ("2", "2 or more bboxes"),
+            ("0", "0 bounding boxes"),
+            ("1", "1 bounding box"),
+            ("2", "2 or more bounding boxes"),
         ),
-        label="Bboxes per media file",
-        help_text="Counts bboxes across all observations in the media file, independently of other filters.",
+        label="Bounding boxes per media file",
+        help_text="Counts bounding boxes across all observations in the media file, independently of other filters.",
     )
     objects_per_image_min = django_filters.NumberFilter(
-        method="filter_objects_per_image_min", label="Bboxes (minimum)", min_value=0
+        method="filter_objects_per_image_min", label="Bounding boxes (minimum)", min_value=0
     )
     objects_per_image_max = django_filters.NumberFilter(
-        method="filter_objects_per_image_max", label="Bboxes (maximum)", min_value=0
+        method="filter_objects_per_image_max", label="Bounding boxes (maximum)", min_value=0
     )
     search = django_filters.CharFilter(method="filter_search", label="Search")
 

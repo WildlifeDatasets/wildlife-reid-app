@@ -47,7 +47,21 @@
         status.textContent = "An image could not load. Reload the page or choose other observations.";
     });
 
+    const shortcuts = document.getElementById("pair-shortcuts");
+    // Each answer loads another page. Respect the preference throughout this tab.
+    try {
+        shortcuts.checked = sessionStorage.getItem("pair-shortcuts") !== "off";
+        shortcuts.addEventListener("change", () => {
+            sessionStorage.setItem("pair-shortcuts", shortcuts.checked ? "on" : "off");
+        });
+    } catch {
+        // Storage may be disabled. The checkbox still controls the current pair.
+    }
     document.addEventListener("keydown", event => {
+        if (!shortcuts.checked || event.defaultPrevented || event.isComposing) return;
+        if (event.target !== document.body && !review.contains(event.target)) return;
+        if (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=textbox]")) return;
+        if (document.querySelector(".offcanvas.show, .offcanvas.showing, .modal.show, dialog[open], .dropdown-menu.show")) return;
         if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         if (["1", "2", "3"].includes(event.key)) buttons[Number(event.key) - 1].click();
     });

@@ -97,6 +97,7 @@
     background: var(--tint);
     border-radius: 12px;
 }
+.next-step + .workflows { margin-top: 1rem }
 .next-step i { font-size: 1.18rem }
 .next-step a { display: flex; align-items: center; gap: .8rem; color: var(--ink); font-weight: 650; text-decoration: none; flex: 1 }
 .next-step a:hover { text-decoration: underline; text-underline-offset: .2rem }

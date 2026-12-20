@@ -17,6 +17,13 @@ class GettingStartedTest(TestCase):
         self.client.force_login(self.member.user)
         self.home = reverse("caidapp:home")
 
+    def test_empty_collection_leads_with_upload_and_sample_page_has_a_way_back(self):
+        body = self.client.get(self.home).content.decode()
+        self.assertLess(body.index('class="next-step"'), body.index('class="workflows"'))
+        samples = self.client.get(reverse("caidapp:sample_data"))
+        self.assertContains(samples, "No sample files")
+        self.assertContains(samples, "Back to Home")
+
     def test_one_species_skips_classification_and_preselects_identification(self):
         response = self.client.get(self.home)
         self.assertEqual(len(response.context["checklist"]["steps"]), 3)

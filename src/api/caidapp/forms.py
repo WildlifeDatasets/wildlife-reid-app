@@ -918,8 +918,8 @@ class MediaFileBulkForm(forms.Form):
     """Bulk operation inputs, deliberately independent of legacy MediaFile fields."""
 
     taxon = forms.ModelChoiceField(queryset=models.Taxon.objects.none(), required=False)
-    identity = forms.ModelChoiceField(queryset=IndividualIdentity.objects.none(), required=False)
-    identity_is_representative = forms.BooleanField(required=False)
+    identity = forms.ModelChoiceField(queryset=IndividualIdentity.objects.none(), required=False, empty_label="Clear identity")
+    identity_is_representative = forms.BooleanField(required=False, label="Use as reference")
     taxon_verified = forms.BooleanField(required=False)
 
     def __init__(self, *args, **kwargs):

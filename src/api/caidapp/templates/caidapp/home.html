@@ -24,33 +24,7 @@
     {% endif %}
 </header>
 
-{% if profile.show_taxon_classification or profile.show_reid %}
-<nav class="workflows" aria-label="Workflows">
-    {% if profile.show_taxon_classification %}
-        <a class="workflow classify" href="{% url 'caidapp:taxon_processing' %}">
-            <span>Taxon<br>classification</span>
-            <i class="bi bi-arrow-right" aria-hidden="true"></i>
-        </a>
-    {% endif %}
-    {% if profile.show_reid %}
-        {% if profile.workgroup %}
-            {% url 'caidapp:dash_identities' as identification_url %}
-            <a class="workflow identify" href="{{ identification_url }}">
-                <span>Individual<br>identification</span>
-                {% if home_next_step.url == identification_url %}<small>Up next · {{ home_next_step.label }}</small>{% endif %}
-                <i class="bi bi-arrow-right" aria-hidden="true"></i>
-            </a>
-        {% else %}
-            <div class="workflow identify">
-                <span>Individual identification</span>
-                <small>Ask an administrator to add you to a workgroup to start identifying individuals.</small>
-            </div>
-        {% endif %}
-    {% endif %}
-</nav>
-{% endif %}
-
-{% if home_next_step and home_next_step.url != identification_url %}
+{% if home_next_step and not first_upload %}
     <div class="next-step">
         <i class="bi bi-compass" aria-hidden="true"></i>
         <span>Suggested next step:</span>
@@ -65,8 +39,33 @@
 {% elif can_upload and first_upload %}
     <div class="next-step">
         <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
-        <a href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">Upload media <span class="queue-size">Images, videos, folders or ZIP files</span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <a href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">Upload media <span class="queue-size">{% if profile.show_reid and profile.show_taxon_classification %}Mixed or unknown species? Classify taxa first. One species? Identify individuals.{% else %}Images, videos, folders or ZIP files{% endif %}</span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </div>
+{% endif %}
+
+{% if profile.show_taxon_classification or profile.show_reid %}
+<nav class="workflows" aria-label="Workflows">
+    {% if profile.show_taxon_classification %}
+        <a class="workflow classify" href="{% url 'caidapp:taxon_processing' %}">
+            <span>Taxon<br>classification</span>
+            <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        </a>
+    {% endif %}
+    {% if profile.show_reid %}
+        {% if profile.workgroup %}
+            {% url 'caidapp:dash_identities' as identification_url %}
+            <a class="workflow identify" href="{{ identification_url }}">
+                <span>Individual<br>identification</span>
+                <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        {% else %}
+            <div class="workflow identify">
+                <span>Individual identification</span>
+                <small>Ask an administrator to add you to a workgroup to start identifying individuals.</small>
+            </div>
+        {% endif %}
+    {% endif %}
+</nav>
 {% endif %}
 
 {% include "caidapp/includes/getting_started.html" %}

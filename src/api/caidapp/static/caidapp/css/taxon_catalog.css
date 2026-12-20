@@ -231,3 +231,5 @@
     .taxon-catalog .taxon-toolbar p, .taxon-catalog .taxon-options { font-size: .82rem }
     .taxon-catalog .taxon-options { padding-inline: .4rem }
 }
+
+.taxon-preview [hidden] { display: none !important }

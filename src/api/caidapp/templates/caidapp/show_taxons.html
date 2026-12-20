@@ -75,7 +75,7 @@
                     <article data-browse-item="t{{ taxon.pk }}" class="taxon-entry" aria-labelledby="taxon-name-{{ taxon.pk }}">
                         {% if view_mode == 'cards' %}
                             <a class="taxon-preview" href="{% url 'caidapp:sequences' %}?taxon={{ taxon.pk }}" aria-label="View media files for {{ taxon.name }}">
-                                <span aria-hidden="true"><i class="bi bi-image"></i>Preview unavailable</span>
+                                <span aria-hidden="true"{% if taxon.catalog_preview %} hidden{% endif %}><i class="bi bi-image"></i>Preview unavailable</span>
                                 {% if taxon.catalog_preview %}
                                     <img src="{{ taxon.catalog_preview.url }}" alt="" loading="lazy" decoding="async">
                                 {% endif %}
@@ -135,7 +135,7 @@
     {% if view_mode == 'cards' and page_obj %}
         <script>
             document.querySelectorAll('.taxon-preview img').forEach(image => {
-                const hideBrokenPreview = () => { image.hidden = true; };
+                const hideBrokenPreview = () => { image.hidden = true; image.previousElementSibling.hidden = false; };
                 image.addEventListener('error', hideBrokenPreview, {once: true});
                 if (image.complete && !image.naturalWidth) hideBrokenPreview();
             });

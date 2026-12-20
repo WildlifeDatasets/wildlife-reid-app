@@ -58,7 +58,7 @@
                 {% if mediafile.sequence_id %}
                     <p class="manual-muted">Sequence {{ mediafile.sequence.local_id|default_if_none:mediafile.sequence_id }} · {{ sequence_size }} media file{{ sequence_size|pluralize }}</p>
                 {% endif %}
-                {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>{% endif %}
+                {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'Y-m-d H:i' }}</time></p>{% endif %}
                 <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.get_full_path|urlencode }}">{% if can_review %}Edit bounding boxes{% else %}Open media detail{% endif %}</a>
             </div>
         </section>
@@ -98,7 +98,7 @@
                             {% if form.can_review %}
                                 <div class="manual-field">
                                     {% if not form.taxon.field.disabled %}
-                                        <label for="{{ form.taxon.id_for_label }}">Taxon</label>
+                                        <label id="{{ form.taxon.id_for_label }}-label" for="{{ form.taxon.id_for_label }}">Taxon</label>
                                         {{ form.taxon }}{{ form.taxon.errors }}
                                         {% if observation.is_no_detection_placeholder %}<p class="manual-muted">Assign a taxon only if you can see an object in this media file.</p>{% endif %}
                                     {% else %}{{ form.taxon.as_hidden }}{% endif %}

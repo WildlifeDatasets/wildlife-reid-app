@@ -52,6 +52,11 @@ if (taxonForm) {
             window.jQuery(select).select2({width: "100%", placeholder: "Search taxa", allowClear: true})
                 .on("select2:open", () => highlight(row))
                 .on("change", onTaxonChange);
+            const rendered = row.querySelector(".select2-selection__rendered");
+            if (rendered) {
+                rendered.setAttribute("aria-labelledby", select.id + "-label");
+                rendered.closest(".select2-selection").setAttribute("aria-labelledby", select.id + "-label " + rendered.id);
+            }
         } else {
             select?.addEventListener("change", onTaxonChange);
         }

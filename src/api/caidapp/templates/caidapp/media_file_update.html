@@ -133,7 +133,7 @@
                                         data-bs-toggle="tab" data-bs-target="#static-frame-pane{{ mediafile.id }}"
                                         type="button" role="tab" aria-controls="static-frame-pane{{ mediafile.id }}"
                                         aria-selected="true">
-                                    Static frame + bbox
+                                    Static frame + bounding box
                                 </button>
                             </li>
                             {% if mediafile.thumbnail %}
@@ -297,7 +297,7 @@
 
                                 {% for obs_form in inline %}
                                     <div id="observation-{{ obs_form.instance.pk|default:'new' }}" class="observation-form"
-                                         data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
+                                         data-box-number="{{ forloop.counter }}" data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
                                         <h3{% if obs_form.instance.is_no_detection_placeholder %} data-placeholder="true"{% endif %}>{% if obs_form.instance.is_no_detection_placeholder %}No detection{% else %}Observation {{ forloop.counter }}{% endif %}</h3>
                                         {{ obs_form.non_field_errors }}
                                         {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
@@ -396,7 +396,7 @@ Observation ID: {{ obs_form.instance.id }}
                                 <div class="d-flex align-items-center gap-2 mt-1">
                                     <label for="{{ field.id_for_label }}" class="mb-0">{{ field.label }}</label>
                                     <button type="button"
-                                            class="btn btn-link p-0 border-0 {% if mediafile.location %}text-primary{% else %}text-secondary{% endif %}"
+                                            style="min-width:44px;min-height:44px" class="btn btn-link p-0 border-0 {% if mediafile.location %}text-primary{% else %}text-secondary{% endif %}"
                                             data-bs-toggle="collapse"
                                             data-bs-target="#mediafile-location-collapse"
                                             aria-expanded="false"
@@ -681,10 +681,30 @@ Observation ID: {{ obs_form.instance.id }}
                 const findBox = row => canvas.getObjects().find(rect => rect.obsId === row.dataset.obsId);
                 const rows = document.getElementById("observation-forms");
 
+                // Paint labels separately so dragging and resizing still target only the boxes.
+                canvas.on("after:render", ({ctx}) => {
+                    const size = 20 * canvas.width / (canvas.getElement().clientWidth || canvas.width);
+                    ctx.save();
+                    ctx.font = "bold " + size * .7 + "px sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    for (const row of rows.querySelectorAll("[data-box-number]")) {
+                        const rect = findBox(row);
+                        if (!rect) continue;
+                        const x = Math.max(0, Math.min(rect.left, canvas.width - size));
+                        const y = Math.max(0, Math.min(rect.top, canvas.height - size));
+                        ctx.fillStyle = "#10251c";
+                        ctx.fillRect(x, y, size, size);
+                        ctx.fillStyle = "#fff";
+                        ctx.fillText(row.dataset.boxNumber, x + size / 2, y + size / 2);
+                    }
+                    ctx.restore();
+                });
+
                 function syncTools(row) {
                     const hasBox = !!findBox(row);
                     const heading = row.querySelector("h3");
-                    if (heading.dataset.placeholder) heading.textContent = hasBox ? "New detection" : "No detection";
+                    if (heading.dataset.placeholder) heading.textContent = hasBox ? "New detection " + row.dataset.boxNumber : "No detection";
                     row.querySelector(".box-tools").hidden = false;
                     row.querySelector(".add-bbox-btn").hidden = hasBox;
                     row.querySelector(".focus-bbox-btn").hidden = !hasBox;
@@ -936,7 +956,8 @@ Observation ID: {{ obs_form.instance.id }}
                 wrapper.dataset.obsId = `new-${formIndex}`;
                 wrapper.innerHTML = newFormHtml;
                 const heading = document.createElement("h3");
-                heading.textContent = "New observation";
+                wrapper.dataset.boxNumber = formIndex + 1;
+                heading.textContent = "New observation " + wrapper.dataset.boxNumber;
                 wrapper.prepend(heading);
                 container.appendChild(wrapper);
                 wrapper.dispatchEvent(new CustomEvent("observation:added", {bubbles: true}));

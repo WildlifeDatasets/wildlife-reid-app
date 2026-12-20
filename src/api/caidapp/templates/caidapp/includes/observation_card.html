@@ -1,12 +1,12 @@
 <article data-browse-item="o{{ observation.id }}" id="observation-{{ observation.id }}" class="card observation-card">
   {% if observation.bulk_editable %}
   <label class="observation-image-select" title="Select this observation">
-    <input class="form-check-input js-observation-checkbox" type="checkbox" name="selected_observation_ids" value="{{ observation.id }}" data-observation-id="{{ observation.id }}" data-mediafile-id="{{ observation.mediafile_id }}" data-sequence-id="{{ observation.mediafile.sequence_id|default:'' }}" data-sequence-mediafile-count="{{ observation.containing_sequence_mediafile_count|default:0 }}" data-group-id="{{ group_id }}" aria-label="Select observation {{ observation.id }}">
+    <input class="form-check-input js-observation-checkbox" type="checkbox" name="selected_observation_ids" value="{{ observation.id }}" data-observation-id="{{ observation.id }}" data-reference-identity="{% if observation.identity_is_representative %}{{ observation.identity_id|default:'' }}{% endif %}" data-mediafile-id="{{ observation.mediafile_id }}" data-sequence-id="{{ observation.mediafile.sequence_id|default:'' }}" data-sequence-mediafile-count="{{ observation.containing_sequence_mediafile_count|default:0 }}" data-group-id="{{ group_id }}" aria-label="Select observation {{ observation.id }}">
   </label>
   {% else %}
   <span class="observation-image-readonly" title="Bulk and sequence actions are unavailable for this shared media file"><i class="bi bi-slash-circle"></i></span>
   {% endif %}
-  <a class="observation-preview js-observation-media-preview{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if observation.bbox_x_center is not None %} data-bbox-x="{{ observation.bbox_x_center }}" data-bbox-y="{{ observation.bbox_y_center }}" data-bbox-width="{{ observation.bbox_width }}" data-bbox-height="{{ observation.bbox_height }}"{% endif %}{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} title="BBox zoom: bounding box with surrounding context. Click to open the full media file."{% endif %} href="{% url 'caidapp:media_file_update' observation.mediafile_id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.id }}#observation-{{ observation.id }}">
+  <a class="observation-preview js-observation-media-preview{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if observation.bbox_x_center is not None %} data-bbox-x="{{ observation.bbox_x_center }}" data-bbox-y="{{ observation.bbox_y_center }}" data-bbox-width="{{ observation.bbox_width }}" data-bbox-height="{{ observation.bbox_height }}"{% endif %}{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} title="Bounding box zoom: bounding box with surrounding context. Click to open the full media file."{% endif %} href="{% url 'caidapp:media_file_update' observation.mediafile_id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.id }}#observation-{{ observation.id }}">
     {% if observation.mediafile.card_image %}
       <span class="observation-media-stage">
         <img class="{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ observation.mediafile.card_image.url }}"{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="{{ observation.mediafile.original_filename|default:'Media file' }}">
@@ -14,7 +14,7 @@
           <span class="observation-bbox"></span>
         {% endif %}
       </span>
-      {% if preview_mode == 'bbox' and observation.bbox_x_center is not None %}<span class="observation-preview-crop-badge" title="BBox zoom: bounding box with surrounding context. Click to open the full media file."><i class="bi bi-crop" aria-hidden="true"></i><span class="observation-preview-crop-label">BBox zoom</span></span>{% endif %}
+      {% if preview_mode == 'bbox' and observation.bbox_x_center is not None %}<span class="observation-preview-crop-badge" title="Bounding box zoom: bounding box with surrounding context. Click to open the full media file."><i class="bi bi-crop" aria-hidden="true"></i><span class="observation-preview-crop-label">Bounding box zoom</span></span>{% endif %}
       {% if observation.mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}
     {% else %}
       <span class="observation-preview-placeholder"><i class="bi bi-image" aria-hidden="true"></i>Preview unavailable</span>
@@ -33,7 +33,7 @@
     {% else %}
       <div class="observation-taxon">
         {% if observation.taxon %}<a href="{% url 'caidapp:observations' %}?taxon={{ observation.taxon_id }}">{{ observation.taxon }}</a>{% else %}No taxon{% endif %}
-        {% if observation.bbox_x_center is None %}<span class="observation-missing-box">No bbox</span>{% endif %}
+        {% if observation.bbox_x_center is None %}<span class="observation-missing-box">No bounding box</span>{% endif %}
       </div>
       <div class="observation-identity">
         {% if observation.identity %}<a href="{% url 'caidapp:observations' %}?identity={{ observation.identity_id }}">{{ observation.identity }}</a>{% else %}No identity{% endif %}
@@ -66,13 +66,13 @@
       <dt class="col-sm-4">Predicted taxon</dt><dd class="col-sm-8">{{ observation.predicted_taxon|default:'-' }}{% if observation.predicted_taxon_confidence is not None %} ({{ observation.predicted_taxon_confidence|floatformat:4 }}){% endif %}</dd>
       <dt class="col-sm-4">Taxon verified</dt><dd class="col-sm-8">{{ observation.taxon_verified|yesno:'Yes,No' }}</dd>
       <dt class="col-sm-4">Identity</dt><dd class="col-sm-8">{{ observation.identity|default:'-' }}</dd>
-      <dt class="col-sm-4">Representative</dt><dd class="col-sm-8">{{ observation.identity_is_representative|yesno:'Yes,No' }}</dd>
+      <dt class="col-sm-4">Reference</dt><dd class="col-sm-8">{{ observation.identity_is_representative|yesno:'Yes,No' }}</dd>
       <dt class="col-sm-4">Locality</dt><dd class="col-sm-8">{% if observation.mediafile.locality %}{% if request.session.private_mode %}{{ observation.mediafile.locality.visible_name }}{% else %}{{ observation.mediafile.locality.name }}{% endif %}{% else %}-{% endif %}</dd>
       <dt class="col-sm-4">Captured</dt><dd class="col-sm-8">{% if observation.mediafile.captured_at %}{{ observation.mediafile.captured_at|date:'Y-m-d H:i:s T' }}{% else %}-{% endif %}</dd>
       <dt class="col-sm-4">Upload</dt><dd class="col-sm-8">{{ observation.mediafile.parent|default:'-' }}</dd>
       <dt class="col-sm-4">Sequence ID</dt><dd class="col-sm-8">{{ observation.mediafile.sequence_id|default:'-' }}</dd>
       <dt class="col-sm-4">Orientation</dt><dd class="col-sm-8">{{ observation.get_orientation_display }}</dd>
-      <dt class="col-sm-4">BBox (cx, cy, w, h)</dt><dd class="col-sm-8 font-monospace">{% if observation.bbox_x_center is not None %}{{ observation.bbox_x_center }}, {{ observation.bbox_y_center }}, {{ observation.bbox_width }}, {{ observation.bbox_height }}{% else %}-{% endif %}</dd>
+      <dt class="col-sm-4">Bounding box (cx, cy, w, h)</dt><dd class="col-sm-8 font-monospace">{% if observation.bbox_x_center is not None %}{{ observation.bbox_x_center }}, {{ observation.bbox_y_center }}, {{ observation.bbox_width }}, {{ observation.bbox_height }}{% else %}-{% endif %}</dd>
       <dt class="col-sm-4">No-detection placeholder</dt><dd class="col-sm-8">{{ observation.is_no_detection_placeholder|yesno:'Yes,No' }}</dd>
       <dt class="col-sm-4">Updated</dt><dd class="col-sm-8">{% if observation.updated_at %}{{ observation.updated_at|date:'Y-m-d H:i:s T' }}{% else %}-{% endif %}{% if observation.updated_by %} · {{ observation.updated_by }}{% endif %}</dd>
     </dl>

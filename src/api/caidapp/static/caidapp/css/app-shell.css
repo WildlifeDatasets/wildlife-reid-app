@@ -268,3 +268,5 @@
         scroll-behavior: auto !important;
     }
 }
+
+[data-bs-theme="dark"] .dashboard #sidebar .sidebar-footer { margin-inline: 1rem; padding: .5rem !important; border-radius: .5rem }

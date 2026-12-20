@@ -1316,7 +1316,7 @@ def _home_next_step(caiduser, *, refresh_scheduled=False) -> dict | None:
 def sample_data(request):
     """Sample data."""
     # TODO do we need page with sample data from our database? Maybe a link to public dataset would be enough?
-    sample_data_collection = get_object_or_404(ArchiveCollection, name="sample_data")
+    sample_data_collection = ArchiveCollection.objects.filter(name="sample_data").first()
     return render(
         request,
         "caidapp/sample_data.html",
@@ -3896,7 +3896,7 @@ def _get_filtered_mediafiles_queryset(
         taxon = _get_active_taxon_from_request(request)
         page_title = f"Media files - {taxon.name}"
     elif init_identification_candidates:
-        page_title = "Media files - init identification candidates"
+        page_title = "Eligible reference files"
     else:
         page_title = "Media files"
 
@@ -4689,6 +4689,11 @@ def observations(request: HttpRequest) -> HttpResponse:
         "has_observation_groups": any(len(group["observations"]) > 1 for group in groups),
         "has_observation_query": active_filter_count > 0 or bool(observation_filter.form["search"].value()),
         "observation_display_query": display_query,
+        "reference_counts": dict(
+            editable_observations.filter(identity_is_representative=True, identity_id__isnull=False)
+            .order_by().values("identity_id").annotate(total=Count("pk", distinct=True))
+            .values_list("identity_id", "total")
+        ),
         "number_of_editable_observations": editable_counts["observations"],
         "number_of_editable_observation_mediafiles": editable_counts["files"],
         "number_of_editable_observation_sequences": editable_counts["sequences"],

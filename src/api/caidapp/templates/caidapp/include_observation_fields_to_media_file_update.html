@@ -59,7 +59,7 @@
 </div>
 
 <div class="mt-1">
-    {{ obs_form.identity_is_representative.label_tag }}
+    <label for="{{ obs_form.identity_is_representative.id_for_label }}">Use as reference</label>
     {{ obs_form.identity_is_representative }}
     {% for error in obs_form.identity_is_representative.errors %}
         <div class="text-danger small">{{ error }}</div>
