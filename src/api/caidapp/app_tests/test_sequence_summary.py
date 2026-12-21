@@ -176,7 +176,7 @@ class ObservationGroupSummaryTest(TestCase):
                     self.assertNotContains(response, "First observation details")
                     if view != "list" and grouping == "sequence":
                         self.assertContains(response, "1 unassigned")
-                        self.assertContains(response, "Show 3 observations")
+                        self.assertContains(response, "2 media files · 3 detections")
                     self.assertContains(response, "Displayed observations · current filter and page")
                     self.assertContains(response, f'href="{reverse("caidapp:observations")}?taxon={self.taxon.pk}"')
                     self.assertContains(

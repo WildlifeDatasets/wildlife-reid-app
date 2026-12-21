@@ -291,7 +291,7 @@
             <div class="observation-group-controls">
               <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
                       title="{{ group.observations|length }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}">
-                <span class="observation-group-show">{% if group.kind == 'sequence' %}{{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} · {{ group.object_count }} detection{{ group.object_count|pluralize }}{% else %}Show {{ group.observations|length }} observations{% endif %}{% if groups_may_be_partial %} on this page{% endif %}</span>
+                <span class="observation-group-show">{% if group.kind == 'sequence' %}{{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} · {% if group.object_count %}{{ group.object_count }} detection{{ group.object_count|pluralize }}{% else %}no detections{% endif %}{% else %}Show {{ group.observations|length }} observations{% endif %}{% if groups_may_be_partial %} on this page{% endif %}</span>
                 <span class="observation-group-hide">Collapse</span>
                 <span class="visually-hidden"> grouped by {{ group.label }}</span>
                 <i class="bi bi-chevron-down" aria-hidden="true"></i>

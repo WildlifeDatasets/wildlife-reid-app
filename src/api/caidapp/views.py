@@ -4366,7 +4366,13 @@ def _sequence_frames(observations, captured_at_start) -> list[dict]:
                 continue
             number += 1
             observation.sequence_box_number = number
-            if observation.bbox_x_center is not None:
+            bbox = (
+                observation.bbox_x_center,
+                observation.bbox_y_center,
+                observation.bbox_width,
+                observation.bbox_height,
+            )
+            if all(value is not None for value in bbox) and bbox[2] > 0 and bbox[3] > 0:
                 left = (observation.bbox_x_center - observation.bbox_width / 2) * 100
                 top = (observation.bbox_y_center - observation.bbox_height / 2) * 100
                 observation.sequence_box_style = (
@@ -4889,7 +4895,7 @@ def observations(request: HttpRequest) -> HttpResponse:
         if group["kind"] == "sequence":
             group["frames"] = _sequence_frames(group["visible_observations"], group["captured_at_start"])
             group["sequence_mediafile_count"] = group_observations[0].containing_sequence_mediafile_count
-            if group["captured_at_start"] and group["captured_at_end"]:
+            if group["captured_at_start"] and group["captured_at_end"] != group["captured_at_start"]:
                 group["duration_label"] = _format_time_offset(
                     (group["captured_at_end"] - group["captured_at_start"]).total_seconds(), signed=False
                 )

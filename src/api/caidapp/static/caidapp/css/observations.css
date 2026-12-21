@@ -437,7 +437,7 @@
 .sequence-bbox.is-active .sequence-bbox-number { background: #fff }
 .sequence-bbox.is-selected { border-color: var(--accent) }
 .sequence-frame-name { padding: .3rem .5rem 0; font-size: .75rem; color: var(--muted) }
-.sequence-detections { display: flex; flex-direction: column; gap: .15rem; margin: 0; padding: .35rem; list-style: none }
+.sequence-detections { display: flex; flex-direction: column; gap: .15rem; max-height: 14.5rem; overflow-y: auto; margin: 0; padding: .35rem; list-style: none }
 .sequence-detection {
     display: flex;
     align-items: center;

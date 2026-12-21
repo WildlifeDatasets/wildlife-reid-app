@@ -3682,9 +3682,49 @@ class ObservationViewTest(TestCase):
         self.assertNotContains(response, "Observation fields")
         self.assertContains(response, 'title="2 observations grouped by Sequence 22 · 1 media file"')
         self.assertContains(response, 'class="observation-group-controls"', count=1)
-        self.assertContains(response, 'class="observation-group-show">Show 2 observations')
+        self.assertContains(response, 'class="observation-group-show">1 media file · 2 detections')
         self.assertContains(response, 'class="observation-group-hide">Collapse')
         self.assertContains(response, "caidapp/css/observations.css")
+
+    def test_expanded_sequence_shows_numbered_media_files_in_capture_order(self):
+        """Show each media file once, in time order, with numbered boxes matching selectable detections."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        sequence = SequenceFactory(uploaded_archive=archive, local_id=7)
+        start = timezone.now().replace(microsecond=0)
+        later = MediaFileFactory(
+            parent=archive, sequence=sequence, original_filename="later.jpg", captured_at=start + datetime.timedelta(seconds=64)
+        )
+        first = MediaFileFactory(parent=archive, sequence=sequence, original_filename="first.jpg", captured_at=start)
+        left = AnimalObservationFactory(
+            mediafile=later, bbox_x_center=0.25, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.4
+        )
+        right = AnimalObservationFactory(
+            mediafile=later, bbox_x_center=0.75, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.4
+        )
+        lone = AnimalObservationFactory(mediafile=first, bbox_x_center=None, bbox_y_center=None)
+
+        response = self.client.get(reverse("caidapp:observations"), {"group": "sequence"})
+
+        self.assertEqual(response.status_code, 200)
+        group = response.context["observation_groups"][0]
+        self.assertEqual([frame["mediafile"].id for frame in group["frames"]], [first.id, later.id])
+        self.assertEqual([frame["offset_label"] for frame in group["frames"]], ["0 s", "+1 min 04 s"])
+        self.assertEqual([obs.sequence_box_number for obs in group["frames"][1]["observations"]], [1, 2])
+        self.assertEqual(group["frames"][0]["boxes"], [])
+        self.assertEqual(
+            group["frames"][1]["observations"][0].sequence_box_style,
+            "left:15.00%;top:30.00%;width:20.00%;height:40.00%",
+        )
+        self.assertContains(response, "observation-group-sequence")
+        self.assertContains(response, 'class="sequence-strip"')
+        self.assertContains(response, "2 media files · 3 detections")
+        self.assertContains(response, "lasts 1 min 04 s")
+        # The collapsed cover must not duplicate the first detection's checkbox or anchor.
+        for observation in (left, right, lone):
+            self.assertContains(response, f'id="observation-{observation.id}"', count=1)
+            self.assertContains(response, f'name="selected_observation_ids" value="{observation.id}"', count=1)
+        self.assertContains(response, 'class="sequence-bbox"', count=2)
+        self.assertContains(response, "no bounding box")
 
     def test_layout_and_preview_keep_filtered_page(self):
         """Switch display options without changing the observation scope."""
