@@ -338,6 +338,11 @@ class AnimalObservationFilter(django_filters.FilterSet):
     orientation = django_filters.ChoiceFilter(choices=models.ORIENTATION_CHOICES)
     taxon_verified = django_filters.BooleanFilter(label="Taxon verified")
     identity_is_representative = django_filters.BooleanFilter(label="Used as reference")
+    init_identification_candidates = django_filters.BooleanFilter(
+        method="filter_init_identification_candidates",
+        label="Eligible identification reference",
+        help_text="References that identification training and initialization would use.",
+    )
     has_bbox = django_filters.BooleanFilter(
         method="filter_has_bbox",
         label="Bounding box of this observation",
@@ -385,6 +390,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
         method="filter_objects_per_image_max", label="Bounding boxes (maximum)", min_value=0
     )
     search = django_filters.CharFilter(method="filter_search", label="Search")
+    search_regex = django_filters.BooleanFilter(method="filter_search_regex", label="Search as regular expression")
 
     class Meta:
         model = models.AnimalObservation
@@ -395,6 +401,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
         if request is None:
             raise ValueError("request must be provided to AnimalObservationFilter")
         caiduser = request.user.caiduser
+        self.caiduser = caiduser
         # Preserve old bookmarked URLs without keeping the redundant control in the UI.
         if args and args[0] is not None:
             data = args[0].copy()
@@ -442,6 +449,26 @@ class AnimalObservationFilter(django_filters.FilterSet):
         if maximum is not None:
             sequence_sizes = sequence_sizes.filter(total__lte=maximum)
         return queryset.filter(mediafile__sequence_id__in=sequence_sizes.values("sequence_id"))
+
+    def filter_init_identification_candidates(self, queryset, name, value):
+        """Keep the observations that identification initialization would train on."""
+        if value is None:
+            return queryset
+        workgroup = self.caiduser.workgroup
+        if workgroup is None:
+            return queryset.none() if value else queryset
+        # Same criteria as WorkGroup.mediafiles_for_train_or_init_identification, per observation.
+        observation_taxon = (
+            workgroup.default_taxon_for_identification_id if workgroup.check_taxon_before_identification else None
+        )
+        eligible = models.filter_observations_for_identification(
+            queryset.filter(mediafile__parent__owner__workgroup=workgroup, mediafile__parent__import_finished=True),
+            require_identity=True,
+            representative_only=True,
+            observation_taxon=observation_taxon,
+        )
+        eligible_ids = eligible.order_by().values("pk")
+        return queryset.filter(pk__in=eligible_ids) if value else queryset.exclude(pk__in=eligible_ids)
 
     def filter_has_bbox(self, queryset, name, value):
         """Filter individual observations by complete, positive-size bbox geometry."""
@@ -517,7 +544,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
 
     def filter_search(self, queryset, name, value):
         """Search observation labels and the containing media file's filename and locality."""
-        if not value:
+        if not value or self.data.get("search_regex") in ("true", "True", "on", "1"):
             return queryset
         return queryset.filter(
             Q(taxon__name__icontains=value)
@@ -525,6 +552,24 @@ class AnimalObservationFilter(django_filters.FilterSet):
             | Q(mediafile__original_filename__icontains=value)
             | Q(mediafile__locality__name__icontains=value)
             | Q(mediafile__note__icontains=value)
+        )
+
+    def filter_search_regex(self, queryset, name, value):
+        """Apply the search as a regular expression to the same fields when explicitly enabled."""
+        search_value = self.data.get("search")
+        if not value or not search_value:
+            return queryset
+        try:
+            re.compile(search_value)
+        except re.error:
+            return queryset.none()
+        db_regex = _normalize_postgres_regex(search_value)
+        return queryset.filter(
+            Q(taxon__name__iregex=db_regex)
+            | Q(identity__name__iregex=db_regex)
+            | Q(mediafile__original_filename__iregex=db_regex)
+            | Q(mediafile__locality__name__iregex=db_regex)
+            | Q(mediafile__note__iregex=db_regex)
         )
 
     def filter_mentioned_identity(self, queryset, name, value):

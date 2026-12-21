@@ -64,23 +64,9 @@ class ReviewListQueryTest(TestCase):
         self.assertLessEqual(len(large), len(small), [query["sql"] for query in large])
         return response
 
-    def test_mediafile_cards_do_not_add_per_card_queries(self):
-        """Sequence sizes, identification state and predictions are loaded in bulk."""
-        response = self.assert_query_count_stays_bounded("media_files")
-        self.assertContains(response, "12 media files in sequence")
-
     def test_observation_cards_do_not_add_per_card_queries(self):
         """Showing the editor's name must not fetch a user for each observation."""
         self.assert_query_count_stays_bounded("observations")
-
-    def test_mediafile_identification_link_matches_queue_membership(self):
-        """Bulk-loaded identification state must preserve each card's action."""
-        self.add_mediafiles(2)
-        queued, other = MediaFile.objects.filter(parent=self.archive).order_by("pk")
-        MediafilesForIdentification.objects.create(observation=queued.observations.first())
-        response = self.client.get(reverse("caidapp:media_files"))
-        self.assertContains(response, reverse("caidapp:get_individual_identity_by_media_file", args=[queued.pk]))
-        self.assertNotContains(response, reverse("caidapp:get_individual_identity_by_media_file", args=[other.pk]))
 
 
 class CameraTrapCheckQueryTest(TestCase):
@@ -247,7 +233,7 @@ class CameraTrapCheckQueryTest(TestCase):
         self.assertContains(response, "locality-preview.webp")
         self.assertNotContains(response, "different-locality.webp")
         self.assertNotContains(response, foreign.name)
-        self.assertContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.pk]))
+        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={archive.pk}')
         self.assertEqual(self.client.get(url, {"page": 2}).context["page_obj"].number, 2)
 
         csv_url = reverse("caidapp:download_records_from_locality_csv", args=[self.locality.hash])

@@ -1,7 +1,7 @@
 <ul class="dropdown-menu">
     {% if uploadedarchive.taxon_status == "C" or uploadedarchive.taxon_status == "TAIP" %}
         {% if check_locality %}
-            <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
+            <li><a class="dropdown-item" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.pk }}">
                 <i class="bi bi-images" aria-hidden="true"></i> Media files
             </a></li>
         {% endif %}

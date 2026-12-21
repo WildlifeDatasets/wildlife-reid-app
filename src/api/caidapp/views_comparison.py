@@ -159,7 +159,7 @@ def _source_payload(kind, source):
         "id": source.hash,
         "label": source.name,
         "description": source.description,
-        "detail_url": reverse("caidapp:album", args=[source.hash]),
+        "detail_url": f"{reverse('caidapp:observations')}?album={source.hash}",
     }
 
 
@@ -198,7 +198,7 @@ def _related_sources(request, mediafiles, mediafile_ids):
                 "kind": "album",
                 "id": row["hash"],
                 "label": row["name"],
-                "detail_url": reverse("caidapp:album", args=[row["hash"]]),
+                "detail_url": f"{reverse('caidapp:observations')}?album={row['hash']}",
             }
         )
     return related

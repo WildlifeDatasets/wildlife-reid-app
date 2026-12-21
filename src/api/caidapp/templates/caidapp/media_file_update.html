@@ -29,7 +29,7 @@
     <div class="media-workspace media-editor">
         <header class="dashboard-title media-workspace-heading">
             <div>
-                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:media_files' %}{% endif %}">
+                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:observations' %}{% endif %}">
                     <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to results
                 </a>
                 <h1>{{ headline|default:"Edit media file" }}</h1>

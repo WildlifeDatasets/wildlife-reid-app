@@ -8,7 +8,7 @@
           <tr data-browse-item="l{{ locality.pk }}">
             <td>
               {% with preview=locality.collection_preview %}
-                {% if preview %}<a href="{% url 'caidapp:media_files_locality' locality.hash %}" aria-label="View locality media files for {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}">{% endif %}
+                {% if preview %}<a href="{% url 'caidapp:observations' %}?locality={{ locality.id }}" aria-label="View locality media files for {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}">{% endif %}
                 {% include 'caidapp/includes/collection_preview.html' with image=preview icon='bi-geo-alt' only %}
                 {% if preview %}</a>{% endif %}
               {% endwith %}
@@ -16,7 +16,7 @@
             <th scope="row">{% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}</th>
             <td>{{ locality.area|default_if_none:"" }}</td>
             <td><a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }}<span class="locality-count-label"> checks</span></a></td>
-            <td><a href="{% url 'caidapp:media_files_locality' locality.hash %}">{{ locality.mediafile_count }}<span class="locality-count-label"> media files</span></a></td>
+            <td><a href="{% url 'caidapp:observations' %}?locality={{ locality.id }}">{{ locality.mediafile_count }}<span class="locality-count-label"> media files</span></a></td>
             <td class="locality-row-actions"><a href="{% url 'caidapp:observations' %}?locality={{ locality.pk }}">Observations</a>
               {% if can_edit_localities %}<a href="{% url 'caidapp:update_locality' locality.pk %}?next={{ request.get_full_path|urlencode }}" {% include 'caidapp/includes/locality_edit_guard.html' %}>Edit</a>{% endif %}</td>
           </tr>

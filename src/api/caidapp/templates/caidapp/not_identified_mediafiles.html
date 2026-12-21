@@ -48,12 +48,12 @@
                             {% if mediafile.locality %}
                                 <p class="confirmation-muted">
                                     <i class="bi bi-geo-alt" aria-hidden="true"></i>
-                                    <a href="{% url 'caidapp:media_files_locality' mediafile.locality.id %}">{% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}</a>
+                                    <a href="{% url 'caidapp:observations' %}?locality={{ mediafile.locality.id }}">{% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}</a>
                                 </p>
                             {% endif %}
                             {% if mediafile.parent %}
                                 <p class="confirmation-muted"><i class="bi bi-archive" aria-hidden="true"></i>
-                                    <a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}">{{ mediafile.parent }}</a>
+                                    <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ mediafile.parent.id }}">{{ mediafile.parent }}</a>
                                 </p>
                             {% endif %}
                             <div class="confirmation-actions confirmation-card-actions">

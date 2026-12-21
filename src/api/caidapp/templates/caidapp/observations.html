@@ -21,7 +21,14 @@
   <header class="dashboard-title">
     <div>
       <h1>{{ page_title }}</h1>
-      {% if user.caiduser.workgroup %}
+      {% if scope_album %}
+        <p class="observation-scope"><i class="bi bi-inboxes" aria-hidden="true"></i> Album <strong>{{ scope_album.name }}</strong>
+          {% if scope_album.owner_id == user.caiduser.pk %}· <a href="{% url 'caidapp:album_update' scope_album.hash %}">Edit album</a>{% endif %}
+          · <a href="{% url 'caidapp:albums' %}">All albums</a></p>
+      {% elif scope_uploadedarchive %}
+        <p class="observation-scope"><i class="bi bi-archive" aria-hidden="true"></i> Upload <strong>{{ scope_uploadedarchive }}</strong>
+          · <a href="{% url 'caidapp:uploadedarchive_detail' scope_uploadedarchive.pk %}">Upload details</a></p>
+      {% elif user.caiduser.workgroup %}
         <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
       {% endif %}
     </div>
@@ -120,6 +127,7 @@
               <li class="browse-selected"><button class="dropdown-item text-danger js-observation-requires-selection" name="btnDeleteObservations" type="submit"><i class="bi bi-trash"></i> Review observation deletion…</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Containing media files</h6></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnRedetectBboxes" type="submit" data-action-scope="mediafiles">Detect bounding boxes again in containing media files…</button></li>
+              <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-album-panel" aria-expanded="false" aria-controls="observation-album-panel"><i class="bi bi-inboxes" aria-hidden="true"></i> Add containing media files to album…</button></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnExtractFilenameMetadata" type="submit" data-action-scope="mediafiles" data-bs-toggle-tooltip="true" title="Uses each media file that contains at least one selected observation. A media file is processed only once."><i class="bi bi-regex"></i> Extract filename metadata from containing media files</button></li>
               {% if can_start_reclassification %}<li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnReclassifyTaxa" type="submit" data-action-scope="mediafiles" title="Updates predicted taxa and confidence for existing bounding boxes. Containing media files must come from one upload.">Reclassify existing bounding boxes in containing media files…</button></li>{% endif %}
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnChangeDatetime" type="submit" data-action-scope="mediafiles"><i class="bi bi-clock-history" aria-hidden="true"></i> Change date and time of containing media files…</button></li>
@@ -235,6 +243,20 @@
         {% endfor %}
       </div>
       {% include "caidapp/includes/append_mediafile_note.html" with observation_selection=True %}
+    </div>
+    <div class="collapse observation-bulk-fields" id="observation-album-panel">
+      <h2>Add to album</h2>
+      <p class="small text-muted">Adds every media file that contains a selected observation. Media files already in the album are skipped.</p>
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div>
+          <label class="form-label small mb-1" for="observation-album-select">Album</label>
+          <select class="form-select form-select-sm" name="selectAlbum" id="observation-album-select">
+            {% for album in albums_available %}<option value="{{ album.hash }}"{% if scope_album and scope_album.pk == album.pk %} selected{% endif %}>{{ album.name }}</option>{% endfor %}
+            <option value="new"{% if not albums_available %} selected{% endif %}>New album</option>
+          </select>
+        </div>
+        <button class="btn btn-sm btn-outline-primary js-observation-requires-selection" type="submit" name="btnAddToAlbum" data-action-scope="mediafiles" data-confirm-always="true">Add to album</button>
+      </div>
     </div>
     {% endif %}
   {% if not observation_groups %}
@@ -735,9 +757,11 @@ document.addEventListener("DOMContentLoaded", function() {
     const allMatching = selectAll.checked;
     observationWorkbenchForm.classList.toggle("has-selection", hasExplicitSelection);
     observationWorkbenchForm.classList.toggle("all-matching", allMatching);
-    const bulkFields = document.getElementById("observation-bulk-fields");
-    if (!hasExplicitSelection && bulkFields) {
-      window.bootstrap?.Collapse.getInstance(bulkFields)?.hide();
+    if (!hasExplicitSelection) {
+      ["observation-bulk-fields", "observation-album-panel"].forEach(id => {
+        const panel = document.getElementById(id);
+        if (panel) window.bootstrap?.Collapse.getInstance(panel)?.hide();
+      });
     }
     const counts = allMatching ? observationActionScopeCounts(true) : explicitCounts;
     const counter = document.getElementById("observation-selected-count");

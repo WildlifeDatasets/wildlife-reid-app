@@ -52,7 +52,7 @@
                                     <h3 id="archive-title-{{ archive.pk }}">
                                         <a href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">{{ archive }}</a>
                                     </h3>
-                                    <a class="queue-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}">
+                                    <a class="queue-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}">
                                         {{ archive.identification_media_count }} media file{{ archive.identification_media_count|pluralize }}
                                     </a>
                                 </div>

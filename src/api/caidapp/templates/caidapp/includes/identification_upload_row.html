@@ -52,7 +52,7 @@
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}
             {% else %}
-                <a class="check-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}">
+                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}">
                     <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}
                 </a>
             {% endif %}

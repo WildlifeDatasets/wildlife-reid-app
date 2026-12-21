@@ -49,7 +49,7 @@
   </td>
   <td class="small">
     {% if mediafile.locality %}
-      <a class="link-secondary" href="{% url 'caidapp:media_files_locality' mediafile.locality.hash %}">
+      <a class="link-secondary" href="{% url 'caidapp:observations' %}?locality={{ mediafile.locality.id }}">
         {% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}
       </a>
     {% else %}
@@ -61,14 +61,14 @@
   </td>
   <td class="small">
     {% for taxon in mediafile.taxons %}
-      <div><a class="link-secondary" href="{% url 'caidapp:media_files' %}?taxon={{ taxon.id }}">{{ taxon }}</a></div>
+      <div><a class="link-secondary" href="{% url 'caidapp:observations' %}?taxon={{ taxon.id }}">{{ taxon }}</a></div>
     {% empty %}
       <span class="text-muted">-</span>
     {% endfor %}
   </td>
   <td class="small">
     {% for identity in mediafile.identities %}
-      <div><a class="link-secondary" href="{% url 'caidapp:individual_identity_mediafiles' identity.id %}">{{ identity }}</a></div>
+      <div><a class="link-secondary" href="{% url 'caidapp:observations' %}?identity={{ identity.id }}">{{ identity }}</a></div>
     {% empty %}
       <span class="text-muted">-</span>
     {% endfor %}

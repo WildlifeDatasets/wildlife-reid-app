@@ -52,7 +52,7 @@
                                 </li>
                             {% endif %}
                             <li class="breadcrumb-item"><a
-                                    href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded
+                                    href="{% url 'caidapp:observations' %}?uploadedarchive={{ mediafile.parent.id }}"> Uploaded
                                 Archive: {{ mediafile.parent }}</a></li>
                         </ol>
                     </nav>

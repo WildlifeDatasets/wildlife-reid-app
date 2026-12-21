@@ -100,27 +100,6 @@ class NoteMentionTests(TestCase):
         unrelated.refresh_from_db()
         self.assertFalse(unrelated.note)
 
-    def test_media_files_append_honors_the_formset_selection(self):
-        """Use the existing media file checkboxes to scope the append."""
-        other = MediaFileFactory(parent=self.mediafile.parent)
-        url = reverse("caidapp:media_files")
-        response = self.client.get(url)
-        formset = response.context["form_objects"]
-        data = {
-            "btnAppendNote": "",
-            "append_note": "Marcel X765",
-            **{field.html_name: field.value() for field in formset.management_form},
-        }
-        for form in formset:
-            data[form["id"].html_name] = form.instance.pk
-            if form.instance.pk == self.mediafile.pk:
-                data[form["selected"].html_name] = "on"
-        self.assertEqual(self.client.post(url, data).status_code, 302)
-        self.mediafile.refresh_from_db()
-        other.refresh_from_db()
-        self.assertEqual(self.mediafile.note, "Marcel @X765")
-        self.assertFalse(other.note)
-
     def test_review_previews_codes_and_accepts_names_individually(self):
         """Offer exact-code changes separately from optional name matches."""
         self.user.user.is_staff = True
