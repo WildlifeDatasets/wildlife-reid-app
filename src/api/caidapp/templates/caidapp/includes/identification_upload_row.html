@@ -95,7 +95,7 @@
                 {% endif %}
             {% endif %}
             <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
-            <a href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.pk }}"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>
+            <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
         </div>
     {% endif %}
 </article>

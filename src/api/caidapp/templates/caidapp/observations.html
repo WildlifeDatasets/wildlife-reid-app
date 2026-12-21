@@ -121,6 +121,8 @@
               <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Containing media files</h6></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnRedetectBboxes" type="submit" data-action-scope="mediafiles">Detect bounding boxes again in containing media files…</button></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnExtractFilenameMetadata" type="submit" data-action-scope="mediafiles" data-bs-toggle-tooltip="true" title="Uses each media file that contains at least one selected observation. A media file is processed only once."><i class="bi bi-regex"></i> Extract filename metadata from containing media files</button></li>
+              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnChangeDatetime" type="submit" data-action-scope="mediafiles"><i class="bi bi-clock-history" aria-hidden="true"></i> Change date and time of containing media files…</button></li>
+              <li class="browse-selected"><button class="dropdown-item text-danger js-observation-requires-selection" name="btnDeleteMediafiles" type="submit" data-action-scope="mediafiles"><i class="bi bi-trash" aria-hidden="true"></i> Review deletion of containing media files…</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Complete sequences</h6></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnCreateSequence" type="submit" data-action-scope="mediafiles" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Moves the media files containing selected observations into one new sequence. All affected files must belong to the same upload."><i class="bi bi-collection"></i> Merge containing media files into new sequence</button></li>
               <li class="browse-selected"><button class="dropdown-item text-warning js-observation-requires-selection" name="btnDissolveSequences" type="submit" data-action-scope="sequences" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Splits every complete sequence containing a selected observation. Media files outside the current filter may also be affected."><i class="bi bi-distribute-horizontal"></i> Split complete containing sequences</button></li>
@@ -135,6 +137,7 @@
               <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Selected observations only</button></li>
               <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="beta_selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
               <li class="browse-selected"><button class="dropdown-item" name="btnDownloadObservations" type="submit">All observations in selected media files</button></li>
+              <li class="browse-selected"><button class="dropdown-item" name="btnDownloadSequences" value="selected" type="submit">Sequence export of selected media files…</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li>
               {% endif %}
               <li><h6 class="dropdown-header">All {{ number_of_observations }} matching observation{{ number_of_observations|pluralize }}</h6></li>
@@ -151,6 +154,7 @@
               {% endif %}
               <li><a class="dropdown-item" href="{% url 'caidapp:download_csv_for_observations' %}{% querystring request.GET export_scope='mediafiles' %}">CSV including all siblings</a></li>
               <li><a class="dropdown-item" href="{% url 'caidapp:download_xlsx_for_observations' %}{% querystring request.GET export_scope='mediafiles' %}">XLSX including all siblings</a></li>
+              {% if can_use_observation_bulk_actions %}<li><button class="dropdown-item" name="btnDownloadSequences" value="matching" type="submit">Sequence export…</button></li>{% endif %}
             </ul>
           </div>
         </div>

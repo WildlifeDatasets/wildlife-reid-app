@@ -2,7 +2,7 @@
 {% block results %}
   <div class="table-responsive collection-table locality-table">
     <table class="table align-middle mb-0">
-      <thead><tr><th>Preview</th><th>Name</th><th>Area</th><th>Camera trap checks</th><th>Media files</th><th>Sequences</th><th>Action</th></tr></thead>
+      <thead><tr><th>Preview</th><th>Name</th><th>Area</th><th>Camera trap checks</th><th>Media files</th><th>Action</th></tr></thead>
       <tbody>
         {% for locality in localities %}
           <tr data-browse-item="l{{ locality.pk }}">
@@ -17,7 +17,6 @@
             <td>{{ locality.area|default_if_none:"" }}</td>
             <td><a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }}<span class="locality-count-label"> checks</span></a></td>
             <td><a href="{% url 'caidapp:media_files_locality' locality.hash %}">{{ locality.mediafile_count }}<span class="locality-count-label"> media files</span></a></td>
-            <td><a href="{% url 'caidapp:sequences' %}?locality_hash={{ locality.hash }}">Sequences</a></td>
             <td class="locality-row-actions"><a href="{% url 'caidapp:observations' %}?locality={{ locality.pk }}">Observations</a>
               {% if can_edit_localities %}<a href="{% url 'caidapp:update_locality' locality.pk %}?next={{ request.get_full_path|urlencode }}" {% include 'caidapp/includes/locality_edit_guard.html' %}>Edit</a>{% endif %}</td>
           </tr>

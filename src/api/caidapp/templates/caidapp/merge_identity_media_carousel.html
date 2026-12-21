@@ -4,7 +4,7 @@
         <h2 id="{{ side }}-identity-name"><a href="{% url 'caidapp:individual_identity_detail' identity.id %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h2>
         <p class="identity-muted">{{ identity.code|default:"No code" }} · {{ identity.get_sex_display }}</p>
         <div class="merge-preview-counts">
-            <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ identity.id }}">{{ mediafiles_count }} media file{{ mediafiles_count|pluralize }}</a>
+            <a href="{% url 'caidapp:observations' %}?identity={{ identity.id }}">{{ mediafiles_count }} media file{{ mediafiles_count|pluralize }}</a>
             <a href="{% url 'caidapp:observations' %}?identity={{ identity.id }}">{{ observations_count }} observation{{ observations_count|pluralize }}</a>
         </div>
     </div>

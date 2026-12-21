@@ -1,6 +1,6 @@
 <nav class="identity-detail-metrics" aria-label="Identity records">
     <a href="{{ mediafiles_url }}"><strong>{{ mediafiles_count }}</strong><span>Media files</span></a>
     <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}"><strong>{{ observations_count }}</strong><span>Observations</span></a>
-    <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}"><strong>{{ sequences_count }}</strong><span>Sequences</span></a>
-    <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}&amp;identity_is_representative=true"><strong>{{ reference_count }}</strong><span>Reference files</span></a>
+    <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}"><strong>{{ sequences_count }}</strong><span>Sequences</span></a>
+    <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}&amp;identity_is_representative=true"><strong>{{ reference_count }}</strong><span>Reference files</span></a>
 </nav>

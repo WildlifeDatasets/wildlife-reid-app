@@ -295,6 +295,11 @@ class AnimalObservationFilter(django_filters.FilterSet):
     request = None
     taxon = django_filters.ModelChoiceFilter(queryset=Taxon.objects.all().order_by("name"))
     identity = django_filters.ModelChoiceFilter(queryset=models.IndividualIdentity.objects.none())
+    identities = django_filters.ModelMultipleChoiceFilter(
+        field_name="identity",
+        queryset=models.IndividualIdentity.objects.none(),
+        label="Identities",
+    )
     mentioned_identity = django_filters.ModelChoiceFilter(
         method="filter_mentioned_identity",
         queryset=models.IndividualIdentity.objects.none(),
@@ -308,6 +313,22 @@ class AnimalObservationFilter(django_filters.FilterSet):
     locality = django_filters.ModelChoiceFilter(
         field_name="mediafile__locality",
         queryset=models.Locality.objects.none(),
+    )
+    album = django_filters.ModelChoiceFilter(
+        field_name="mediafile__album",
+        queryset=models.Album.objects.none(),
+        to_field_name="hash",
+        label="Album",
+    )
+    sequence_files_min = django_filters.NumberFilter(
+        method="filter_sequence_size",
+        label="Media files in sequence: minimum",
+        min_value=1,
+    )
+    sequence_files_max = django_filters.NumberFilter(
+        method="filter_sequence_size",
+        label="Media files in sequence: maximum",
+        min_value=1,
     )
     captured_at = django_filters.DateFromToRangeFilter(
         field_name="mediafile__captured_at",
@@ -387,6 +408,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
         self.filters["identity"].queryset = models.IndividualIdentity.objects.filter(
             owner_workgroup=caiduser.workgroup
         ).order_by("name", "id")
+        self.filters["identities"].queryset = self.filters["identity"].queryset
         if caiduser.workgroup_id:
             self.filters["mentioned_identity"].queryset = self.filters["identity"].queryset
         from .model_extra import user_has_access_to_uploadedarchives_filter_params
@@ -397,6 +419,29 @@ class AnimalObservationFilter(django_filters.FilterSet):
         self.filters["locality"].queryset = models.Locality.objects.filter(
             **models.user_has_access_filter_params(caiduser, "owner")
         ).order_by("name", "id")
+        self.filters["album"].queryset = (
+            models.Album.objects.filter(Q(albumsharerole__user=caiduser) | Q(owner=caiduser))
+            .distinct()
+            .order_by("name", "id")
+        )
+
+    def filter_sequence_size(self, queryset, name, value):
+        """Keep observations whose sequence has the requested number of media files."""
+        minimum = self.form.cleaned_data.get("sequence_files_min")
+        maximum = self.form.cleaned_data.get("sequence_files_max")
+        if name == "sequence_files_max" and minimum is not None:
+            return queryset
+        sequence_sizes = (
+            models.MediaFile.objects.exclude(sequence_id=None)
+            .order_by()
+            .values("sequence_id")
+            .annotate(total=Count("pk"))
+        )
+        if minimum is not None:
+            sequence_sizes = sequence_sizes.filter(total__gte=minimum)
+        if maximum is not None:
+            sequence_sizes = sequence_sizes.filter(total__lte=maximum)
+        return queryset.filter(mediafile__sequence_id__in=sequence_sizes.values("sequence_id"))
 
     def filter_has_bbox(self, queryset, name, value):
         """Filter individual observations by complete, positive-size bbox geometry."""

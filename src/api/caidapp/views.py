@@ -61,7 +61,14 @@ from django.db.models import (
 )
 from django.db.models.functions import Cast, Coalesce, Greatest
 from django.forms import modelformset_factory
-from django.http import FileResponse, HttpRequest, HttpResponseBadRequest, HttpResponseNotAllowed, JsonResponse
+from django.http import (
+    FileResponse,
+    HttpRequest,
+    HttpResponseBadRequest,
+    HttpResponseNotAllowed,
+    JsonResponse,
+    QueryDict,
+)
 from django.shortcuts import Http404, HttpResponse, get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
@@ -616,7 +623,6 @@ def update_taxon(request, taxon_id: Optional[int] = None):
         nav_dict = {
             "Observations": f"{reverse('caidapp:observations')}?taxon={taxon.id}",
             "Media Files": f"{reverse('caidapp:media_files')}?taxon={taxon.id}",
-            "Sequences": f"{reverse('caidapp:sequences')}?taxon={taxon.id}",
         }
     return render(
         request,
@@ -1403,8 +1409,8 @@ class IdentityListView(LoginRequiredMixin, ListView):
             return redirect(request.get_full_path())
 
         if action == "open_sequences":
-            query_string = urllib.parse.urlencode({"individual_identity_ids": selected_ids}, doseq=True)
-            return redirect(f"{reverse('caidapp:sequences')}?{query_string}")
+            query_string = urllib.parse.urlencode({"identities": selected_ids}, doseq=True)
+            return redirect(f"{reverse('caidapp:observations')}?{query_string}")
 
         if action in {"confirm_delete", "delete_selected"}:
             identities = _identity_workspace_queryset(request.user.caiduser).filter(pk__in=selected_ids).order_by("pk")
@@ -4315,6 +4321,8 @@ def observations(request: HttpRequest) -> HttpResponse:
             "btnExtractFilenameMetadata",
             "btnDownloadObservations",
             "btnAnnotatePairs",
+            "btnChangeDatetime",
+            "btnDeleteMediafiles",
             *observation_field_actions,
         }
         requested_actions = selection_actions.intersection(request.POST)
@@ -4325,8 +4333,25 @@ def observations(request: HttpRequest) -> HttpResponse:
             messages.warning(request, "Select at least one editable observation.")
             return redirect(request.get_full_path())
 
+        if "btnDownloadSequences" in request.POST:
+            # The sequence export works on whole media files, with every observation they contain.
+            if request.POST["btnDownloadSequences"] == "matching":
+                export_mediafile_ids = list(editable_mediafiles.order_by().values_list("id", flat=True))
+            else:
+                export_mediafile_ids = selected_mediafile_ids
+            if not export_mediafile_ids:
+                messages.warning(request, "Select at least one editable observation.")
+                return redirect(request.get_full_path())
+            return workflow_selection.start(request, "sequences", export_mediafile_ids, request.get_full_path())
+
         if "btnAppendNote" in request.POST:
             return _append_mediafile_notes(request, selected_mediafile_ids)
+
+        if requested_selection_action == "btnChangeDatetime":
+            return bulk_review.change_time(request, selected_mediafile_ids)
+
+        if requested_selection_action == "btnDeleteMediafiles":
+            return bulk_review.review_or_delete(request, selected_mediafile_ids)
 
         if requested_selection_action == "btnRedetectBboxes":
             from .views_bbox import prepare_redetection
@@ -4714,7 +4739,7 @@ def observations(request: HttpRequest) -> HttpResponse:
     for field in observation_filter.form:
         if getattr(field.field, "empty_label", None) == "---------":
             field.field.empty_label = "Any"
-        if field.name in {"search", "captured_at"} or field.value() in (None, "", "unknown"):
+        if field.name in {"search", "captured_at"} or field.value() in (None, "", "unknown", []):
             continue
         if field.name.startswith("objects_per_image"):
             add_filter_chip(field.label, field.name, "multiple_in_mediafile")
@@ -5432,8 +5457,8 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     mediafile_ids = payload.get("files", [])
     return_url = payload.get("return_url")
     if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
-        return_url = reverse("caidapp:sequences")
-    source_label = payload.get("source") or "Sequences"
+        return_url = reverse("caidapp:observations")
+    source_label = payload.get("source") or "Observations"
     mediafiles = (
         MediaFile.objects.for_user(caiduser).filter(id__in=mediafile_ids).select_related("updated_by", "parent")
     )
@@ -5604,6 +5629,44 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     )
 
 
+# Query parameters of the retired Sequences page and their Observations equivalents.
+SEQUENCES_TO_OBSERVATIONS_PARAMS = {
+    "uploadedarchive_id": "uploadedarchive",
+    "individual_identity_id": "identity",
+    "album_hash": "album",
+    "taxon": "taxon",
+    "sequence": "sequence",
+    "identity_is_representative": "identity_is_representative",
+    "taxon_verified": "taxon_verified",
+    "search": "search",
+    "captured_at_min": "captured_at_min",
+    "captured_at_max": "captured_at_max",
+    "sequence_files_min": "sequence_files_min",
+    "sequence_files_max": "sequence_files_max",
+    "mentioned_identity": "mentioned_identity",
+    "page": "page",
+}
+
+
+def _observations_url_for_sequences_query(request: HttpRequest) -> str:
+    """Translate a Sequences page query into the Observations page that shows the same selection."""
+    query = QueryDict(mutable=True)
+    for old_name, new_name in SEQUENCES_TO_OBSERVATIONS_PARAMS.items():
+        value = request.GET.get(old_name)
+        if value not in (None, ""):
+            query[new_name] = value
+    identity_ids = [value for value in request.GET.getlist("individual_identity_ids") if value]
+    if identity_ids:
+        query.setlist("identities", identity_ids)
+    locality_hash = request.GET.get("locality_hash")
+    if locality_hash:
+        query["locality"] = _get_locality_for_user_or_404(request, locality_hash).pk
+    if request.GET.get("view") == "list":
+        query["view"] = "list"
+    url = reverse("caidapp:observations")
+    return f"{url}?{query.urlencode()}" if query else url
+
+
 @login_required
 def sequences(
     request,
@@ -5617,10 +5680,12 @@ def sequences(
     taxon_verified: Optional[bool] = None,
     **filter_kwargs,
 ) -> HttpResponse:
-    """List media files grouped into expandable sequences where applicable."""
+    """Serve the taxon verification queue; browsing media files moved to the Observations page."""
     logger.debug("Starting Sequence view")
     if not show_overview_button:
         show_overview_button = bool(_parse_bool_query_param(request.GET.get("show_overview_button")))
+    if request.method == "GET" and not show_overview_button:
+        return redirect(_observations_url_for_sequences_query(request))
     if taxon_verified is None:
         taxon_verified = _parse_bool_query_param(request.GET.get("taxon_verified"))
     view_mode = request.GET.get("view", "cards")
@@ -5898,8 +5963,8 @@ def sequences(
         "number_of_sequences": totals["sequences"],
         "number_of_mediafiles": totals["files"],
         "show_overview_button": show_overview_button,
-        "verification_mediafiles_url": reverse("caidapp:sequences")
-        + (f"?uploadedarchive_id={active_uploadedarchive.pk}" if active_uploadedarchive else ""),
+        "verification_mediafiles_url": reverse("caidapp:observations")
+        + (f"?uploadedarchive={active_uploadedarchive.pk}" if active_uploadedarchive else ""),
         "can_verify_taxa": request.user.caiduser.can_edit("taxon"),
         "filter": mediafile_filter,
         "view_mode": view_mode,
@@ -6447,8 +6512,8 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
 @login_required
 def change_mediafiles_datetime(request):
     """Old bookmarks cannot safely identify which files the user selected."""
-    messages.info(request, "Select media files, then choose Change date and time.")
-    return redirect("caidapp:sequences")
+    messages.info(request, "Select observations, then choose Change date and time of containing media files.")
+    return redirect("caidapp:observations")
 
 
 @login_required
@@ -7083,8 +7148,8 @@ def _render_export_configuration(request, mediafiles, *, observations=False):
         xlsx_route = "caidapp:download_xlsx_for_observations_selection"
         zip_route = "caidapp:download_zip_for_observations"
     else:
-        collection = "Sequences"
-        route = "caidapp:sequences"
+        collection = "Sequence export"
+        route = "caidapp:observations"
         csv_route = "caidapp:download_csv_for_sequences"
         xlsx_route = "caidapp:download_xlsx_for_sequences"
         zip_route = "caidapp:download_zip_for_sequences"

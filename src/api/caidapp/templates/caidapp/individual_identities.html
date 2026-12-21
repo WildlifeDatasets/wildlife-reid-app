@@ -89,8 +89,8 @@
                             <h2 id="identity-{{ individual_identity.pk }}"><a href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a></h2>
                             <p class="identity-description">{% if individual_identity.code %}<span><strong>Code:</strong> {{ individual_identity.code }}</span> · {% endif %}{{ individual_identity.get_sex_display }}</p>
                             <div class="identity-stats">
-                                <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}">{{ individual_identity.mediafile_count }} media file{{ individual_identity.mediafile_count|pluralize }}</a>
-                                <a href="{% url 'caidapp:sequences' %}?individual_identity_id={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count }} reference{{ individual_identity.representative_mediafile_count|pluralize }}</a>
+                                <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}">{{ individual_identity.mediafile_count }} media file{{ individual_identity.mediafile_count|pluralize }}</a>
+                                <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count }} reference{{ individual_identity.representative_mediafile_count|pluralize }}</a>
                                 <span>{{ individual_identity.locality_count }} localit{{ individual_identity.locality_count|pluralize:"y,ies" }}</span>
                             </div>
                             {% if individual_identity.last_seen %}<p class="identity-seen">Last seen {{ individual_identity.last_seen|date:'j M Y' }}</p>{% endif %}

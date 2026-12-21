@@ -211,7 +211,7 @@
                 <p class="form-text" id="box-help" role="status" hidden></p>
             {% if mediafile.sequence.mediafile_set.all|length > 1 and mediafile.media_type == 'image' %}
                 <div class="media-editor-sequence">
-                    <a href="{% url 'caidapp:sequences' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
+                    <a href="{% url 'caidapp:observations' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
                     <div id="mediafileCarousel" class="carousel slide">
                     <div class="carousel-inner">
                         {% for chunk in mediafile.sequence.mediafile_set.all|chunk:5 %}

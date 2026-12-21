@@ -39,7 +39,7 @@
     <section aria-labelledby="queue-title">
         <div class="queue-heading">
             <h2 id="queue-title">Processing queues</h2>
-            <a href="{% url 'caidapp:sequences' %}">Media files and sequences <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            <a href="{% url 'caidapp:observations' %}">Observations <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
         {% if queues.0.count or queues.1.count or queues.2.count %}
         <ul class="taxon-queues">
