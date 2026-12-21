@@ -154,6 +154,25 @@ def test_image_only_plan_excludes_skipped_work():
     assert "video_previews" not in reporter.ranges
 
 
+def test_archive_preparation_uses_explicit_timestamp_options(tmp_path):
+    """Honor explicit timestamp options even if task headers are unavailable."""
+    import pandas as pd
+    import worker
+
+    with patch.object(worker, "_prepare_archive_metadata", return_value=pd.DataFrame({"image_path": ["a.jpg"]})) as prepare:
+        worker.prepare_taxon_archive.run(
+            "source.zip",
+            str(tmp_path),
+            str(tmp_path / "metadata.csv"),
+            str(tmp_path / "manifest.csv"),
+            read_timestamp_ocr=False,
+            defer_timestamps=True,
+        )
+
+    assert prepare.call_args.kwargs["read_timestamp_ocr"] is False
+    assert prepare.call_args.kwargs["defer_timestamps"] is True
+
+
 def test_registered_manifest_carries_plan_but_exports_only_media_results():
     """Read the progress plan from the manifest but pass only media results to the finishing step."""
     import pandas as pd

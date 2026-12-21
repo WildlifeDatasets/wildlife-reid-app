@@ -3445,7 +3445,10 @@ def upload_archive(
                 uploaded_archive = form.save(commit=False)
                 uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
             uploaded_archive.import_log = zip_result.import_log
-            uploaded_archive.import_mapping = zip_result.import_mapping
+            uploaded_archive.import_mapping = {
+                **zip_result.import_mapping,
+                "read_timestamp_ocr": False,
+            }
             uploaded_archive.owner = caiduser
             uploaded_archive.contains_identities = contains_identities
             uploaded_archive.contains_single_taxon = contains_single_taxon

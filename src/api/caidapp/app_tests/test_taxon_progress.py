@@ -325,7 +325,7 @@ class TaxonTaskDispatchTest(TestCase):
         with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
             with ZipFile(Path(root) / "source.zip", "w") as source:
                 source.writestr("a.jpg", b"original JPG")
-            for mapping in ({}, {"read_timestamp_ocr": True}):
+            for mapping in ({}, {"read_timestamp_ocr": False}, {"read_timestamp_ocr": True}):
                 with self.subTest(mapping=mapping):
                     archive = UploadedArchiveFactory(
                         archivefile="source.zip", import_finished=False, import_mapping=mapping
@@ -334,7 +334,9 @@ class TaxonTaskDispatchTest(TestCase):
                     archive.refresh_from_db()
                     dispatch = signature_mock.return_value.apply_async.call_args.kwargs
                     self.assertEqual(archive.taxon_task_id, dispatch["task_id"])
-                    self.assertEqual(dispatch["headers"], {"read_timestamp_ocr": False, "defer_timestamps": True})
+                    worker_kwargs = signature_mock.call_args.kwargs["kwargs"]
+                    self.assertIs(worker_kwargs["read_timestamp_ocr"], False)
+                    self.assertIs(worker_kwargs["defer_timestamps"], True)
                     self.assertEqual(signature_mock.call_args.args, ("prepare_taxon_archive",))
 
     @patch("caidapp.tasks.signature")

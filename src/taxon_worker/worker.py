@@ -344,14 +344,19 @@ def prepare_taxon_archive(
     path_structure_regex=None,
     path_structure_mapping=None,
     allowed_original_paths=None,
+    read_timestamp_ocr=None,
+    defer_timestamps=None,
 ):
     """Prepare archive media and hand the manifest to the API for registration."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     output_metadata_file = Path(output_metadata_file)
     do_init = force_init or not output_metadata_file.exists()
-    read_timestamp_ocr = (self.request.headers or {}).get("read_timestamp_ocr", True) is True
-    defer_timestamps = (self.request.headers or {}).get("defer_timestamps", False) is True
+    # Accept queued tasks from API versions that passed these flags in headers.
+    if read_timestamp_ocr is None:
+        read_timestamp_ocr = (self.request.headers or {}).get("read_timestamp_ocr", False) is True
+    if defer_timestamps is None:
+        defer_timestamps = (self.request.headers or {}).get("defer_timestamps", False) is True
     progress = _archive_progress(self, output_dir, do_init=do_init)
     metadata = _prepare_archive_metadata(
         Path(input_archive_file),

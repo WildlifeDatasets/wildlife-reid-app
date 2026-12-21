@@ -560,6 +560,7 @@ class NewUploadViewTest(TestCase):
         self.assertEqual(upload.name, "Brdy_2026-05-01")
         self.assertEqual(upload.locality_at_upload, "Brdy")
         self.assertEqual(upload.mediafiles_at_upload, 1)
+        self.assertIs(upload.import_mapping["read_timestamp_ocr"], False)
         with zipfile.ZipFile(upload.archivefile.path) as archive:
             self.assertEqual(archive.read("camera/first.jpg"), b"first")
             self.assertIn("mediafile.post_update.csv", archive.namelist())

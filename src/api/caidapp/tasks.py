@@ -1652,11 +1652,11 @@ def run_species_prediction_async(
                 "path_structure_regex": archive.path_structure_regex or None,
                 "path_structure_mapping": archive.import_mapping.get("directory_mapping") or None,
                 "allowed_original_paths": allowed_original_paths,
+                "read_timestamp_ocr": False,
+                "defer_timestamps": defer_timestamps,
             },
         ).apply_async(
             task_id=prepare_id,
-            # Older workers can still consume preparation tasks during a rolling update.
-            headers={"read_timestamp_ocr": False, "defer_timestamps": defer_timestamps},
             link=register_prepared_taxon_archive.si(
                 archive.pk,
                 prepare_id,
