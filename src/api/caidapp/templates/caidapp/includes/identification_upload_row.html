@@ -47,7 +47,7 @@
 
     <div class="check-state">
         <p class="check-field-label">Status</p>
-        {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=status %}
+        {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=status compact=True %}
         <p class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}
@@ -57,6 +57,11 @@
                 </a>
             {% endif %}
         </p>
+        {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
+            <p class="check-detail">
+                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
+            </p>
+        {% endif %}
         {% if identities or archive.contains_identities %}
             <p class="check-detail" title="{{ identities }} unique identified individuals in this upload">Identities: {{ identities }}</p>
         {% endif %}
@@ -76,6 +81,7 @@
     </div>
 
     {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
+        {% if archive.pending_reviews or not archive.contains_identities and archive.identification_status == "IR" and can_edit_identities %}
         <div class="check-actions">
             {% if archive.pending_reviews %}
                 <a class="check-button check-next" href="{% url 'caidapp:get_individual_identity' archive.pending_reviews.first_review %}">
@@ -94,9 +100,8 @@
                     <a href="{% url 'caidapp:dash_identities' %}"><i class="bi bi-gear" aria-hidden="true"></i> Set up identification model</a>
                 {% endif %}
             {% endif %}
-            <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
-            <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
         </div>
+        {% endif %}
     {% endif %}
 </article>
 {% endwith %}

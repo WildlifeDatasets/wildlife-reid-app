@@ -77,7 +77,7 @@ from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views import View
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
@@ -99,6 +99,7 @@ from . import (
     views_uploads,
     workflow_selection,
 )
+from .capture_time_tasks import active_capture_upload_ids, capture_time_statuses
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -150,6 +151,7 @@ from .tasks import (
     run_species_prediction_async,
     update_metadata_csv_by_uploaded_archive,
 )
+from .upload_progress import combined_upload_progress, upload_capture_status, upload_processing_status
 from .views_locality import _set_localities_to_mediafiles_of_uploadedarchive
 from .views_tools import add_querystring_to_context, catalog_return_url
 
@@ -381,18 +383,93 @@ def staff_or_impersonated_staff_required(view_func):
 
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
-        # Check if the user is staff
-        if request.user.is_staff:
-            return view_func(request, *args, **kwargs)
-
-        # Trust the authenticated account, not a potentially stale session ID.
-        if request.can_impersonate and is_impersonating(request) and request.authenticated_user.is_staff:
+        if can_use_staff_actions(request):
             return view_func(request, *args, **kwargs)
 
         # If neither condition is met, deny access
         raise PermissionDenied("You do not have permission to access this page.")
 
     return _wrapped_view
+
+
+def can_use_staff_actions(request):
+    """Use the staff authorization of existing taxon-processing operations."""
+    return request.user.is_authenticated and (
+        request.user.is_staff
+        or (request.can_impersonate and is_impersonating(request) and request.authenticated_user.is_staff)
+    )
+
+
+@login_required
+@require_GET
+def upload_reclassification_status(request, uploadedarchive_id):
+    """Return counters for a visible upload without rebuilding the full detail page."""
+    archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    return JsonResponse(archive.reclassification_status)
+
+
+@login_required
+@staff_or_impersonated_staff_required
+@require_POST
+def start_upload_capture_times(request, uploadedarchive_id):
+    """Queue capture-time extraction independently of inference."""
+    from .capture_time_tasks import start_capture_times
+
+    archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    try:
+        start_capture_times(
+            archive.pk, requested_by=request.user.caiduser, read_ocr=request.POST.get("read_ocr") == "1"
+        )
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Timestamp extraction queued.")
+    return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive.pk)
+
+
+@login_required
+@staff_or_impersonated_staff_required
+@require_POST
+def start_upload_reclassification(request, uploadedarchive_id):
+    """Queue species predictions for existing observations in the whole upload."""
+    from .services.reclassification import start_reclassification
+
+    archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
+    try:
+        start_reclassification(archive.pk, requested_by=request.user.caiduser)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Taxon reclassification queued.")
+    return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive.pk)
+
+
+@staff_or_impersonated_staff_required
+def _start_selected_reclassification(request, mediafile_ids):
+    """Queue species predictions for explicitly selected writable media files in one upload."""
+    from .services.reclassification import start_reclassification
+
+    selected = list(
+        MediaFile.objects.for_user(request.user.caiduser)
+        .filter(pk__in=mediafile_ids)
+        .order_by("pk")
+        .values_list("pk", "parent_id")
+    )
+    if not selected:
+        messages.warning(request, "Select at least one editable media file to reclassify.")
+        return redirect(request.get_full_path())
+    selected_ids, archive_ids = zip(*selected)
+    if len(set(archive_ids)) != 1:
+        messages.error(request, "Selected media files must belong to the same upload to reclassify.")
+        return redirect(request.get_full_path())
+    archive_id = archive_ids[0]
+    try:
+        start_reclassification(archive_id, media_ids=list(selected_ids), requested_by=request.user.caiduser)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+        return redirect(request.get_full_path())
+    messages.success(request, "Taxon reclassification queued for the selected media files.")
+    return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive_id)
 
 
 @login_required
@@ -430,8 +507,10 @@ def home_view(request):
         )
     context["home_next_step"] = _home_next_step(profile, refresh_scheduled=bool(task_context["schedule"]))
     context["first_upload"] = not (context["personal_scope"] or context["archive_count"] or context["home_next_step"])
-    context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
-        "-uploaded_at", "-pk"
+    context["processing_uploads"] = (
+        get_filtered_mediafiles(request.user)
+        .filter(Q(taxon_status="TAIP") | Q(pk__in=active_capture_upload_ids()))
+        .order_by("-uploaded_at", "-pk")
     )
     return render(request, "caidapp/home.html", {**context, **task_context})
 
@@ -3495,6 +3574,10 @@ def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
 def delete_mediafile(request, mediafile_id):
     """Review and delete one media file."""
     files = MediaFile.objects.for_user(request.user.caiduser)
+    if request.method == "POST":
+        from .services.media_deletion import lock_media_uploads
+
+        lock_media_uploads(files.filter(pk=mediafile_id))
     mediafile = get_object_or_404(record_review.writable(request, files), pk=mediafile_id)
     parent_id = mediafile.parent_id
     return record_review.delete_media(request, mediafile, upload=False) or redirect(
@@ -4323,6 +4406,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             "btnAnnotatePairs",
             "btnChangeDatetime",
             "btnDeleteMediafiles",
+            "btnReclassifyTaxa",
             *observation_field_actions,
         }
         requested_actions = selection_actions.intersection(request.POST)
@@ -4352,6 +4436,11 @@ def observations(request: HttpRequest) -> HttpResponse:
 
         if requested_selection_action == "btnDeleteMediafiles":
             return bulk_review.review_or_delete(request, selected_mediafile_ids)
+
+        if requested_selection_action == "btnReclassifyTaxa":
+            if not can_use_staff_actions(request):
+                raise PermissionDenied
+            return _start_selected_reclassification(request, selected_mediafile_ids)
 
         if requested_selection_action == "btnRedetectBboxes":
             from .views_bbox import prepare_redetection
@@ -4788,6 +4877,7 @@ def observations(request: HttpRequest) -> HttpResponse:
         "number_of_mediafiles": matching_mediafiles.order_by().values("pk").count(),
         "can_annotate_pairs": request.user.caiduser.can_edit("identity"),
         "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),
+        "can_start_reclassification": can_use_staff_actions(request),
         "can_edit_observation_taxa": request.user.caiduser.can_edit("taxon"),
         "active_observation_filters": active_filter_count,
         "observation_filter_chips": filter_chips,
@@ -5050,6 +5140,7 @@ def _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles: QuerySet
     return selected_mediafile_ids
 
 
+@transaction.atomic
 def _dissolve_mediafiles_into_singleton_sequences(caiduser, mediafile_ids: List[int]) -> int:
     """Move selected mediafiles into single-media sequences within their uploads."""
     selected_mediafiles = list(
@@ -5076,6 +5167,9 @@ def _dissolve_mediafiles_into_singleton_sequences(caiduser, mediafile_ids: List[
     if not mediafiles_to_reassign:
         return 0
 
+    models.UploadedArchive.objects.filter(pk__in={media.parent_id for media in mediafiles_to_reassign}).update(
+        auto_recalculate_sequences=False
+    )
     next_local_id_by_archive = {}
     for archive_id in {mediafile.parent_id for mediafile in mediafiles_to_reassign if mediafile.parent_id}:
         current_max_local_id = models.Sequence.objects.filter(uploaded_archive_id=archive_id).aggregate(
@@ -5122,12 +5216,12 @@ def _create_sequence_from_mediafiles(caiduser, mediafile_ids: List[int]) -> dict
                 return {"status": "already_one_sequence"}
 
     archive_id = next(iter(archive_ids))
-    current_max_local_id = models.Sequence.objects.filter(uploaded_archive_id=archive_id).aggregate(
-        max_local_id=Max("local_id")
-    )["max_local_id"]
-    next_local_id = 0 if current_max_local_id is None else current_max_local_id + 1
-
     with transaction.atomic():
+        models.UploadedArchive.objects.filter(pk=archive_id).update(auto_recalculate_sequences=False)
+        current_max_local_id = models.Sequence.objects.filter(uploaded_archive_id=archive_id).aggregate(
+            max_local_id=Max("local_id")
+        )["max_local_id"]
+        next_local_id = 0 if current_max_local_id is None else current_max_local_id + 1
         new_sequence = models.Sequence.objects.create(uploaded_archive_id=archive_id, local_id=next_local_id)
         MediaFile.objects.filter(id__in=selected_ids).update(sequence=new_sequence)
         deleted_sequence_count = (
@@ -5727,6 +5821,11 @@ def sequences(
             request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
         )
 
+    if request.method == "POST" and "btnReclassifyTaxa" in request.POST:
+        return _start_selected_reclassification(
+            request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
+        )
+
     active_uploadedarchive = _get_active_uploadedarchive_from_request(request, uploadedarchive_id)
     active_taxon = _get_active_taxon_from_request(request)
     active_album = _get_active_album_from_request(request, album_hash)
@@ -5958,6 +6057,7 @@ def sequences(
         "page_title": "Media files and sequences"
         + (page_title[len("Media files") :] if page_title.startswith("Media files") else ""),
         "user_is_staff": request.user.is_staff,
+        "can_start_reclassification": can_use_staff_actions(request),
         "form_bulk_processing": form_bulk_processing,
         "albums_available": albums_available,
         "number_of_sequences": totals["sequences"],
@@ -6064,6 +6164,7 @@ def sequences(
 
 
 @login_required
+@transaction.atomic
 def media_files_update(
     request,
     records_per_page: Optional[int] = None,
@@ -6205,6 +6306,13 @@ def media_files_update(
         form = MediaFileFormSet(request.POST, queryset=page_query)
         return _append_mediafile_notes(request, _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles))
 
+    if request.method == "POST" and "btnReclassifyTaxa" in request.POST:
+        page_query = full_mediafiles.filter(pk__in=page_ids)
+        form = MediaFileFormSet(request.POST, queryset=page_query)
+        return _start_selected_reclassification(
+            request, _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles)
+        )
+
     if request.method == "POST" and "btnCreateSequence" in request.POST:
         form_bulk_processing = MediaFileBulkForm(workgroup=request.user.caiduser.workgroup)
         page_query = full_mediafiles.filter(id__in=[object.id for object in page_with_mediafiles])
@@ -6287,6 +6395,7 @@ def media_files_update(
             else page_title
         ),
         "user_is_staff": request.user.is_staff,
+        "can_start_reclassification": can_use_staff_actions(request),
         "form_bulk_processing": form_bulk_processing,
         # "form_query": queryform,
         "albums_available": albums_available,
@@ -6510,6 +6619,7 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
 
 
 @login_required
+@transaction.atomic
 def change_mediafiles_datetime(request):
     """Old bookmarks cannot safely identify which files the user selected."""
     messages.info(request, "Select observations, then choose Change date and time of containing media files.")
@@ -7559,6 +7669,9 @@ def uploaded_archive_get_order_by(request):
     return sort_by
 
 
+UPLOAD_ARCHIVE_PAGE_SIZES = (6, 12, 24, 48, 96)
+
+
 def set_item_number_uploaded_archives(request, item_number: int):
     """Sort uploaded archives by."""
     request.session["item_number_uploaded_archives"] = item_number
@@ -7568,9 +7681,19 @@ def set_item_number_uploaded_archives(request, item_number: int):
 
 
 def get_item_number_uploaded_archives(request):
-    """Get order by for uploaded archives."""
-    item_number = request.session.get("item_number_uploaded_archives", 12)
-    return item_number
+    """Prefer the URL page size and remember valid choices for later visits."""
+    raw_value = request.GET.get("per_page")
+    if raw_value is not None:
+        try:
+            value = int(raw_value)
+        except (TypeError, ValueError):
+            value = None
+        if value is not None and 0 < value <= max(UPLOAD_ARCHIVE_PAGE_SIZES):
+            if request.session.get("item_number_uploaded_archives") != value:
+                request.session["item_number_uploaded_archives"] = value
+            return value
+    previous = request.session.get("item_number_uploaded_archives", 12)
+    return previous if type(previous) is int and 0 < previous <= max(UPLOAD_ARCHIVE_PAGE_SIZES) else 12
 
 
 @login_required
@@ -8050,6 +8173,7 @@ class UpdateUploadedArchiveBySpreadsheetFile(LoginRequiredMixin, View):
                 raise PermissionDenied("Updating an upload from a spreadsheet requires full edit permissions.")
         return super().dispatch(request, *args, **kwargs)
 
+    @transaction.atomic
     def post(self, request, uploaded_archive_id):
         """Handle the form submission."""
         uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploaded_archive_id)
@@ -10046,6 +10170,8 @@ def uploads_status_api(request, group: str):
         except ValueError:
             return JsonResponse({"error": "Invalid archive ids"}, status=400)
 
+    uploaded_archives = list(uploaded_archives)
+    capture_statuses = capture_time_statuses(ua.pk for ua in uploaded_archives)
     data = []
     for ua in uploaded_archives:
         if group == "species" or (group == "mixed" and not ua.is_for_identification):
@@ -10113,7 +10239,10 @@ def uploads_status_api(request, group: str):
                 logger.warning("Could not read taxon progress for archive %s", ua.id, exc_info=True)
         if progress and ua.started_at:
             progress["elapsed"] = max(0, int((timezone.now() - ua.started_at).total_seconds()))
-        data.append({"id": ua.id, **st, "processing": ua.taxon_status == "TAIP", "progress": progress})
+        capture = upload_capture_status(ua, capture_statuses.get(ua.pk, {}))
+        processing, st = upload_processing_status(ua, st, capture)
+        progress = combined_upload_progress(ua, progress, capture)
+        data.append({"id": ua.id, **st, "processing": processing, "progress": progress})
 
     return JsonResponse({"archives": data})
 

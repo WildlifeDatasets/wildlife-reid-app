@@ -184,6 +184,99 @@ def test_no_detections_skip_model_and_image_loading():
     assert metadata.detection_results.tolist() == [[]]
 
 
+def test_existing_box_prediction_does_not_invent_detector_confidence():
+    """Keep raw confidence and rank aggregation when detector evidence is unavailable."""
+    taxonomy = sn._Taxonomy(dict(enumerate([LYNX, BOBCAT, DEER, WOLF, BLANK])))
+    aggregate = taxonomy.prediction({"classes": [LYNX, BOBCAT], "scores": [0.4, 0.3]})
+    assert aggregate["predicted_category"] == "Lynx"
+    assert aggregate["predicted_prob"] == pytest.approx(0.7)
+    uncertain = taxonomy.prediction({"classes": [DEER, WOLF, LYNX], "scores": [0.4, 0.3, 0.3]})
+    assert uncertain["predicted_category"] == "Not classified"
+    assert uncertain["predicted_prob"] is None
+    assert uncertain["predicted_category_raw"] == "Cervus elaphus"
+    assert uncertain["predicted_prob_raw"] == 0.4
+
+
+@pytest.fixture
+def reclassification_worker(tmp_path, monkeypatch):
+    """Load the Celery worker using local in-memory transports and media."""
+    monkeypatch.setenv("TAXON_WARM_UP_DETECTION_MODEL_ON_START", "false")
+    monkeypatch.setenv("RABBITMQ_URL", "memory://")
+    monkeypatch.setenv("REDIS_URL", "cache+memory://")
+    monkeypatch.setenv("SHARED_DATA_PATH", str(tmp_path))
+    import worker
+
+    monkeypatch.setattr(worker, "MEDIA_DIR_PATH", tmp_path)
+    return worker
+
+
+def test_reclassify_observations_classifies_only_existing_normalized_boxes(tmp_path, reclassification_worker):
+    """Return one independent crop prediction per observation and preserve stored orientation."""
+    path = tmp_path / "frame.jpg"
+    image = Image.new("RGB", (100, 50))
+    exif = image.getexif()
+    exif[274] = 6
+    image.save(path, exif=exif)
+    classifier = Mock(labels=dict(enumerate([LYNX, DEER, WOLF])))
+    classifier.batch_predict.return_value = [
+        {"classifications_list": [prediction(LYNX, 0.9), prediction(DEER, 0.3)]},
+        {"classifications_list": [prediction(WOLF, 0.8)]},
+    ]
+    files = [
+        {
+            "image_path": path.name,
+            "observations": [
+                {"observation_id": 21, "bbox": [0.2, 0.1, 0.8, 0.9]},
+                {"observation_id": 5, "bbox": [0.1, 0.2, 0.3, 0.4]},
+            ],
+        },
+        {"image_path": path.name, "observations": [{"observation_id": 14, "bbox": [0, 0, 1, 1]}]},
+    ]
+    with patch.object(sn, "_load_classifier", return_value=classifier), patch.object(
+        reclassification_worker.inference_detection, "detect_animal_on_metadata"
+    ) as detect:
+        results = reclassification_worker.reclassify_observations.run(files=files)
+    detect.assert_not_called()
+    prepared, boxes = classifier.preprocess.call_args_list[0].args
+    assert prepared.size == (100, 50)  # Keep the preview's stored pixel orientation.
+    assert (boxes[0].xmin, boxes[0].ymin, boxes[0].width, boxes[0].height) == pytest.approx((0.2, 0.1, 0.6, 0.8))
+    assert [row["observation_id"] for row in results] == [21, 5, 14]
+    assert [row["classification"]["predicted_category_raw"] for row in results] == [
+        "Lynx lynx",
+        "Cervus elaphus",
+        "Canis lupus",
+    ]
+    assert results[1]["classification"]["predicted_prob"] is None
+    assert json.loads(json.dumps(results)) == results
+
+
+@pytest.mark.parametrize(
+    "bbox", [None, [0, 0, 1], [0, 0, 1, float("nan")], [0, 0, True, 1], [0, 0, 2, 1], [1, 0, 1, 1]]
+)
+def test_reclassify_rejects_invalid_boxes(tmp_path, reclassification_worker, bbox):
+    """Reject missing, invalid, or zero-area boxes before loading the classifier."""
+    (tmp_path / "frame.jpg").touch()
+    files = [{"image_path": "frame.jpg", "observations": [{"observation_id": 1, "bbox": bbox}]}]
+    with patch.object(sn, "_load_classifier") as load, pytest.raises(ValueError, match="Invalid normalized bbox"):
+        reclassification_worker.reclassify_observations.run(files=files)
+    load.assert_not_called()
+
+
+def test_reclassify_rejects_missing_or_escaping_paths_and_duplicate_ids(tmp_path, reclassification_worker):
+    """Reject unsafe image paths and ambiguous observation IDs before inference."""
+    (tmp_path / "frame.jpg").touch()
+    observation = {"observation_id": 1, "bbox": [0, 0, 1, 1]}
+    for path in ("../outside.jpg", str(tmp_path / "frame.jpg"), "missing.jpg"):
+        with pytest.raises(ValueError, match="invalid prepared image path"):
+            reclassification_worker.reclassify_observations.run(
+                files=[{"image_path": path, "observations": [observation]}]
+            )
+    with pytest.raises(ValueError, match="Observation IDs must be positive and unique"):
+        reclassification_worker.reclassify_observations.run(
+            files=[{"image_path": "frame.jpg", "observations": [observation, observation]}]
+        )
+
+
 def test_warmup_and_inference_use_same_shared_model(tmp_path, monkeypatch):
     """Reject incomplete caches and load the prepared model locally."""
     monkeypatch.delenv("KAGGLEHUB_CACHE", raising=False)

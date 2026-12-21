@@ -183,6 +183,32 @@
 .camera-checks .check-actions {
     gap: .15rem 1rem;
     font-size: .86rem;
+    justify-content: flex-end;
+}
+
+.camera-checks .check-actions:empty { display: none; }
+
+.camera-checks .upload-live-compact {
+    position: relative;
+    cursor: help;
+}
+
+.camera-checks .upload-live-compact .upload-live-details {
+    display: none;
+    position: absolute;
+    z-index: 20;
+    inset-inline-end: 0;
+    top: 100%;
+    width: min(19rem, 75cqi);
+    padding: .65rem .8rem;
+    border: 1px solid var(--rule);
+    border-radius: .6rem;
+    background: var(--surface);
+    box-shadow: 0 .25rem .9rem rgba(0, 0, 0, .13);
+}
+
+.camera-checks .upload-live-compact:is(:hover, :focus-within) .upload-live-details {
+    display: block;
 }
 
 .camera-checks .check-actions a {

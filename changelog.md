@@ -9,6 +9,12 @@
 * [changed] - in Impersonate User group users according to their workgroup
 * [added] - keep precise location
 * [added] - Email data import
+* [changed] Store original upload files unpacked in a private directory per upload, preserving filenames, folder structure, and available original timestamps. Additional files use separate `added_` directories.
+* [added] Audit, migrate, and verify legacy ZIP uploads from web administration, with storage estimates and removal of source ZIPs after successful verification.
+* [added] Preserve auxiliary files and corrupt media while respecting intentional deletion of source files. Download individual originals from the media-file detail.
+* [changed] Run capture-time extraction independently of detection and taxon classification. OCR is optional, and sequence grouping uses capture times and localities.
+* [added] Re-read capture times with or without OCR for existing uploads and reclassify taxa for an entire upload or selected media files.
+* [changed] Parallel processing of date time and taxon classification during media file import.
 
 ## 2026-11
 

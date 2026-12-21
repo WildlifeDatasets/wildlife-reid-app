@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from caidapp import models
 from caidapp.app_tests.factories import (
     AlbumFactory,
@@ -41,6 +43,8 @@ class DestructiveReviewTest(TestCase):
         self.client.post(url, self.review(url))
         self.assertFalse(models.MediaFile.objects.filter(pk=self.file.pk).exists())
         self.other.refresh_from_db()
+        self.upload.refresh_from_db()
+        self.assertEqual(self.upload.import_mapping["source_archive_deleted_paths"], ["herd.jpg"])
 
     def test_upload_rechecks_processing_and_scope(self):
         """Reject an upload deletion when its media files or processing state changed after the review."""
@@ -88,7 +92,9 @@ class DestructiveReviewTest(TestCase):
         models.Locality.objects.filter(pk=target.pk).update(note="Edited note")
         self.client.post(url, review)
         source.refresh_from_db()
-        self.client.post(url, self.review(url))
+        with patch("caidapp.services.sequences.schedule_upload_sequences") as schedule:
+            self.client.post(url, self.review(url))
+            schedule.assert_called_once_with(self.upload.pk)
         target.refresh_from_db()
         self.assertIn("Edited note", target.note)
         self.assertIn("First note", target.note)

@@ -18,7 +18,6 @@ from typing import Generator
 from zoneinfo import ZoneInfo
 
 import django
-import numpy as np
 import pandas as pd
 import tqdm
 from celery import chain, current_app, shared_task, signature
@@ -29,8 +28,11 @@ from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
 from PIL import Image
 
+from . import capture_time_tasks  # noqa: F401  (register timestamp callbacks on the API worker)
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
 from . import pair_review  # noqa: F401  (register the dedicated review worker task)
+from . import reclassification_tasks  # noqa: F401  (register prediction callbacks on the API worker)
+from . import sequence_tasks  # noqa: F401  (register sequence recalculation on the API worker)
 from . import model_tools, models
 from .fs_data import make_thumbnail_from_file
 from .log_tools import StatusCounts
@@ -47,6 +49,7 @@ from .models import (
     get_unique_code,
     get_unique_name,
 )
+from .services import original_media_jobs  # noqa: F401 (register original media maintenance on the API worker)
 from .services.identity_review import input_version, model_version
 
 # from joblib import Parallel, delayed
@@ -480,6 +483,12 @@ def on_success_predict_taxon(
             archive.csv_file = csv_file
             archive.import_error_spreadsheet = str(Path(csv_file).with_suffix(".failed.csv"))
             make_thumbnail_for_uploaded_archive(archive)
+            legacy_initial_import = (
+                expected_taxon_task_id is None
+                and not archive.import_finished
+                and not archive.mediafile_set.filter(sequence__isnull=False).exists()
+                and (archive.auto_recalculate_sequences or not archive.mediafile_set.exists())
+            )
             update_uploaded_archive_by_metadata_csv(
                 archive,
                 create_missing=expected_taxon_task_id is None,
@@ -488,7 +497,10 @@ def on_success_predict_taxon(
             )
             if archive.taxon_for_identification and archive.owner_id:
                 assign_unidentified_to_identification(caiduser=archive.owner)
-            archive.make_sequences()
+            # Legacy callbacks without a separate registration stage still need
+            # their first grouping after the CSV has created media files.
+            if legacy_initial_import:
+                archive.make_sequences()
             archive.import_finished = True
             archive.is_for_identification = (
                 archive.taxon_for_identification_id is not None
@@ -502,6 +514,8 @@ def on_success_predict_taxon(
             archive.finished_at = now()
             archive.save()
             archive.update_earliest_and_latest_captured_at()
+            if capture_time_tasks.capture_time_status(archive.pk):
+                capture_time_tasks.sync_capture_metadata_csv(archive)
             transaction.on_commit(
                 lambda: schedule_init_identification_after_representative_upload(archive), robust=True
             )
@@ -1214,6 +1228,8 @@ def register_prepared_taxon_archive(
     output_archive_file,
     output_metadata_file,
     extract_identities,
+    record_initial_provenance=None,
+    defer_timestamps=False,
 ):
     """Register archive media before scheduling classification of the registered IDs."""
     archive = UploadedArchive.objects.get(pk=uploaded_archive_id)
@@ -1223,10 +1239,22 @@ def register_prepared_taxon_archive(
             if archive.taxon_task_id != prepare_task_id or archive.taxon_status != "TAIP":
                 return
             metadata = pd.read_csv(manifest_path, index_col=0)
+            had_media = archive.mediafile_set.exists()
+            deleted_paths = _source_archive_deleted_paths(archive)
+            if record_initial_provenance is None:
+                record_initial_provenance = (
+                    not archive.import_finished
+                    and not had_media
+                    and not deleted_paths
+                    and "source_archive_force_rebuild_paths" not in archive.import_mapping
+                )
+            metadata, source_paths = _filter_prepared_archive_manifest(archive, metadata, deleted_paths)
             metadata["media_id"] = pd.Series(index=metadata.index, dtype="Int64")
             locality = get_locality(archive.owner, str(archive.locality_at_upload))
+            had_grouped_media = archive.mediafile_set.filter(sequence__isnull=False).exists()
+            new_media_ids = set()
             for index, row in metadata.iterrows():
-                _update_database_by_one_row_of_metadata(
+                status = _update_database_by_one_row_of_metadata(
                     metadata,
                     index,
                     row,
@@ -1238,8 +1266,35 @@ def register_prepared_taxon_archive(
                     archive,
                     register_only=True,
                 )
+                if status == "created":
+                    new_media_ids.add(int(metadata.at[index, "media_id"]))
             if not archive.import_finished:
-                _restore_prepared_media_originals(archive, metadata)
+                _restore_prepared_media_originals(archive, metadata, new_media_ids)
+            mapping = dict(archive.import_mapping or {})
+            if record_initial_provenance and "source_archive_nonregistered_paths" not in mapping:
+                mapping["source_archive_nonregistered_paths"] = sorted(source_paths - set(metadata["original_path"]))
+            mapping.pop("source_archive_force_rebuild_paths", None)
+            if archive.import_mapping != mapping:
+                archive.import_mapping = mapping
+                archive.save(update_fields=["import_mapping"])
+            needs_initial_grouping = not archive.import_finished and not had_media
+            needs_automatic_grouping = archive.auto_recalculate_sequences and (
+                new_media_ids or (not archive.import_finished and not had_grouped_media)
+            )
+            if defer_timestamps and new_media_ids:
+                capture_time_tasks.start_capture_times(
+                    archive.pk,
+                    requested_by=archive.owner,
+                    read_ocr=archive.import_mapping.get("read_timestamp_ocr") is True,
+                    initial=True,
+                    media_ids=new_media_ids,
+                )
+            elif needs_initial_grouping or needs_automatic_grouping:
+                archive.make_sequences()
+            if not archive.import_finished or new_media_ids:
+                archive.locality_at_upload_object = archive.locality
+                archive.save(update_fields=["locality_at_upload_object"])
+                archive.update_earliest_and_latest_captured_at()
             metadata.to_csv(manifest_path, encoding="utf-8-sig")
 
             inference_id = str(uuid.uuid4())
@@ -1280,7 +1335,68 @@ def register_prepared_taxon_archive(
         raise
 
 
-def _restore_prepared_media_originals(archive, metadata):
+def _registered_source_paths(archive):
+    """Return exact member paths from the upload's currently registered source media."""
+    from .services.original_media import original_relative_path
+
+    return sorted(
+        {original_relative_path(media) for media in archive.mediafile_set.filter(added_directory__isnull=True)}
+    )
+
+
+def _source_archive_deleted_paths(archive):
+    """Use explicit deletion tombstones and historical duplicate-review evidence."""
+    from .services.media_deletion import DELETED_PATHS_KEY, historical_deleted_paths
+
+    return set(archive.import_mapping.get(DELETED_PATHS_KEY, [])) | historical_deleted_paths(archive.pk)
+
+
+def _archive_reprocessing_scope(archive, deleted_paths):
+    """Recover a force-rebuild scope or limit reprocessing to the remaining registered media."""
+    mapping = archive.import_mapping or {}
+    if "source_archive_force_rebuild_paths" in mapping:
+        return sorted(set(mapping["source_archive_force_rebuild_paths"]) - deleted_paths)
+    if archive.import_finished or "source_archive_nonregistered_paths" in mapping:
+        return sorted(set(_registered_source_paths(archive)) - deleted_paths)
+    return None
+
+
+def _source_archive_entries(archive):
+    """Index all safe source member paths, including auxiliary and rejected files."""
+    from zipfile import ZipFile
+
+    from .services.original_media import archive_entries
+
+    with archive.archivefile.open("rb") as stream, ZipFile(stream) as source:
+        return archive_entries(source)
+
+
+def _filter_prepared_archive_manifest(archive, metadata, deleted_paths):
+    """Exclude ambiguous ZIP members and paths that are no longer in the registered scope."""
+    from .services.original_media import safe_member_path
+
+    entries = _source_archive_entries(archive)
+    allowed = _archive_reprocessing_scope(archive, deleted_paths)
+    allowed = set(entries) - deleted_paths if allowed is None else set(allowed)
+
+    def valid_member(value):
+        try:
+            path = safe_member_path(value)
+        except ValidationError:
+            return None
+        return path if path in allowed and len(entries.get(path, [])) == 1 else None
+
+    metadata = metadata.copy()
+    metadata["original_path"] = metadata["original_path"].map(valid_member)
+    metadata = (
+        metadata.dropna(subset=["original_path"]).drop_duplicates(subset=["original_path"]).reset_index(drop=True)
+    )
+    if metadata.empty:
+        raise ValidationError("No unambiguous source media remain in the selected upload scope.")
+    return metadata, set(entries)
+
+
+def _restore_prepared_media_originals(archive, metadata, new_media_ids):
     """Keep originals and replace extraction-time dates with usable ZIP timestamps."""
     from zipfile import ZipFile
 
@@ -1306,6 +1422,14 @@ def _restore_prepared_media_originals(archive, metadata):
                 if timestamp is not None:
                     metadata.at[index, "datetime"] = timestamp
                     metadata.at[index, "datetime_source"] = date_source
+                    if media.pk in new_media_ids:
+                        media.captured_at = _parse_metadata_capture_time(timestamp)
+                        media.metadata_json = {
+                            **(media.metadata_json or {}),
+                            "datetime": timestamp,
+                            "datetime_source": date_source,
+                        }
+                        media.save(update_fields=["captured_at", "metadata_json"])
 
 
 def queue_added_image_inference(media_id):
@@ -1323,7 +1447,7 @@ def create_original_media_zip(upload_id, output_path):
     from .services.original_media import write_original_export
 
     mediafiles = MediaFile.objects.filter(parent_id=upload_id).order_by("pk")
-    write_original_export(mediafiles.iterator(), output_path)
+    write_original_export(mediafiles.iterator(), output_path, upload=UploadedArchive.objects.get(pk=upload_id))
     return output_path
 
 
@@ -1403,6 +1527,8 @@ def queue_taxon_retry(archive, files, revision):
     """Reserve this reviewed scope under the archive lock and publish after commit."""
     if not files or archive.taxon_status == "TAIP" or not archive.import_finished:
         raise ValidationError("No eligible media files or processing is already in progress.")
+    if archive.reclassification_status.get("state") in {"queued", "running"}:
+        raise ValidationError("Wait until taxon reclassification finishes.")
     task_id = str(uuid.uuid4())
     archive.taxon_task_id = task_id
     archive.taxon_status = "TAIP"
@@ -1450,23 +1576,64 @@ def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):
 
 
 def run_species_prediction_async(
-    uploaded_archive: UploadedArchive, *, extract_identites=False, force_init=False, require_empty=False
+    uploaded_archive: UploadedArchive,
+    *,
+    extract_identites=False,
+    force_init=False,
+    require_empty=False,
+    requested_by=None,
 ):
     """Prepare a ZIP import, then register and classify its media in separate tasks."""
     prepare_id = str(uuid.uuid4())
     with transaction.atomic():
         archive = UploadedArchive.objects.select_for_update().get(pk=uploaded_archive.pk)
+        force_init = force_init or "source_archive_force_rebuild_paths" in archive.import_mapping
+        if archive.reclassification_status.get("state") in {"queued", "running"}:
+            raise ValidationError("Wait until taxon reclassification finishes.")
+        if force_init and capture_time_tasks.capture_time_status(archive.pk).get("state") in {"queued", "running"}:
+            raise ValidationError("Wait until timestamp extraction finishes.")
         if archive.email_import_month is not None:
             raise ValidationError("Email uploads use per-image classification.")
-        if archive.mediafile_set.filter(added_directory__isnull=False).exists():
-            raise ValidationError("Archive-based classification is unavailable after images have been added.")
         if archive.taxon_status == "TAIP":
             raise ValidationError("Taxon processing is already running for this upload.")
-        _run_taxon_classification_init_message(archive, commit=False)
-        if (force_init or require_empty) and archive.mediafile_set.exists():
+        if require_empty and archive.mediafile_set.exists():
             raise ValidationError("Review registered media files before retrying classification.")
+        if not archive.source_archive_available:
+            if force_init:
+                raise ValidationError("Force initialization requires the source ZIP, which is unavailable.")
+            if require_empty or not archive.import_finished:
+                raise ValidationError("The source ZIP is required to finish importing this upload.")
+            from .services.reclassification import start_reclassification
+
+            actor = requested_by or archive.owner
+            if actor is None:
+                raise ValidationError("An operator is required to start reclassification.")
+            return start_reclassification(archive.pk, requested_by=actor)
+        if force_init and archive.mediafile_set.exists():
+            raise ValidationError("Review registered media files before retrying classification.")
+        if archive.mediafile_set.filter(added_directory__isnull=False).exists():
+            raise ValidationError("Archive-based classification is unavailable after images have been added.")
+        deleted_paths = _source_archive_deleted_paths(archive)
+        allowed_original_paths = _archive_reprocessing_scope(archive, deleted_paths)
+        if force_init and allowed_original_paths is None and archive.mediafile_set.exists():
+            allowed_original_paths = sorted(set(_registered_source_paths(archive)) - deleted_paths)
+        if allowed_original_paths is None and deleted_paths:
+            allowed_original_paths = sorted(set(_source_archive_entries(archive)) - deleted_paths)
+        if allowed_original_paths == []:
+            raise ValidationError("No registered source media remain to reprocess.")
+        record_initial_provenance = (
+            not archive.import_finished
+            and not archive.mediafile_set.exists()
+            and not deleted_paths
+            and "source_archive_nonregistered_paths" not in archive.import_mapping
+            and "source_archive_force_rebuild_paths" not in archive.import_mapping
+        )
+        _run_taxon_classification_init_message(archive, commit=False)
+        if force_init:
+            archive.import_finished = False
         archive.taxon_task_id = prepare_id
         output_archive_file, output_dir, output_metadata_file = _run_taxon_classification_init(archive, commit=True)
+        defer_timestamps = not archive.import_finished
 
     try:
         if not force_init:
@@ -1484,11 +1651,12 @@ def run_species_prediction_async(
                 "force_init": force_init,
                 "path_structure_regex": archive.path_structure_regex or None,
                 "path_structure_mapping": archive.import_mapping.get("directory_mapping") or None,
+                "allowed_original_paths": allowed_original_paths,
             },
         ).apply_async(
             task_id=prepare_id,
             # Older workers can still consume preparation tasks during a rolling update.
-            headers={"read_timestamp_ocr": archive.import_mapping.get("read_timestamp_ocr") is True},
+            headers={"read_timestamp_ocr": False, "defer_timestamps": defer_timestamps},
             link=register_prepared_taxon_archive.si(
                 archive.pk,
                 prepare_id,
@@ -1496,6 +1664,8 @@ def run_species_prediction_async(
                 str(output_archive_file),
                 str(output_metadata_file),
                 extract_identites,
+                record_initial_provenance,
+                defer_timestamps,
             ),
             link_error=on_error_with_uploaded_archive.s(
                 uploaded_archive_id=archive.pk,
@@ -1588,6 +1758,22 @@ def _is_missing_metadata_value(value) -> bool:
     except TypeError:
         pass
     return isinstance(value, str) and value.strip() == ""
+
+
+def _parse_metadata_capture_time(value):
+    """Interpret a prepared capture timestamp in the configured time zone."""
+    if _is_missing_metadata_value(value):
+        return None
+    try:
+        captured_at = pd.to_datetime(value)
+        if pd.isnull(captured_at):
+            return None
+        if captured_at.tzinfo is None or captured_at.utcoffset() is None:
+            captured_at = captured_at.replace(tzinfo=ZoneInfo(settings.TIME_ZONE))
+        return captured_at
+    except (ValueError, TypeError, OverflowError):
+        logger.warning("Invalid capture timestamp %r", value, exc_info=True)
+        return None
 
 
 def _resolve_variant_rel_path(value, output_dir: Path) -> str | None:
@@ -1848,32 +2034,6 @@ def _update_database_by_one_row_of_metadata(
     image_rel_pth = image_abs_pth.relative_to(settings.MEDIA_ROOT)
     media_abs_pth = Path(row["absolute_media_path"])
     media_rel_pth = media_abs_pth.relative_to(settings.MEDIA_ROOT)
-    captured_at = row["datetime"]
-    row_locality = get_locality_from_metadata_row(uploaded_archive, row, locality)
-    # if no timzone is given, we assume it is the local time zone
-    try:
-        # captured_at = pd.to_datetime(captured_at, utc=True)
-        captured_at = pd.to_datetime(captured_at)
-        # Pokud chybí časová zóna, nastav aktuální časovou zónu
-        # If the TZ is missing, use the local timezone
-        if captured_at.tzinfo is None or captured_at.tzinfo.utcoffset(captured_at) is None:
-            # turn timezone in string into timezone object
-            # local_timezone = pytz.timezone(settings.TIME_ZONE)
-            # local_timezone = django.utils.timezone.get_current_timezone()
-
-            # captured_at = local_timezone.localize(captured_at)
-            local_timezone = ZoneInfo(settings.TIME_ZONE)
-            captured_at = captured_at.replace(tzinfo=local_timezone)
-    except Exception as e:
-        # logger.debug(f"{captured_at=}")
-        logger.debug(str(row))
-        logger.warning(traceback.format_exc())
-        logger.error(f"Error during parsing datetime: {e}")
-        captured_at = None
-
-    # Pokud je captured_at prázdný řetězec, NaN nebo NaT, nastavíme na None
-    if (captured_at == "") or (isinstance(captured_at, float) and np.isnan(captured_at)) or pd.isnull(captured_at):
-        captured_at = None
 
     def _get_row_value(column_name):
         if column_name not in row:
@@ -1932,10 +2092,9 @@ def _update_database_by_one_row_of_metadata(
         return identity
 
     identity_is_representative = False
-    mediafile_location = _parse_mediafile_location()
 
     if require_registered_media:
-        mf = uploaded_archive.mediafile_set.get(pk=int(row["media_id"]))
+        mf = uploaded_archive.mediafile_set.select_for_update().get(pk=int(row["media_id"]))
         if (
             mf.mediafile.name.replace("\\", "/") != media_rel_pth.as_posix()
             or mf.image_file.name.replace("\\", "/") != image_rel_pth.as_posix()
@@ -1961,8 +2120,9 @@ def _update_database_by_one_row_of_metadata(
                 # mediafile=str(image_rel_pth),
                 mediafile=media_rel_pth.as_posix(),
                 image_file=image_rel_pth.as_posix(),
-                captured_at=captured_at,
-                locality=row_locality,
+                captured_at=_parse_metadata_capture_time(row.get("datetime")),
+                locality=get_locality_from_metadata_row(uploaded_archive, row, locality),
+                location=_parse_mediafile_location(),
                 media_type=row["media_type"],
                 # metadata_json=row["detection_results"],
                 # metadata_json=metadata_json,
@@ -1992,6 +2152,13 @@ def _update_database_by_one_row_of_metadata(
 
     if register_only:
         df.at[index, "media_id"] = mf.pk
+        if status == "created":
+            mf.metadata_json = {
+                key: str(row[key])
+                for key in ("datetime", "datetime_source")
+                if not _is_missing_metadata_value(row.get(key))
+            }
+            mf.save(update_fields=["metadata_json"])
         return status
 
     identity = _resolve_identity()
@@ -2007,6 +2174,9 @@ def _update_database_by_one_row_of_metadata(
         metadata_json.pop(field, None)
     # remove None and NaN values
     metadata_json = {k: v for k, v in metadata_json.items() if v is not None and not pd.isna(v)}
+    if require_registered_media and (mf.metadata_json or {}).get("capture_time_managed"):
+        for field in ("datetime", "datetime_source", "exif", "read_error"):
+            metadata_json.pop(field, None)
     # logger.debug(f"{metadata_json=}")
     mf.metadata_json = {**(mf.metadata_json or {}), **metadata_json}
 
@@ -2032,12 +2202,6 @@ def _update_database_by_one_row_of_metadata(
             taxon = get_taxon(row["predicted_category"])  # remove this
             taxon_confidence = _classification_confidence(row.get("predicted_prob"))
             # mf.first_observation.taxon = get_taxon(row["predicted_category"])  # remove this
-        if captured_at is not None:
-            mf.captured_at = captured_at
-        if row_locality is not None:
-            mf.locality = row_locality
-        if mediafile_location is not None:
-            mf.location = mediafile_location
         if "predicted_category_raw" in row:
             predicted_taxon = get_taxon(row["predicted_category_raw"])
             predicted_taxon_confidence = _classification_confidence(row["predicted_prob_raw"])
@@ -2099,7 +2263,7 @@ def _update_database_by_one_row_of_metadata(
                 observation.predicted_taxon_confidence = predicted_taxon_confidence
                 observation.save(taxon_confidence=taxon_confidence)
 
-        mf.save()
+        mf.save(update_fields=["metadata_json"])
     return status
 
     # logger.debug(f"{mf}")

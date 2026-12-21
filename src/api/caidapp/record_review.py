@@ -105,7 +105,10 @@ def delete_media(request, target, *, upload):
     )
     if response is not None:
         return response
-    target.delete()
-    if not upload:
-        models.UploadedArchive.objects.filter(pk=archive_id).update(output_updated_at=None)
+    if upload:
+        target.delete()
+    else:
+        from .services.media_deletion import delete_user_mediafiles
+
+        delete_user_mediafiles(files)
     messages.success(request, f"Deleted {kind} and its associated records.")

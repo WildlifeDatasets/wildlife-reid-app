@@ -209,6 +209,19 @@ class CameraTrapCheckQueryTest(TestCase):
                 if order.startswith("-mediafile_count"):
                     self.assertEqual(page[0].pk, extra.pk)
 
+    def test_page_size_get_parameter_is_remembered_and_preserved_in_links(self):
+        """Prefer the URL page size, reset the page when changing it, and retain the preference."""
+        self.add_archives(7)
+        url = reverse("caidapp:uploads")
+        response = self.client.get(url, {"per_page": 6, "page": 2, "retained": "yes"})
+        page = response.context["page_obj"]
+        self.assertEqual(page.paginator.per_page, 6)
+        self.assertEqual(page.number, 2)
+        self.assertContains(response, "?per_page=24&amp;page=1&amp;retained=yes")
+        self.assertContains(response, "?per_page=6&amp;page=1&amp;retained=yes")
+        self.assertEqual(self.client.get(url).context["page_obj"].paginator.per_page, 6)
+        self.assertEqual(self.client.get(url, {"per_page": "invalid"}).context["page_obj"].paginator.per_page, 6)
+
     def test_locality_checks_use_shared_pagination_with_private_scoped_exports(self):
         """Paginate distinct archive matches and scope both the list and its exports."""
         self.add_archives(2)

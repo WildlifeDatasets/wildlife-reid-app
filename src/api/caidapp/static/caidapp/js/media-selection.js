@@ -7,7 +7,7 @@ if (mediaSelectionForm && selectionCount) {
     const checkboxes = Array.from(mediaSelectionForm.querySelectorAll(".select-mediafile-checkbox"));
     const clearButtons = mediaSelectionForm.querySelectorAll(".js-clear-mediafile-selection");
     const selectionActions = mediaSelectionForm.querySelectorAll(
-        '[name^="btnBulkProcessing"], [name="btnCreateSequence"], [name="btnDeleteMediafiles"], [name="btnChangeDatetime"], [name="btnAppendNote"]'
+        '[name^="btnBulkProcessing"], [name="btnCreateSequence"], [name="btnDeleteMediafiles"], [name="btnChangeDatetime"], [name="btnAppendNote"], [name="btnReclassifyTaxa"]'
     );
 
     function updateSelection() {
@@ -54,6 +54,17 @@ if (mediaSelectionForm && selectionCount) {
         if (!button?.matches("[data-bulk-field], [name=btnAppendNote]")) return;
         updateSelection();
         if (button.disabled || !confirmMediaChange(button, selectionCount.textContent)) event.preventDefault();
+    });
+
+    mediaSelectionForm.querySelector(".js-reclassify-mediafiles")?.addEventListener("click", event => {
+        if (!allMatching.checked && !checkboxes.some(checkbox => checkbox.checked)) {
+            event.preventDefault();
+            window.alert("Select at least one media file to reclassify.");
+            return;
+        }
+        if (!window.confirm("Reclassify existing bounding boxes in the selected images? This updates predicted taxa and confidence only. Select media files from one upload.")) {
+            event.preventDefault();
+        }
     });
 
     updateSelection();

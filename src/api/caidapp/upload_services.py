@@ -200,6 +200,8 @@ def split_upload_files(upload_files, spreadsheet_file=None):
     """Validate the selection and separate its payload files from the external spreadsheet."""
     payload_files = []
     archive_count = 0
+    media_count = 0
+    auxiliary_files = []
     if spreadsheet_file is not None and PurePosixPath(spreadsheet_file.name).suffix.lower() not in SPREADSHEET_SUFFIXES:
         raise ValueError("Only CSV and XLSX spreadsheets are supported.")
 
@@ -214,14 +216,20 @@ def split_upload_files(upload_files, spreadsheet_file=None):
             continue
         if suffix == ".zip":
             archive_count += 1
-        elif suffix not in MEDIA_SUFFIXES:
-            raise ValueError(f"Unsupported file type: {upload_file.name}. Choose media files, a ZIP, CSV, or XLSX.")
+        elif suffix in MEDIA_SUFFIXES:
+            media_count += 1
+        else:
+            auxiliary_files.append(upload_file)
         payload_files.append(upload_file)
 
     if archive_count > 1:
         raise ValueError("Choose only one ZIP archive per upload.")
     if archive_count and len(payload_files) > 1:
         raise ValueError("Upload a ZIP archive or individual media files. Choose one of these options.")
+    if not archive_count and not media_count and auxiliary_files:
+        raise ValueError(
+            f"Unsupported file type: {auxiliary_files[0].name}. Include at least one media file with auxiliary files."
+        )
     if not payload_files:
         raise ValueError("Upload must contain a ZIP archive or at least one media file.")
     return payload_files, spreadsheet_file

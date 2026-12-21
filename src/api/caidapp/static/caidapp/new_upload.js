@@ -146,6 +146,8 @@
         }
         let archives = 0;
         let spreadsheets = 0;
+        let mediaCount = 0;
+        let auxiliaryFile = null;
         for (const {file} of selectedEntries) {
             if (fileSuffix(file.name) === ".xls") {
                 return "XLS spreadsheets are no longer supported. Please convert them to XLSX or CSV.";
@@ -155,14 +157,19 @@
                 if (spreadsheets > 1) return "Keep one CSV or XLSX spreadsheet per upload.";
             } else if (isZip(file)) {
                 archives += 1;
-            } else if (!isMediaPath(file.name)) {
-                return `Unsupported file type: ${file.name}. Choose media files, a ZIP, CSV, or XLSX.`;
+            } else if (isMediaPath(file.name)) {
+                mediaCount += 1;
+            } else {
+                auxiliaryFile ||= file;
             }
         }
         const payloadCount = selectedEntries.length - spreadsheets;
         if (archives > 1) return "Choose only one ZIP archive per upload.";
         if (archives && payloadCount > 1) {
             return "Upload a ZIP archive or individual media files. Choose one of these options.";
+        }
+        if (!archives && !mediaCount && auxiliaryFile) {
+            return `Unsupported file type: ${auxiliaryFile.name}. Include at least one media file with auxiliary files.`;
         }
         if (spreadsheets && !payloadCount) {
             return "Upload must contain a ZIP archive or at least one media file.";

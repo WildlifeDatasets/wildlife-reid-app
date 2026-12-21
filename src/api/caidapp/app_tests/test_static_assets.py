@@ -9,7 +9,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from ..models import ArchiveCollection
-from .factories import CaidUserFactory
+from .factories import CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
 
 
 class BaseTemplateStaticAssetsTest(SimpleTestCase):
@@ -38,7 +38,8 @@ class BaseTemplateStaticAssetsTest(SimpleTestCase):
 class SignedInLayoutTest(TestCase):
     def test_existing_page_inherits_shared_shell_and_legacy_libraries(self):
         """Apply the shared shell to signed-in pages that use the base template directly."""
-        self.client.force_login(CaidUserFactory().user)
+        user = CaidUserFactory(user__is_staff=True)
+        self.client.force_login(user.user)
 
         ArchiveCollection.objects.create(name="sample_data")
         response = self.client.get(reverse("caidapp:sample_data"))
@@ -56,6 +57,19 @@ class SignedInLayoutTest(TestCase):
         self.assertContains(response, "jquery.min.js")
         self.assertContains(response, "annotorious.js")
         self.assertNotContains(response, "caidapp/css/home.css")
+
+    def test_redesigned_media_editor_loads_its_own_libraries(self):
+        """Keep the shared shell and the editor's jQuery dependency in the redesigned media detail."""
+        user = CaidUserFactory()
+        self.client.force_login(user.user)
+        mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=user))
+
+        response = self.client.get(reverse("caidapp:media_file_update", args=[mediafile.pk]))
+
+        self.assertTemplateUsed(response, "base.html")
+        self.assertContains(response, "caidapp/css/app-shell.css", count=1)
+        self.assertContains(response, "jquery.min.js")
+        self.assertNotContains(response, "annotorious.js")
 
     def test_identity_catalog_uses_shared_workspace_controls(self):
         """Keep the identity catalog on the dashboard layout without legacy libraries."""

@@ -13,6 +13,8 @@ from django.utils import timezone
 
 from .forms import ChangeMediaFilesTimeForm
 from .models import AnimalObservation, MediaFile, UploadedArchive
+from .services.media_deletion import delete_user_mediafiles, lock_media_uploads
+from .services.sequences import schedule_upload_sequences
 
 SIGNER = signing.TimestampSigner(salt="caidapp.bulk-review")
 SELECTION_FIELDS = {
@@ -61,6 +63,8 @@ def review_or_delete(request, file_ids, observation_ids=None):
     final = "delete_review" in request.POST
     files = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=file_ids).order_by("pk")
     if final:
+        if delete_files:
+            lock_media_uploads(files)
         files = files.select_for_update(of=("self",))
     records = list(files.values_list("pk", "parent_id", "original_filename"))
     ids = [row[0] for row in records]
@@ -106,9 +110,7 @@ def review_or_delete(request, file_ids, observation_ids=None):
         )
 
     if delete_files:
-        _, deleted = MediaFile.objects.filter(pk__in=ids).delete()
-        UploadedArchive.objects.filter(pk__in={parent for _, parent, _ in records}).update(output_updated_at=None)
-        count = deleted.get(MediaFile._meta.label, 0)
+        count = delete_user_mediafiles(MediaFile.objects.filter(pk__in=ids))
         messages.success(request, f"Deleted {count} media file{'s' if count != 1 else ''}.")
     else:
         AnimalObservation.objects.filter(pk__in=targets).delete()
@@ -134,6 +136,7 @@ def change_time(request, file_ids):
     files = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=file_ids).order_by("pk")
     final = "time_review" in request.POST
     if final:
+        lock_media_uploads(files)
         files = files.select_for_update(of=("self",))
     records = list(files.values_list("pk", "captured_at"))
     scope = review_scope(request, "capture-time", records, [])
@@ -164,6 +167,7 @@ def change_time(request, file_ids):
                     earliest_captured_at=Min("captured_at"), latest_captured_at=Max("captured_at")
                 )
                 UploadedArchive.objects.filter(pk=archive.pk).update(**bounds)
+                schedule_upload_sequences(archive.pk)
             messages.success(
                 request, f"Updated capture times for {len(updates)} media file{'s' if len(updates) != 1 else ''}."
             )

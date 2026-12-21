@@ -150,7 +150,23 @@ class IdentificationWorkerGpuHeartbeatAdmin(admin.ModelAdmin):
 
 admin.site.register(models.CaIDUser)
 admin.site.register(models.UploadedArchive)
-admin.site.register(models.MediaFile)
+
+
+@admin.register(models.MediaFile)
+class MediaFileAdmin(admin.ModelAdmin):
+    def delete_model(self, request, obj):
+        """Record explicit administrator deletion before removing a media file."""
+        from .services.media_deletion import delete_user_mediafiles
+
+        delete_user_mediafiles(models.MediaFile.objects.filter(pk=obj.pk))
+
+    def delete_queryset(self, request, queryset):
+        """Record explicit administrator deletions for the selected media."""
+        from .services.media_deletion import delete_user_mediafiles
+
+        delete_user_mediafiles(queryset)
+
+
 admin.site.register(models.Locality)
 admin.site.register(models.Album)
 admin.site.register(models.AlbumShareRoleType)

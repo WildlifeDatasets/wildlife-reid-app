@@ -81,6 +81,7 @@ services:
       WRAP_TEST_DATA_DIR: /wrap_test_data
     volumes:
       - ./src/api:/api
+      - ./src/taxon_worker/duplicates:/taxon_worker/duplicates:ro
       - api-data-dev:/data  # data used only by API
       - operations-data-dev:/operations:ro
       - private-data-dev:/private_data  # private keys that should not be automatically backed up
@@ -171,6 +172,7 @@ services:
         required: false
     environment:
       NVIDIA_VISIBLE_DEVICES: void
+      PYTHONPATH: /taxon_worker:/opt/wildlife
       OMP_NUM_THREADS: 1
       OPENBLAS_NUM_THREADS: 1
     volumes:

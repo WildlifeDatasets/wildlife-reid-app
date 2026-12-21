@@ -21,6 +21,35 @@ from django.urls import reverse
 
 
 class OriginalMediaTest(TestCase):
+    def test_download_original_disk_and_legacy_zip(self):
+        """Return the exact original for an authorized user, including legacy ZIP members."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            media_root = root / "media"
+            media_root.mkdir()
+            source = media_root / "legacy.zip"
+            with ZipFile(source, "w") as archive:
+                archive.writestr("camera/IMG.JPG", b"legacy original")
+            with self.settings(MEDIA_ROOT=media_root):
+                upload = UploadedArchiveFactory(archivefile="legacy.zip")
+                media = MediaFile.objects.create(parent=upload, original_filename="camera/IMG.JPG")
+                url = reverse("caidapp:download_original_media", args=[media.pk])
+                self.client.force_login(UploadedArchiveFactory().owner.user)
+                self.assertEqual(self.client.get(url).status_code, 404)
+                self.client.force_login(upload.owner.user)
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(b"".join(response.streaming_content), b"legacy original")
+                self.assertIn('filename="IMG.JPG"', response["Content-Disposition"])
+                call_command("restore_media_originals", upload_id=[upload.pk], stdout=StringIO())
+                source.unlink()
+                response = self.client.get(url)
+                self.assertEqual(b"".join(response.streaming_content), b"legacy original")
+                missing = MediaFile.objects.create(parent=upload, original_filename="missing.jpg")
+                self.assertEqual(
+                    self.client.get(reverse("caidapp:download_original_media", args=[missing.pk])).status_code, 404
+                )
+
     def test_extended_creation_time_can_appear_only_in_local_zip_header(self):
         """Read Info-ZIP creation time even when the central entry omits it."""
         info = ZipInfo("a.jpg", date_time=(2020, 3, 4, 9, 0, 0))
@@ -50,7 +79,10 @@ class OriginalMediaTest(TestCase):
                 archive.writestr("camera-b/IMG_0001.JPG", b"previously deleted")
 
             with self.settings(MEDIA_ROOT=media_root):
-                upload = UploadedArchiveFactory(archivefile="source.zip")
+                upload = UploadedArchiveFactory(
+                    archivefile="source.zip",
+                    import_mapping={"source_archive_deleted_paths": ["camera-b/IMG_0001.JPG"]},
+                )
                 captured_at = datetime(2019, 1, 1, tzinfo=timezone.utc)
                 media = MediaFile.objects.create(
                     parent=upload, original_filename=entry.filename, captured_at=captured_at
@@ -58,6 +90,7 @@ class OriginalMediaTest(TestCase):
                 for _ in range(2):
                     call_command("restore_media_originals", upload_id=[upload.pk], stdout=StringIO())
                 media.refresh_from_db()
+                self.assertEqual(media.original_file, f"{upload.pk}/camera-a/IMG_0001.JPG")
                 original = root / "media_originals" / media.original_file
                 self.assertEqual(original.read_bytes(), content)
                 self.assertEqual(media.metadata_json["original_file_sha256"], sha256(content).hexdigest())

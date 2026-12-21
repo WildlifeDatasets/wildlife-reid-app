@@ -57,7 +57,7 @@ OPERATIONS = {
 
 def empty_files():
     """Return media files without a stored source file, in a stable order."""
-    return MediaFile.objects.filter(Q(mediafile__isnull=True) | Q(mediafile="")).order_by("pk")
+    return MediaFile.objects.filter(Q(mediafile__isnull=True) | Q(mediafile=""), original_file="").order_by("pk")
 
 
 def snapshot(ids):
@@ -108,7 +108,10 @@ def _publish(run):
 
 
 def _cleanup(run):
+    from .services.media_deletion import delete_user_mediafiles, lock_media_uploads
+
     with transaction.atomic():
+        lock_media_uploads(empty_files())
         ids = list(empty_files().select_for_update().values_list("pk", flat=True))
         if snapshot(ids) != run.result["snapshot"]:
             _finish(
@@ -117,7 +120,7 @@ def _cleanup(run):
                 "The records changed. Nothing was deleted. Review the current selection again.",
             )
             return
-        MediaFile.objects.filter(pk__in=ids).delete()
+        delete_user_mediafiles(MediaFile.objects.filter(pk__in=ids))
         _finish(run, "succeeded", f"Deleted {len(ids)} empty media file records.")
 
 

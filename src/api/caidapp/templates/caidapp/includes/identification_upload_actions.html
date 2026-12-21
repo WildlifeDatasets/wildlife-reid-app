@@ -23,7 +23,7 @@
         </a></li>
     {% endif %}
     {% if request.user.is_staff or request.session.impersonate_user_id and not base_dataset %}
-        {% if archive.archivefile %}
+        {% if archive.source_archive_available %}
             <li><a class="dropdown-item" href="{{ archive.archivefile.url }}">
                 <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
             </a></li>
@@ -36,12 +36,16 @@
                 <i class="bi bi-download" aria-hidden="true"></i> Download worker output
             </a></li>
         {% endif %}
-        {% if not archive.email_import_month %}
+        {% if not archive.email_import_month and archive.source_archive_available %}
             <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' archive.pk %}">
                 <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
             </a></li>
+        {% elif archive.import_finished and not archive.email_import_month %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reclassify existing observations
+            </a></li>
         {% endif %}
-        {% include "caidapp/reset_taxon_processing_item.html" %}
+        {% include "caidapp/reset_taxon_processing_item.html" with uploadedarchive=archive %}
         {% if identification_model_ready and archive.taxon_status != "TAIP" and archive.identification_status != "IAIP" %}
             {% if archive.contains_identities or archive.identification_status != "IR" %}
                 <li>

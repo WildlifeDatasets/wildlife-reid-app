@@ -138,6 +138,33 @@ def test_hash():
     )
 
 
+def test_analyze_dir_filters_rebuild_scope_before_content_deduplication(tmp_path, monkeypatch):
+    """An excluded duplicate cannot displace a still-registered source member."""
+    (tmp_path / "deleted.jpg").write_bytes(b"same media content")
+    (tmp_path / "registered.jpg").write_bytes(b"same media content")
+    metadata = pd.DataFrame(
+        {
+            "original_path": ["deleted.jpg", "registered.jpg"],
+            "datetime": ["2020-03-04", "2020-03-04"],
+            "datetime_source": ["EXIF", "EXIF"],
+            "read_error": ["", ""],
+        }
+    )
+    monkeypatch.setattr(
+        dataset_tools.SumavaInitialProcessing, "make_paths_and_exifs_parallel", lambda *a, **k: metadata
+    )
+    monkeypatch.setattr(
+        dataset_tools,
+        "get_species_substitution_latin",
+        lambda **kwargs: pd.DataFrame(columns=["czech_label", "Species"]),
+    )
+    selected, duplicates = dataset_tools.analyze_dataset_directory(
+        tmp_path, num_cores=1, sequence_time_limit_s=None, allowed_original_paths=["registered.jpg"]
+    )
+    assert selected["original_path"].tolist() == ["registered.jpg"]
+    assert duplicates.empty
+
+
 @pytest.mark.parametrize("dataset", ["DATA_SUNAP_tiny_test_subset_smaller", "DUHA_tiny_test_subset_smaller"])
 def test_analyze_dir(dataset):
     """Test dataset directory analysis."""

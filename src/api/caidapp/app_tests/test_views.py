@@ -1026,6 +1026,9 @@ class MediaFileUpdateEmptyObservationTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, reverse("caidapp:uploadedarchive_detail", args=[archive.id]))
         self.assertNotContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.id]))
+        original_url = reverse("caidapp:download_original_media", args=[mediafile.id])
+        self.assertContains(response, f'href="{original_url}"', count=2)
+        self.assertContains(response, f'id="imageModal{mediafile.id}"', count=1)
 
     def test_mediafile_update_lists_owned_albums_and_updates_membership(self):
         """Update owned album memberships and create a newly named album from the edit form."""
@@ -2539,6 +2542,7 @@ class SequenceViewTest(TestCase):
         self.assertEqual(unselected.sequence_id, sequence.pk)
         archive.refresh_from_db()
         self.assertIsNone(archive.output_updated_at)
+        self.assertIn(selected.original_filename, archive.import_mapping["source_archive_deleted_paths"])
 
     def test_bulk_delete_all_filtered_keeps_read_only_and_nonmatching_mediafiles(self):
         """Keep media files outside the filter and files only accessible through a shared album."""

@@ -28,6 +28,15 @@ def make_zip_file(filename, entries):
 
 
 class UploadZipServiceTest(SimpleTestCase):
+    def test_auxiliary_files_are_preserved_with_selected_media(self):
+        """Retain auxiliary content and its original path when a directory includes media."""
+        files = [SimpleUploadedFile("first.jpg", b"photo"), SimpleUploadedFile("notes.txt", b"notes")]
+        manifest = [{"filename": file.name, "relative_path": f"camera/{file.name}"} for file in files]
+        result = upload_services.build_upload_zip(files, relative_path_manifest=manifest)
+        with zipfile.ZipFile(result.file) as archive:
+            self.assertEqual(archive.read("camera/first.jpg"), b"photo")
+            self.assertEqual(archive.read("camera/notes.txt"), b"notes")
+
     def test_media_members_use_bounded_reads_and_disk_backed_output(self):
         """Copy media files into the upload archive with bounded reads and a disk-backed result."""
 

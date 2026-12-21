@@ -98,6 +98,10 @@
             await clear();
         }
 
+        await select([first, notes]);
+        assert(!next.disabled, "Media may be uploaded together with auxiliary files");
+        await clear();
+
         await select([zip]);
         assert(!next.disabled, "A ZIP archive alone should be accepted");
         assert(byId("id_locality_at_upload").value === "Brdy", "ZIP filename locality was not inferred");

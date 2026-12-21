@@ -101,6 +101,11 @@
                                 </a>
                             </li>
                             <li>
+                                <a class="dropdown-item" href="{% url 'caidapp:download_original_media' mediafile.id %}">
+                                    <i class="bi bi-download"></i> Download original media file
+                                </a>
+                            </li>
+                            <li>
                                 <a class="dropdown-item text-danger"
                                    href="{% url 'caidapp:delete_mediafile' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
                                     <i class="bi bi-trash"></i> Delete media file…</a>
@@ -528,10 +533,8 @@ Observation ID: {{ obs_form.instance.id }}
                     <div class="modal-header border-0 text-bg-dark">
                         <h5 class="modal-title" id="imageModalLabel{{ mediafile.id }}">{{ mediafile.original_filename }}</h5>
                         <a class="btn btn-outline-light btn-sm ms-auto me-2"
-                           href="{{ mediafile.mediafile.url }}"
-                           target="_blank"
-                           rel="noopener">
-                            <i class="bi bi-box-arrow-up-right"></i> Original
+                           href="{% url 'caidapp:download_original_media' mediafile.id %}">
+                            <i class="bi bi-download"></i> Original
                         </a>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
                                 aria-label="Close"></button>

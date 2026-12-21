@@ -38,7 +38,7 @@
                             </form>
                         </li>
                     {% endif %}
-                    {% if uploadedarchive.archivefile %}
+                    {% if uploadedarchive.source_archive_available %}
                         <li><a class="dropdown-item" href="{{ uploadedarchive.archivefile.url }}">
                             <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
                         </a></li>
@@ -47,13 +47,36 @@
                         <li><a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
                             <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
                         </a></li>
+                        {% if uploadedarchive.source_archive_available or media_count %}
                         <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
                             <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
                         </a></li>
+                        {% endif %}
                     {% endif %}
                     <li><a class="dropdown-item" href="{% url 'admin:caidapp_uploadedarchive_change' uploadedarchive.pk %}">
                         <i class="bi bi-pencil" aria-hidden="true"></i> Edit in admin
                     </a></li>
+                {% endif %}
+                {% if can_start_reclassification and uploadedarchive.import_finished %}
+                    <li><hr class="dropdown-divider"></li>
+                    <li><form method="post" action="{% url 'caidapp:start_capture_times' uploadedarchive.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" name="read_ocr" value="0" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
+                                onclick="return confirm('Read timestamps from original media metadata and recalculate sequences? Existing capture times may change.');">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i> Re-read capture times
+                        </button>
+                        <button type="submit" name="read_ocr" value="1" class="dropdown-item" {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}disabled{% endif %}
+                                onclick="return confirm('Read timestamps from original media including OCR and recalculate sequences? Existing capture times may change.');">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i> Re-read capture times with OCR
+                        </button>
+                    </form></li>
+                    <li><form method="post" action="{% url 'caidapp:start_reclassification' uploadedarchive.pk %}">
+                        {% csrf_token %}
+                        <button id="reclassify-upload" type="submit" class="dropdown-item" {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}disabled{% endif %}
+                                onclick="return confirm('Reclassify existing bounding boxes in this upload’s images? This updates predicted taxa and confidence only.');">
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Reclassify existing observations
+                        </button>
+                    </form></li>
                 {% endif %}
                 {% if taxon_actions.delete %}
                     <li><hr class="dropdown-divider"></li>

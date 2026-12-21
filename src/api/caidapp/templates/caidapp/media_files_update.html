@@ -188,6 +188,9 @@
                                             Set bbox to full image
                                         </button>
                                     </li>
+                                    {% if can_start_reclassification %}
+                                        <li><button class="dropdown-item js-reclassify-mediafiles" name="btnReclassifyTaxa" type="submit">Reclassify existing observations…</button></li>
+                                    {% endif %}
                                     <li><hr class="dropdown-divider"></li>
                                     <li>
                                         <button class="dropdown-item text-danger js-delete-mediafiles"

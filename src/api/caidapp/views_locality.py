@@ -13,7 +13,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
-from django.db.models import Count, OuterRef, QuerySet, Subquery
+from django.db.models import Count, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import HttpResponse, get_object_or_404, redirect, render
@@ -150,6 +150,7 @@ def update_locality(request, locality_id=None):
 #
 
 
+@transaction.atomic
 def _set_localities_to_mediafiles_of_uploadedarchive(request, uploaded_archive: UploadedArchive, locality: Locality):
     """Set locality to mediafiles of uploaded archive."""
     if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
@@ -638,6 +639,12 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
     source, target = by_id[locality_from_id], by_id[locality_to_id]
     files = MediaFile.objects.filter(locality=source)
     uploads = UploadedArchive.objects.filter(locality_at_upload_object=source)
+    if request.method == "POST":
+        list(
+            UploadedArchive.objects.select_for_update()
+            .filter(Q(pk__in=files.values("parent_id")) | Q(locality_at_upload_object=source))
+            .order_by("pk")
+        )
     media = record_review.rows(request, files, "original_filename")
     links = record_review.rows(request, uploads, "name", "locality_at_upload")
     metadata = [
@@ -676,10 +683,15 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
     )
     if response is not None:
         return response
+    from .services.sequences import schedule_upload_sequences
+
+    affected_uploads = list(files.order_by().values_list("parent_id", flat=True).distinct())
     target.save(update_fields=["note", "location", "preserve_exact_coordinates", "area"])
     files.update(locality=target)
     uploads.update(locality_at_upload_object=target, locality_at_upload=target.name)
     source.delete()
+    for upload_id in affected_uploads:
+        schedule_upload_sequences(upload_id)
     request.session.pop("merge_localities_suggestions", None)
     messages.success(
         request, f"Merged into locality #{target.pk}. Moved {len(media)} media files and {len(links)} upload links."
