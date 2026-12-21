@@ -40,6 +40,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Page, Paginator
 from django.db import transaction
 from django.db.models import (
+    Case,
     CharField,
     Count,
     Exists,
@@ -55,6 +56,7 @@ from django.db.models import (
     Subquery,
     Sum,
     Value,
+    When,
     Window,
 )
 from django.db.models.functions import Cast, Coalesce, Greatest
@@ -212,6 +214,7 @@ MEDIAFILE_EXPORT_SCHEMAS = {
 }
 
 OBSERVATION_PER_PAGE_OPTIONS = (24, 48, 96, 192)
+OBSERVATION_GROUP_RENDER_LIMIT = 48
 
 SEQUENCE_EXPORT_COLUMNS = [
     ("unique_name", "Identity"),
@@ -4230,10 +4233,10 @@ def prepare_observation_download(request: HttpRequest) -> HttpResponse:
 
 @login_required
 def observations(request: HttpRequest) -> HttpResponse:
-    """Review individual animal observations, optionally grouped by their context."""
+    """Review observations, shown by default as sequences that contain their detections."""
     group_by = request.GET.get("group")
     if group_by not in {"sequence", "mediafile", "identity", "none"}:
-        group_by = "mediafile"
+        group_by = "sequence"
     view_mode = request.GET.get("view", "cards")
     if view_mode not in {"cards", "large_cards", "list"}:
         view_mode = "cards"
@@ -4251,9 +4254,6 @@ def observations(request: HttpRequest) -> HttpResponse:
         "observation_id",
     }:
         sort_by = "captured_asc"
-    grouping_disabled_for_sort = group_by in {"sequence", "mediafile"} and sort_by in {"taxon", "identity"}
-    if grouping_disabled_for_sort:
-        group_by = "none"
     records_per_page = _get_observation_records_per_page(request)
     observation_queryset, observation_filter = _get_observations_queryset(request)
 
@@ -4500,42 +4500,23 @@ def observations(request: HttpRequest) -> HttpResponse:
                 beta_ids=selected_observation_ids,
             )
 
-    group_ordering = []
-    if group_by != "none":
-        partition_field = {
-            "sequence": "mediafile__sequence_id",
-            "mediafile": "mediafile_id",
-            "identity": "identity_id",
-        }[group_by]
-        if sort_by == "captured_desc":
-            group_sort_expression = Max("mediafile__captured_at")
-        elif sort_by == "captured_asc":
-            group_sort_expression = Min("mediafile__captured_at")
-        elif sort_by == "locality":
-            group_sort_expression = Min("mediafile__locality__name")
-        elif sort_by == "filename":
-            group_sort_expression = Min("mediafile__original_filename")
-        elif sort_by == "identity":
-            group_sort_expression = Min("identity__name")
-        elif sort_by == "taxon":
-            group_sort_expression = Min("taxon__name")
-        else:
-            group_sort_expression = Min("id")
-        observation_queryset = observation_queryset.annotate(
-            observation_group_sort=Window(
-                expression=group_sort_expression,
-                partition_by=[F(partition_field)],
-            )
-        )
-        group_sort_field = F("observation_group_sort")
-        group_ordering = [
-            (
-                group_sort_field.desc(nulls_last=True)
-                if sort_by == "captured_desc"
-                else group_sort_field.asc(nulls_last=True)
-            ),
-            F(partition_field).asc(nulls_last=True),
-        ]
+    if sort_by == "captured_desc":
+        group_sort_expression = Max("mediafile__captured_at")
+    elif sort_by == "captured_asc":
+        group_sort_expression = Min("mediafile__captured_at")
+    elif sort_by == "locality":
+        group_sort_expression = Min("mediafile__locality__name")
+    elif sort_by == "filename":
+        group_sort_expression = Min("mediafile__original_filename")
+    elif sort_by == "identity":
+        group_sort_expression = Min("identity__name")
+    elif sort_by == "taxon":
+        group_sort_expression = Min("taxon__name")
+    else:
+        group_sort_expression = Min("id")
+
+    def group_sort_order(field):
+        return field.desc(nulls_last=True) if sort_by == "captured_desc" else field.asc(nulls_last=True)
 
     if sort_by == "captured_desc":
         observation_ordering = [F("mediafile__captured_at").desc(nulls_last=True), "mediafile_id", "id"]
@@ -4561,10 +4542,65 @@ def observations(request: HttpRequest) -> HttpResponse:
         ]
     else:
         observation_ordering = ["id"]
-    observation_queryset = observation_queryset.order_by(*group_ordering, *observation_ordering)
-    paginator = _BrowsePaginator(observation_queryset, per_page=records_per_page)
-    page_obj, _, page_context = _prepare_page(paginator, request=request)
-    observations_on_page = list(page_obj.object_list)
+
+    # Sequence and media file groups are paginated whole, so a page never shows part of one.
+    # Media files without a sequence form their own group instead of one shared "No sequence" group.
+    paginate_whole_groups = group_by in {"sequence", "mediafile"}
+    if paginate_whole_groups:
+        if group_by == "sequence":
+            group_key_fields = ["mediafile__sequence_id", "unsequenced_mediafile_id"]
+            group_rows = observation_queryset.order_by().annotate(
+                unsequenced_mediafile_id=Case(
+                    When(mediafile__sequence_id__isnull=True, then=F("mediafile_id")),
+                    default=Value(None),
+                    output_field=IntegerField(),
+                )
+            )
+        else:
+            group_key_fields = ["mediafile_id"]
+            group_rows = observation_queryset.order_by()
+        group_rows = (
+            group_rows.values(*group_key_fields)
+            .annotate(observation_group_sort=group_sort_expression)
+            .order_by(group_sort_order(F("observation_group_sort")), *group_key_fields)
+        )
+        paginator = Paginator(group_rows, per_page=records_per_page)
+        page_obj, _, page_context = _prepare_page(paginator, request=request)
+        page_group_keys = [tuple(row[field] for field in group_key_fields) for row in page_obj.object_list]
+        group_position = {key: position for position, key in enumerate(page_group_keys)}
+        if group_by == "sequence":
+            page_filter = Q(mediafile__sequence_id__in=[key[0] for key in page_group_keys if key[0]]) | Q(
+                mediafile__sequence_id__isnull=True,
+                mediafile_id__in=[key[1] for key in page_group_keys if not key[0]],
+            )
+
+            def observation_group_key(observation):
+                sequence_key = observation.mediafile.sequence_id
+                return (sequence_key, None if sequence_key else observation.mediafile_id)
+
+        else:
+            page_filter = Q(mediafile_id__in=[key[0] for key in page_group_keys])
+
+            def observation_group_key(observation):
+                return (observation.mediafile_id,)
+
+        observations_on_page = sorted(
+            observation_queryset.filter(page_filter).order_by(*observation_ordering),
+            key=lambda observation: group_position.get(observation_group_key(observation), len(group_position)),
+        )
+        number_of_observations = observation_queryset.order_by().values("pk").distinct().count()
+    else:
+        group_ordering = []
+        if group_by == "identity":
+            observation_queryset = observation_queryset.annotate(
+                observation_group_sort=Window(expression=group_sort_expression, partition_by=[F("identity_id")])
+            )
+            group_ordering = [group_sort_order(F("observation_group_sort")), F("identity_id").asc(nulls_last=True)]
+        observation_queryset = observation_queryset.order_by(*group_ordering, *observation_ordering)
+        paginator = _BrowsePaginator(observation_queryset, per_page=records_per_page)
+        page_obj, _, page_context = _prepare_page(paginator, request=request)
+        observations_on_page = list(page_obj.object_list)
+        number_of_observations = paginator.count
     page_observation_ids = [observation.id for observation in observations_on_page]
     editable_observation_ids = set(
         editable_observations.filter(id__in=page_observation_ids).values_list("id", flat=True)
@@ -4590,14 +4626,10 @@ def observations(request: HttpRequest) -> HttpResponse:
     groups = []
     group_lookup = {}
     for observation in observations_on_page:
-        if group_by == "sequence":
+        if group_by == "sequence" and observation.mediafile.sequence_id:
             key = ("sequence", observation.mediafile.sequence_id)
-            label = (
-                f"Sequence {observation.mediafile.sequence.local_id or observation.mediafile.sequence_id}"
-                if observation.mediafile.sequence_id
-                else "No sequence"
-            )
-        elif group_by == "mediafile":
+            label = f"Sequence {observation.mediafile.sequence.local_id or observation.mediafile.sequence_id}"
+        elif group_by in {"sequence", "mediafile"}:
             key = ("mediafile", observation.mediafile_id)
             label = observation.mediafile.original_filename or f"Media file {observation.mediafile_id}"
         elif group_by == "identity":
@@ -4611,6 +4643,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             group_id = "-".join(str(part) if part is not None else "none" for part in key)
             group = {
                 "id": group_id,
+                "kind": key[0],
                 "label": label,
                 "observations": [],
                 "is_collapsible": group_by != "none",
@@ -4635,7 +4668,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             "sequence": "Sequence summary",
             "mediafile": "Media file summary",
             "identity": "Identity summary",
-        }.get(group_by, "Observation summary")
+        }.get(group["kind"], "Observation summary")
         group["taxons"] = sorted(
             {obs.taxon_id: obs.taxon for obs in real_observations if obs.taxon_id}.values(),
             key=lambda taxon: (str(taxon), taxon.pk),
@@ -4666,6 +4699,9 @@ def observations(request: HttpRequest) -> HttpResponse:
         ]
         group["captured_at_start"] = min(captured_values) if captured_values else None
         group["captured_at_end"] = max(captured_values) if captured_values else None
+        # Long sequences are summarized in full but render only their first members.
+        group["visible_observations"] = group_observations[:OBSERVATION_GROUP_RENDER_LIMIT]
+        group["hidden_observation_count"] = len(group_observations) - len(group["visible_observations"])
 
     filter_chips = []
 
@@ -4717,12 +4753,13 @@ def observations(request: HttpRequest) -> HttpResponse:
         "observation_groups": groups,
         "group_by": group_by,
         "sort_by": sort_by,
-        "grouping_disabled_for_sort": grouping_disabled_for_sort,
         "view_mode": view_mode,
         "preview_mode": preview_mode,
         "records_per_page": records_per_page,
         "observation_per_page_options": OBSERVATION_PER_PAGE_OPTIONS,
-        "number_of_observations": paginator.count,
+        "number_of_observations": number_of_observations,
+        "number_of_groups": paginator.count if paginate_whole_groups else None,
+        "groups_may_be_partial": not paginate_whole_groups and page_obj.has_other_pages(),
         "number_of_mediafiles": matching_mediafiles.order_by().values("pk").count(),
         "can_annotate_pairs": request.user.caiduser.can_edit("identity"),
         "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),

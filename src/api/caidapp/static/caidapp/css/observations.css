@@ -228,6 +228,7 @@
 }
 .observation-group-extra { display: none }
 .observation-group-expanded-visible { display: flex }
+.observation-group-more { align-items: center; padding: 1rem }
 .observation-group-member:has(.js-observation-checkbox:checked),
 .observation-group-hover-highlight { border-color: var(--accent) }
 

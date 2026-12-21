@@ -209,13 +209,50 @@ class ObservationGroupSummaryTest(TestCase):
         self.assertTrue(summary["is_exact"])
         self.assertEqual(summary["unidentified_observations"], 0)
 
-    def test_summary_is_limited_to_displayed_page(self):
-        """A sequence continuing on another page must not silently summarize hidden observations."""
+    def test_sequence_pages_keep_whole_sequences(self):
+        """A sequence with more observations than the page size stays together on one page."""
         for _ in range(23):
             AnimalObservationFactory(mediafile=self.first, identity=None, taxon=self.taxon)
         response = self.client.get(reverse("caidapp:observations"), {"group": "sequence", "per_page": 24})
         group = response.context["observation_groups"][0]
-        self.assertContains(response, "Groups may continue on another page")
-        self.assertEqual(len(group["observations"]), 24)
-        self.assertEqual(group["individuals_summary"]["unidentified_observations"], 23)
-        self.assertFalse(group["individuals_summary"]["is_exact"])
+        self.assertNotContains(response, "Groups may continue on another page")
+        self.assertEqual(len(group["observations"]), 26)
+        self.assertEqual(response.context["number_of_groups"], 1)
+        self.assertEqual(response.context["number_of_observations"], 26)
+        self.assertEqual(group["individuals_summary"]["unidentified_observations"], 24)
+
+    def test_sequence_pagination_counts_groups(self):
+        """Each page holds the requested number of sequences, never a partial one."""
+        archive = UploadedArchiveFactory(owner=self.owner)
+        for _ in range(24):
+            mediafile = MediaFileFactory(parent=archive, sequence=SequenceFactory(uploaded_archive=archive))
+            AnimalObservationFactory(mediafile=mediafile)
+            AnimalObservationFactory(mediafile=mediafile)
+        url = reverse("caidapp:observations")
+        first_page = self.client.get(url, {"group": "sequence", "per_page": 24})
+        second_page = self.client.get(url, {"group": "sequence", "per_page": 24, "page": 2})
+        self.assertEqual(first_page.context["number_of_groups"], 25)
+        self.assertEqual(len(first_page.context["observation_groups"]), 24)
+        self.assertEqual(len(second_page.context["observation_groups"]), 1)
+        shown = [
+            observation.id
+            for page in (first_page, second_page)
+            for group in page.context["observation_groups"]
+            for observation in group["observations"]
+        ]
+        self.assertEqual(len(shown), len(set(shown)))
+        self.assertEqual(len(shown), first_page.context["number_of_observations"])
+
+    def test_media_files_without_sequence_are_separate_groups(self):
+        """Media files without a sequence are not lumped into one shared group."""
+        archive = UploadedArchiveFactory(owner=self.owner)
+        for index in range(2):
+            mediafile = MediaFileFactory(parent=archive, sequence=None, original_filename=f"loose-{index}.jpg")
+            AnimalObservationFactory(mediafile=mediafile)
+            AnimalObservationFactory(mediafile=mediafile)
+        response = self.client.get(reverse("caidapp:observations"))
+        self.assertEqual(response.context["group_by"], "sequence")
+        loose_groups = [group for group in response.context["observation_groups"] if group["kind"] == "mediafile"]
+        self.assertEqual(sorted(group["label"] for group in loose_groups), ["loose-0.jpg", "loose-1.jpg"])
+        self.assertTrue(all(group["summary_title"] == "Media file summary" for group in loose_groups))
+        self.assertTrue(all(group["mediafile_count"] == 1 for group in loose_groups))

@@ -81,7 +81,7 @@
         <button type="button" class="observation-button" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
           <i class="bi bi-sliders" aria-hidden="true"></i> View options
         </button>
-        <p>{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_observations }} observation{{ number_of_observations|pluralize }}
+        <p>{% if number_of_groups is not None %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_groups }} {% if group_by == 'sequence' %}sequence{{ number_of_groups|pluralize }}{% else %}media file{{ number_of_groups|pluralize }}{% endif %} · {{ number_of_observations }} observation{{ number_of_observations|pluralize }}{% else %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_observations }} observation{{ number_of_observations|pluralize }}{% endif %}
           <span class="observation-view-state"> · {% include 'caidapp/includes/observation_group_label.html' %} · {% include 'caidapp/includes/observation_sort_label.html' %}</span>
         </p>
       </div>
@@ -179,7 +179,7 @@
           <div class="observation-toolbar-label" id="observation-group-label">Group by</div>
           <button class="observation-button dropdown-toggle" id="observation-group-value" type="button" data-bs-toggle="dropdown"
                   aria-labelledby="observation-group-label observation-group-value">{% include 'caidapp/includes/observation_group_label.html' %}</button>
-          <ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item {% if group_by == 'sequence' %}active{% endif %}" href="{% if sort_by == 'taxon' or sort_by == 'identity' %}{% querystring request.GET group='sequence' sort='captured_asc' page=None %}{% else %}{% querystring request.GET group='sequence' page=None %}{% endif %}">Sequence</a></li><li><a class="dropdown-item {% if group_by == 'mediafile' %}active{% endif %}" href="{% if sort_by == 'taxon' or sort_by == 'identity' %}{% querystring request.GET group='mediafile' sort='captured_asc' page=None %}{% else %}{% querystring request.GET group='mediafile' page=None %}{% endif %}">Media file</a></li><li><a class="dropdown-item {% if group_by == 'identity' %}active{% endif %}" href="{% querystring request.GET group='identity' sort='identity' page=None %}">Identity</a></li><li><a class="dropdown-item {% if group_by == 'none' %}active{% endif %}" href="{% querystring request.GET group='none' page=None %}">None</a></li></ul>
+          <ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item {% if group_by == 'sequence' %}active{% endif %}" href="{% querystring request.GET group='sequence' page=None %}">Sequence</a></li><li><a class="dropdown-item {% if group_by == 'mediafile' %}active{% endif %}" href="{% querystring request.GET group='mediafile' page=None %}">Media file</a></li><li><a class="dropdown-item {% if group_by == 'identity' %}active{% endif %}" href="{% querystring request.GET group='identity' sort='identity' page=None %}">Identity</a></li><li><a class="dropdown-item {% if group_by == 'none' %}active{% endif %}" href="{% querystring request.GET group='none' page=None %}">None</a></li></ul>
         </div>
         <div class="dropdown">
           <div class="observation-toolbar-label" id="observation-sort-label">Sort by</div>
@@ -205,11 +205,8 @@
         </div>
       </div>
       </div>
-      {% if has_observation_groups and page_obj.has_other_pages %}
+      {% if has_observation_groups and groups_may_be_partial %}
         <p class="observation-control-note">Group counts and selection apply to this page. Groups may continue on another page.</p>
-      {% endif %}
-      {% if grouping_disabled_for_sort %}
-        <p class="observation-control-note" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> Grouping was disabled because one media file or sequence can contain multiple {% if sort_by == 'taxon' %}taxa{% else %}identities{% endif %}.</p>
       {% endif %}
     </section>
     <div id="comparison-selection-message" class="observation-feedback" role="status"></div>
@@ -263,7 +260,7 @@
                 {% endwith %}
                 <div class="observation-list-group-main flex-grow-1">
                   <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observations|length }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observations|length }} observations{% if page_obj.has_other_pages %} on this page{% endif %}</button>
+                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observations|length }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observations|length }} observations{% if groups_may_be_partial %} on this page{% endif %}</button>
                   </div>
                   {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
                 </div>
@@ -276,7 +273,7 @@
         {% else %}
         <tbody>
         {% endif %}
-          {% for observation in group.observations %}{% include 'caidapp/includes/observation_list_row.html' with observation=observation group_id=group.id request=request preview_mode=preview_mode only %}{% endfor %}
+          {% for observation in group.visible_observations %}{% include 'caidapp/includes/observation_list_row.html' with observation=observation group_id=group.id request=request preview_mode=preview_mode only %}{% endfor %}{% if group.hidden_observation_count %}<tr class="observation-group-more"><td colspan="8">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</td></tr>{% endif %}
         </tbody>
       {% endfor %}
     </table>
@@ -288,8 +285,8 @@
           {% if group.observations|length > 1 and group.is_collapsible %}
             <div class="observation-group-controls">
               <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
-                      title="{{ group.observations|length }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} on this page">
-                <span class="observation-group-show">Show {{ group.observations|length }} observations{% if page_obj.has_other_pages %} on this page{% endif %}</span>
+                      title="{{ group.observations|length }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}">
+                <span class="observation-group-show">Show {{ group.observations|length }} observations{% if groups_may_be_partial %} on this page{% endif %}</span>
                 <span class="observation-group-hide">Collapse</span>
                 <span class="visually-hidden"> grouped by {{ group.label }}</span>
                 <i class="bi bi-chevron-down" aria-hidden="true"></i>
@@ -301,11 +298,12 @@
             </div>
             {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
           {% endif %}
-          {% for observation in group.observations %}
+          {% for observation in group.visible_observations %}
             <div class="observation-group-member {% if forloop.first %}observation-group-lead{% if group.observations|length > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% endif %}" data-group-id="{{ group.id }}">
               {% include 'caidapp/includes/observation_card.html' with observation=observation request=request group_id=group.id preview_mode=preview_mode group=group group_lead=forloop.first sort_by=sort_by group_by=group_by only %}
             </div>
           {% endfor %}
+          {% if group.hidden_observation_count %}<div class="observation-group-member observation-group-extra observation-group-more" data-group-id="{{ group.id }}">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
         </section>
 
       {% endfor %}
@@ -829,7 +827,19 @@ document.addEventListener("DOMContentLoaded", function() {
         ? Object.entries(byIdentity).reduce((sum, [id, n]) => sum + (id === input.value ? 0 : n), 0)
         : pageControls.filter(box => box.checked && !box.disabled && box.dataset.referenceIdentity &&
             box.dataset.referenceIdentity !== input.value).length;
-      if (lost) warning = "This will also remove reference status from " + countLabel(lost, "observation", "observations") + ".";
+      const warnings = [];
+      if (lost) warnings.push("This will also remove reference status from " + countLabel(lost, "observation", "observations") + ".");
+      if (!clearing && !allFiltered) {
+        // Two detections in one image are two animals at the same moment, so they cannot share an identity.
+        const selectedPerImage = new Map();
+        pageControls.forEach(box => {
+          if (!box.checked || box.disabled || box.dataset.mediaType !== "image" || box.dataset.placeholder === "true") return;
+          selectedPerImage.set(box.dataset.mediafileId, (selectedPerImage.get(box.dataset.mediafileId) || 0) + 1);
+        });
+        const sharedImages = [...selectedPerImage.values()].filter(count => count > 1).length;
+        if (sharedImages) warnings.push(`${countLabel(sharedImages, "image has", "images have")} more than one selected animal. Animals seen together are different individuals; consider assigning identities one by one.`);
+      }
+      if (warnings.length) warning = warnings.join(" ");
       scopeModalApply.textContent = clearing ? "Clear identity" : "Set identity";
     }
     scopeModalWarning.textContent = warning;
