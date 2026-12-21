@@ -3253,7 +3253,9 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, "groupCheckbox.indeterminate")
         self.assertContains(response, 'id="observation-action-toolbar"')
         self.assertContains(response, "Sort by")
-        self.assertContains(response, ">Media file</a>", html=False)
+        self.assertContains(response, 'aria-label="View as"')
+        self.assertContains(response, 'aria-current="page"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>')
+        self.assertNotContains(response, 'id="observation-group-label"')
         self.assertContains(response, "Select all matching (2)")
         self.assertContains(response, "Containing media files")
         self.assertContains(response, "All observations in selected media files")
@@ -3295,6 +3297,48 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, 'class="observation-group-show">1 media file · 2 detections')
         self.assertContains(response, 'class="observation-group-hide">Collapse')
         self.assertContains(response, "caidapp/css/observations.css")
+
+    def test_view_switch_detections_and_media_files(self):
+        """Detections zoom to boxes and hide placeholders; Media files show one numbered tile per file."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        crowded = MediaFileFactory(parent=archive, original_filename="two-deer.jpg")
+        left = AnimalObservationFactory(
+            mediafile=crowded, bbox_x_center=0.3, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2
+        )
+        right = AnimalObservationFactory(
+            mediafile=crowded, bbox_x_center=0.7, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2
+        )
+        empty = MediaFileFactory(parent=archive, original_filename="empty.jpg")
+        placeholder = models.AnimalObservation.objects.get(mediafile=empty, is_no_detection_placeholder=True)
+        placeholders = set(
+            models.AnimalObservation.objects.filter(
+                mediafile__in=[crowded, empty], is_no_detection_placeholder=True
+            ).values_list("pk", flat=True)
+        )
+        url = reverse("caidapp:observations")
+
+        detections = self.client.get(url, {"group": "none"})
+        shown = {obs.pk for group in detections.context["observation_groups"] for obs in group["observations"]}
+        self.assertEqual(shown, {left.pk, right.pk})
+        self.assertEqual(detections.context["preview_mode"], "bbox")
+        self.assertContains(detections, "observation-preview-crop")
+        self.assertEqual(detections.context["hidden_placeholder_count"], len(placeholders))
+        self.assertContains(detections, "no-detection record")
+        self.assertContains(detections, "2 detections")
+
+        with_placeholders = self.client.get(url, {"group": "none", "placeholders": "show"})
+        shown = {obs.pk for group in with_placeholders.context["observation_groups"] for obs in group["observations"]}
+        self.assertEqual(shown, {left.pk, right.pk} | placeholders)
+        self.assertContains(with_placeholders, "Hide them")
+
+        files = self.client.get(url, {"group": "mediafile"})
+        self.assertEqual(files.context["preview_mode"], "full")
+        self.assertContains(files, 'class="observation-group observation-group-frame"', count=2)
+        self.assertContains(files, 'class="sequence-bbox"', count=2)
+        self.assertContains(files, "No detection")
+        self.assertContains(files, f'data-group-id="mediafile-{crowded.pk}" title="Select all observations')
+        for observation_id in {left.pk, right.pk, placeholder.pk}:
+            self.assertContains(files, f'name="selected_observation_ids" value="{observation_id}"', count=1)
 
     def test_observations_add_containing_media_files_to_album(self):
         """Add each media file holding a selected observation to an existing or new album once."""

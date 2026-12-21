@@ -84,11 +84,16 @@
     {% csrf_token %}
     <input class="d-none" type="checkbox" name="select_all_filtered" id="observation-select-all-filtered" data-total="{{ number_of_editable_observations }}">
     <section class="browse-controls observation-controls{% if not observation_groups and not number_of_mediafiles %} d-none{% endif %}" aria-label="Observation results and controls">
+      <nav class="observation-view-switch" aria-label="View as">
+        {% for value, label, icon in view_switch %}
+          <a class="observation-view-switch-option{% if group_by == value %} is-current{% endif %}" data-browse-view href="{% if value == 'identity' %}{% querystring request.GET group=value sort='identity' page=None %}{% else %}{% querystring request.GET group=value page=None %}{% endif %}"{% if group_by == value %} aria-current="page"{% endif %}><i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
+        {% endfor %}
+      </nav>
       <div class="observation-results-header">
         <button type="button" class="observation-button" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
           <i class="bi bi-sliders" aria-hidden="true"></i> View options
         </button>
-        <p>{% if number_of_groups is not None %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_groups }} {% if group_by == 'sequence' %}sequence{{ number_of_groups|pluralize }}{% else %}media file{{ number_of_groups|pluralize }}{% endif %} · {{ number_of_observations }} observation{{ number_of_observations|pluralize }}{% else %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_observations }} observation{{ number_of_observations|pluralize }}{% endif %}
+        <p>{% if number_of_groups is not None %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_groups }} {% if group_by == 'sequence' %}sequence{{ number_of_groups|pluralize }}{% else %}media file{{ number_of_groups|pluralize }}{% endif %} · {{ number_of_observations }} observation{{ number_of_observations|pluralize }}{% else %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_observations }} {% if group_by == 'none' and hidden_placeholder_count %}detection{{ number_of_observations|pluralize }}{% else %}observation{{ number_of_observations|pluralize }}{% endif %}{% endif %}
           <span class="observation-view-state"> · {% include 'caidapp/includes/observation_group_label.html' %} · {% include 'caidapp/includes/observation_sort_label.html' %}</span>
         </p>
       </div>
@@ -189,12 +194,6 @@
           </div>
         </div>
         <div class="dropdown">
-          <div class="observation-toolbar-label" id="observation-group-label">Group by</div>
-          <button class="observation-button dropdown-toggle" id="observation-group-value" type="button" data-bs-toggle="dropdown"
-                  aria-labelledby="observation-group-label observation-group-value">{% include 'caidapp/includes/observation_group_label.html' %}</button>
-          <ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item {% if group_by == 'sequence' %}active{% endif %}" href="{% querystring request.GET group='sequence' page=None %}">Sequence</a></li><li><a class="dropdown-item {% if group_by == 'mediafile' %}active{% endif %}" href="{% querystring request.GET group='mediafile' page=None %}">Media file</a></li><li><a class="dropdown-item {% if group_by == 'identity' %}active{% endif %}" href="{% querystring request.GET group='identity' sort='identity' page=None %}">Identity</a></li><li><a class="dropdown-item {% if group_by == 'none' %}active{% endif %}" href="{% querystring request.GET group='none' page=None %}">None</a></li></ul>
-        </div>
-        <div class="dropdown">
           <div class="observation-toolbar-label" id="observation-sort-label">Sort by</div>
           <button class="observation-button dropdown-toggle" id="observation-sort-value" type="button" data-bs-toggle="dropdown"
                   aria-labelledby="observation-sort-label observation-sort-value">{% include 'caidapp/includes/observation_sort_label.html' %}</button>
@@ -218,6 +217,11 @@
         </div>
       </div>
       </div>
+      {% if hidden_placeholder_count %}
+        <p class="observation-control-note">{{ hidden_placeholder_count }} no-detection record{{ hidden_placeholder_count|pluralize }} hidden. <a data-browse-view href="{% querystring request.GET placeholders='show' page=None %}">Show them</a></p>
+      {% elif group_by == 'none' and request.GET.placeholders == 'show' %}
+        <p class="observation-control-note">Showing no-detection records. <a data-browse-view href="{% querystring request.GET placeholders=None page=None %}">Hide them</a></p>
+      {% endif %}
       {% if has_observation_groups and groups_may_be_partial %}
         <p class="observation-control-note">Group counts and selection apply to this page. Groups may continue on another page.</p>
       {% endif %}
@@ -308,6 +312,14 @@
   {% else %}
     <div class="observation-groups{% if view_mode == 'large_cards' %} observation-groups-large{% endif %}">
       {% for group in observation_groups %}
+        {% if group_by == 'mediafile' %}
+        <section id="observation-group-{{ group.id }}" class="observation-group observation-group-frame" data-group-id="{{ group.id }}">
+          <ul class="observation-frame-wrap">
+            {% for frame in group.frames %}{% include 'caidapp/includes/observation_media_frame.html' with frame=frame group_id=group.id request=request group_select=True only %}{% endfor %}
+          </ul>
+          {% if group.hidden_observation_count %}{% include 'caidapp/includes/observation_group_more.html' with group=group only %}{% endif %}
+        </section>
+        {% else %}
         <section id="observation-group-{{ group.id }}" class="observation-group{% if group.kind == 'sequence' and group.observations|length > 1 and group.is_collapsible %} observation-group-sequence{% endif %} {% if group.observations|length > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
           {% if group.observations|length > 1 and group.is_collapsible %}
             <div class="observation-group-controls">
@@ -339,7 +351,7 @@
           {% if group.hidden_observation_count %}<div class="observation-group-member observation-group-extra observation-group-more" data-group-id="{{ group.id }}">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
           {% endif %}
         </section>
-
+        {% endif %}
       {% endfor %}
     </div>
   {% endif %}

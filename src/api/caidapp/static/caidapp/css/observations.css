@@ -467,6 +467,39 @@
 .sequence-detection-edit { margin-inline-start: auto; padding: .15rem .3rem; color: var(--muted) }
 .sequence-detection-edit:hover { color: var(--accent) }
 
+/* View switch: the primary way to choose what each card represents. */
+.observation-view-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    padding: .25rem;
+    margin-bottom: .75rem;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--surface);
+    width: fit-content;
+    max-width: 100%;
+}
+.observation-view-switch-option {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 40px;
+    padding: .35rem .85rem;
+    border-radius: 7px;
+    color: var(--muted);
+    font-size: .9rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+.observations-page .observation-view-switch-option { text-decoration: none }
+.observation-view-switch-option:hover { color: var(--accent); background: var(--tint) }
+.observation-view-switch-option.is-current { color: #fff; background: var(--accent) }
+/* Media files view: each media file is one tile. */
+.observation-frame-wrap { display: flex; margin: 0; padding: 0; list-style: none; min-width: 0 }
+.observation-frame-wrap > .sequence-frame { flex: 1; border-radius: 14px }
+.observation-group-frame .observation-group-more { padding: .5rem }
+
 .observation-table-panel { position: relative; max-width: 100%; overflow-x: auto }
 .observation-list-table { margin-bottom: 0 }
 .observation-table-panel .observation-list-table { min-width: 660px }

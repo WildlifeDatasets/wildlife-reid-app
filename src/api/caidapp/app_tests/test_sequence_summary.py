@@ -171,9 +171,15 @@ class ObservationGroupSummaryTest(TestCase):
                     response = self.client.get(reverse("caidapp:observations"), {"view": view, "group": grouping})
                     groups = response.context["observation_groups"]
                     self.assertEqual(sorted(group["mediafile_count"] for group in groups), sizes)
+                    self.assertNotContains(response, "First observation details")
+                    self.assertEqual(sum(len(group["observations"]) for group in groups), 3)
+                    if view != "list" and grouping == "mediafile":
+                        # Each media file is one tile that already lists its observations.
+                        self.assertContains(response, 'class="observation-group observation-group-frame"', count=2)
+                        self.assertNotContains(response, title)
+                        continue
                     self.assertContains(response, title)
                     self.assertNotContains(response, 'class="metadata-disclosure js-observation-group-summary" open')
-                    self.assertNotContains(response, "First observation details")
                     if view != "list" and grouping == "sequence":
                         self.assertContains(response, "1 unassigned")
                         self.assertContains(response, "2 media files · 3 detections")
@@ -182,7 +188,6 @@ class ObservationGroupSummaryTest(TestCase):
                     self.assertContains(
                         response, f'href="{reverse("caidapp:observations")}?locality={self.locality.pk}"'
                     )
-                    self.assertEqual(sum(len(group["observations"]) for group in groups), 3)
 
     def test_summary_excludes_sibling_observations_filtered_by_identity(self):
         """A known-identity filter must not count unidentified siblings in the same file."""

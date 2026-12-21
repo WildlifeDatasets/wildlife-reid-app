@@ -4446,7 +4446,8 @@ def observations(request: HttpRequest) -> HttpResponse:
     view_mode = request.GET.get("view", "cards")
     if view_mode not in {"cards", "large_cards", "list"}:
         view_mode = "cards"
-    preview_mode = request.GET.get("preview", "full")
+    # Detections are judged by their box, so that view zooms to it unless the user picked otherwise.
+    preview_mode = request.GET.get("preview", "bbox" if group_by == "none" else "full")
     if preview_mode not in {"full", "bbox"}:
         preview_mode = "full"
     sort_by = request.GET.get("sort", "captured_asc")
@@ -4462,6 +4463,14 @@ def observations(request: HttpRequest) -> HttpResponse:
         sort_by = "captured_asc"
     records_per_page = _get_observation_records_per_page(request)
     observation_queryset, observation_filter = _get_observations_queryset(request)
+    # The Detections view lists real detections; no-detection placeholders stay one click away.
+    hide_placeholders = (
+        group_by == "none" and request.GET.get("placeholders") != "show" and not request.GET.get("observation_type")
+    )
+    hidden_placeholder_count = 0
+    if hide_placeholders:
+        hidden_placeholder_count = observation_queryset.filter(is_no_detection_placeholder=True).count()
+        observation_queryset = observation_queryset.filter(is_no_detection_placeholder=False)
 
     sequence_id = _parse_int_query_param_or_404(request.GET.get("sequence"), "sequence id")
     if sequence_id is not None:
@@ -4937,8 +4946,9 @@ def observations(request: HttpRequest) -> HttpResponse:
         # Long sequences are summarized in full but render only their first members.
         group["visible_observations"] = group_observations[:OBSERVATION_GROUP_RENDER_LIMIT]
         group["hidden_observation_count"] = len(group_observations) - len(group["visible_observations"])
-        if group["kind"] == "sequence":
+        if group["kind"] in {"sequence", "mediafile"}:
             group["frames"] = _sequence_frames(group["visible_observations"], group["captured_at_start"])
+        if group["kind"] == "sequence":
             group["sequence_mediafile_count"] = group_observations[0].containing_sequence_mediafile_count
             if group["captured_at_start"] and group["captured_at_end"] != group["captured_at_start"]:
                 group["duration_label"] = _format_time_offset(
@@ -4969,7 +4979,7 @@ def observations(request: HttpRequest) -> HttpResponse:
     active_filter_count = len(filter_chips)
     display_query = request.GET.copy()
     for key in list(display_query):
-        if key not in {"view", "preview", "group", "sort", "per_page"}:
+        if key not in {"view", "preview", "group", "sort", "per_page", "placeholders"}:
             del display_query[key]
 
     # Project identifiers only. The permission and album joins can repeat rows.
@@ -5001,6 +5011,13 @@ def observations(request: HttpRequest) -> HttpResponse:
         .order_by("name", "id"),
         "observation_groups": groups,
         "group_by": group_by,
+        "hidden_placeholder_count": hidden_placeholder_count,
+        "view_switch": [
+            ("none", "Detections", "bi-bounding-box"),
+            ("mediafile", "Media files", "bi-image"),
+            ("sequence", "Sequences", "bi-collection"),
+            ("identity", "Identities", "bi-person-badge"),
+        ],
         "sort_by": sort_by,
         "view_mode": view_mode,
         "preview_mode": preview_mode,

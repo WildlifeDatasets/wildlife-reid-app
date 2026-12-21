@@ -10,48 +10,7 @@
   <p class="sequence-strip-hint">Media files in capture order. Numbers on each preview match the detections listed under it; each detection is selected separately.</p>
   <ol class="sequence-frames">
     {% for frame in group.frames %}
-      {% with mediafile=frame.mediafile first=frame.observations.0 %}
-      <li class="sequence-frame{% if not frame.detection_count %} sequence-frame-empty{% endif %}">
-        <div class="sequence-frame-head">
-          <span class="sequence-frame-index" title="Media file {{ forloop.counter }} of {{ group.frames|length }} shown">{{ forloop.counter }}<span class="visually-hidden"> of {{ group.frames|length }}</span></span>
-          <time{% if mediafile.captured_at %} datetime="{{ mediafile.captured_at|date:'c' }}" title="{{ mediafile.captured_at|date:'Y-m-d H:i:s' }}"{% endif %}>{% if forloop.first and mediafile.captured_at %}{{ mediafile.captured_at|date:'H:i:s' }}{% else %}{{ frame.offset_label }}{% endif %}</time>
-          <span class="sequence-frame-count">{% if frame.detection_count %}{{ frame.detection_count }} detection{{ frame.detection_count|pluralize }}{% else %}No detection{% endif %}</span>
-        </div>
-        <a class="sequence-frame-preview js-observation-media-preview" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ first.id }}#observation-{{ first.id }}" title="Open {{ mediafile.original_filename|default:'media file' }}">
-          {% if mediafile.card_image %}
-            <span class="observation-media-stage">
-              <img src="{{ mediafile.card_image.url }}" loading="lazy" decoding="async" alt="{{ mediafile.original_filename|default:'Media file' }}">
-              {% for observation in frame.boxes %}<span class="sequence-bbox" style="{{ observation.sequence_box_style }}" data-observation-id="{{ observation.id }}"><span class="sequence-bbox-number">{{ observation.sequence_box_number }}</span></span>{% endfor %}
-            </span>
-            {% if mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}
-          {% else %}
-            <span class="observation-preview-placeholder"><i class="bi bi-image" aria-hidden="true"></i>Preview unavailable</span>
-          {% endif %}
-        </a>
-        <div class="sequence-frame-name text-truncate" title="{{ mediafile.original_filename|default:'' }}">{{ mediafile.original_filename|default:"Unnamed media file" }}</div>
-        <ul class="sequence-detections">
-          {% for observation in frame.observations %}
-            <li id="observation-{{ observation.id }}" data-browse-item="o{{ observation.id }}" class="sequence-detection{% if observation.is_no_detection_placeholder %} is-placeholder{% endif %}" data-observation-id="{{ observation.id }}">
-              {% if observation.bulk_editable %}
-                <label class="sequence-detection-select">{% include 'caidapp/includes/observation_checkbox_input.html' with observation=observation group_id=group.id only %}</label>
-              {% else %}
-                <i class="bi bi-slash-circle text-muted" title="Bulk and sequence actions are unavailable for this shared media file"></i>
-              {% endif %}
-              {% if observation.sequence_box_number %}<span class="sequence-detection-number{% if not observation.sequence_box_style %} has-no-box{% endif %}"{% if not observation.sequence_box_style %} title="No bounding box"{% endif %}>{{ observation.sequence_box_number }}</span>{% endif %}
-              <span class="sequence-detection-text">
-                {% if observation.is_no_detection_placeholder %}
-                  <span class="sequence-detection-taxon">No detection</span>
-                {% else %}
-                  <span class="sequence-detection-taxon">{% if observation.taxon %}{{ observation.taxon }}{% else %}No taxon{% endif %}{% if not observation.sequence_box_style %} · no bounding box{% endif %}</span>
-                  <span class="sequence-detection-identity">{% if observation.identity %}{{ observation.identity }}{% else %}No identity{% endif %}</span>
-                {% endif %}
-              </span>
-              <a class="sequence-detection-edit" href="{% url 'caidapp:media_file_update' observation.mediafile_id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.id }}#observation-{{ observation.id }}" title="Edit observation {{ observation.id }}" aria-label="Edit observation {{ observation.id }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
-            </li>
-          {% endfor %}
-        </ul>
-      </li>
-      {% endwith %}
+      {% include 'caidapp/includes/observation_media_frame.html' with frame=frame group_id=group.id request=request position=forloop.counter total=group.frames|length only %}
     {% endfor %}
   </ol>
   {% if group.hidden_observation_count %}<div class="sequence-strip-more">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
