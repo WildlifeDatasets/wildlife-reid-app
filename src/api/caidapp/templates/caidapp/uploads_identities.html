@@ -4,7 +4,7 @@
 {% block title %}{{ upload_list_title }} · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
-    <link rel="stylesheet" href="{% static 'caidapp/css/camera_checks.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/camera_checks.css' %}?v=compact-progress">
 {% endblock %}
 
 {% block body %}
@@ -72,7 +72,7 @@
     {% if page_obj %}
         <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
         <script src="{% static 'caidapp/download_button.js' %}"></script>
-        <script src="{% static 'caidapp/uploads.js' %}"></script>
+        <script src="{% static 'caidapp/uploads.js' %}?v=compact-progress"></script>
         <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
     {% endif %}
 {% endblock %}

@@ -15,7 +15,7 @@ from caidapp.app_tests.factories import (
     TaxonFactory,
     UploadedArchiveFactory,
 )
-from caidapp.models import Sequence
+from caidapp.models import Sequence, TaskRun
 from caidapp.services.media_deletion import delete_user_mediafiles
 from django.core.exceptions import ValidationError
 from django.template.loader import render_to_string
@@ -34,6 +34,94 @@ class TaxonProgressApiTest(TestCase):
             taxon_task_id="taxon-task-1",
         )
         self.url = reverse("caidapp:uploads_status_api", args=["species"])
+
+    @patch("caidapp.views.AsyncResult")
+    def test_combines_classification_and_capture_time_progress(self, async_result):
+        """Continue to report processing until timestamps and grouping finish."""
+        self.archive.import_finished = False
+        self.archive.import_mapping = {"read_timestamp_ocr": True}
+        self.archive.save(update_fields=["import_finished", "import_mapping"])
+        async_result.return_value = Mock(state="PROGRESS", info={"percent": 50, "stage": "classification"})
+
+        def item():
+            return self.client.get(self.url, {"ids": self.archive.pk}).json()["archives"][0]
+
+        self.assertEqual(item()["progress"]["percent"], 32)
+        run = TaskRun.objects.create(
+            kind="capture_times",
+            request_key=f"capture_times:{self.archive.pk}",
+            trigger="automatic",
+            status="running",
+            result={"total": 10, "processed": 5, "read_ocr": True},
+        )
+        self.assertEqual(item()["progress"]["percent"], 50)
+        self.archive.taxon_status = "TAID"
+        self.archive.import_finished = True
+        self.archive.save(update_fields=["taxon_status", "import_finished"])
+        self.assertTrue(item()["processing"])
+        self.assertEqual(item()["progress"]["percent"], 82)
+        self.assertContains(self.client.get(reverse("caidapp:home")), f'data-archive-id="{self.archive.pk}"')
+        detail = self.client.get(reverse("caidapp:uploadedarchive_detail", args=[self.archive.pk]))
+        self.assertContains(detail, "data-active-only")
+        self.assertNotContains(detail, "Media import complete")
+        run.result["processed"] = 10
+        run.save()
+        self.assertEqual(item()["progress"]["percent"], 99)
+        run.status = "succeeded"
+        run.save()
+        self.assertFalse(item()["processing"])
+        self.assertEqual(item()["progress"]["percent"], 100)
+        detail = self.client.get(reverse("caidapp:uploadedarchive_detail", args=[self.archive.pk]))
+        self.assertContains(detail, "Overall 100%")
+
+    def test_failed_capture_time_extraction_does_not_report_completion(self):
+        """Keep failed timestamp extraction below full completion."""
+        self.archive.taxon_status = "TAID"
+        self.archive.import_finished = True
+        self.archive.save(update_fields=["taxon_status", "import_finished"])
+        TaskRun.objects.create(
+            kind="capture_times",
+            request_key=f"capture_times:{self.archive.pk}",
+            trigger="automatic",
+            status="failed",
+            result={"total": 10, "processed": 5},
+        )
+        item = self.client.get(self.url, {"ids": self.archive.pk}).json()["archives"][0]
+        self.assertFalse(item["processing"])
+        self.assertEqual(item["status"], "Needs attention")
+        self.assertLess(item["progress"]["percent"], 100)
+
+    @patch("caidapp.views.AsyncResult")
+    def test_completed_capture_times_wait_for_detection_and_classification(self, async_result):
+        """Wait for classification when timestamp extraction finishes first."""
+        async_result.return_value = Mock(state="PROGRESS", info={"percent": 50, "stage": "detection"})
+        TaskRun.objects.create(
+            kind="capture_times",
+            request_key=f"capture_times:{self.archive.pk}",
+            trigger="automatic",
+            status="succeeded",
+            result={"total": 10, "processed": 10, "read_ocr": False},
+        )
+        item = self.client.get(self.url, {"ids": self.archive.pk}).json()["archives"][0]
+        self.assertTrue(item["processing"])
+        self.assertEqual(item["progress"]["percent"], 55)
+        self.assertEqual(item["progress"]["capture_times"]["state"], "done")
+
+    def test_manual_capture_times_use_the_whole_progress_bar(self):
+        """Use standalone progress for a manual timestamp extraction."""
+        self.archive.taxon_status = "TAID"
+        self.archive.import_finished = True
+        self.archive.save(update_fields=["taxon_status", "import_finished"])
+        TaskRun.objects.create(
+            kind="capture_times",
+            request_key=f"capture_times:{self.archive.pk}",
+            trigger="manual",
+            status="running",
+            result={"total": 10, "processed": 4},
+        )
+        item = self.client.get(self.url, {"ids": self.archive.pk}).json()["archives"][0]
+        self.assertTrue(item["processing"])
+        self.assertEqual(item["progress"]["percent"], 40)
 
     @patch("caidapp.views.AsyncResult")
     def test_returns_worker_progress(self, async_result):

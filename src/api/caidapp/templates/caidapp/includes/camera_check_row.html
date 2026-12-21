@@ -57,9 +57,9 @@
     <div class="check-state">
         <p class="check-field-label">Processing</p>
         {% if archive.is_for_identification %}
-            {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=archive.get_identification_status %}
+            {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=archive.get_identification_status compact=True %}
         {% else %}
-            {% include "caidapp/upload_live_status.html" with badge_class="check-status" %}
+            {% include "caidapp/upload_live_status.html" with badge_class="check-status" compact=True %}
         {% endif %}
         <div class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
@@ -70,6 +70,11 @@
                 </a>
             {% endif %}
         </div>
+        {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
+            <div class="check-detail">
+                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
+            </div>
+        {% endif %}
     </div>
 
     <div class="dropdown check-menu">
@@ -80,13 +85,9 @@
         {% include "caidapp/upload_species_card_dropdown.html" %}
     </div>
 
-    {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
+    {% if next_step and archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
         <div class="check-actions">
-            {% if next_step %}
-                <a class="check-button check-next" href="{{ next_step.1 }}">{{ next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-            {% endif %}
-            <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
-
+            <a class="check-button check-next" href="{{ next_step.1 }}">{{ next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
     {% endif %}
 </article>

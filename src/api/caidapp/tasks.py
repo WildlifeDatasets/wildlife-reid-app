@@ -23,6 +23,7 @@ import tqdm
 from celery import chain, current_app, shared_task, signature
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files import File
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils.timezone import now
@@ -519,6 +520,8 @@ def on_success_predict_taxon(
             transaction.on_commit(
                 lambda: schedule_init_identification_after_representative_upload(archive), robust=True
             )
+            if archive.import_mapping.get("test_import_source_id"):
+                transaction.on_commit(lambda: retire_test_upload_zip.delay(archive.pk), robust=True)
             if manifest_path is not None:
                 transaction.on_commit(lambda: Path(manifest_path).unlink(missing_ok=True), robust=True)
     except Exception:
@@ -1451,6 +1454,79 @@ def create_original_media_zip(upload_id, output_path):
     return output_path
 
 
+@shared_task(bind=True, queue="celery")
+def prepare_test_upload(self, upload_id, source_id):
+    """Package verified originals on the API worker and enter the normal import pipeline."""
+    from .services.original_media import write_original_export
+    from .services.original_media_audit import audit_upload
+
+    task_id = self.request.id
+    stored_name = None
+    try:
+        with transaction.atomic():
+            source = UploadedArchive.objects.select_for_update().get(pk=source_id)
+            archive = (
+                UploadedArchive.objects.select_for_update()
+                .filter(pk=upload_id, taxon_task_id=task_id, taxon_status="TAIP")
+                .first()
+            )
+            if archive is None:
+                return
+            if source.taxon_status == "TAIP" or capture_time_tasks.capture_time_status(source_id).get("state") in {
+                "queued",
+                "running",
+            }:
+                raise ValidationError("Wait until the source upload has finished processing.")
+            if not archive.archivefile:
+                report = audit_upload(source_id)
+                if report["problems"] or report["verified"] != report["media_count"] or report["auxiliary_restorable"]:
+                    raise ValidationError(
+                        "Restore and verify the source upload's originals before creating a test import."
+                    )
+                with tempfile.TemporaryDirectory(dir=settings.FILE_UPLOAD_TEMP_DIR) as directory:
+                    path = Path(directory) / f"test-upload-{upload_id}.zip"
+                    write_original_export(
+                        source.mediafile_set.order_by("pk").iterator(), path, upload=source, include_manifest=False
+                    )
+                    with path.open("rb") as stream:
+                        archive.archivefile.save(path.name, File(stream), save=False)
+                    stored_name = archive.archivefile.name
+                    archive.save(update_fields=["archivefile"])
+            archive.number_of_media_files_in_archive()
+        run_species_prediction_async(
+            archive, extract_identites=archive.contains_identities, expected_preparation_task_id=task_id
+        )
+    except Exception as exc:
+        if stored_name and not UploadedArchive.objects.filter(pk=upload_id, archivefile=stored_name).exists():
+            archive.archivefile.storage.delete(stored_name)
+        UploadedArchive.objects.filter(pk=upload_id, taxon_task_id=task_id).update(
+            taxon_status="F", identification_status="F", finished_at=now(), status_message=str(exc)
+        )
+        logger.exception("Could not prepare test import %s", upload_id)
+
+
+@shared_task(queue="celery")
+def retire_test_upload_zip(upload_id):
+    """Retire the temporary source after both import branches and original verification."""
+    from .services.archive_retirement import delete_verified_archive
+    from .services.original_media_audit import audit_upload
+
+    archive = (
+        UploadedArchive.objects.filter(pk=upload_id, import_finished=True)
+        .exclude(taxon_status__in=["TAIP", "F"])
+        .first()
+    )
+    if not archive or not archive.archivefile or not archive.import_mapping.get("test_import_source_id"):
+        return
+    if capture_time_tasks.capture_time_status(upload_id).get("state") != "done":
+        return
+    report = audit_upload(upload_id, restore=True)
+    if not report["problems"]:
+        delete_verified_archive(upload_id)
+    else:
+        logger.warning("Temporary ZIP retained for test upload %s: %s", upload_id, report["errors"])
+
+
 @shared_task
 @transaction.atomic
 def apply_added_image_inference(results, media_id):
@@ -1582,6 +1658,7 @@ def run_species_prediction_async(
     force_init=False,
     require_empty=False,
     requested_by=None,
+    expected_preparation_task_id=None,
 ):
     """Prepare a ZIP import, then register and classify its media in separate tasks."""
     prepare_id = str(uuid.uuid4())
@@ -1594,7 +1671,11 @@ def run_species_prediction_async(
             raise ValidationError("Wait until timestamp extraction finishes.")
         if archive.email_import_month is not None:
             raise ValidationError("Email uploads use per-image classification.")
-        if archive.taxon_status == "TAIP":
+        if expected_preparation_task_id is not None and (
+            archive.taxon_status != "TAIP" or archive.taxon_task_id != expected_preparation_task_id
+        ):
+            return
+        if archive.taxon_status == "TAIP" and expected_preparation_task_id is None:
             raise ValidationError("Taxon processing is already running for this upload.")
         if require_empty and archive.mediafile_set.exists():
             raise ValidationError("Review registered media files before retrying classification.")

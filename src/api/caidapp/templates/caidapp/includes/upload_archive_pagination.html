@@ -2,7 +2,7 @@
 <nav aria-label="{{ pagination_label }}" class="check-pagination">
     <ul>
         {% if page_obj.has_previous %}
-            <li><a class="check-button" href="{% querystring request.GET page=page_obj.previous_page_number %}" rel="prev" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
+            <li><a class="check-button" href="{% querystring request.GET page=page_obj.previous_page_number per_page=page_obj.paginator.per_page %}" rel="prev" aria-label="Previous page"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
         {% endif %}
         {% for number in elided_page_range %}
             <li>
@@ -11,12 +11,12 @@
                 {% elif number == page_obj.paginator.ELLIPSIS %}
                     <span class="check-page-ellipsis" aria-hidden="true">{{ number }}</span>
                 {% else %}
-                    <a class="check-button" href="{% querystring request.GET page=number %}" aria-label="Page {{ number }}">{{ number }}</a>
+                    <a class="check-button" href="{% querystring request.GET page=number per_page=page_obj.paginator.per_page %}" aria-label="Page {{ number }}">{{ number }}</a>
                 {% endif %}
             </li>
         {% endfor %}
         {% if page_obj.has_next %}
-            <li><a class="check-button" href="{% querystring request.GET page=page_obj.next_page_number %}" rel="next" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
+            <li><a class="check-button" href="{% querystring request.GET page=page_obj.next_page_number per_page=page_obj.paginator.per_page %}" rel="next" aria-label="Next page"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
         {% endif %}
     </ul>
 </nav>

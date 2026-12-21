@@ -12,6 +12,9 @@
 <header class="dashboard-title archive-heading">
     <div>
         <h1>{{ archive_name }}</h1>
+        {% if uploadedarchive.import_mapping.test_import_source_id %}
+            <p>Test import · Source upload #{{ uploadedarchive.import_mapping.test_import_source_id }}</p>
+        {% endif %}
         {% if uploadedarchive.owner.workgroup %}
             <p><i class="bi bi-people" aria-hidden="true"></i> {{ uploadedarchive.owner.workgroup.name }}</p>
         {% endif %}
@@ -35,10 +38,10 @@
 <div class="archive-layout">
     <section class="identity-detail-panel archive-processing"
              aria-labelledby="archive-processing-heading"
-             {% if uploadedarchive.taxon_status == "TAIP" %}data-upload-status-url="{% url 'caidapp:uploads_status_api' status_group %}" data-active-only{% endif %}>
+             {% if processing_active %}data-upload-status-url="{% url 'caidapp:uploads_status_api' status_group %}" data-active-only{% endif %}>
         <div class="identity-panel-heading">
             <h2 id="archive-processing-heading">Processing</h2>
-            {% if taxon_actions.next_step %}
+            {% if taxon_actions.next_step and not processing_active %}
                 <a class="identity-detail-button is-primary" href="{{ taxon_actions.next_step.1 }}">
                     {{ taxon_actions.next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </a>
@@ -47,22 +50,22 @@
         <div data-archive-id="{{ uploadedarchive.pk }}">
             {% include "caidapp/upload_live_status.html" with archive_status=processing_status expanded=True %}
         </div>
-        {% if uploadedarchive.taxon_status != "TAIP" and uploadedarchive.processing_status_message %}
+        {% if not processing_active and uploadedarchive.processing_status_message %}
             <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>
         {% endif %}
-        {% if uploadedarchive.taxon_status != "TAIP" %}
+        {% if not processing_active %}
             <p class="archive-status-message identity-muted">
-                {% if not uploadedarchive.import_finished %}Media import incomplete{% else %}Media import complete{% endif %}
+                {% if not uploadedarchive.import_finished %}Media import incomplete{% elif capture_time_status.initial and capture_time_status.state == 'failed' %}Media import requires attention{% else %}Media import complete{% endif %}
                 {% if uploadedarchive.is_for_identification %} · {{ uploadedarchive.get_taxon_status_display }}{% endif %}
             </p>
         {% endif %}
-        {% if uploadedarchive.taxon_status == "TAIP" %}
+        {% if processing_active %}
             <p class="identity-muted" role="status" data-upload-refresh>Progress updates automatically. You can leave this page.</p>
         {% endif %}
       {% if not uploadedarchive.source_archive_available and not uploadedarchive.email_import_month %}
         {% if uploadedarchive.import_finished %}
           <p class="text-body-secondary small">The source ZIP is unavailable. Registered media files and observations remain accessible, including export of stored originals. Force initialization requires the source ZIP.</p>
-        {% else %}
+        {% elif not processing_active or not uploadedarchive.import_mapping.test_import_source_id %}
           <p class="text-warning small">The source ZIP is unavailable. Completing the import requires the source ZIP.</p>
         {% endif %}
       {% endif %}
@@ -76,7 +79,7 @@
           {% endif %}
         </div>
       {% endif %}
-      {% if capture_time_status %}
+      {% if capture_time_status and not processing_active %}
         <div class="alert {% if capture_time_status.state == 'failed' %}alert-danger{% elif capture_time_status.state == 'done' %}alert-success{% else %}alert-info{% endif %}" role="status">
           <strong>Capture time extraction · {{ capture_time_status.state|capfirst }}</strong>
           <div>{{ capture_time_status.processed }} of {{ capture_time_status.total }} media files processed · {{ capture_time_status.updated }} updated · {{ capture_time_status.failed }} unavailable or failed</div>
@@ -153,7 +156,7 @@
     {% if cover %}
         <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
     {% endif %}
-    {% if uploadedarchive.taxon_status == "TAIP" %}
+    {% if processing_active %}
         <script src="{% static 'caidapp/uploads.js' %}"></script>
     {% endif %}
 {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}

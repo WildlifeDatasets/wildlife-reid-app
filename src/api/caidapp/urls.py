@@ -126,6 +126,7 @@ urlpatterns = [
         name="workgroup_invitation_decline",
     ),
     path("upload/new/", views.NewUploadView.as_view(), name="new_upload"),
+    path("<int:uploadedarchive_id>/test-upload/", views.create_test_upload, name="create_test_upload"),
     # TODO remove legacy upload routes after the new upload has been stable in production for one month.
     path("upload/", views.upload_archive, name="upload_archive"),
     # path("user_settings/", views.update_caiduser, name="update_caiduser"),

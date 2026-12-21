@@ -870,6 +870,52 @@ class NewUploadForm(forms.Form):
         return cleaned_data
 
 
+class TestUploadForm(forms.ModelForm):
+    """Settings for a fresh import from the stored originals of another upload."""
+
+    read_timestamp_ocr = NewUploadForm.base_fields["read_timestamp_ocr"]
+    directory_mapping = forms.JSONField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
+
+    class Meta:
+        model = UploadedArchive
+        fields = (
+            "name",
+            "locality_at_upload",
+            "locality_check_at",
+            "contains_single_taxon",
+            "is_for_identification",
+            "contains_identities",
+            "taxon_for_identification",
+            "path_structure_regex",
+        )
+        widgets = {
+            "locality_check_at": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "path_structure_regex": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, source, **kwargs):
+        super().__init__(*args, **kwargs)
+        mapping = source.import_mapping or {}
+        self.initial.update({field: getattr(source, field) for field in self.Meta.fields if field != "name"})
+        self.initial.update(
+            name=f"Test import #{source.pk} – {source.name or source.get_name()}"[:255],
+            read_timestamp_ocr=mapping.get("read_timestamp_ocr", False),
+            directory_mapping=mapping.get("directory_mapping", {}),
+        )
+        self.fields["name"].required = True
+
+    def clean_path_structure_regex(self):
+        """Accept regex literals copied from the original upload settings."""
+        return normalize_regex_input(self.cleaned_data["path_structure_regex"])
+
+    def clean_directory_mapping(self):
+        """Require a mapping object of the same kind as the normal upload."""
+        value = self.cleaned_data["directory_mapping"] or {}
+        if not isinstance(value, dict):
+            raise forms.ValidationError("Directory mapping must be a JSON object.")
+        return value
+
+
 class CaIDUserForm(forms.ModelForm):
     class Meta:
         model = CaIDUser

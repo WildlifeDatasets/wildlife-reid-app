@@ -16,6 +16,7 @@ from .capture_time_tasks import capture_time_status
 from .models import UploadedArchive
 from .permissions import can_send_taxon_archive
 from .services.media_previews import static_card_preview_filter
+from .upload_progress import combined_upload_progress, upload_capture_status, upload_processing_status
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +255,7 @@ def camera_check_controls(request):
         "sort_options": sort_options,
         "sort_order": order,
         "sort_label": sort_options.get(order, "Sort by"),
-        "page_sizes": (6, 12, 24, 48, 96),
+        "page_sizes": views.UPLOAD_ARCHIVE_PAGE_SIZES,
     }
 
 
@@ -341,6 +342,10 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
     media_count = archive.count_of_mediafiles()
     missing_taxon_count = archive.count_of_mediafiles_with_missing_taxon()
     identification_upload = archive.is_for_identification
+    capture = upload_capture_status(archive, capture_time_status(archive.pk))
+    status = archive.get_identification_status() if identification_upload else archive.get_status()
+    processing_active, status = upload_processing_status(archive, status, capture)
+    final_progress = None if processing_active else combined_upload_progress(archive, None, capture)
     if identification_upload and archive.contains_identities:
         collection_route, collection_title = "caidapp:uploads_known_identities", "Reference uploads"
     elif identification_upload:
@@ -371,10 +376,12 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
             "taxon_count": archive.count_of_taxons(),
             "identity_count": archive.count_of_identities(),
             "reference_count": archive.count_of_representative_mediafiles(),
-            "processing_status": archive.get_identification_status() if identification_upload else archive.get_status(),
+            "processing_status": status,
+            "processing_active": processing_active,
+            "processing_complete": bool(final_progress and final_progress["percent"] == 100),
             "status_group": "identities" if identification_upload else "species",
             "can_start_reclassification": views.can_use_staff_actions(request),
             "reclassification_status": archive.reclassification_status,
-            "capture_time_status": capture_time_status(archive.pk),
+            "capture_time_status": capture,
         },
     )

@@ -92,6 +92,7 @@ from . import (
     views_uploads,
     workflow_selection,
 )
+from .capture_time_tasks import active_capture_upload_ids, capture_time_statuses
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -143,6 +144,7 @@ from .tasks import (
     run_species_prediction_async,
     update_metadata_csv_by_uploaded_archive,
 )
+from .upload_progress import combined_upload_progress, upload_capture_status, upload_processing_status
 from .views_locality import _set_localities_to_mediafiles_of_uploadedarchive
 from .views_tools import add_querystring_to_context, catalog_return_url
 
@@ -498,8 +500,10 @@ def home_view(request):
         )
     context["home_next_step"] = _home_next_step(profile, refresh_scheduled=bool(task_context["schedule"]))
     context["first_upload"] = not (context["personal_scope"] or context["archive_count"] or context["home_next_step"])
-    context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
-        "-uploaded_at", "-pk"
+    context["processing_uploads"] = (
+        get_filtered_mediafiles(request.user)
+        .filter(Q(taxon_status="TAIP") | Q(pk__in=active_capture_upload_ids()))
+        .order_by("-uploaded_at", "-pk")
     )
     return render(request, "caidapp/home.html", {**context, **task_context})
 
@@ -2467,6 +2471,45 @@ def export_original_media(request, uploadedarchive_id):
         messages.error(request, exc.messages[0])
         return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive.pk)
     return redirect("caidapp:task_detail", run_uuid=run.uuid)
+
+
+@login_required
+def create_test_upload(request, uploadedarchive_id):
+    """Create an independent upload from verified originals, for staff debugging."""
+    if not request.user.is_staff:
+        raise PermissionDenied("Only administrators can create test imports.")
+    source = get_object_or_404(UploadedArchive, pk=uploadedarchive_id, import_finished=True)
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    form = forms.TestUploadForm(request.POST if request.method == "POST" else None, source=source)
+    if request.method == "POST" and form.is_valid():
+        archive = form.save(commit=False)
+        archive.owner = request.user.caiduser
+        mapping = source.import_mapping or {}
+        archive.import_mapping = {
+            key: mapping[key] for key in ("spreadsheet", "directory_structure", "path_source") if key in mapping
+        }
+        archive.import_mapping.update(
+            read_timestamp_ocr=form.cleaned_data["read_timestamp_ocr"],
+            directory_mapping=form.cleaned_data["directory_mapping"],
+            path_regex=archive.path_structure_regex,
+            test_import_source_id=source.pk,
+        )
+        archive.taxon_task_id = str(uuid.uuid4())
+        archive.taxon_status = "TAIP"
+        archive.status_message = "Preparing test import from stored originals"
+        archive.uploaded_at = timezone.now()
+        archive.started_at = timezone.now()
+        archive.save()
+        try:
+            tasks.prepare_test_upload.apply_async(args=[archive.pk, source.pk], task_id=archive.taxon_task_id)
+        except Exception:
+            logger.exception("Could not queue test upload %s", archive.pk)
+            UploadedArchive.objects.filter(pk=archive.pk, taxon_task_id=archive.taxon_task_id).update(
+                taxon_status="F", status_message="Could not queue test import."
+            )
+        return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive.pk)
+    return render(request, "caidapp/test_upload.html", {"form": form, "source": source})
 
 
 # def init_identification(request, taxon_str:str="Lynx Lynx"):
@@ -7593,6 +7636,9 @@ def uploaded_archive_get_order_by(request):
     return sort_by
 
 
+UPLOAD_ARCHIVE_PAGE_SIZES = (6, 12, 24, 48, 96)
+
+
 def set_item_number_uploaded_archives(request, item_number: int):
     """Sort uploaded archives by."""
     request.session["item_number_uploaded_archives"] = item_number
@@ -7602,9 +7648,19 @@ def set_item_number_uploaded_archives(request, item_number: int):
 
 
 def get_item_number_uploaded_archives(request):
-    """Get order by for uploaded archives."""
-    item_number = request.session.get("item_number_uploaded_archives", 12)
-    return item_number
+    """Prefer the URL page size and remember valid choices for later visits."""
+    raw_value = request.GET.get("per_page")
+    if raw_value is not None:
+        try:
+            value = int(raw_value)
+        except (TypeError, ValueError):
+            value = None
+        if value is not None and 0 < value <= max(UPLOAD_ARCHIVE_PAGE_SIZES):
+            if request.session.get("item_number_uploaded_archives") != value:
+                request.session["item_number_uploaded_archives"] = value
+            return value
+    previous = request.session.get("item_number_uploaded_archives", 12)
+    return previous if type(previous) is int and 0 < previous <= max(UPLOAD_ARCHIVE_PAGE_SIZES) else 12
 
 
 @login_required
@@ -10081,6 +10137,8 @@ def uploads_status_api(request, group: str):
         except ValueError:
             return JsonResponse({"error": "Invalid archive ids"}, status=400)
 
+    uploaded_archives = list(uploaded_archives)
+    capture_statuses = capture_time_statuses(ua.pk for ua in uploaded_archives)
     data = []
     for ua in uploaded_archives:
         if group == "species" or (group == "mixed" and not ua.is_for_identification):
@@ -10148,7 +10206,10 @@ def uploads_status_api(request, group: str):
                 logger.warning("Could not read taxon progress for archive %s", ua.id, exc_info=True)
         if progress and ua.started_at:
             progress["elapsed"] = max(0, int((timezone.now() - ua.started_at).total_seconds()))
-        data.append({"id": ua.id, **st, "processing": ua.taxon_status == "TAIP", "progress": progress})
+        capture = upload_capture_status(ua, capture_statuses.get(ua.pk, {}))
+        processing, st = upload_processing_status(ua, st, capture)
+        progress = combined_upload_progress(ua, progress, capture)
+        data.append({"id": ua.id, **st, "processing": processing, "progress": progress})
 
     return JsonResponse({"archives": data})
 

@@ -1,0 +1,34 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load widget_tweaks %}
+
+{% block title %}Create test upload · Wildlife ReID{% endblock %}
+{% block body %}
+<header class="dashboard-title">
+    <h1>Create test upload from originals</h1>
+    <p>Source upload #{{ source.pk }} · {{ source }}</p>
+</header>
+<form method="post" class="card card-body col-lg-8">
+    {% csrf_token %}
+    <p>A new upload owned by your account will be created on the server from the verified original files.
+        The source upload is retained for comparison. The temporary ZIP is removed after successful verification.</p>
+    {{ form.non_field_errors }}
+    {% for field in form %}
+        <div class="mb-3">
+            {{ field.label_tag }}
+            {% if field.field.widget.input_type == 'checkbox' %}
+                {{ field|add_class:"form-check-input" }}
+            {% elif field.field.widget.input_type == 'select' %}
+                {{ field|add_class:"form-select" }}
+            {% else %}
+                {{ field|add_class:"form-control" }}
+            {% endif %}
+            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+            {{ field.errors }}
+        </div>
+    {% endfor %}
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary" type="submit">Start test import</button>
+        <a class="btn btn-outline-secondary" href="{% url 'caidapp:uploadedarchive_detail' source.pk %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

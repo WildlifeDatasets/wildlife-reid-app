@@ -39,12 +39,35 @@ def _expired(run):
 
 def capture_time_status(upload_id):
     """Return the durable outcome of the latest time extraction."""
-    run = _runs(upload_id).defer("model_snapshot").first()
+    return _run_status(_runs(upload_id).defer("model_snapshot").first())
+
+
+def _run_status(run):
     if not run:
         return {}
+    result = {**run.result, "initial": run.trigger == "automatic"}
     if _expired(run):
-        return {**run.result, "state": "failed", "error": "Timestamp extraction timed out. Please try again."}
-    return {**run.result, "state": "done" if run.status == "succeeded" else run.status, "error": run.message}
+        return {**result, "state": "failed", "error": "Timestamp extraction timed out. Please try again."}
+    return {**result, "state": "done" if run.status == "succeeded" else run.status, "error": run.message}
+
+
+def capture_time_statuses(upload_ids):
+    """Fetch the latest capture-time outcomes for a collection of uploads."""
+    runs = TaskRun.objects.filter(kind=KIND, request_key__in=[f"{KIND}:{pk}" for pk in upload_ids]).defer(
+        "model_snapshot"
+    )
+    return {int(run.request_key.split(":")[1]): _run_status(run) for run in runs}
+
+
+def active_capture_upload_ids():
+    """List uploads whose capture-time job is still active."""
+    keys = TaskRun.objects.filter(
+        kind=KIND,
+        status__in=ACTIVE,
+        updated_at__gte=timezone.now() - timedelta(hours=2),
+        request_key__startswith=f"{KIND}:",
+    ).values_list("request_key", flat=True)
+    return [int(key.split(":")[1]) for key in keys]
 
 
 def _capture(media):
@@ -81,7 +104,7 @@ def start_capture_times(upload_id, *, requested_by=None, read_ocr=False, initial
         trigger="automatic" if initial else "manual",
         status="queued",
         model_snapshot={"upload_id": upload_id, "ids": list(snapshots), "captures": snapshots, "ocr": read_ocr},
-        result={"total": len(snapshots), "processed": 0, "updated": 0, "failed": 0},
+        result={"total": len(snapshots), "processed": 0, "updated": 0, "failed": 0, "read_ocr": read_ocr},
     )
     transaction.on_commit(partial(_publish, prepare_capture_times.si(run.pk), run.pk, ""))
     return run
@@ -93,6 +116,12 @@ def _finish(run, error=""):
     run.finished_at = timezone.now()
     run.model_snapshot = {"upload_id": run.model_snapshot["upload_id"]}
     run.save()
+    if not error and run.trigger == "automatic":
+        upload_id = run.model_snapshot["upload_id"]
+        if UploadedArchive.objects.filter(pk=upload_id, import_mapping__has_key="test_import_source_id").exists():
+            from .tasks import retire_test_upload_zip
+
+            transaction.on_commit(partial(retire_test_upload_zip.delay, upload_id), robust=True)
 
 
 def _publish(task, run_id, batch_id, **options):

@@ -122,28 +122,52 @@ function uploadDuration(seconds) {
 function updateLiveUploadProgress(row, item) {
     const container = row.querySelector('[data-upload-progress]');
     if (!container) return;
-    container.classList.toggle('d-none', !item.processing);
-    if (!item.processing) {
+    const progress = item.progress || {};
+    const capture = progress.capture_times;
+    container.classList.toggle('d-none', !item.processing && !capture);
+    if (!item.processing && !capture) {
         delete container.dataset.lastPercent;
         const timeline = container.querySelector('[data-upload-timeline]');
         if (timeline) delete timeline.dataset.plan;
         return;
     }
 
-    const progress = item.progress || {};
     const stage = container.querySelector('[data-upload-stage]');
     const message = progress.message || 'Waiting for processing updates';
     if (stage.textContent !== message) stage.textContent = message;
 
     // Keep the last known overall value during the preparation → inference handoff.
     const meter = container.querySelector('[data-upload-meter]');
-    meter.hidden = progress.stage === 'failed';
+    meter.hidden = progress.stage === 'failed' && !container.classList.contains('upload-live-compact');
+    if (item.processing && container.dataset.lastPercent === '100') delete container.dataset.lastPercent;
     if (Number.isFinite(progress.percent)) container.dataset.lastPercent = progress.percent;
     const percent = container.dataset.lastPercent;
-    if (percent === undefined) meter.removeAttribute('value');
+    if (percent === undefined && progress.stage === 'failed') meter.value = 0;
+    else if (percent === undefined) meter.removeAttribute('value');
     else meter.value = Number(percent);
     container.querySelector('[data-upload-percent]').textContent =
         meter.hidden || percent === undefined ? '' : 'Overall ' + percent + '%';
+
+    const classification = container.querySelector('[data-upload-classification]');
+    if (classification) {
+        const status = progress.classification_state === 'failed' ? 'Failed'
+            : progress.classification_percent != null ? progress.classification_percent + '%' : 'Awaiting progress';
+        classification.textContent = capture && (capture.initial || progress.classification_state === 'running')
+            ? 'Detection and classification · ' + status : '';
+    }
+    const captureLine = container.querySelector('[data-upload-capture]');
+    if (captureLine) {
+        const states = {queued: 'Queued', running: 'Running', done: 'Complete (including sequences)', failed: 'Failed'};
+        if (capture) {
+            const count = capture.total ? ' · ' + capture.processed + ' / ' + capture.total + ' media files' : '';
+            const unavailable = capture.failed ? ' · ' + capture.failed + ' unavailable or failed' : '';
+            captureLine.textContent = (capture.read_ocr ? 'Capture times (OCR)' : 'Capture times')
+                + ' · ' + (states[capture.state] || capture.state) + count + unavailable
+                + (capture.error ? ' · ' + capture.error : '');
+        } else {
+            captureLine.textContent = '';
+        }
+    }
 
     const counted = progress.total > 0 && progress.stage !== 'finalize';
     container.querySelector('[data-upload-count]').textContent = counted

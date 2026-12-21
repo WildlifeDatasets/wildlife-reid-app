@@ -277,7 +277,7 @@ def delete_unreferenced_original(name, upload_id, using):
         validate_private_name(upload_id, name).unlink(missing_ok=True)
 
 
-def write_original_export(mediafiles, output, *, upload=None):
+def write_original_export(mediafiles, output, *, upload=None, include_manifest=True):
     """Export verified originals with preserved paths and an explicit timestamp manifest."""
     seen = set()
     manifest = []
@@ -331,7 +331,8 @@ def write_original_export(mediafiles, output, *, upload=None):
                     )
             if not manifest:
                 raise ValidationError("The upload has no original media to export.")
-            archive.writestr("_original_media.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+            if include_manifest:
+                archive.writestr("_original_media.json", json.dumps(manifest, ensure_ascii=False, indent=2))
     except Exception:
         Path(output).unlink(missing_ok=True)
         raise
