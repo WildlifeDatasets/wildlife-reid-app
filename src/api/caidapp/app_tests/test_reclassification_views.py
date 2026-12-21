@@ -70,7 +70,7 @@ class ReclassificationViewsTest(TestCase):
         """Send only the media files that contain the selected observations."""
         sequence = SequenceFactory(uploaded_archive=self.archive)
         selected, excluded = MediaFileFactory.create_batch(2, parent=self.archive, sequence=sequence)
-        url = reverse("caidapp:observations")
+        url = reverse("caidapp:library")
         self.assertContains(self.client.get(url), 'name="btnReclassifyTaxa"')
         response = self.client.post(
             url,

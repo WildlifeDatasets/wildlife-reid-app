@@ -79,7 +79,7 @@ class UploadsPageTest(TestCase):
 
     def test_sidebar_links_to_uploads(self):
         """The sidebar offers the Uploads page on every page."""
-        response = self.client.get(reverse("caidapp:observations"))
+        response = self.client.get(reverse("caidapp:library"))
         self.assertContains(response, f'<a class="nav-link" href="{reverse("caidapp:uploads")}"')
         self.assertContains(response, "<span>Uploads</span>", html=True)
 

@@ -14,7 +14,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .factories import AlbumFactory, CaidUserFactory, MediaFileFactory, SequenceFactory, UploadedArchiveFactory
+from .factories import TagFactory, CaidUserFactory, MediaFileFactory, SequenceFactory, UploadedArchiveFactory
 
 
 class EmbeddingRunViewsTests(TestCase):
@@ -340,8 +340,8 @@ class EmbeddingRunViewsTests(TestCase):
         colleague.save(update_fields=["workgroup"])
         other = MediaFileFactory(parent=UploadedArchiveFactory(owner=colleague)).observations.first()
         foreign = MediaFileFactory()
-        album = AlbumFactory(owner=self.member)
-        album.mediafiles.add(foreign)
+        tag = TagFactory(owner=self.member)
+        tag.mediafiles.add(foreign)
         response = self.client.post(
             self.start_url + "?page=999",
             {"scope": "filtered_observations", "request_key": str(uuid.uuid4())},
@@ -399,7 +399,7 @@ class EmbeddingRunViewsTests(TestCase):
 
     def test_observations_page_explains_empty_selection_scope(self):
         """An empty selection explicitly uses all filtered observations."""
-        response = self.client.get(reverse("caidapp:observations"))
+        response = self.client.get(reverse("caidapp:library"))
         self.assertContains(response, 'data-empty-scope="filtered_observations"')
         self.assertContains(response, 'data-filtered-scope="filtered_observations"')
         self.assertContains(response, "Generate embeddings for all filtered observations")
@@ -422,11 +422,11 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(models.TaskRun.objects.exists())
 
-    def test_album_membership_does_not_authorize_foreign_mediafile_compute(self):
-        """Seeing a foreign file through an album does not grant workgroup computation rights."""
+    def test_tag_membership_does_not_authorize_foreign_mediafile_compute(self):
+        """Seeing a foreign file through an tag does not grant workgroup computation rights."""
         foreign = MediaFileFactory()
-        album = AlbumFactory(owner=self.member)
-        album.mediafiles.add(foreign)
+        tag = TagFactory(owner=self.member)
+        tag.mediafiles.add(foreign)
         response = self.start(scope="mediafiles", observation_ids=[], mediafile_ids=[foreign.pk])
         self.assertEqual(response.status_code, 403)
         self.assertFalse(models.TaskRun.objects.exists())

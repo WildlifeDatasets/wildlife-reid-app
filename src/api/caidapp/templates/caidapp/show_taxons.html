@@ -74,7 +74,7 @@
                 <li>
                     <article data-browse-item="t{{ taxon.pk }}" class="taxon-entry" aria-labelledby="taxon-name-{{ taxon.pk }}">
                         {% if view_mode == 'cards' %}
-                            <a class="taxon-preview" href="{% url 'caidapp:observations' %}?taxon={{ taxon.pk }}" aria-label="View media files for {{ taxon.name }}">
+                            <a class="taxon-preview" href="{% url 'caidapp:library' %}?taxon={{ taxon.pk }}" aria-label="View media files for {{ taxon.name }}">
                                 <span aria-hidden="true"{% if taxon.catalog_preview %} hidden{% endif %}><i class="bi bi-image"></i>Preview unavailable</span>
                                 {% if taxon.catalog_preview %}
                                     <img src="{{ taxon.catalog_preview.url }}" alt="" loading="lazy" decoding="async">
@@ -88,7 +88,7 @@
                                 {% if taxon.parent %} · {{ taxon.parent }}{% endif %}
                             </small>
                         </div>
-                        <a class="taxon-media-link" href="{% url 'caidapp:observations' %}?taxon={{ taxon.pk }}">
+                        <a class="taxon-media-link" href="{% url 'caidapp:library' %}?taxon={{ taxon.pk }}">
                             {{ taxon.mediafile_count }} media file{{ taxon.mediafile_count|pluralize }}
                         </a>
                         <div class="taxon-links">

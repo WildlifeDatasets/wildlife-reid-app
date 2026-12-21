@@ -283,6 +283,22 @@ class MediaFileFilter(django_filters.FilterSet):
         ).order_by("-uploaded_at")
 
 
+TAG_MATCH_CHOICES = [("any", "Any selected tag"), ("all", "All selected tags")]
+
+
+def filter_mediafiles_by_tags(mediafiles, tags, match="any"):
+    """Keep media files with any (default) or all of ``tags``, without repeating rows."""
+    tags = list(tags or [])
+    if not tags:
+        return mediafiles
+    through = models.Tag.mediafiles.through.objects.order_by()
+    if match == "all":
+        for tag in tags:
+            mediafiles = mediafiles.filter(pk__in=through.filter(tag=tag).values("mediafile_id"))
+        return mediafiles
+    return mediafiles.filter(pk__in=through.filter(tag__in=tags).values("mediafile_id"))
+
+
 class AnimalObservationFilter(django_filters.FilterSet):
     """Filters for the observation-centric review view.
 
@@ -314,11 +330,17 @@ class AnimalObservationFilter(django_filters.FilterSet):
         field_name="mediafile__locality",
         queryset=models.Locality.objects.none(),
     )
-    album = django_filters.ModelChoiceFilter(
-        field_name="mediafile__album",
-        queryset=models.Album.objects.none(),
+    tag = django_filters.ModelMultipleChoiceFilter(
+        method="filter_tags",
+        queryset=models.Tag.objects.none(),
         to_field_name="hash",
-        label="Album",
+        label="Tags",
+    )
+    tag_match = django_filters.ChoiceFilter(
+        method="filter_tag_match",
+        choices=TAG_MATCH_CHOICES,
+        empty_label=None,
+        label="Media files with",
     )
     sequence_files_min = django_filters.NumberFilter(
         method="filter_sequence_size",
@@ -426,11 +448,22 @@ class AnimalObservationFilter(django_filters.FilterSet):
         self.filters["locality"].queryset = models.Locality.objects.filter(
             **models.user_has_access_filter_params(caiduser, "owner")
         ).order_by("name", "id")
-        self.filters["album"].queryset = (
-            models.Album.objects.filter(Q(albumsharerole__user=caiduser) | Q(owner=caiduser))
+        self.filters["tag"].queryset = (
+            models.Tag.objects.filter(Q(tagsharerole__user=caiduser) | Q(owner=caiduser))
             .distinct()
             .order_by("name", "id")
         )
+
+    def filter_tags(self, queryset, name, value):
+        """Keep observations whose media file carries the selected tags."""
+        if not value:
+            return queryset
+        tagged = filter_mediafiles_by_tags(models.MediaFile.objects.all(), value, self.form.cleaned_data.get("tag_match"))
+        return queryset.filter(mediafile_id__in=tagged.order_by().values("pk"))
+
+    def filter_tag_match(self, queryset, name, value):
+        """Only changes how ``tag`` combines several tags."""
+        return queryset
 
     def filter_sequence_size(self, queryset, name, value):
         """Keep observations whose sequence has the requested number of media files."""

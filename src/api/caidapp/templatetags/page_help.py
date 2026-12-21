@@ -52,7 +52,7 @@ GUIDES = {
         ),
     ),
     "observations": (
-        "Working with observations",
+        "Working in the Library",
         (
             "What is an observation?",
             "One observation describes one object in a media file. Two animals in the same capture can have "
@@ -67,6 +67,11 @@ GUIDES = {
             "How do I export?",
             "Open Export. Quick CSV and Quick XLSX include matching observations across all pages and "
             "ignore checkboxes. To limit the export, use Selected observations only when available.",
+        ),
+        (
+            "How do tags work?",
+            "A tag labels whole media files, so every observation in a tagged file shows it. Select observations "
+            "and choose Add or remove tag to change their media files. Filter by several tags at once.",
         ),
     ),
     "sequences": (
@@ -125,7 +130,8 @@ TOPICS = {
     "missing_taxon_annotation": "taxon",
     "missing_taxon_annotation_in_uploadedarchive": "taxon",
     "missing_taxon_annotation_for_mediafile": "taxon",
-    "observations": "observations",
+    "library": "observations",
+    "tags": "observations",
     "media_file_update": "observations",
     "sequences": "sequences",
     "dash_identities": "identity",

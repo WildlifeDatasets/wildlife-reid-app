@@ -33,17 +33,18 @@
       <div class="observation-identity">{% if observation.taxon_verified %}Confirmed{% else %}Awaiting confirmation{% endif %}</div>
     {% else %}
       <div class="observation-taxon">
-        {% if observation.taxon %}<a href="{% url 'caidapp:observations' %}?taxon={{ observation.taxon_id }}">{{ observation.taxon }}</a>{% else %}No taxon{% endif %}
+        {% if observation.taxon %}<a href="{% url 'caidapp:library' %}?taxon={{ observation.taxon_id }}">{{ observation.taxon }}</a>{% else %}No taxon{% endif %}
         {% if observation.bbox_x_center is None %}<span class="observation-missing-box">No bounding box</span>{% endif %}
       </div>
       <div class="observation-identity">
-        {% if observation.identity %}<a href="{% url 'caidapp:observations' %}?identity={{ observation.identity_id }}">{{ observation.identity }}</a>{% else %}No identity{% endif %}
+        {% if observation.identity %}<a href="{% url 'caidapp:library' %}?identity={{ observation.identity_id }}">{{ observation.identity }}</a>{% else %}No identity{% endif %}
       </div>
     {% endif %}
     <div class="observation-context">
-      {% if observation.mediafile.locality %}<a href="{% url 'caidapp:observations' %}?locality={{ observation.mediafile.locality_id }}">{% if request.session.private_mode %}{{ observation.mediafile.locality.visible_name }}{% else %}{{ observation.mediafile.locality.name }}{% endif %}</a>{% endif %}
+      {% if observation.mediafile.locality %}<a href="{% url 'caidapp:library' %}?locality={{ observation.mediafile.locality_id }}">{% if request.session.private_mode %}{{ observation.mediafile.locality.visible_name }}{% else %}{{ observation.mediafile.locality.name }}{% endif %}</a>{% endif %}
       {% if observation.mediafile.captured_at %}<time datetime="{{ observation.mediafile.captured_at|date:'c' }}">{{ observation.mediafile.captured_at|date:'Y-m-d H:i' }}</time>{% endif %}
     </div>
+    {% include 'caidapp/includes/tag_chips.html' with mediafile=observation.mediafile only %}
     {% if sort_by == 'filename' %}<div class="observation-context text-truncate" title="{{ observation.mediafile.original_filename }}">{{ observation.mediafile.original_filename|default:observation.mediafile_id }}</div>{% endif %}
     <div class="observation-card-actions">
       {% if observation.bulk_editable %}{% include 'caidapp/includes/identity_candidate_button.html' with observation_anchor='observation-' card=True %}{% endif %}
@@ -52,7 +53,7 @@
         <button type="button" class="btn btn-sm js-comparison-actions-toggle" data-bs-toggle="dropdown" aria-label="More actions" title="More actions"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
         <ul class="dropdown-menu dropdown-menu-end">
           <li><button type="button" class="dropdown-item js-observation-info" data-observation-info-template="observation-info-template-{{ observation.id }}" data-observation-info-title="{{ observation.mediafile.original_filename|default:'Observation details' }}">Observation details</button></li>
-          {% if observation.mediafile.sequence_id %}<li><a class="dropdown-item" href="{% url 'caidapp:observations' %}?sequence={{ observation.mediafile.sequence_id }}">Show sequence</a></li>{% endif %}
+          {% if observation.mediafile.sequence_id %}<li><a class="dropdown-item" href="{% url 'caidapp:library' %}?sequence={{ observation.mediafile.sequence_id }}">Show sequence</a></li>{% endif %}
           {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=observation.id label=observation.mediafile.original_filename %}
         </ul>
       </div>

@@ -131,7 +131,7 @@
                                     {{ form.identity_is_representative.errors }}
                                 {% elif observation.identity %}
                                     <p class="manual-assigned">
-                                        <a href="{% url 'caidapp:observations' %}?identity={{ observation.identity_id }}">{{ observation.identity.name }}</a>
+                                        <a href="{% url 'caidapp:library' %}?identity={{ observation.identity_id }}">{{ observation.identity.name }}</a>
                                         {% if observation.identity_is_representative %}<span><i class="bi bi-star" aria-hidden="true"></i> Reference</span>{% endif %}
                                     </p>
                                 {% endif %}

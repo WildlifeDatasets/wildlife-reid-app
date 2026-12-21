@@ -75,7 +75,7 @@ def export(kind, *, configuration=False):
             message = "This selection expired or changed. Select the records again to export them."
             if configuration or request.headers.get("Sec-Fetch-Mode") == "navigate":
                 messages.warning(request, message)
-                return redirect("caidapp:" + kind)
+                return redirect("caidapp:library" if kind == "observations" else "caidapp:" + kind)
             return JsonResponse({"message": message}, status=400)
 
         return checked
@@ -89,7 +89,7 @@ def visible_files(member, kind):
         visible = models.MediaFile.objects.for_user(member)
     else:
         visible = models.MediaFile.objects.filter(
-            Q(album__albumsharerole__user=member) | Q(**models.user_has_access_filter_params(member, "parent__owner"))
+            Q(tag__tagsharerole__user=member) | Q(**models.user_has_access_filter_params(member, "parent__owner"))
         ).distinct()
     return visible
 

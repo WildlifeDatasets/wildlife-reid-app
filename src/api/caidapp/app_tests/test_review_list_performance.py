@@ -233,7 +233,7 @@ class CameraTrapCheckQueryTest(TestCase):
         self.assertContains(response, "locality-preview.webp")
         self.assertNotContains(response, "different-locality.webp")
         self.assertNotContains(response, foreign.name)
-        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={archive.pk}')
+        self.assertContains(response, f'{reverse("caidapp:library")}?uploadedarchive={archive.pk}')
         self.assertEqual(self.client.get(url, {"page": 2}).context["page_obj"].number, 2)
 
         csv_url = reverse("caidapp:download_records_from_locality_csv", args=[self.locality.hash])

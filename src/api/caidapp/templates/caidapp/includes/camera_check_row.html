@@ -65,7 +65,7 @@
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
             {% else %}
-                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
+                <a class="check-media" href="{% url 'caidapp:library' %}?uploadedarchive={{ archive.id }}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
                     <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
                 </a>
             {% endif %}

@@ -76,15 +76,15 @@ def _may_read_archive_directory(caiduser, parts) -> bool:
     return ArchiveCollection.objects.filter(name=SAMPLE_COLLECTION_NAME, archives__in=archives).exists()
 
 
-def _is_shared_album_file(caiduser, path: str) -> bool:
-    """Allow exactly the media files of albums the member owns or was given."""
+def _is_shared_tag_file(caiduser, path: str) -> bool:
+    """Allow exactly the media files of tags the member owns or was given."""
     names = (path, f"./{path}")
     stored = Q()
     for field in MEDIAFILE_FILE_FIELDS:
         stored |= Q(**{f"{field}__in": names})
     return (
         MediaFile.objects.filter(stored)
-        .filter(Q(album__owner=caiduser) | Q(album__albumsharerole__user=caiduser))
+        .filter(Q(tag__owner=caiduser) | Q(tag__tagsharerole__user=caiduser))
         .exists()
     )
 
@@ -115,8 +115,8 @@ def user_may_read(user, path: str) -> bool:
         directory = "/".join(parts[:2])
         if _cached(user, f"dir:{directory}", lambda: _may_read_archive_directory(caiduser, parts)):
             return True
-        # Album grants cover single media files, never the rest of the upload.
-        return parts[0] == "output" and _cached(user, f"file:{path}", lambda: _is_shared_album_file(caiduser, path))
+        # Tag grants cover single media files, never the rest of the upload.
+        return parts[0] == "output" and _cached(user, f"file:{path}", lambda: _is_shared_tag_file(caiduser, path))
     if parts[0] == "users":
         return bool(caiduser.hash) and parts[1] == str(caiduser.hash)
     if parts[0] == "workgroups" and len(parts) >= 4:

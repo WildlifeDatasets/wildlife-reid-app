@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .factories import (
-    AlbumFactory,
+    TagFactory,
     AnimalObservationFactory,
     CaidUserFactory,
     IndividualIdentityFactory,
@@ -35,19 +35,19 @@ class SequencesRedirectTest(TestCase):
                 "uploadedarchive_id": self.archive.pk,
                 "individual_identity_id": identity.pk,
                 "locality_hash": locality.hash,
-                "album_hash": "abc",
+                "tag_hash": "abc",
                 "view": "list",
                 "unknown": "dropped",
             },
         )
         self.assertEqual(response.status_code, 302)
         location = response["Location"]
-        self.assertTrue(location.startswith(reverse("caidapp:observations") + "?"))
+        self.assertTrue(location.startswith(reverse("caidapp:library") + "?"))
         for expected in (
             f"uploadedarchive={self.archive.pk}",
             f"identity={identity.pk}",
             f"locality={locality.pk}",
-            "album=abc",
+            "tag=abc",
             "view=list",
         ):
             self.assertIn(expected, location)
@@ -74,16 +74,16 @@ class SequencesRedirectTest(TestCase):
         outsider = CaidUserFactory()
         foreign_archive = UploadedArchiveFactory(owner=outsider)
         foreign_identity = IndividualIdentityFactory(owner_workgroup=outsider.workgroup)
-        foreign_album = AlbumFactory(owner=outsider)
+        foreign_tag = TagFactory(owner=outsider)
         foreign_file = MediaFileFactory(parent=foreign_archive)
-        foreign_album.mediafiles.add(foreign_file)
+        foreign_tag.mediafiles.add(foreign_file)
         foreign = AnimalObservationFactory(mediafile=foreign_file, identity=foreign_identity)
         AnimalObservationFactory(mediafile=MediaFileFactory(parent=self.archive))
         for params in (
             {"uploadedarchive_id": foreign_archive.pk},
             {"individual_identity_id": foreign_identity.pk},
             {"individual_identity_ids": [foreign_identity.pk]},
-            {"album_hash": foreign_album.hash},
+            {"tag_hash": foreign_tag.hash},
         ):
             with self.subTest(params=params):
                 response = self.client.get(reverse("caidapp:sequences"), params, follow=True)
@@ -98,7 +98,7 @@ class SequencesRedirectTest(TestCase):
 
     def test_navigation_no_longer_lists_sequences(self):
         """Only the Observations page is offered for browsing the collection."""
-        response = self.client.get(reverse("caidapp:observations"))
+        response = self.client.get(reverse("caidapp:library"))
         self.assertNotContains(response, "Media files and sequences")
 
 
@@ -116,18 +116,18 @@ class ObservationsMergedFeaturesTest(TestCase):
         self.observation = AnimalObservationFactory(mediafile=self.first)
         AnimalObservationFactory(mediafile=self.second)
 
-    def test_album_filter(self):
-        """Filter observations to the media files of one album."""
-        album = AlbumFactory(owner=self.member)
-        album.mediafiles.add(self.first)
-        response = self.client.get(reverse("caidapp:observations"), {"album": album.hash})
+    def test_tag_filter(self):
+        """Filter observations to the media files of one tag."""
+        tag = TagFactory(owner=self.member)
+        tag.mediafiles.add(self.first)
+        response = self.client.get(reverse("caidapp:library"), {"tag": tag.hash})
         shown = {obs.mediafile_id for group in response.context["observation_groups"] for obs in group["observations"]}
         self.assertEqual(shown, {self.first.id})
 
     def test_sequence_size_filter(self):
         """Keep only sequences with the requested number of media files."""
         MediaFileFactory(parent=self.archive, sequence=SequenceFactory(uploaded_archive=self.archive))
-        response = self.client.get(reverse("caidapp:observations"), {"sequence_files_min": 2})
+        response = self.client.get(reverse("caidapp:library"), {"sequence_files_min": 2})
         sequence_ids = {
             obs.mediafile.sequence_id
             for group in response.context["observation_groups"]
@@ -138,7 +138,7 @@ class ObservationsMergedFeaturesTest(TestCase):
     def test_change_datetime_opens_review_for_containing_media_files(self):
         """Changing the capture time reviews the media files of the selected observations."""
         response = self.client.post(
-            reverse("caidapp:observations"),
+            reverse("caidapp:library"),
             {"btnChangeDatetime": "1", "selected_observation_ids": [self.observation.pk]},
         )
         self.assertEqual(response.status_code, 200)
@@ -148,7 +148,7 @@ class ObservationsMergedFeaturesTest(TestCase):
     def test_delete_media_files_removes_whole_files(self):
         """Deleting media files removes the file with all its observations."""
         sibling = AnimalObservationFactory(mediafile=self.first)
-        url = reverse("caidapp:observations")
+        url = reverse("caidapp:library")
         data = {"btnDeleteMediafiles": "1", "selected_observation_ids": [self.observation.pk]}
         response = self.client.post(url, data)
         if response.status_code == 200:
@@ -160,15 +160,15 @@ class ObservationsMergedFeaturesTest(TestCase):
         self.assertFalse(models.AnimalObservation.objects.filter(pk=sibling.pk).exists())
         self.assertTrue(models.MediaFile.objects.filter(pk=self.second.pk).exists())
 
-    def test_delete_all_filtered_media_files_keeps_shared_album_files(self):
-        """Deleting every matching media file skips files only visible through a shared album."""
+    def test_delete_all_filtered_media_files_keeps_shared_tag_files(self):
+        """Deleting every matching media file skips files only visible through a shared tag."""
         outsider = CaidUserFactory()
         shared = MediaFileFactory(parent=UploadedArchiveFactory(owner=outsider))
         AnimalObservationFactory(mediafile=shared)
-        album = AlbumFactory(owner=outsider)
-        album.mediafiles.add(shared)
-        models.AlbumShareRole.objects.create(album=album, user=self.member)
-        url = reverse("caidapp:observations")
+        tag = TagFactory(owner=outsider)
+        tag.mediafiles.add(shared)
+        models.TagShareRole.objects.create(tag=tag, user=self.member)
+        url = reverse("caidapp:library")
         data = {"btnDeleteMediafiles": "1", "select_all_filtered": "on"}
         response = self.client.post(url, data)
         if response.status_code == 200:
@@ -181,7 +181,7 @@ class ObservationsMergedFeaturesTest(TestCase):
     def test_sequence_export_starts_from_selection(self):
         """The sequence export receives the media files of the selected observations."""
         response = self.client.post(
-            reverse("caidapp:observations"),
+            reverse("caidapp:library"),
             {"btnDownloadSequences": "selected", "selected_observation_ids": [self.observation.pk]},
         )
         self.assertEqual(response.status_code, 302)

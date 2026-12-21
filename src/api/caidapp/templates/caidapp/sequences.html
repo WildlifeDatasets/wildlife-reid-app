@@ -112,7 +112,7 @@
     {% endif %}
     {% if active_taxon %}
       <span class="media-scope-tag">
-        <a href="{% url 'caidapp:observations' %}?taxon={{ active_taxon.id }}">
+        <a href="{% url 'caidapp:library' %}?taxon={{ active_taxon.id }}">
           <i class="bi bi-tag" aria-hidden="true"></i> Taxon: {{ active_taxon }}
         </a>
         {% if request.GET.taxon %}<a href="{{ request.path }}{% querystring request.GET taxon=None page=None %}" aria-label="Remove taxon filter"><i class="bi bi-x" aria-hidden="true"></i></a>{% endif %}
@@ -142,12 +142,12 @@
         {% if request.GET.locality_hash %}<a href="{{ request.path }}{% querystring request.GET locality_hash=None page=None %}" aria-label="Remove locality filter"><i class="bi bi-x" aria-hidden="true"></i></a>{% endif %}
       </span>
     {% endif %}
-    {% if active_album %}
+    {% if active_tag %}
       <span class="media-scope-tag">
-        <a href="{% url 'caidapp:observations' %}?album={{ active_album.hash }}">
-          <i class="bi bi-collection" aria-hidden="true"></i> Album: {{ active_album }}
+        <a href="{% url 'caidapp:library' %}?tag={{ active_tag.hash }}">
+          <i class="bi bi-collection" aria-hidden="true"></i> Tag: {{ active_tag }}
         </a>
-        {% if request.GET.album_hash %}<a href="{{ request.path }}{% querystring request.GET album_hash=None page=None %}" aria-label="Remove album filter"><i class="bi bi-x" aria-hidden="true"></i></a>{% endif %}
+        {% if request.GET.tag_hash %}<a href="{{ request.path }}{% querystring request.GET tag_hash=None page=None %}" aria-label="Remove tag filter"><i class="bi bi-x" aria-hidden="true"></i></a>{% endif %}
       </span>
     {% endif %}
     <a class="media-clear-filters" href="{% url 'caidapp:sequences' %}{% querystring media_display_query %}">Clear filters</a>
@@ -371,13 +371,13 @@
                 </td>
                 <td class="small">
                   {% if sequence.primary_locality %}
-                    <a class="link-secondary" href="{% url 'caidapp:observations' %}?locality={{ sequence.primary_locality.id }}">{% if request.session.private_mode %}{{ sequence.primary_locality.visible_name }}{% else %}{{ sequence.primary_locality.name }}{% endif %}</a>
+                    <a class="link-secondary" href="{% url 'caidapp:library' %}?locality={{ sequence.primary_locality.id }}">{% if request.session.private_mode %}{{ sequence.primary_locality.visible_name }}{% else %}{{ sequence.primary_locality.name }}{% endif %}</a>
                     {% if sequence.additional_localities %}+{{ sequence.additional_localities|length }}{% endif %}
                   {% endif %}
                 </td>
                 <td class="small">{% include "caidapp/includes/sequence_capture_range.html" with sequence=sequence only %}</td>
-                <td class="small">{% with taxa=sequence.taxons %}{% if taxa|length > 1 %}{{ taxa|length }} taxa{% elif taxa %}<a class="link-secondary" href="{% url 'caidapp:observations' %}?taxon={{ taxa.0.id }}">{{ taxa.0 }}</a>{% elif not sequence.has_objects %}No detection{% endif %}{% endwith %}</td>
-                <td class="small">{% with identities=sequence.identities %}{% if identities|length > 1 %}{{ identities|length }} identities{% elif identities %}<a class="link-secondary" href="{% url 'caidapp:observations' %}?identity={{ identities.0.id }}">{{ identities.0 }}</a>{% endif %}{% endwith %}</td>
+                <td class="small">{% with taxa=sequence.taxons %}{% if taxa|length > 1 %}{{ taxa|length }} taxa{% elif taxa %}<a class="link-secondary" href="{% url 'caidapp:library' %}?taxon={{ taxa.0.id }}">{{ taxa.0 }}</a>{% elif not sequence.has_objects %}No detection{% endif %}{% endwith %}</td>
+                <td class="small">{% with identities=sequence.identities %}{% if identities|length > 1 %}{{ identities|length }} identities{% elif identities %}<a class="link-secondary" href="{% url 'caidapp:library' %}?identity={{ identities.0.id }}">{{ identities.0 }}</a>{% endif %}{% endwith %}</td>
                 <td></td>
               </tr>
             </tbody>

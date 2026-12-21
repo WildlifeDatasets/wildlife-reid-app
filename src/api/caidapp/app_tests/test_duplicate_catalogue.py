@@ -227,7 +227,7 @@ class DuplicateCatalogueTest(TestCase):
 
     def test_hidden_annotation_and_metadata_differences_are_not_perfect(self):
         """Hidden differences prevent a perfect metadata match."""
-        for difference in ["bbox", "verified", "metadata", "album", "cover"]:
+        for difference in ["bbox", "verified", "metadata", "tag"]:
             with self.subTest(difference=difference):
                 a, b = self.media(), self.media()
                 taxon = TaxonFactory()
@@ -242,12 +242,9 @@ class DuplicateCatalogueTest(TestCase):
                 elif difference == "metadata":
                     b.metadata_json = {"camera": "extra"}
                     b.save(update_fields=["metadata_json"])
-                elif difference == "album":
-                    album = models.Album.objects.create(name="Source only", owner=self.user)
-                    album.mediafiles.add(b)
                 else:
-                    album = models.Album.objects.create(name="Source cover", owner=self.user, cover=b)
-                    album.mediafiles.add(a, b)
+                    tag = models.Tag.objects.create(name="Source only", owner=self.user)
+                    tag.mediafiles.add(b)
                 summary = service.proposal_summary(self.group_proposal([a, b]))
                 self.assertEqual(summary["difference_count"], 0)
                 self.assertFalse(summary["perfect"])
@@ -302,12 +299,12 @@ class DuplicateCatalogueTest(TestCase):
         proposal.refresh_from_db()
         self.assertEqual(proposal.status, "resolved")
 
-    def test_album_cover_changes_after_preview_reject_deletion(self):
+    def test_tag_changes_after_preview_reject_deletion(self):
         """Changing an external reference invalidates the reviewed deletion snapshot."""
         a, b = self.media(), self.media()
         proposal = self.group_proposal([a, b])
         preview = self.preview(proposal)
-        models.Album.objects.create(name="New cover", owner=self.user, cover=b)
+        models.Tag.objects.create(name="New tag", owner=self.user).mediafiles.add(b)
         self.confirm(preview)
         self.assertEqual(models.MediaFile.objects.filter(pk__in=[a.pk, b.pk]).count(), 2)
 

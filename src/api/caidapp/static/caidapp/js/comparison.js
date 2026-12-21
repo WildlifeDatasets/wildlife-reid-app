@@ -3,7 +3,7 @@
   'use strict';
   const app = document.getElementById('comparison-app');
   if (!app) return;
-  const kinds = {observation: 'Observation', mediafile: 'Media file', identity: 'Identity', album: 'Album'};
+  const kinds = {observation: 'Observation', mediafile: 'Media file', identity: 'Identity', tag: 'Tag'};
   const panels = {};
   const pageSize = 24;
   let syncingTray = false;
@@ -304,7 +304,7 @@
 
   function renderRelatedSources(p, item) {
     const container = query(p, '.comparison-related-sources');
-    const groups = Object.entries({identities: 'Identities', albums: 'Albums'}).filter(([key]) =>
+    const groups = Object.entries({identities: 'Identities', tags: 'Tags'}).filter(([key]) =>
       item?.related_sources?.[key]?.length);
     query(p, '.comparison-related').hidden = !groups.length;
     container.innerHTML = groups.map(([key, label]) => {

@@ -80,8 +80,7 @@ def _visible_proposals(request, scan, status):
             "members__mediafile__observations__taxon",
             "members__mediafile__observations__identity",
             "members__mediafile__observations__identity",
-            "members__mediafile__album_set",
-            "members__mediafile__cover",
+            "members__mediafile__tag_set",
         )
     )
 

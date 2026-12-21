@@ -54,7 +54,7 @@ def migrate_user_to_workgroup(
         identification_finished_at=None,
     )
 
-    # Archives, localities, albums, collections, and devices remain owned by the
+    # Archives, localities, tags, collections, and devices remain owned by the
     # user. Identities are the data that are owned directly by a workgroup.
     models.IndividualIdentity.objects.filter(owner_workgroup=source_workgroup).update(owner_workgroup=target_workgroup)
 

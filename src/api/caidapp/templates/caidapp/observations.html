@@ -2,13 +2,14 @@
 {% load custom_filters widget_tweaks %}
 {% load static %}
 
-{% block title %}Observations · Wildlife ReID{% endblock %}
+{% block title %}Library · Wildlife ReID{% endblock %}
 
 {% block head %}
 {{ block.super }}
 <link href="{% static 'caidapp/css/browser-toolbar.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/observations.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/group-summary.css' %}" rel="stylesheet">
+<link href="{% static 'caidapp/css/tags.css' %}" rel="stylesheet">
 <script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
 <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
 <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
@@ -21,10 +22,11 @@
   <header class="dashboard-title">
     <div>
       <h1>{{ page_title }}</h1>
-      {% if scope_album %}
-        <p class="observation-scope"><i class="bi bi-inboxes" aria-hidden="true"></i> Album <strong>{{ scope_album.name }}</strong>
-          {% if scope_album.owner_id == user.caiduser.pk %}· <a href="{% url 'caidapp:album_update' scope_album.hash %}">Edit album</a>{% endif %}
-          · <a href="{% url 'caidapp:albums' %}">All albums</a></p>
+      {% if scope_tag %}
+        <p class="observation-scope"><span class="tag-chip tag-{{ scope_tag.color }}"><i class="bi bi-tag-fill" aria-hidden="true"></i> {{ scope_tag.name }}</span>
+          {% if scope_tag.description %}{{ scope_tag.description }}{% endif %}
+          {% if scope_tag.owner_id == user.caiduser.pk %}· <a href="{% url 'caidapp:tag_update' scope_tag.hash %}">Edit tag</a>{% endif %}
+          · <a href="{% url 'caidapp:tags' %}">Manage tags</a></p>
       {% elif scope_uploadedarchive %}
         <p class="observation-scope"><i class="bi bi-archive" aria-hidden="true"></i> Upload <strong>{{ scope_uploadedarchive }}</strong>
           · <a href="{% url 'caidapp:uploadedarchive_detail' scope_uploadedarchive.pk %}">Upload details</a></p>
@@ -53,8 +55,8 @@
     {% endfor %}
     <div class="observation-search-bar">
       <label class="observation-search-field" for="{{ filter.form.search.id_for_label }}">
-        <span class="visually-hidden">Search observations</span>
-        {% render_field filter.form.search type="search" class="form-control" placeholder="Search observations" %}
+        <span class="visually-hidden">Search the library</span>
+        {% render_field filter.form.search type="search" class="form-control" placeholder="Search the library" %}
       </label>
       <button class="observation-button observation-search-submit" type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i></button>
       <button class="observation-button" type="button" data-bs-toggle="collapse" data-bs-target="#observation-filters"
@@ -65,9 +67,9 @@
     {% if has_observation_query %}
       <div class="observation-filter-chips">
         {% for label, remaining in observation_filter_chips %}
-          <a href="{% url 'caidapp:observations' %}{% querystring remaining %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x" aria-hidden="true"></i></a>
+          <a href="{% url 'caidapp:library' %}{% querystring remaining %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x" aria-hidden="true"></i></a>
         {% endfor %}
-        <a class="observation-clear-filters" href="{% url 'caidapp:observations' %}{% querystring observation_display_query %}">Clear filters</a>
+        <a class="observation-clear-filters" href="{% url 'caidapp:library' %}{% querystring observation_display_query %}">Clear filters</a>
       </div>
     {% endif %}
     <div id="observation-filters" class="collapse{% if filter.form.errors %} show{% endif %}">
@@ -132,7 +134,7 @@
               <li class="browse-selected"><button class="dropdown-item text-danger js-observation-requires-selection" name="btnDeleteObservations" type="submit"><i class="bi bi-trash"></i> Review observation deletion…</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li><li class="browse-selected"><h6 class="dropdown-header">Containing media files</h6></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnRedetectBboxes" type="submit" data-action-scope="mediafiles">Detect bounding boxes again in containing media files…</button></li>
-              <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-album-panel" aria-expanded="false" aria-controls="observation-album-panel"><i class="bi bi-inboxes" aria-hidden="true"></i> Add containing media files to album…</button></li>
+              <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-tag-panel" aria-expanded="false" aria-controls="observation-tag-panel"><i class="bi bi-tag" aria-hidden="true"></i> Add or remove tag on containing media files…</button></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnExtractFilenameMetadata" type="submit" data-action-scope="mediafiles" data-bs-toggle-tooltip="true" title="Uses each media file that contains at least one selected observation. A media file is processed only once."><i class="bi bi-regex"></i> Extract filename metadata from containing media files</button></li>
               {% if can_start_reclassification %}<li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnReclassifyTaxa" type="submit" data-action-scope="mediafiles" title="Updates predicted taxa and confidence for existing bounding boxes. Containing media files must come from one upload.">Reclassify existing bounding boxes in containing media files…</button></li>{% endif %}
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnChangeDatetime" type="submit" data-action-scope="mediafiles"><i class="bi bi-clock-history" aria-hidden="true"></i> Change date and time of containing media files…</button></li>
@@ -248,20 +250,38 @@
       </div>
       {% include "caidapp/includes/append_mediafile_note.html" with observation_selection=True %}
     </div>
-    <div class="collapse observation-bulk-fields" id="observation-album-panel">
-      <h2>Add to album</h2>
-      <p class="small text-muted">Adds every media file that contains a selected observation. Media files already in the album are skipped.</p>
+    <div class="collapse observation-bulk-fields" id="observation-tag-panel">
+      <h2>Tag media files</h2>
+      <p class="small text-muted">Tags label whole media files: every media file that contains a selected observation is changed. Only your own tags are listed. <a href="{% url 'caidapp:tags' %}">Manage tags</a></p>
       <div class="d-flex flex-wrap align-items-end gap-2">
         <div>
-          <label class="form-label small mb-1" for="observation-album-select">Album</label>
-          <select class="form-select form-select-sm" name="selectAlbum" id="observation-album-select">
-            {% for album in albums_available %}<option value="{{ album.hash }}"{% if scope_album and scope_album.pk == album.pk %} selected{% endif %}>{{ album.name }}</option>{% endfor %}
-            <option value="new"{% if not albums_available %} selected{% endif %}>New album</option>
+          <label class="form-label small mb-1" for="observation-tag-select">Tag</label>
+          <select class="form-select form-select-sm" name="selectTag" id="observation-tag-select">
+            {% for tag in tags_available %}<option value="{{ tag.hash }}"{% if scope_tag and scope_tag.pk == tag.pk %} selected{% endif %}>{{ tag.name }}</option>{% endfor %}
+            <option value="new"{% if not tags_available %} selected{% endif %}>New tag…</option>
           </select>
         </div>
-        <button class="btn btn-sm btn-outline-primary js-observation-requires-selection" type="submit" name="btnAddToAlbum" data-action-scope="mediafiles" data-confirm-always="true">Add to album</button>
+        <div class="observation-new-tag"{% if tags_available %} hidden{% endif %}>
+          <label class="form-label small mb-1" for="observation-new-tag-name">New tag name</label>
+          <input class="form-control form-control-sm" type="text" name="newTagName" id="observation-new-tag-name" maxlength="50" placeholder="e.g. Good reference">
+        </div>
+        <button class="btn btn-sm btn-outline-primary js-observation-requires-selection" type="submit" name="btnAddTag" data-action-scope="mediafiles" data-confirm-always="true"><i class="bi bi-tag" aria-hidden="true"></i> Add tag</button>
+        <button class="btn btn-sm btn-outline-secondary js-observation-requires-selection observation-remove-tag" type="submit" name="btnRemoveTag" data-action-scope="mediafiles" data-confirm-always="true"{% if not tags_available %} hidden{% endif %}>Remove tag</button>
       </div>
     </div>
+    <script>
+      (function() {
+        const select = document.getElementById("observation-tag-select");
+        if (!select) return;
+        const sync = () => {
+          const isNew = select.value === "new";
+          document.querySelector(".observation-new-tag").hidden = !isNew;
+          document.querySelector(".observation-remove-tag").hidden = isNew;
+        };
+        select.addEventListener("change", sync);
+        sync();
+      })();
+    </script>
     {% endif %}
   {% if not observation_groups %}
     <div class="observation-empty">
@@ -293,6 +313,7 @@
                   <div class="d-flex flex-wrap align-items-center gap-2">
                     <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observations|length }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observations|length }} observations{% if groups_may_be_partial %} on this page{% endif %}</button>
                   </div>
+                  {% include 'caidapp/includes/group_tag_chips.html' with group=group only %}
                   {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
                 </div>
               </div>
@@ -770,7 +791,7 @@ document.addEventListener("DOMContentLoaded", function() {
     observationWorkbenchForm.classList.toggle("has-selection", hasExplicitSelection);
     observationWorkbenchForm.classList.toggle("all-matching", allMatching);
     if (!hasExplicitSelection) {
-      ["observation-bulk-fields", "observation-album-panel"].forEach(id => {
+      ["observation-bulk-fields", "observation-tag-panel"].forEach(id => {
         const panel = document.getElementById(id);
         if (panel) window.bootstrap?.Collapse.getInstance(panel)?.hide();
       });

@@ -10,11 +10,11 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
-from .models import Album, AnimalObservation, IndividualIdentity, MediaFile, user_has_access_filter_params
+from .models import Tag, AnimalObservation, IndividualIdentity, MediaFile, user_has_access_filter_params
 from .services.media_bboxes import mediafile_bbox_unions
 
 PAGE_SIZE = 24
-SOURCE_KINDS = {"observation", "mediafile", "identity", "album"}
+SOURCE_KINDS = {"observation", "mediafile", "identity", "tag"}
 
 
 def _workgroup(request):
@@ -25,7 +25,7 @@ def _workgroup(request):
 def _mediafiles_for_request(request):
     caiduser = request.user.caiduser
     return MediaFile.objects.filter(
-        Q(album__albumsharerole__user=caiduser) | Q(**user_has_access_filter_params(caiduser, "parent__owner"))
+        Q(tag__tagsharerole__user=caiduser) | Q(**user_has_access_filter_params(caiduser, "parent__owner"))
     ).distinct()
 
 
@@ -41,9 +41,9 @@ def _identities_for_request(request, mediafiles):
     return IndividualIdentity.objects.filter(animalobservation__mediafile__in=mediafiles).distinct()
 
 
-def _visible_albums(request):
+def _visible_tags(request):
     caiduser = request.user.caiduser
-    return Album.objects.filter(Q(owner=caiduser) | Q(albumsharerole__user=caiduser)).distinct()
+    return Tag.objects.filter(Q(owner=caiduser) | Q(tagsharerole__user=caiduser)).distinct()
 
 
 def _item_for_observation(observation, editable=False):
@@ -159,13 +159,13 @@ def _source_payload(kind, source):
         "id": source.hash,
         "label": source.name,
         "description": source.description,
-        "detail_url": f"{reverse('caidapp:observations')}?album={source.hash}",
+        "detail_url": f"{reverse('caidapp:library')}?tag={source.hash}",
     }
 
 
 def _related_sources(request, mediafiles, mediafile_ids):
-    """Collect visible identities and albums for each displayed media file in two queries."""
-    related = {pk: {"identities": [], "albums": []} for pk in mediafile_ids}
+    """Collect visible identities and tags for each displayed media file in two queries."""
+    related = {pk: {"identities": [], "tags": []} for pk in mediafile_ids}
     identities = (
         AnimalObservation.objects.filter(
             mediafile_id__in=mediafile_ids,
@@ -185,20 +185,20 @@ def _related_sources(request, mediafiles, mediafile_ids):
                 "detail_url": reverse("caidapp:individual_identity_update", args=[row["identity_id"]]),
             }
         )
-    albums = (
-        _visible_albums(request)
+    tags = (
+        _visible_tags(request)
         .filter(mediafiles__id__in=mediafile_ids)
         .values("mediafiles__id", "hash", "name")
         .order_by("name", "id")
         .distinct()
     )
-    for row in albums:
-        related[row["mediafiles__id"]]["albums"].append(
+    for row in tags:
+        related[row["mediafiles__id"]]["tags"].append(
             {
-                "kind": "album",
+                "kind": "tag",
                 "id": row["hash"],
                 "label": row["name"],
-                "detail_url": f"{reverse('caidapp:observations')}?album={row['hash']}",
+                "detail_url": f"{reverse('caidapp:library')}?tag={row['hash']}",
             }
         )
     return related
@@ -241,7 +241,7 @@ def comparison(request):
 
 @login_required
 def comparison_source(request):
-    """Return a paginated comparison source restricted to visible media files and albums."""
+    """Return a paginated comparison source restricted to visible media files and tags."""
     kind = request.GET.get("kind")
     source_id = request.GET.get("id")
     mode = request.GET.get("mode")
@@ -251,7 +251,7 @@ def comparison_source(request):
         return JsonResponse({"error": "invalid mode"}, status=400)
 
     mediafiles = _mediafiles_for_request(request)
-    if kind != "album":
+    if kind != "tag":
         source_id = _numeric_id_or_error(source_id)
         if source_id is None:
             return JsonResponse({"error": "id must be numeric"}, status=400)
@@ -280,17 +280,17 @@ def comparison_source(request):
     else:
         if mode is None:
             mode = "mediafiles"
-        source = get_object_or_404(_visible_albums(request), hash=source_id)
-        album_mediafiles = mediafiles.filter(album=source).distinct()
+        source = get_object_or_404(_visible_tags(request), hash=source_id)
+        tag_mediafiles = mediafiles.filter(tag=source).distinct()
         if mode == "observations":
             item_queryset = (
-                AnimalObservation.objects.filter(mediafile__in=album_mediafiles, is_no_detection_placeholder=False)
+                AnimalObservation.objects.filter(mediafile__in=tag_mediafiles, is_no_detection_placeholder=False)
                 .select_related("mediafile__locality", "identity")
                 .order_by("mediafile__captured_at", "mediafile_id", "id")
             )
             serialize_item = _item_for_observation
         else:
-            item_queryset = album_mediafiles.select_related("locality").order_by("captured_at", "id")
+            item_queryset = tag_mediafiles.select_related("locality").order_by("captured_at", "id")
             serialize_item = _item_for_mediafile
 
     paginator = Paginator(item_queryset, PAGE_SIZE)
@@ -316,8 +316,8 @@ def comparison_source(request):
     source_payload = _source_payload(kind, source)
     if kind == "identity":
         source_payload["mediafile_count"] = item_queryset.values("mediafile_id").order_by().distinct().count()
-    elif kind == "album":
-        source_payload["mediafile_count"] = album_mediafiles.count()
+    elif kind == "tag":
+        source_payload["mediafile_count"] = tag_mediafiles.count()
     return JsonResponse(
         {
             "source": source_payload,
@@ -371,6 +371,6 @@ def comparison_search(request):
         )
         data = [{"kind": kind, "id": item.id, "label": item.name} for item in results]
     else:
-        results = _visible_albums(request).filter(name__icontains=query).order_by("name", "id")[:30]
+        results = _visible_tags(request).filter(name__icontains=query).order_by("name", "id")[:30]
         data = [{"kind": kind, "id": item.hash, "label": item.name} for item in results]
     return JsonResponse({"results": data})

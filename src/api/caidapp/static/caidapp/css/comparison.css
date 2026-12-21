@@ -105,12 +105,12 @@
     max-width: 100%;
 }
 
-.comparison-panels:has([data-kind="album"]) .comparison-mode {
+.comparison-panels:has([data-kind="tag"]) .comparison-mode {
     display: flex;
     visibility: hidden;
 }
 
-.comparison-panels [data-kind="album"] .comparison-mode {
+.comparison-panels [data-kind="tag"] .comparison-mode {
     visibility: visible;
 }
 
@@ -267,7 +267,7 @@
         margin-bottom: .65rem;
     }
 
-    .comparison-panels:has([data-kind="album"]) .comparison-panel:not([data-kind="album"]) .comparison-mode {
+    .comparison-panels:has([data-kind="tag"]) .comparison-panel:not([data-kind="tag"]) .comparison-mode {
         display: none;
     }
 }

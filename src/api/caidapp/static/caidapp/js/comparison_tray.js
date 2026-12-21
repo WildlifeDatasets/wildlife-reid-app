@@ -3,7 +3,7 @@
   'use strict';
   const tray = document.getElementById('comparison-tray');
   if (!tray) return;
-  const kinds = new Set(['observation', 'mediafile', 'identity', 'album']);
+  const kinds = new Set(['observation', 'mediafile', 'identity', 'tag']);
   const key = tray.dataset.storageKey;
   const dialog = document.getElementById('comparison-replace-dialog');
   const status = document.getElementById('comparison-tray-status');

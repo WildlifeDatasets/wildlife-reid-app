@@ -246,7 +246,7 @@ class NewUploadViewTest(TestCase):
                     workgroup_admin=group_admin,
                     is_staff=not group_admin,
                 )
-                self.assertContains(self.client.get(reverse("caidapp:observations")), 'class="bi bi-cloud-arrow-up"')
+                self.assertContains(self.client.get(reverse("caidapp:library")), 'class="bi bi-cloud-arrow-up"')
                 self.assertEqual(self.client.get(reverse("caidapp:new_upload")).status_code, 200)
                 self.assertEqual(self._post_upload().status_code, 200)
         self.assertEqual(run_processing.call_count, 2)

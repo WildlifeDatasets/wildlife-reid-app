@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from caidapp import models
 from caidapp.app_tests.factories import (
-    AlbumFactory,
+    TagFactory,
     AnimalObservationFactory,
     CaidUserFactory,
     IndividualIdentityFactory,
@@ -61,15 +61,15 @@ class DestructiveReviewTest(TestCase):
         self.client.post(url, self.review(url))
         self.assertFalse(models.MediaFile.objects.filter(parent=self.upload).exists())
 
-    def test_album_and_identity_keep_observations(self):
-        """Keep observations when deleting an album and clear only their identity when deleting an identity."""
-        album = AlbumFactory(owner=self.member)
-        album.mediafiles.add(self.file)
+    def test_tag_and_identity_keep_observations(self):
+        """Keep observations when deleting an tag and clear only their identity when deleting an identity."""
+        tag = TagFactory(owner=self.member)
+        tag.mediafiles.add(self.file)
         identity = IndividualIdentityFactory(owner_workgroup=self.member.workgroup)
         observation = AnimalObservationFactory(mediafile=self.file, identity=identity)
-        url = reverse("caidapp:delete_album", args=[album.hash])
+        url = reverse("caidapp:delete_tag", args=[tag.hash])
         self.client.post(url, self.review(url))
-        self.assertFalse(models.Album.objects.filter(pk=album.pk).exists())
+        self.assertFalse(models.Tag.objects.filter(pk=tag.pk).exists())
         observation.refresh_from_db()
         self.assertEqual(observation.identity, identity)
         url = reverse("caidapp:delete_individual_identity", args=[identity.pk])

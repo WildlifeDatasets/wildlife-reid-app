@@ -94,7 +94,7 @@ class BackendRegressionTest(TestCase):
         sibling = AnimalObservationFactory(mediafile=self.media, taxon_verified=True)
         replacement = TaxonFactory()
         response = self.client.post(
-            reverse("caidapp:observations") + f"?taxon={row.taxon_id}",
+            reverse("caidapp:library") + f"?taxon={row.taxon_id}",
             {
                 "select_all_filtered": "on",
                 "btnBulkProcessing_id_taxon": "1",

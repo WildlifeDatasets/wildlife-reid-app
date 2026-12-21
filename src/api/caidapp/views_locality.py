@@ -121,7 +121,7 @@ def update_locality(request, locality_id=None):
             "cancel_button_url": catalog_return_url(request) or reverse_lazy("caidapp:localities"),
             "delete_button_url": delete_button_url,
             "observations_url": (
-                f"{reverse_lazy('caidapp:observations')}?locality={locality.id}" if locality_id is not None else None
+                f"{reverse_lazy('caidapp:library')}?locality={locality.id}" if locality_id is not None else None
             ),
         },
     )

@@ -202,11 +202,11 @@ class WorkGroupInvitationFactory(factory.django.DjangoModelFactory):
     status = "pending"
 
 
-class AlbumFactory(factory.django.DjangoModelFactory):
+class TagFactory(factory.django.DjangoModelFactory):
     class Meta:
-        model = models.Album
+        model = models.Tag
 
-    name = factory.Sequence(lambda n: f"album{n}")
+    name = factory.Sequence(lambda n: f"tag{n}")
     owner = factory.SubFactory(CaidUserFactory)
 
 

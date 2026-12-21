@@ -59,7 +59,7 @@ def suggestions(request):
                     {
                         "token": note_mentions.code_token(code),
                         "label": " · ".join(filter(None, (item.name, item.code, item.juv_code))),
-                        "url": f"{reverse('caidapp:observations')}?identity={item.pk}",
+                        "url": f"{reverse('caidapp:library')}?identity={item.pk}",
                         "aliases": [
                             note_mentions.code_token(value)
                             for value in (item.code, item.juv_code)

@@ -329,7 +329,7 @@ The sample data can be added by creating `ArchiveCollection` with name `sample_d
 
 ## Observation filters and missing bounding boxes
 
-The Observations filters distinguish **BBox of this observation** from counts in
+The Library filters distinguish **BBox of this observation** from counts in
 the **containing media file**. Object-observation counts include objects without
 a bbox and exclude no-detection placeholders. Bbox counts include complete,
 positive-size normalized boxes. Both counts use all observations in the media

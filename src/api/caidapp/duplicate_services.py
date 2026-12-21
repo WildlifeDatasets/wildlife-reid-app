@@ -273,7 +273,7 @@ def proposal_media(proposal, user, lock=False):
         .filter(pk__in=ids)
         .order_by("pk")
         .select_related("parent", "locality", "sequence")
-        .prefetch_related("observations__identity", "observations__taxon", "album_set", "cover")
+        .prefetch_related("observations__identity", "observations__taxon", "tag_set")
     )
     if proposal.scan.workgroup_id:
         if proposal.scan.workgroup_id != user.workgroup_id:
@@ -312,7 +312,7 @@ def preferred_media(rows):
 METADATA_FIELDS = ("captured_at", "locality_id", "location", "note", "metadata_json", "media_type")
 
 
-def metadata_state(media, observations, albums, covers=()):
+def metadata_state(media, observations, tags):
     """Compare domain data without record IDs, provenance timestamps, upload or sequence membership."""
     ignored = {"id", "uuid", "mediafile", "updated_by", "updated_at", "taxon_verified_at"}
     annotations = [
@@ -336,8 +336,7 @@ def metadata_state(media, observations, albums, covers=()):
     return {
         "media": fields,
         "observations": sorted(annotations, key=digest),
-        "albums": sorted(albums),
-        "album_covers": sorted(covers),
+        "tags": sorted(tags),
     }
 
 
@@ -551,14 +550,9 @@ def detailed_differences(rows, states, warnings):
         }.get(field, "Observation field differs: " + field)
         add(field, label, values)
     add(
-        "albums",
-        "Album membership differs",
-        [sorted([f"{album.name} (#{album.pk})" for album in media.album_set.all()]) for media in rows],
-    )
-    add(
-        "album_covers",
-        "Album cover references differ",
-        [sorted([f"{album.name} (#{album.pk})" for album in media.cover.all()]) for media in rows],
+        "tags",
+        "Tag membership differs",
+        [sorted([f"{tag.name} (#{tag.pk})" for tag in media.tag_set.all()]) for media in rows],
     )
     if not details and not warnings and len({digest(state) for state in states}) > 1:
         details.append(
@@ -583,8 +577,7 @@ def proposal_summary(proposal):
         metadata_state(
             {field: getattr(media, field) for field in METADATA_FIELDS},
             [obs.__dict__ for obs in media.observations.all()],
-            [album.pk for album in media.album_set.all()],
-            [album.pk for album in media.cover.all()],
+            [tag.pk for tag in media.tag_set.all()],
         )
         for media in rows
     ]
@@ -857,8 +850,7 @@ def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
                 .values()
             )
         ),
-        "albums": list(models.Album.mediafiles.through.objects.filter(mediafile_id__in=ids).order_by("pk").values()),
-        "album_covers": list(models.Album.objects.filter(cover_id__in=ids).order_by("pk").values("id", "cover_id")),
+        "tags": list(models.Tag.mediafiles.through.objects.filter(mediafile_id__in=ids).order_by("pk").values()),
     }
     for media in rows:
         snapshot = snapshots[media.pk]
@@ -880,8 +872,7 @@ def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
         metadata_state(
             media,
             [obs for obs in state["observations"] if obs["mediafile_id"] == media["id"]],
-            [album["album_id"] for album in state["albums"] if album["mediafile_id"] == media["id"]],
-            [album["id"] for album in state["album_covers"] if album["cover_id"] == media["id"]],
+            [tag["tag_id"] for tag in state["tags"] if tag["mediafile_id"] == media["id"]],
         )
         for media in state["media"]
     ]

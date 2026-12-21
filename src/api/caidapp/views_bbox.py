@@ -169,7 +169,7 @@ def start_fill_missing(request):
             ).count(),
             "empty_count": mediafiles.filter(pk__in=empty_ids, observations__isnull=True).count(),
             "video_count": selection.get("video_count", 0),
-            "return_url": selection.get("return_url") or reverse("caidapp:observations"),
+            "return_url": selection.get("return_url") or reverse("caidapp:library"),
         },
     )
 
@@ -206,7 +206,7 @@ def start_redetection(request):
             "mediafile_count": mediafiles.count(),
             "observation_count": models.AnimalObservation.objects.filter(mediafile__in=mediafiles).count(),
             "video_count": selection.get("video_count", 0),
-            "return_url": selection.get("return_url") or reverse("caidapp:observations"),
+            "return_url": selection.get("return_url") or reverse("caidapp:library"),
         },
     )
 

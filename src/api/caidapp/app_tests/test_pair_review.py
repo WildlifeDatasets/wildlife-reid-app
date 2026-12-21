@@ -33,7 +33,7 @@ class PairReviewTests(TestCase):
             bbox_width=0.3,
             bbox_height=0.2,
         )
-        self.url = reverse("caidapp:observations")
+        self.url = reverse("caidapp:library")
 
     def start(self, *items):
         """Start a pair review for the given observations and return its URL."""

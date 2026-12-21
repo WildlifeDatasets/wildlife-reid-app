@@ -16,7 +16,7 @@ from . import models, workflow_selection
 def authorized_observations(caiduser, observation_ids):
     """Recheck access when the download is requested and when the worker executes it."""
     return models.AnimalObservation.objects.filter(
-        Q(mediafile__album__albumsharerole__user=caiduser)
+        Q(mediafile__tag__tagsharerole__user=caiduser)
         | Q(**models.user_has_access_filter_params(caiduser, "mediafile__parent__owner")),
         pk__in=observation_ids,
     ).distinct()
