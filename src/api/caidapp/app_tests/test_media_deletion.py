@@ -32,14 +32,17 @@ class SourceArchiveMediaDeletionTest(TestCase):
         self.assertEqual(upload.import_mapping[DELETED_PATHS_KEY], ["camera/a.jpg", "camera/b.jpg"])
 
     def test_single_file_view_records_deletion(self):
-        """Persist intentional deletion from the detail view."""
+        """Persist intentional deletion confirmed through the detail view's review page."""
         upload = UploadedArchiveFactory(auto_recalculate_sequences=False)
         media = MediaFile.objects.create(parent=upload, original_filename="camera/a.jpg")
         self.client.force_login(upload.owner.user)
+        url = reverse("caidapp:delete_mediafile", args=[media.pk])
 
-        response = self.client.post(reverse("caidapp:delete_mediafile", args=[media.pk]))
+        review = self.client.get(url).context["delete_review"]
+        response = self.client.post(url, {"delete_review": review})
 
         self.assertEqual(response.status_code, 302)
+        self.assertFalse(MediaFile.objects.filter(pk=media.pk).exists())
         upload.refresh_from_db()
         self.assertEqual(upload.import_mapping[DELETED_PATHS_KEY], ["camera/a.jpg"])
 

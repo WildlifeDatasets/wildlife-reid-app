@@ -84,16 +84,22 @@ class ReclassificationViewsTest(TestCase):
 
     @patch("caidapp.services.reclassification.start_reclassification")
     def test_all_filtered_bulk_selection_across_pages(self, start):
-        """Both media browser variants send every matching accessible file across pages."""
-        selected = MediaFileFactory.create_batch(25, parent=self.archive)
-        MediaFileFactory(parent=self.archive, media_type="video")
-        for view_name, field in (("sequences", "select_all_filtered"), ("media_files", "select_all")):
+        """The Sequences and Library browsers send every matching accessible file across pages."""
+        images = MediaFileFactory.create_batch(25, parent=self.archive)
+        video = MediaFileFactory(parent=self.archive, media_type="video")
+        # The Library has no media-type filter, so it filters by upload. A video in another upload
+        # stays out of both scopes.
+        MediaFileFactory(parent=UploadedArchiveFactory(owner=self.member), media_type="video")
+        variants = (
+            ("sequences", f"{reverse('caidapp:sequences')}?media_type=image&per_page=12", images),
+            ("library", f"{reverse('caidapp:library')}?uploadedarchive={self.archive.pk}&per_page=12", [*images, video]),
+        )
+        for view_name, url, expected in variants:
             with self.subTest(view=view_name):
-                url = reverse(f"caidapp:{view_name}") + "?media_type=image&per_page=12"
-                response = self.client.post(url, {"btnReclassifyTaxa": "1", field: "on"})
+                response = self.client.post(url, {"btnReclassifyTaxa": "1", "select_all_filtered": "on"})
                 self.assertRedirects(response, self.detail, fetch_redirect_response=False)
                 start.assert_called_once_with(
-                    self.archive.pk, media_ids=sorted(media.pk for media in selected), requested_by=self.member
+                    self.archive.pk, media_ids=sorted(media.pk for media in expected), requested_by=self.member
                 )
                 start.reset_mock()
 
