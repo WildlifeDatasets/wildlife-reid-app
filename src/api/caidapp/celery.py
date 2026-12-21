@@ -78,6 +78,11 @@ app.conf.beat_schedule = {
     },
 }
 
+# Staging restores prod data, including mailbox settings. Turn off polling there so it
+# does not take emails that prod should import.
+if os.getenv("CAID_EMAIL_IMPORT_ENABLED", "true").lower() in ("0", "false", "no", "off"):
+    app.conf.beat_schedule.pop("check-email-imports", None)
+
 
 def _signal_context(sender=None, task_id=None, task=None, args=None, kwargs=None, **extra):
     parts = [
