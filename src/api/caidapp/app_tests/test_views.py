@@ -3448,13 +3448,12 @@ class ObservationViewTest(TestCase):
             self.client.get("/caidapp/observations/", {"album": tag.hash, "group": "none"}),
             f"{library}?tag={tag.hash}&group=none",
             fetch_redirect_response=False,
-            status_code=301,
         )
         self.assertRedirects(
             self.client.get(f"/caidapp/album/{tag.hash}"), f"{library}?tag={tag.hash}", fetch_redirect_response=False
         )
         self.assertRedirects(
-            self.client.get("/caidapp/albums/"), reverse("caidapp:tags"), fetch_redirect_response=False, status_code=301
+            self.client.get("/caidapp/albums/"), reverse("caidapp:tags"), fetch_redirect_response=False
         )
 
     def test_tag_scope_shows_header_and_counts_only_tag_media_files(self):

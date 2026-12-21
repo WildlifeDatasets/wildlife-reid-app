@@ -66,7 +66,7 @@ class ReviewListQueryTest(TestCase):
 
     def test_observation_cards_do_not_add_per_card_queries(self):
         """Showing the editor's name must not fetch a user for each observation."""
-        self.assert_query_count_stays_bounded("observations")
+        self.assert_query_count_stays_bounded("library")
 
 
 class CameraTrapCheckQueryTest(TestCase):

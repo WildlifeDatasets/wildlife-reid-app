@@ -295,7 +295,7 @@ urlpatterns = [
     path("tags/", views.tags, name="tags"),
     path("tag/<str:tag_hash>", views.legacy_media_files_redirect, name="tag"),
     # Albums became tags with the same hashes; keep old bookmarks working.
-    path("albums/", RedirectView.as_view(pattern_name="caidapp:tags", permanent=True)),
+    path("albums/", RedirectView.as_view(pattern_name="caidapp:tags")),
     path("album/<str:tag_hash>", views.legacy_media_files_redirect),
     path("album/<str:tag_hash>/", views.legacy_media_files_redirect),
     path("tag_update/<str:tag_hash>/", views.tag_update, name="tag_update"),

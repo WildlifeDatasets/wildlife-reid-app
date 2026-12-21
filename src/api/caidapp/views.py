@@ -6444,7 +6444,7 @@ def legacy_library_redirect(request) -> HttpResponse:
     for key, values in request.GET.lists():
         query.setlist(LEGACY_LIBRARY_PARAMS.get(key, key), values)
     url = reverse("caidapp:library")
-    return redirect(f"{url}?{query.urlencode()}" if query else url, permanent=True)
+    return redirect(f"{url}?{query.urlencode()}" if query else url)
 
 
 @login_required

@@ -98,7 +98,7 @@ class GettingStartedTest(TestCase):
         """Show page-specific help questions and a link to the getting-started checklist on each page."""
         for route, question in [
             ("home", "How does progress work?"),
-            ("observations", "What am I selecting?"),
+            ("library", "What am I selecting?"),
             ("taxon_processing", "What does confidence mean?"),
             ("dash_identities", "How do I evaluate suggestions?"),
         ]:
