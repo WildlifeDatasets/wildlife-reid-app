@@ -14,55 +14,29 @@
     </div>
     <div class="workspace-actions">
         <a class="identity-detail-button" href="{% url 'caidapp:cleaning_history' %}"><i class="bi bi-clock-history" aria-hidden="true"></i> Review history</a>
-        <a class="identity-detail-button" href="{% url 'caidapp:data_cleaning' %}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh status</a>
     </div>
 </header>
-<p>Check existing records for possible errors. Running a check leaves your data unchanged.</p>
 <p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
 <div id="cleaning-results" {% if pending %}data-workspace-refresh="10000" data-refresh-error="Status could not be refreshed. Retrying shortly."{% endif %}>
     <div class="cleaning-grid" aria-live="polite">
-        {% include "caidapp/includes/cleaning_card.html" with title="Duplicate media files" icon="images" description="Compare matching files and choose which copies to keep." count=duplicate_count unit="group" run=scan status=scan_status stale=incomplete review="caidapp:duplicates" hint="Checks run automatically after imports." start="caidapp:duplicate_scan_start" can_run=can_check action="Check files" %}
+        {% include "caidapp/includes/cleaning_card.html" with tool="duplicates" title="Duplicates" icon="images" description="Choose which copies to keep when media files match." count=duplicate_count unit="group" run=scan status=scan_status stale=incomplete review="caidapp:duplicates" %}
         {% if user.is_staff %}
-            {% include "caidapp/includes/cleaning_card.html" with title="Similar identities" icon="intersect" description="Check whether two identities belong to the same individual." count=pair_count unit="pair" run=pairs status=pair_status stale=pairs_stale review="caidapp:similar_identity_pairs" hint="Compare names and available visual evidence." start="caidapp:run_similar_identity_pairs" can_run=can_start action="Find matches" %}
-            {% include "caidapp/includes/cleaning_card.html" with title="Identity outliers" icon="bounding-box" description="Check observations that may be assigned to the wrong individual." count=outlier_count unit="observation" run=outliers status=outliers.status stale=outliers_stale review="caidapp:identification_outlier_suggestions" hint="Only assigned observations are checked." start="caidapp:run_identification_outlier_detection" can_run=can_start action="Find outliers" %}
+            {% include "caidapp/includes/cleaning_card.html" with tool="pairs" title="Similar identities" icon="intersect" description="Find different identities that may refer to the same animal." count=pair_count unit="pair" run=pairs status=pair_status stale=pairs_stale review="caidapp:similar_identity_pairs" start="caidapp:run_similar_identity_pairs" can_run=can_start action="Find matches" %}
+            {% include "caidapp/includes/cleaning_card.html" with tool="outliers" title="Identity outliers" icon="bounding-box" description="Find observations that match another animal more closely than their assigned identity." count=outlier_count unit="observation" run=outliers status=outliers.status stale=outliers_stale review="caidapp:identification_outlier_suggestions" start="caidapp:run_identification_outlier_detection" can_run=can_start action="Find outliers" %}
+        {% elif user.caiduser.workgroup_admin %}
+            <section class="identity-detail-panel cleaning-card">
+                <h2>Identity outliers</h2>
+                <p class="identity-muted">Compare assigned observations with their closest visual matches.</p>
+                <div class="workspace-actions">
+                    {% if known_run %}<a class="identity-detail-button" href="{% url 'caidapp:task_detail' known_run.uuid %}">{% if known_active %}View progress{% else %}Latest comparison{% endif %}</a>{% endif %}
+                    {% if not known_active %}
+                        {% include "caidapp/includes/cleaning_launch.html" with tool="assignments" title="Identity outliers" action="Closest match" start="caidapp:start_observation_comparison" %}
+                    {% endif %}
+                </div>
+            </section>
         {% endif %}
     </div>
-    {% if pending %}<p class="identity-muted mt-2">Status updates automatically while checks are active.</p>{% endif %}
-    {% if history %}
-        <details class="identity-detail-panel workspace-details">
-            <summary>Recent checks</summary>
-            <ul class="workspace-list">
-                {% for label, route, key, run in history %}
-                    <li><a href="{% url route key %}">{{ label }}</a>
-                        <time class="identity-muted" datetime="{{ run.created_at|date:'c' }}">{{ run.created_at|date:"j M Y, H:i" }}</time>
-                        <span>{{ run.status|capfirst }}</span>
-                    </li>
-                {% endfor %}
-            </ul>
-        </details>
-    {% endif %}
 </div>
-{% if user.caiduser.workgroup_admin %}
-<details class="identity-detail-panel workspace-details">
-    <summary>Compare assigned observations</summary>
-    <p>Look for mismatches by comparing each assigned observation with references from the same and other identities.</p>
-    {% if known_run %}<p><a href="{% url 'caidapp:task_detail' known_run.uuid %}">Latest comparison · {{ known_run.created_at|date:"j M Y, H:i" }}</a></p>{% endif %}
-    {% if workgroup.identification_model %}
-        <form class="workspace-actions" method="post" action="{% url 'caidapp:start_observation_comparison' %}">
-            {% csrf_token %}
-            <input type="hidden" name="mode" value="review_known">
-            <label for="cleaning-gallery">References</label>
-            <select id="cleaning-gallery" class="form-select w-auto" name="gallery">
-                <option value="representatives">Representatives</option>
-                <option value="all_identified">All assigned observations</option>
-            </select>
-            <button type="submit" class="identity-detail-button">Run comparison</button>
-        </form>
-    {% else %}
-        <a href="{% url 'caidapp:workgroup-update' workgroup.pk %}">Choose a model in workgroup settings</a>
-    {% endif %}
-</details>
-{% endif %}
 {% endblock %}
 {% block script %}
     {{ block.super }}

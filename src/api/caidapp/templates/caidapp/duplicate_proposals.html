@@ -1,8 +1,10 @@
 <section aria-labelledby="duplicate-proposals-heading">
     <div class="workspace-list-heading">
         <div>
-            <h2 id="duplicate-proposals-heading">Duplicate suggestions</h2>
-            <p class="identity-muted">{{ page_obj.paginator.count }} group{{ page_obj.paginator.count|pluralize }}</p>
+            <h2 id="duplicate-proposals-heading">{{ page_obj.paginator.count }} group{{ page_obj.paginator.count|pluralize }}</h2>
+            {% if can_review and page_obj.has_choices %}
+                <p class="identity-muted">Choose a preview and the values to keep. Green marks your choices. Red edges mark copies for removal. Gray values are read-only.</p>
+            {% endif %}
         </div>
         <form method="get" class="workspace-actions duplicate-filter" id="duplicate-status-filter">
             <label for="proposal-status">Status</label>
@@ -13,43 +15,62 @@
                 <option value="stale"{% if status_filter == 'stale' %} selected{% endif %}>Obsolete</option>
                 <option value="all"{% if status_filter == 'all' %} selected{% endif %}>All</option>
             </select>
-            <button class="identity-detail-button" type="submit">Filter</button>
         </form>
     </div>
-
-    {% if bulk_allowed %}
-        <details class="duplicate-toolbar mb-2">
-            <summary>Bulk actions</summary>
-            <form method="post" action="{% url 'caidapp:duplicate_bulk_review' %}" id="duplicate-bulk-form" class="workspace-actions">
-                {% csrf_token %}
-                {% if page_obj %}
-                    <label class="duplicate-select-label"><input type="checkbox" id="duplicate-select-page" class="form-check-input"> Select eligible groups on this page</label>
-                    <span class="identity-muted" role="status" id="duplicate-selection-count">0 selected</span>
-                    <button class="identity-detail-button task-danger" type="submit" name="action" value="selected">Preview selected removals</button>
-                {% endif %}
-                <button class="identity-detail-button" type="submit" name="action" value="perfect">Preview perfect matches</button>
-            </form>
-            <p class="identity-muted">Perfect matches require identical metadata, observations and album memberships. This action checks the whole workgroup.</p>
-        </details>
-    {% endif %}
 
     {% if page_obj %}
         <div class="duplicate-proposal-list">
             {% for proposal in page_obj %}
-                <article class="identity-detail-panel duplicate-proposal">
+                <article data-endpoint="{{ proposal.review_url }}" class="identity-detail-panel duplicate-proposal" id="group-{{ proposal.uuid }}">
                     <div class="duplicate-proposal-heading">
-                        {% if bulk_allowed and proposal.summary.eligible and proposal.scan.workgroup_id %}
-                            <label class="duplicate-select-label">
-                                <input type="checkbox" class="form-check-input duplicate-select" form="duplicate-bulk-form" name="proposals" value="{{ proposal.uuid }}">
-                                <span class="visually-hidden">Select duplicate group {{ forloop.counter }}</span>
+                        <h3>{{ proposal.kind_label }} <span class="identity-muted">· {{ proposal.summary.members|length }} files</span></h3>
+                        {% if status_filter == 'all' %}
+                            {% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}
+                        {% endif %}
+                        {% if proposal.identity_merges %}
+                            <details>
+                                <summary>Identity conflict</summary>
+                                {% include "caidapp/includes/duplicate_identity_merges.html" with identity_merges=proposal.identity_merges %}
+                            </details>
+                        {% endif %}
+                        {% if proposal.summary.remove_count > 0 %}
+                            <button type="button" class="identity-detail-button ms-auto" data-zoom-group><i class="bi bi-zoom-in" aria-hidden="true"></i> Zoom all</button>
+                        {% endif %}
+                    </div>
+                    <div class="duplicate-proposal-footer">
+                        {% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}
+                            <label class="duplicate-list-note">Note for kept file
+                                <textarea class="form-control" rows="1" data-note></textarea>
                             </label>
                         {% endif %}
-                        <h3>{{ proposal.kind_label }}</h3>
-                        {% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}
+                        {% if can_review and proposal.status == "pending" %}
+                            <form method="post" action="{% url 'caidapp:duplicate_review' proposal.uuid %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="return_list" value="{{ request.path }}">
+                                <input type="hidden" name="page" value="{{ page_obj.number }}">
+                                <input type="hidden" name="status" value="{{ status_filter }}">
+                                <button class="identity-detail-button" type="submit" name="action" value="dismiss" title="Keep every file and dismiss this suggestion">Dismiss group</button>
+                            </form>
+                        {% endif %}
+                        <div class="workspace-actions ms-auto">
+                            {% if proposal.status != 'pending' %}
+                                <a class="identity-detail-button" href="{{ proposal.review_url }}">{% if proposal.status == 'stale' %}View group{% else %}View decision{% endif %}</a>
+                            {% elif proposal.kind == 'crop' %}
+                                <a class="identity-detail-button" href="{{ proposal.review_url }}">Inspect crop</a>
+                            {% endif %}
+                            {% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}
+                                <button type="button" class="identity-detail-button is-primary" data-accept-group hidden>
+                                    Keep 1, remove {{ proposal.summary.remove_count }}
+                                </button>
+                            {% endif %}
+                        </div>
                     </div>
+                    {% for warning in proposal.group_warnings %}
+                        <p class="identity-muted small mb-2">{{ warning }}</p>
+                    {% endfor %}
                     <ul class="duplicate-members" role="list">
                         {% for member in proposal.summary.members %}
-                            <li{% if member.media %} data-file="{{ member.media.pk }}" data-role="{{ member.role }}"{% endif %}>
+                            <li{% if member.media %} data-file="{{ member.media.pk }}" data-role="{{ member.role }}" style="--difference-count: {{ member.differences|length }}"{% endif %}>
                                 {% if member.media %}
                                     {% include "caidapp/includes/duplicate_catalogue_card.html" with media=member.media %}
                                 {% else %}
@@ -59,50 +80,31 @@
                             </li>
                         {% endfor %}
                     </ul>
-                    <div class="duplicate-proposal-footer">
-                        <div class="identity-muted">
-                            {% if proposal.summary.total_difference_count %}
-                                {% if proposal.identity_merges %}Different identities · {% endif %}Metadata differs
-                            {% elif proposal.summary.total_difference_count != None %}
-                                Matching metadata
-                            {% endif %}
-                        </div>
-                        <div class="workspace-actions">
-                            <a class="identity-detail-button" data-review href="{% url 'caidapp:duplicate_review' proposal.uuid %}">
-                                {% if proposal.status == 'pending' %}Review group{% else %}View decision{% endif %}
-                            </a>
-                            {% if bulk_allowed and proposal.summary.eligible and proposal.scan.workgroup_id %}
-                                <button type="button" class="identity-detail-button is-primary" data-accept-group hidden>
-                                    Keep 1, remove {{ proposal.summary.remove_count }}
-                                </button>
-                            {% endif %}
-                        </div>
-                    </div>
-                    {% if proposal.identity_merges %}
-                        <details><summary>Identity conflicts</summary>
-                            {% include "caidapp/includes/duplicate_identity_merges.html" with identity_merges=proposal.identity_merges %}
-                        </details>
-                    {% endif %}
                 </article>
             {% endfor %}
         </div>
     {% else %}
-        <div class="identity-empty"><i class="bi bi-images" aria-hidden="true"></i><h3>No suggestions in this status</h3></div>
+        <div class="identity-empty"><i class="bi bi-images" aria-hidden="true"></i>{% if status_filter == "pending" and summary_stats %}
+            {% if pending %}<h3>No groups to review yet</h3><p>Results will refresh automatically.</p>
+            {% elif summary_stats.pending or summary_stats.issue_count or scan.status == "failed" %}<h3>No groups to review</h3><p>Some media files could not be fully checked.</p>
+            {% else %}<h3>No groups to review</h3>{% endif %}
+        {% else %}<h3>No suggestions in this status</h3>{% endif %}</div>
     {% endif %}
 
     {% if page_obj.has_other_pages %}
         {% include "caidapp/includes/workspace_pagination.html" with pagination_label="Duplicate suggestion pages" %}
     {% endif %}
 </section>
-{% if bulk_allowed %}
+{% if can_review %}
 <dialog class="duplicate-confirm-dialog" aria-labelledby="duplicate-confirm-title">
+    {% csrf_token %}
     <h2 id="duplicate-confirm-title" class="h5">Confirm removal</h2>
     <p data-confirm-keep></p>
+    <ul data-confirm-values hidden></ul>
     <p data-confirm-impact></p>
     <p data-confirm-error role="alert" hidden></p>
     <div class="workspace-actions">
         <button type="button" class="identity-detail-button" data-cancel>Cancel</button>
-        <a class="identity-detail-button" data-open-review>Review group</a>
         <button type="button" class="identity-detail-button is-destructive" data-confirm-remove disabled>Remove copies</button>
     </div>
 </dialog>

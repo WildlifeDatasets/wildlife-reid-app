@@ -98,11 +98,8 @@ def dashboard(request):
         scan
         and not pending
         and duplicate_hashes.group_media(group.pk)
-        .exclude(hash_status="ready", hash_version=duplicate_hashes.HASH_VERSION)
+        .exclude(hash_status="ready", hash_version=duplicate_hashes.HASH_VERSION, hash_message="")
         .exists()
-    )
-    history = list(
-        models.DuplicateScan.objects.filter(workgroup=group).only("created_at", "status").order_by("-pk")[:5]
     )
     context = {
         "pending": pending,
@@ -113,15 +110,17 @@ def dashboard(request):
         "scan_status": {"succeeded": "done", "failed": "error"}.get(status, status),
         "duplicate_count": _visible_proposals(request, scan, "pending").count(),
         "can_start": profile.can_edit("other"),
-        "can_check": profile.can_edit("other") and status not in {"processing", "queued"},
     }
-    if profile.workgroup_admin:
+    if profile.workgroup_admin and not request.user.is_staff:
         context["known_run"] = (
             models.TaskRun.objects.filter(workgroup=group, kind="review_known")
             .only("uuid", "created_at", "status")
             .order_by("-pk")
             .first()
         )
+        known = context["known_run"]
+        context["known_active"] = bool(known and known.status in {"queued", "running"})
+        pending = context["pending"] = pending or context["known_active"]
     if request.user.is_staff:
         pairs = models.IdentificationSimilarPairResult.objects.filter(workgroup=group).first()
         outliers = models.IdentificationOutlierSuggestionResult.objects.filter(workgroup=group).last()
@@ -139,12 +138,6 @@ def dashboard(request):
                 is_no_detection_placeholder=False,
             ).aggregate(edit=Max("updated_at"), upload=Max("mediafile__parent__uploaded_at"))
             latest = max((value for value in changes.values() if value), default=None)
-        history.extend(group.similar_pair_results.only("status", "created_at")[:5])
-        history.extend(
-            models.IdentificationOutlierSuggestionResult.objects.filter(workgroup=group)
-            .only("status", "created_at")
-            .order_by("-pk")[:5]
-        )
         outlier_count, stale = _outlier_count(outliers) if outliers and outliers.status == "done" else (0, False)
         context.update(
             pending=pending
@@ -158,10 +151,6 @@ def dashboard(request):
             outliers=outliers,
             outlier_count=outlier_count,
         )
-    context["history"] = [
-        (*RUN_ROUTES[type(run)], getattr(run, "uuid", run.pk), run)
-        for run in sorted(history, key=lambda row: row.created_at, reverse=True)[:10]
-    ]
     return render(request, "caidapp/data_cleaning.html", context)
 
 
@@ -173,6 +162,17 @@ RUN_ROUTES = {
         "caidapp:identification_outlier_suggestions_result",
     ),
 }
+
+
+def _recent_checks(member):
+    checks = []
+    for model, (label, route) in RUN_ROUTES.items():
+        if model != models.DuplicateScan and not member.user.is_staff:
+            continue
+        key = "uuid" if model == models.DuplicateScan else "pk"
+        runs = model.objects.filter(workgroup=member.workgroup).only("id" if key == "pk" else key, "status", "created_at").order_by("-pk")[:5]
+        checks.extend((label, route, getattr(run, key), run) for run in runs)
+    return sorted(checks, key=lambda row: row[3].created_at, reverse=True)[:10]
 
 
 def _link_history_runs(member, page):
@@ -241,6 +241,7 @@ def history(request):
         {
             "page_obj": page,
             "choices": choices,
+            "history": _recent_checks(member),
             "action": action,
             "workgroup": member.workgroup,
         },

@@ -251,10 +251,16 @@ and `CAID_DEV_USER_PASSWORD` in `.env`. Startup preserves existing accounts, so
 use `python manage.py changepassword dev-admin` inside `api_dev` to change a
 password afterward. Set `CAID_SEED_DEV_USERS=0` in `.env` to skip automatic setup.
 
-Make migrations and migrate, if needed:
+The API applies pending migrations automatically at startup. With `DEBUG=True`,
+Django's development server also applies them before serving requests after
+each reload. Adding a file in `caidapp/migrations` triggers a reload. If a
+migration fails, check the API logs and fix the error before restarting.
+
+After changing models, generate and review the migration files yourself.
+The running development server can apply them as soon as they appear.
+
 ```bash
-docker exec -it carnivoreid-app-dev-api bash -ic 'python manage.py makemigrations'
-docker exec -it carnivoreid-app-dev-api bash -ic 'python manage.py migrate'
+docker compose -f docker-compose.dev.yml exec api_dev python manage.py makemigrations
 ```
 
 

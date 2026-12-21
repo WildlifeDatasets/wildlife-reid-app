@@ -1,123 +1,130 @@
 {% extends "caidapp/duplicates_base.html" %}
-{% load mediafile_info static %}
+{% load static %}
 {% block title %}{{ kind_label }} · Wildlife ReID{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% if proposal.scan.workgroup_id %}{% url 'caidapp:duplicates' %}{% else %}{% url 'caidapp:duplicate_scan' proposal.scan.uuid %}{% endif %}{% if queue %}?status=pending&amp;page={{ queue.page }}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Suggestion list</a>
+<a class="identity-detail-back" href="{{ back_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to duplicates</a>
 <header class="dashboard-title">
     <div><h1>{{ kind_label }}</h1><p>{{ all_members|length }} media file{{ all_members|length|pluralize }} in this group</p></div>
-    {% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}
+    {% if not queue %}{% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}{% endif %}
 </header>
-{% if queue %}
-<nav class="cleaning-nav" aria-label="Review suggestions" data-cleaning-nav data-scope="duplicates-{{ user.pk }}-{{ proposal.scan.workgroup_id|default:proposal.scan.uuid }}" data-current="{{ proposal.uuid }}">
-    <strong>Group {{ queue.position }} of {{ queue.total }} pending</strong>
-    {% if queue.previous %}<a class="identity-detail-button" data-previous href="{% url 'caidapp:duplicate_review' queue.previous %}">Previous</a>{% endif %}
-    {% if queue.following %}
-        <a class="identity-detail-button" data-next data-skip href="{% url 'caidapp:duplicate_review' queue.following %}">Skip for now</a>
+{% if queue or members|length > 1 %}
+<nav class="cleaning-nav" aria-label="Review suggestions" data-cleaning-nav data-current="{{ proposal.uuid }}">
+    {% if queue.total > 1 %}
+        <strong>Group {{ queue.position }} of {{ queue.total }} pending</strong>
+        {% if queue.previous %}<a class="identity-detail-button" data-previous href="{% url 'caidapp:duplicate_review' queue.previous %}{% if queue_query %}?{{ queue_query }}{% endif %}">Previous</a>{% endif %}
+        {% if queue.following %}<a class="identity-detail-button" data-next data-skip href="{% url 'caidapp:duplicate_review' queue.following %}{% if queue_query %}?{{ queue_query }}{% endif %}">Next</a>{% endif %}
     {% endif %}
+    {% if members|length > 1 %}<button class="identity-detail-button" type="button" data-zoom-group><i class="bi bi-zoom-in" aria-hidden="true"></i> Zoom all</button>{% endif %}
 </nav>
 {% endif %}
-{% if proposal.kind == "reference_exact" %}
-    <p class="workspace-notice">These videos share a reference frame. Review both recordings before deciding whether either file can be removed.</p>
+{% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+{% if plan and can_review %}
+    {% if proposal.kind == "crop" %}<p class="alert alert-warning">These media files overlap. Removing a crop or its source can permanently delete unique content.</p>{% endif %}
 {% endif %}
-<div class="workspace-actions duplicate-direction">
-    <label for="duplicate-zoom">Zoom all</label>
-    <input id="duplicate-zoom" type="range" min="1" max="6" step=".25" value="1">
-    <output for="duplicate-zoom" id="duplicate-scale">1×</output>
-    <button class="identity-detail-button" id="duplicate-reset" type="button">Reset</button>
-    <small class="identity-muted" id="duplicate-pan-help" hidden>Drag any preview to pan all files.</small>
-    {% if swap_url and members|length == 2 %}
-        <a class="identity-detail-button" id="duplicate-swap" href="{{ swap_url }}">Swap retain and delete</a>
+{% if proposal.status == 'pending' and can_review %}
+<div class="duplicate-review-tools">
+    {% if plan %}
+        <label for="retained-note">Note for file {{ keep_number }}
+            <textarea class="form-control" id="retained-note" name="note" form="duplicate-delete-form" rows="2">{{ note_source.note|default_if_none:"" }}</textarea>
+        </label>
+    {% endif %}
+    <div>
+        <div class="workspace-actions duplicate-decision">
+            <form method="post">{% csrf_token %}<button class="identity-detail-button" type="submit" name="action" value="dismiss">Keep all and dismiss</button><input type="hidden" name="following" value="{{ queue.following|default:'' }}"></form>
+            {% if plan %}
+            <form method="post" id="duplicate-delete-form" onsubmit="return confirm('Keep file {{ keep_number }} and permanently delete {{ plan.remove_ids|length }} other media file{{ plan.remove_ids|length|pluralize }} and the associated observations?')">
+                {% csrf_token %}
+                <input type="hidden" name="following" value="{{ queue.following|default:'' }}">
+                <input type="hidden" name="token" value="{{ token }}">
+                <button class="identity-detail-button is-destructive" type="submit">Keep file {{ keep_number }}, remove {{ plan.remove_ids|length }}</button>
+            </form>
+            {% endif %}
+        </div>
+        {% if plan %}
+            <p class="identity-muted small">Removal permanently deletes media files and their observations.</p>
+            <p class="identity-muted" id="duplicate-changes" aria-live="polite" hidden></p>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+{% if can_review and metadata_choices %}
+<p class="identity-muted">Choose values to save with file {{ keep_number }}. Gray fields are read-only. Fields without ≠ match across files.</p>
+{% endif %}
+<div class="duplicate-review-layout{% if members|length > 2 %} duplicate-review-group{% endif %}">
+<div class="duplicate-review-pair" style="--fact-count: {{ members.0.facts|length }}">
+{% for item in members %}<section id="member-{{ item.media.pk }}" class="identity-detail-panel duplicate-card duplicate-card-{{ item.role }}" data-media-id="{{ item.media.pk }}" data-role="{{ item.role }}">
+<div class="duplicate-file-choices">
+    {% if can_review and item.keep_url %}
+        <a class="identity-detail-button" data-change-keeper href="{{ item.keep_url }}">Keep this one</a>
+    {% elif can_review and item.role == "keep" %}
+        <span class="duplicate-role-label is-keep"><i class="bi bi-check-circle" aria-hidden="true"></i> Keeping</span>
+    {% elif plan and item.role == "candidate" %}
+        <span class="duplicate-role-label">Outside selection</span>
     {% endif %}
 </div>
-<div class="duplicate-review-layout{% if members|length > 2 %} duplicate-review-group{% endif %}">
-<div class="duplicate-review-pair">
-{% for item in members %}<section id="member-{{ item.media.pk }}" class="identity-detail-panel duplicate-card duplicate-card-{{ item.role }}" data-media-id="{{ item.media.pk }}" data-role="{{ item.role }}">
-{% mediafile_info item.media request %}
-{% include "caidapp/includes/duplicate_member_label.html" with role=item.role only %}
 <h2>File {{ forloop.counter }} · {{ item.media.original_filename }}</h2>
-<p class="duplicate-upload identity-muted">Upload: {{ item.media.parent.name|default:'—' }}</p>
-<div class="duplicate-viewport">
+<p class="duplicate-upload identity-muted">Upload: {{ item.media.parent.name|default:'—' }}{% if item.media.sequence_id %} · Sequence {{ item.media.sequence.local_id|default_if_none:item.media.sequence_id }}{% endif %}</p>
+<div class="position-relative">
     {% with image=item.media.card_image %}
         {% if image or item.media.media_type == 'image' and item.media.mediafile %}
-            <div class="duplicate-zoom-layer">
+            <button type="button" class="duplicate-open-zoom" data-zoom-group aria-label="Compare all previews from file {{ forloop.counter }}">
                 <img class="duplicate-image" draggable="false" alt="{{ item.media.original_filename }}" data-media-id="{{ item.media.pk }}"
                      src="{% if image %}{{ image.url }}{% else %}{{ item.media.mediafile.url }}{% endif %}"
                      {% if item.media.media_type == "image" and item.media.mediafile %}data-full-src="{{ item.media.mediafile.url }}"{% endif %}>
                 <canvas class="duplicate-canvas" data-media-id="{{ item.media.pk }}" aria-hidden="true"></canvas>
-            </div>
+            </button>
         {% else %}
             <p class="duplicate-image-empty">Preview unavailable</p>
         {% endif %}
     {% endwith %}
 </div>
-{% if members|length > 2 and plan %}
-<div class="duplicate-file-choices">
-    {% if item.role == "keep" %}
-        <strong>Selected to keep</strong>
-    {% elif proposal.kind == "pixel_exact" or proposal.kind == "byte_exact" %}
-        <a class="identity-detail-button" href="?keep={{ item.media.pk }}">Keep this one</a>
-    {% endif %}
-</div>
-{% endif %}
+{% if item.facts %}
 <dl class="duplicate-facts mt-3 mb-2">
-{% for fact in item.facts %}<div class="duplicate-fact {% if fact.different %}duplicate-fact-different{% endif %}" data-field="{{ fact.field }}">
-<dt>{{ fact.label }} {% if fact.different %}<span class="badge duplicate-difference" title="Different" aria-label="Different">≠</span>{% endif %}</dt>
-<dd>{% if fact.field == 'note' and item.role == 'keep' and can_review and plan %}<label for="retained-note" class="visually-hidden">Note for retained media file</label><textarea class="form-control mt-1" id="retained-note" name="note" form="duplicate-delete-form" rows="2">{{ item.media.note }}</textarea>{% else %}<span class="duplicate-fact-value" {% if item.role == 'keep' %}aria-live="polite"{% endif %}>{{ fact.value|default:'—' }}</span>{% endif %}
-{% if item.role == 'keep' and can_review and plan %}
-<small class="duplicate-original" hidden>Original: <span>{{ fact.value|default:'—' }}</span></small>
-{% if fact.options|length > 1 %}<details><summary>Use another value</summary>{% endif %}
-{% for option in fact.options %}<span class="duplicate-fact-actions">{% if option.field == 'note' %}<button type="button" class="btn btn-sm btn-outline-primary duplicate-copy-note" data-value="{{ option.value }}" aria-pressed="false">Use note from file {{ option.file_number }}</button>{% else %}<input type="hidden" form="duplicate-delete-form" name="take_{{ option.field }}" value="{{ option.source_id }}" id="take-{{ option.field }}-{{ option.source_id }}" disabled><button type="button" class="btn btn-sm btn-outline-primary duplicate-take" data-input="take-{{ option.field }}-{{ option.source_id }}" data-value="{{ option.value }}" aria-pressed="false" title="Use value from {{ option.source_name }}">Use file {{ option.file_number }}</button>{% endif %}</span>{% empty %}{% if fact.manual %}<a class="small ms-2" href="{% url 'caidapp:media_file_update' selected_keep %}" target="_blank" rel="noopener">Edit</a> <button type="button" class="btn btn-link p-0 duplicate-help" aria-label="Why edit manually?" aria-describedby="help-{{ fact.field }}"><i class="bi bi-info-circle" aria-hidden="true"></i><span class="duplicate-help-text" id="help-{{ fact.field }}" role="tooltip">Quick replacement requires one real observation on each media file. Edit individual observations in the media file detail, then reload.</span></button>{% endif %}{% endfor %}
-{% if fact.options|length > 1 %}</details>{% endif %}
-{% endif %}</dd></div>{% endfor %}
+    {% for fact in item.facts %}
+        <div class="duplicate-fact {% if fact.different %}duplicate-fact-different{% endif %}" data-field="{{ fact.field }}"{% if fact.reason %} title="{{ fact.reason }}"{% endif %}>
+            <dt>{{ fact.label }} {% if fact.different %}<span class="badge duplicate-difference" title="Different" aria-label="{{ fact.warning|default:'Different' }}">≠</span>{% endif %}</dt>
+            <dd>
+                {% if can_review and fact.selectable %}
+                    <label class="duplicate-field-choice">
+                        <input type="radio" form="duplicate-delete-form"
+                               name="{% if fact.field == 'note' %}note_source{% else %}take_{{ fact.field }}{% endif %}"
+                               value="{% if item.role != 'keep' %}{{ item.media.pk }}{% endif %}"
+                               data-file-number="{{ forloop.parentloop.counter }}" data-field-label="{{ fact.label }}"
+                               {% if fact.field == "note" and item.role == "keep" %}data-original-note="{{ fact.value|default_if_none:'' }}"{% endif %}
+                               {% if fact.selected %}checked{% endif %}>
+                        <span class="visually-hidden">{{ fact.label }} from file {{ forloop.parentloop.counter }}</span>
+                        <span class="duplicate-fact-value">{% if fact.field == "captured_at" %}{{ fact.value|date:"j M Y, H:i:s"|default:"—" }}{% else %}{{ fact.value|default_if_none:"—" }}{% endif %}</span>
+                    </label>
+                {% else %}
+                    <span class="duplicate-fact-value">{% if fact.field == "captured_at" %}{{ fact.value|date:"j M Y, H:i:s"|default:"—" }}{% else %}{{ fact.value|default_if_none:"—" }}{% endif %}</span>
+                    {% if can_review and fact.reason %}<small class="duplicate-reason visually-hidden">{{ fact.reason }}</small>{% endif %}
+                {% endif %}
+            </dd>
+        </div>
+    {% endfor %}
 </dl>
+{% endif %}
 </section>{% endfor %}</div>
-<aside class="identity-detail-panel duplicate-review-actions" aria-label="Duplicate review actions">
-{% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
-{% if plan %}
-    {% if proposal.kind == "crop" %}<p class="alert alert-warning">These media files overlap. Removing a crop or its source can permanently delete unique content.</p>{% endif %}
-    {% if can_review %}
-        <p>Keep file {{ keep_number }}. Permanently delete {{ plan.remove_ids|length }} other media file{{ plan.remove_ids|length|pluralize }} and the associated observations. Only selected edits are saved.</p>
-        <form method="post" id="duplicate-delete-form" onsubmit="return confirm('Keep file {{ keep_number }} and permanently delete {{ plan.remove_ids|length }} other media file{{ plan.remove_ids|length|pluralize }} and the associated observations?')">
-            {% csrf_token %}
-            <input type="hidden" name="following" value="{{ queue.following|default:'' }}">
-            <input type="hidden" name="token" value="{{ token }}">
-            <button class="identity-detail-button is-destructive" type="submit">Keep file {{ keep_number }}, remove {{ plan.remove_ids|length }}</button>
-        </form>
-    {% endif %}
+</div>
+{% for warning in group_warnings %}<p class="identity-muted mt-2">{{ warning }}</p>{% endfor %}
+{% if can_review and manual_edit %}
+    <p>
+        <a href="{% url 'caidapp:media_file_update' selected_keep %}" target="_blank" rel="noopener">Edit observations in file {{ keep_number }} <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
+    </p>
 {% endif %}
-{% if proposal.status == 'pending' and can_review %}
-    <form method="post">{% csrf_token %}<button class="identity-detail-button" type="submit" name="action" value="dismiss">Keep all and dismiss</button><input type="hidden" name="following" value="{{ queue.following|default:'' }}"></form>
-{% endif %}
-{% include "caidapp/includes/duplicate_identity_merges.html" %}
-{% if plan.total_difference_count %}
-    <details class="duplicate-comparison">
-        <summary>Metadata differences</summary>
-        {% for warning in plan.warnings %}{% if warning.field != "crop" %}<p>{{ warning.label }}</p>{% endif %}{% endfor %}
-        {% if review_details %}
-            <div class="table-responsive">
-                <table class="table table-sm">
-                    <thead><tr><th scope="col">Field</th>{% for item in members %}<th scope="col">File {{ forloop.counter }}</th>{% endfor %}</tr></thead>
-                    <tbody>
-                    {% for detail in review_details %}
-                        <tr>
-                            {% if detail.cells %}
-                                <th scope="row">{{ detail.label }}</th>
-                                {% for cell in detail.cells %}<td>{{ cell }}</td>{% endfor %}
-                            {% else %}
-                                <td colspan="{{ members|length|add:1 }}">{{ detail.label }}</td>
-                            {% endif %}
-                        </tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        {% endif %}
+{% if identity_merges %}
+    <details><summary>Identity conflicts</summary>
+        {% include "caidapp/includes/duplicate_identity_merges.html" %}
     </details>
 {% endif %}
-{% if proposal.decision %}<details class="mt-3"><summary>Decision history</summary>{% for merge in proposal.decision.merges %}<p>{{ merge.at }}: retained media file #{{ merge.kept }}, removed {{ merge.removed }}.</p>{% endfor %}{% if proposal.decision.dismissed_by %}<p>The remaining suggestion was dismissed.</p>{% endif %}</details>{% endif %}
-</aside></div>
+{% if proposal.decision %}
+    {% for merge in proposal.decision.merges %}<p>Removed {{ merge.removed|length }} media file{{ merge.removed|length|pluralize }}.</p>{% endfor %}
+    {% if proposal.reviewed_at %}<small class="identity-muted">Reviewed {{ proposal.reviewed_at|date:"j M Y, H:i" }}</small>{% endif %}
+    {% if proposal.decision.dismissed_by %}<p>All remaining media files were kept.</p>{% endif %}
+{% endif %}
 {{ evidence_json|json_script:'duplicate-evidence' }}
 {{ bbox_data|json_script:'duplicate-bboxes' }}
+{% include "caidapp/includes/duplicate_zoom.html" %}
 {% endblock %}
 {% block script %}
 <script src="{% static 'caidapp/js/duplicate-previews.js' %}"></script>

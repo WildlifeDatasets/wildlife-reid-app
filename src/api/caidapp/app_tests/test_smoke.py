@@ -26,7 +26,6 @@ User = get_user_model()
 
 class UrlSmokeTest(TestCase):
     POST_ONLY_NAMES = {
-        "duplicate_bulk_review",
         "duplicate_scan_start",
         "embedding_run_start",
         "manage_workgroup_embeddings",
@@ -66,7 +65,6 @@ class UrlSmokeTest(TestCase):
         "bbox_redetection_start",
         "clear_identity_suggestions",
         "confirm_prediction",
-        "duplicate_bulk_review",
         "duplicate_scan_start",
         "download_model_weights",
         "embedding_run_start",
@@ -79,7 +77,6 @@ class UrlSmokeTest(TestCase):
         "notifications-mark-all-as-read",
         "remove_foridentification",
         "reset_taxon_processing",
-        "retry_duplicate_job",
         "retry_embedding_run",
         "run_identification_outlier_detection",
         "run_similar_identity_pairs",

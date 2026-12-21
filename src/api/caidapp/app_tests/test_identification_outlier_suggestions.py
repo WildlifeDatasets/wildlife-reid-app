@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from caidapp import tasks
@@ -91,6 +93,72 @@ class IdentificationOutlierSuggestionsAcceptViewTest(TestCase):
         self.archive = UploadedArchiveFactory(owner=self.caiduser)
         self.current_identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="Current")
         self.suggested_identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="Suggested")
+
+    def test_both_methods_share_one_decision_and_preserve_distinct_alternatives(self):
+        media = MediaFile.objects.create(parent=self.archive, media_type="image", mediafile="images/test.jpg")
+        obs = AnimalObservationFactory(mediafile=media, identity=self.current_identity)
+        other = AnimalObservationFactory(mediafile=media, identity=self.suggested_identity)
+        third = AnimalObservationFactory(mediafile=media, identity=IndividualIdentityFactory(owner_workgroup=self.workgroup))
+        media.refresh_from_db()
+        rows = [
+            {"observation_id": row.pk, "class_id": row.identity_id, "mediafile_id": media.pk,
+             "review_version": input_version(row, media)} for row in [obs, other, third]
+        ]
+        average = {"status": "DONE", "suggestions": [
+            {"observation_id": obs.pk, "suggestions": [
+                {"identity_id": other.identity_id, "observation_id": other.pk, "score": 0.1}
+            ]}
+        ]}
+        closest = {"status": "DONE", "rows": [
+            {"query": {"id": obs.pk}, "candidates": [
+                {"role": "own", "score": 0.6}, {"role": "other", "score": 0.9, "id": other.pk}
+            ]},
+            {"query": {"id": other.pk}, "candidates": [{"role": "other", "score": 1.0, "id": obs.pk}]},
+            {"query": {"id": third.pk}, "candidates": [
+                {"role": "own", "score": 0.9}, {"role": "other", "score": 0.8, "id": obs.pk}
+            ]},
+        ]}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps({"include_non_representative": True}))
+            path.with_name("query_metadata.json").write_text(json.dumps(rows))
+            path.with_name("references.jsonl").write_text("fixture")
+            jobs = tasks._outlier_jobs(path, self.workgroup.pk, "both", "extended.csv")
+            self.assertEqual([job.task for job in jobs.tasks], ["detect_identification_outliers", "compare_observations"])
+            output = tasks.combine_outlier_results([average, closest], *jobs.body.args)
+            self.assertEqual(len(output["suggestions"]), 1)
+            candidates = output["suggestions"][0]["suggestions"]
+            self.assertEqual(len(candidates), 1)
+            self.assertEqual(len(candidates[0]["evidence"]), 2)
+            closest["rows"][0]["candidates"][1]["id"] = third.pk
+            output = tasks.combine_outlier_results([average, closest], *jobs.body.args)
+            self.assertEqual(len(output["suggestions"][0]["suggestions"]), 2)
+        result = IdentificationOutlierSuggestionResult.objects.create(workgroup=self.workgroup, status="processing")
+        tasks.identification_outlier_detection_on_success(output, result_id=result.pk)
+        page = self.client.get(reverse("caidapp:identification_outlier_suggestions"))
+        self.assertContains(page, "Flagged by both methods", count=1)
+        self.assertContains(page, "Accept suggestion", count=2)
+        self.assertContains(page, "Keep current identity", count=1)
+        self.assertEqual(self.client.get(reverse("caidapp:data_cleaning")).context["outlier_count"], 1)
+        self.client.post(reverse("caidapp:accept_identification_outlier_suggestion"), {
+            "result_id": result.pk, "observation_id": obs.pk, "action": "keep",
+            "suspicious_mediafile_id": media.pk,
+        })
+        result.refresh_from_db()
+        self.assertEqual(result.suggestions, [])
+
+    @patch("caidapp.views.tasks.run_identification_outlier_detection_for_workgroup")
+    def test_method_and_gallery_route_to_one_run(self, start):
+        result = IdentificationOutlierSuggestionResult.objects.create(workgroup=self.workgroup, status="done")
+        start.return_value = (result, None)
+        url = reverse("caidapp:run_identification_outlier_detection")
+        self.assertEqual(self.client.post(url, {"method": "bad"}).status_code, 400)
+        start.assert_not_called()
+        for method in ("average", "closest", "both"):
+            response = self.client.post(url, {"method": method, "gallery": "representatives"})
+            self.assertEqual(response.status_code, 302)
+            start.assert_called_once_with(self.workgroup, method=method, gallery="representatives")
+            start.reset_mock()
 
     def test_accept_suggestion_updates_identity_and_removes_card_from_result(self):
         """Apply the suggested identity to the observation and remove the resolved outlier card."""
@@ -219,4 +287,4 @@ class IdentificationOutlierStaffAccessTest(TestCase):
             reverse("caidapp:identification_outlier_suggestions_result", args=[result.id]),
             fetch_redirect_response=False,
         )
-        run_detection.assert_called_once_with(self.caiduser.workgroup)
+        run_detection.assert_called_once_with(self.caiduser.workgroup, method="average", gallery="all_identified")

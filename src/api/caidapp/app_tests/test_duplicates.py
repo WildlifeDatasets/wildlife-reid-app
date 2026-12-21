@@ -426,7 +426,7 @@ class DuplicateReviewTest(TestCase):
         url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Swap retain and delete")
+        self.assertContains(response, "Keep this one", count=1)
         self.assertContains(response, 'data-role="delete"')
         self.assertContains(response, 'data-role="keep"')
         with patch("caidapp.tasks.cleanup_duplicate_files.delay"):

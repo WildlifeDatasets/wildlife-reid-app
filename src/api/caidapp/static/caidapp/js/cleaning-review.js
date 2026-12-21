@@ -9,29 +9,8 @@
         try { localStorage.setItem('cleaning:' + key, JSON.stringify(state)); }
         catch { /* Navigation still works without browser storage. */ }
     };
-    const resume = document.querySelector('[data-resume]');
-    if (resume) {
-        const {path, status} = read(resume.dataset.resume);
-        if (path && /^\/[^/\\]+\/duplicate-matches\/[a-f0-9-]+\/review\/$/.test(path)) {
-            resume.href = path;
-            resume.hidden = false;
-        }
-        const filter = document.querySelector('#proposal-status');
-        if (filter && status && !location.search && [...filter.options].some(o => o.value === status)) {
-            filter.value = status;
-            if (status !== 'pending') location.replace('?status=' + encodeURIComponent(status));
-        }
-        document.addEventListener('submit', event => {
-            if (event.target.id === 'duplicate-status-filter') {
-                save(resume.dataset.resume, {...read(resume.dataset.resume), status: event.target.elements.status.value});
-            }
-        });
-        return;
-    }
     const nav = document.querySelector('[data-cleaning-nav]');
     if (!nav) return;
-    const scope = nav.dataset.scope;
-    const state = read(scope);
     const previous = nav.querySelector('[data-previous]');
     const next = nav.querySelector('[data-next]');
     const skip = nav.querySelector('[data-skip]');
@@ -45,14 +24,7 @@
             button.click();
         }
     });
-    if (nav.dataset.current) {
-        save(scope, {...state, path: location.pathname});
-        document.addEventListener('submit', event => {
-            if (!event.defaultPrevented) save(scope, {...state, path: next?.pathname});
-        });
-        return;
-    }
-
+    if (nav.dataset.current) return;
     const dialog = document.querySelector('#cleaning-correction');
     if (dialog && dialog.showModal) {
         const form = dialog.querySelector('form');
@@ -70,6 +42,8 @@
         });
     }
 
+    const scope = nav.dataset.scope;
+    const state = read(scope);
     const groups = new Map();
     document.querySelectorAll('[data-review-key]').forEach(card => {
         // Multiple methods can supply evidence for the same unordered pair.

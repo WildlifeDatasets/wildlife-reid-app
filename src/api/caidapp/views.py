@@ -9081,7 +9081,7 @@ def suggest_merge_identities_view(request, limit: int = 100):
 @login_required
 def run_identification_outlier_detection_view(request):
     """Start background detection of suspicious identity assignments for the current workgroup."""
-    if not request.user.is_staff:
+    if not request.user.is_staff or not request.user.caiduser.can_edit("other"):
         raise PermissionDenied
 
     if request.method != "POST":
@@ -9091,9 +9091,19 @@ def run_identification_outlier_detection_view(request):
     if workgroup is None:
         return message_view(request, "No workgroup assigned.")
 
-    result, metadata_file = tasks.run_identification_outlier_detection_for_workgroup(workgroup)
+    from .services.outlier_methods import METHODS
+
+    method = request.POST.get("method", "average")
+    gallery = request.POST.get("gallery", "all_identified")
+    if method not in METHODS or gallery not in {"representatives", "all_identified"}:
+        return HttpResponseBadRequest("Invalid outlier method or reference set.")
+    result, _ = tasks.run_identification_outlier_detection_for_workgroup(
+        workgroup, method=method, gallery=gallery
+    )
     if result.status == "error":
         messages.error(request, result.message)
+    elif result.status == "done":
+        messages.info(request, result.message)
     else:
         messages.info(request, "Identification outlier detection has started.")
     return redirect("caidapp:identification_outlier_suggestions_result", result_id=result.id)
@@ -9189,6 +9199,7 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
                     "identity": identities.get(raw_candidate.get("identity_id")),
                     "mediafile": _mediafile_card_data(candidate_mediafile, reference),
                     "observation": reference,
+                    "evidence": raw_candidate.get("evidence", []),
                     "score": raw_candidate.get("score"),
                     "reason": raw_candidate.get("reason", ""),
                 }
@@ -9199,6 +9210,7 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
                 "suspicious_mediafile": _mediafile_card_data(suspicious_mediafile, observation),
                 "observation": observation,
                 "is_current": is_current,
+                "both_methods": len(raw_item.get("methods", [])) > 1,
                 "posted_observation_id": raw_item.get("observation_id"),
                 "can_accept": is_current and result.status == "done" and request.user.caiduser.can_edit("identity"),
                 "current_identity": current_identity,

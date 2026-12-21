@@ -2,6 +2,7 @@
 
 import json
 import math
+from urllib.parse import urlencode
 from uuid import UUID
 
 from django.contrib import messages
@@ -10,7 +11,7 @@ from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -48,6 +49,11 @@ def _proposal(request, proposal_uuid):
     except ValueError as exc:
         raise Http404 from exc
     return proposal
+
+
+def _status(request):
+    status = request.GET.get("status")
+    return status if status in {"pending", "resolved", "dismissed", "stale", "all"} else "pending"
 
 
 def _visible_proposals(request, scan, status):
@@ -106,19 +112,47 @@ def _comparison_value(field, value, predicted_taxa):
     return str(value)
 
 
-def _review_details(plan, display_members):
-    """Align technical differences with the displayed files, even when the keeper changes."""
-    predicted_ids = {
+def _media_facts(media, real, private):
+    """Use the same labels and privacy rules on the list and in the review."""
+    identities = ", ".join(sorted({str(obs.identity) for obs in real if obs.identity_id}))
+    taxa = ", ".join(sorted({str(obs.taxon) for obs in real if obs.taxon_id}))
+    return [
+        ("identities", "Identities", identities or "No assigned identity"),
+        ("taxa", "Taxa", taxa or "No taxon"),
+        ("captured_at", "Captured", media.captured_at),
+        ("locality", "Locality", media.locality.visible_name if private and media.locality else media.locality),
+        ("location", "GPS coordinates", "Hidden" if private else media.location),
+        ("note", "Note", media.note),
+    ]
+
+
+def _predicted_names(mediafiles):
+    ids = {
         obs.predicted_taxon_id
-        for media in plan["members"]
+        for media in mediafiles
         for obs in media.observations.all()
         if obs.predicted_taxon_id
     }
-    predicted_taxa = dict(models.Taxon.objects.filter(pk__in=predicted_ids).values_list("pk", "name"))
+    return dict(models.Taxon.objects.filter(pk__in=ids).values_list("pk", "name"))
+
+
+def _source_details(files, private):
+    """Show imported values separately from editable fields. Arbitrary keys may contain GPS data."""
+    if private:
+        return [{"field": "source_metadata", "label": "Source metadata", "cells": ["Hidden in private mode"] * len(files)}]
+    return [detail for detail in service.source_details(files) if "mirror" not in detail]
+
+
+def _review_details(plan, display_members, predicted_taxa, private):
+    """Align technical differences with the displayed files, even when the keeper changes."""
     details = []
     for difference in plan["extra_differences"]:
         field = difference["field"]
+        if field == "source_metadata":
+            details.extend(_source_details(display_members, private))
+            continue
         label = {
+            "observation_count": "Detections",
             "taxon_confidence": "Assigned taxon confidence",
             "predicted_taxon_confidence": "Prediction confidence",
             "predicted_taxon_id": "Predicted taxon",
@@ -129,7 +163,8 @@ def _review_details(plan, display_members):
             for item in difference["values"]
             if field != "bounding_boxes"
         }
-        details.append({"label": label, "cells": [cells.get(m.pk, "—") for m in display_members] if cells else []})
+        values = [cells.get(m.pk, "—") if m else "—" for m in display_members] if cells else []
+        details.append({"field": field, "label": label, "cells": values})
     return details
 
 
@@ -143,6 +178,73 @@ def _describe_proposals(page):
             real = [obs for obs in member["media"].observations.all() if not obs.is_no_detection_placeholder]
             member["boxes"] = json.dumps(_observation_boxes(real))
         proposal.identity_merges = service.identity_merge_candidates(proposal)
+
+
+def _readonly_reason(field, private):
+    if private and field in {"location", "locality", "source_metadata"}:
+        return "Private mode"
+    if field in {"identities", "taxa"}:
+        return "Requires one eligible observation per file"
+    if field == "observation_count":
+        return "Counted from detections"
+    if field in service.TRANSFER_LABELS or field.startswith("source_"):
+        return "No eligible alternative"
+    return "Belongs to this file"
+
+
+def _catalogue_differences(page, private, status, scan=None):
+    """Show differing review fields and the available choices on visible cards."""
+    origin = {"status": status, "page": page.number}
+    if scan:
+        origin["scan"] = scan.uuid
+    predicted_taxa = _predicted_names(
+        member["media"] for proposal in page for member in proposal.summary["members"] if member["media"]
+    )
+    page.has_choices = False
+    for proposal in page:
+        summary = proposal.summary
+        proposal.review_url = reverse("caidapp:duplicate_review", args=[proposal.uuid], query=origin)
+        if summary["eligible"] and proposal.scan.workgroup_id:
+            page.has_choices = True
+        changed = {item["field"] for item in summary["warnings"] + summary["extra_differences"]}
+        editable = changed & service.TRANSFER_LABELS.keys() if summary["eligible"] else set()
+        if private:
+            editable -= {"location", "locality"}
+        # Equivalent values share a local index. Avoid exposing database IDs for labels.
+        indexes = {field: {} for field in editable}
+        for member in summary["members"]:
+            media = member["media"]
+            if not media:
+                continue
+            real = [obs for obs in media.observations.all() if not obs.is_no_detection_placeholder]
+            facts = _media_facts(media, real, private)
+            options = service.transfer_values(media, real, editable, proposal.scan.workgroup_id)
+            member["differences"] = []
+            for field, label, value in facts:
+                if field not in changed:
+                    continue
+                fact = {"field": field, "label": label, "value": value}
+                if field in options:
+                    raw, allowed = options[field]
+                    index = indexes[field]
+                    fact["key"] = index.setdefault(raw, len(index) + 1)
+                    fact["copyable"] = allowed
+                else:
+                    fact["reason"] = _readonly_reason(field, private)
+                member["differences"].append(fact)
+        live = [member for member in summary["members"] if member["media"]]
+        proposal.group_warnings = []
+        for detail in _review_details(summary, [member["media"] for member in live], predicted_taxa, private):
+            if not detail["cells"]:
+                proposal.group_warnings.append(detail["label"])
+                continue
+            for index, member in enumerate(live):
+                fact = {"field": detail["field"], "label": detail["label"], "value": detail["cells"][index]}
+                if summary["eligible"] and not private and "keys" in detail:
+                    fact.update(key=detail["keys"][index], copyable=True)
+                else:
+                    fact["reason"] = _readonly_reason(detail["field"], private)
+                member["differences"].append(fact)
 
 
 def _ranked_ids(rows):
@@ -187,7 +289,7 @@ def _processing_summary(total, ready, errors):
         "ready_dash": f"{ready_percent:.3f} {100 - ready_percent:.3f}",
         "error_dash": f"{error_percent:.3f} {100 - error_percent:.3f}",
         "error_offset": f"{-ready_percent:.3f}",
-        "label": f"{round(ready_percent)}%" if total else "—",
+        "label": f"{100 * ready // total}%" if total else "—",
     }
 
 
@@ -200,13 +302,14 @@ def duplicate_list(request):
         raise PermissionDenied("Select a working group first")
     hashes.recover_group(user.workgroup_id)
     media = hashes.group_media(user.workgroup_id)
-    scan = models.DuplicateScan.objects.filter(workgroup_id=user.workgroup_id).order_by("-pk").first()
-    status = request.GET.get("status", "pending")
+    scan = models.DuplicateScan.objects.filter(workgroup_id=user.workgroup_id, purpose="exact").order_by("-pk").first()
+    status = _status(request)
     page = _proposal_page(
         _visible_proposals(request, scan, status),
         request.GET.get("page"),
         _queue_key(request, scan) if scan and status == "pending" else None,
     )
+    _catalogue_differences(page, request.session.get("private_mode", False), status)
     schedule = models.DuplicateHashSchedule.objects.filter(workgroup_id=user.workgroup_id).first()
     batch = (
         schedule.active_scan.hash_batches.filter(status="queued").first()
@@ -216,9 +319,20 @@ def duplicate_list(request):
     progress = hashes.batch_progress(batch) if batch else None
     if progress and not progress["active"]:
         progress = None
-    total = media.count()
-    hashed = media.filter(hash_status="ready", hash_version=hashes.HASH_VERSION).count()
-    errors = media.filter(hash_status="error").count()
+    ready = Q(hash_status="ready", hash_version=hashes.HASH_VERSION)
+    failed = Q(hash_status="error")
+    limited = ready & ~Q(hash_message="")
+    counts = media.aggregate(
+        total=Count("pk"), ready=Count("pk", filter=ready),
+        errors=Count("pk", filter=failed), limited=Count("pk", filter=limited),
+    )
+    total, hashed, errors = counts["total"], counts["ready"], counts["errors"]
+    stats = _processing_summary(total, hashed, errors)
+    stats["limited"] = counts["limited"]
+    stats["issue_count"] = errors + counts["limited"]
+    issues = media.filter(failed | limited).only("original_filename", "hash_message", "hash_status").order_by(
+        "hash_status", "pk"
+    )[:50]
     return render(
         request,
         "caidapp/duplicates.html",
@@ -233,88 +347,25 @@ def duplicate_list(request):
             "total": total,
             "hashed": hashed,
             "errors": errors,
-            "summary_stats": _processing_summary(total, hashed, errors),
-            "issues": media.exclude(hash_message="").order_by("pk")[:50],
+            "summary_stats": stats,
+            "issues": issues,
             "page_obj": page,
             "status_filter": status,
             "pending": bool(schedule and (schedule.task_id or schedule.active_scan_id)),
-            "bulk_allowed": user.can_edit("other"),
-            "duplicate_jobs": models.TaskRun.objects.filter(
-                requested_by=user, workgroup_id=user.workgroup_id, kind__in=jobs.KINDS
-            )
-            .defer("model_snapshot", "result")
-            .order_by("-pk")[:5],
+            "can_review": user.can_edit("other"),
         },
-    )
-
-
-@login_required
-@require_POST
-def bulk_review(request):
-    """Preview explicit group selections or perfect matches; only a signed confirmation deletes."""
-    user = request.user.caiduser
-    if not user.workgroup_id:
-        raise PermissionDenied("Select a working group first")
-    if not user.can_edit("other"):
-        raise PermissionDenied
-    try:
-        if request.POST.get("action") == "apply":
-            run = jobs.start_removal(user, request.POST.get("token", ""))
-        else:
-            selected = None if request.POST.get("action") == "perfect" else request.POST.getlist("proposals")
-            run = jobs.start_preview(user, selected)
-        return redirect("caidapp:duplicate_job", run_uuid=run.uuid)
-    except (ValueError, TypeError, KeyError, signing.BadSignature, OSError) as exc:
-        messages.error(request, str(exc))
-        return redirect("caidapp:duplicates")
-
-
-def _duplicate_job(request, run_uuid):
-    user = request.user.caiduser
-    return get_object_or_404(
-        models.TaskRun, uuid=run_uuid, kind__in=jobs.KINDS, requested_by=user, workgroup_id=user.workgroup_id
     )
 
 
 @login_required
 @require_GET
 def duplicate_job(request, run_uuid):
-    """A short, reconnectable status request never performs hashing or deletion."""
-    run = _duplicate_job(request, run_uuid)
-    if run.status == "queued":
-        jobs.retry_delivery(run)
-        run.refresh_from_db()
-    if request.GET.get("format") == "json":
-        return JsonResponse(
-            {
-                "uuid": str(run.uuid),
-                "kind": run.kind,
-                "status": run.status,
-                "message": run.message,
-                "removed": run.result.get("removed"),
-                "ready_to_review": run.kind == "duplicate_preview" and run.status == "succeeded",
-            }
-        )
-    if run.kind == "duplicate_preview" and run.status == "succeeded":
-        return render(request, "caidapp/duplicate_bulk_review.html", jobs.preview_context(run, request.user.caiduser))
-    return render(
-        request,
-        "caidapp/duplicate_job.html",
-        {
-            "run": run,
-            "pending": run.status not in jobs.TERMINAL,
-            "can_retry": run.status == "queued" or (run.status == "failed" and run.started_at is None),
-        },
+    """Preserve read-only task history for the retired multi-group workflow."""
+    user = request.user.caiduser
+    run = get_object_or_404(
+        models.TaskRun, uuid=run_uuid, kind__in=jobs.KINDS, requested_by=user, workgroup_id=user.workgroup_id
     )
-
-
-@login_required
-@require_POST
-def retry_duplicate_job(request, run_uuid):
-    """Retry delivery of a queued task without creating another deletion job."""
-    run = _duplicate_job(request, run_uuid)
-    jobs.retry_delivery(run)
-    return redirect("caidapp:duplicate_job", run_uuid=run.uuid)
+    return render(request, "caidapp/duplicate_job.html", {"run": run})
 
 
 @login_required
@@ -357,9 +408,10 @@ def scan_detail(request, scan_uuid):
         scan.refresh_from_db()
     else:
         service.refresh_scan(scan)
-    status = request.GET.get("status", "pending")
+    status = _status(request)
     proposals = _visible_proposals(request, scan, status)
     page = _proposal_page(proposals, request.GET.get("page"))
+    _catalogue_differences(page, request.session.get("private_mode", False), status, scan)
     accessible = set(models.MediaFile.objects.for_user(request.user.caiduser).values_list("pk", flat=True))
     return render(
         request,
@@ -368,7 +420,7 @@ def scan_detail(request, scan_uuid):
             "scan": scan,
             "page_obj": page,
             "status_filter": status,
-            "bulk_allowed": bool(scan.workgroup_id and request.user.caiduser.can_edit("other")),
+            "can_review": bool(scan.workgroup_id and request.user.caiduser.can_edit("other")),
             "issues": [
                 item
                 for item in scan.items
@@ -468,7 +520,7 @@ def _review_navigation(request, proposal):
         "position": index + 1,
         "total": len(ids),
         "previous": visible[ids[index - 1]] if index else None,
-        "following": visible[ids[(index + 1) % len(ids)]] if len(ids) > 1 else None,
+        "following": visible[ids[index + 1]] if index + 1 < len(ids) else None,
         "page": index // 20 + 1,
     }
 
@@ -494,6 +546,13 @@ def _next_proposal(request, scan, kept_id=None):
     if scan.workgroup_id:
         return redirect("caidapp:duplicates")
     return redirect("caidapp:duplicate_scan", scan_uuid=scan.uuid)
+
+
+def _check_private_choices(take):
+    if not isinstance(take, dict) or any(
+        field in {"location", "locality"} or field.startswith("source_") for field in take
+    ):
+        raise ValueError("Location and source metadata choices are hidden in private mode.")
 
 
 @login_required
@@ -526,19 +585,33 @@ def review(request, proposal_uuid):
                         }
                     }
                 )
-                if not is_json and "note" in data:
+                if not is_json and data.get("note_source"):
+                    edits["take"]["note"] = int(data["note_source"])
+                elif not is_json and "note" in data:
                     edits["note"] = data["note"]
+                if request.session.get("private_mode") and isinstance(edits, dict):
+                    _check_private_choices(edits.get("take", {}))
                 kept_id = service.apply_merge(proposal.pk, request.user.caiduser, data.get("token", ""), edits)
             if is_json:
                 return JsonResponse({"status": "ok", "kept_id": kept_id})
             messages.success(
                 request,
                 (
-                    "Proposal dismissed."
+                    "Group dismissed. All files were kept. You can undo this in Review history."
                     if kept_id is None
                     else "Duplicates removed. The selected media file was kept."
                 ),
             )
+            if kept_id is None and data.get("return_list"):
+                scan_url = reverse("caidapp:duplicate_scan", args=[proposal.scan.uuid])
+                name = "caidapp:duplicate_scan" if data["return_list"] == scan_url else "caidapp:duplicates"
+                return redirect(
+                    reverse(
+                        name,
+                        args=[proposal.scan.uuid] if name == "caidapp:duplicate_scan" else None,
+                        query={"page": data.get("page", 1), "status": data.get("status", "pending")},
+                    )
+                )
             return _next_proposal(request, proposal.scan, kept_id)
         except (ValueError, TypeError, KeyError, signing.BadSignature, OSError) as exc:
             if is_json:
@@ -548,6 +621,7 @@ def review(request, proposal_uuid):
     members = service.proposal_media(proposal, request.user.caiduser)
     plan, token, error = None, "", ""
     keep_id, remove_ids = None, []
+    transfers = []
     try:
         if proposal.status == "pending" and len(members) >= 2:
             preferred = service.preferred_media(members)
@@ -562,8 +636,20 @@ def review(request, proposal_uuid):
             else:
                 remove_ids = [next(media.pk for media in members if media.pk != keep_id)]
             plan = service.build_plan(proposal, request.user.caiduser, keep_id, remove_ids)
+            take = {
+                name.removeprefix("take_"): int(value)
+                for name, value in request.GET.items() if name.startswith("take_") and value
+            }
+            if request.session.get("private_mode"):
+                _check_private_choices(take)
+                plan["transfer_options"] = [
+                    option for option in plan["transfer_options"]
+                    if not option["field"].startswith("source_") and option["field"] not in {"location", "locality"}
+                ]
+            transfers = service.selected_transfers(plan, take)
             token = service.preview_token(proposal, request.user.caiduser, plan)
     except (ValueError, KeyError, OSError, StopIteration) as exc:
+        plan = None
         error = str(exc)
     if request.GET.get("format") == "json":
         fields = ("keep_id", "remove_ids", "total_difference_count")
@@ -576,6 +662,7 @@ def review(request, proposal_uuid):
                 "kind": proposal.kind,
                 "error": error,
                 "token": token,
+                "transfers": transfers,
                 "plan": {key: plan[key] for key in fields} if plan else None,
             }
         )
@@ -588,45 +675,38 @@ def review(request, proposal_uuid):
     display_members = sorted(members, key=lambda media: positions.get(media.pk, len(positions)))
     private = request.session.get("private_mode", False)
     file_numbers = {media.pk: index for index, media in enumerate(display_members, 1)}
+    chosen_fields = {choice["field"]: choice["source_id"] for choice in transfers}
+    sources = {}
     if plan:
         for option in plan["transfer_options"]:
-            option["file_number"] = file_numbers[option["source_id"]]
+            field = option["field"]
+            if private and field in {"location", "locality"}:
+                continue
+            sources.setdefault(field, {keep_id}).add(option["source_id"])
+    has_coordinates = any(media.location for media in display_members)
     for media in display_members:
         role = "candidate"
         if media.pk in selected_ids:
             role = "keep" if media.pk == keep_id else "delete"
         real = [obs for obs in media.observations.all() if not obs.is_no_detection_placeholder]
-        identities = ", ".join(sorted({str(obs.identity) for obs in real if obs.identity_id}))
-        taxa = ", ".join(sorted({str(obs.taxon) for obs in real if obs.taxon_id}))
-        differences = {warning["field"] for warning in plan["warnings"]} if media.pk in selected_ids else set()
+        differences = (
+            {warning["field"]: warning["label"] for warning in plan["warnings"]}
+            if media.pk in selected_ids else {}
+        )
         facts = []
-        for field, label, value in [
-            ("identities", "Identities", identities or "No assigned identity"),
-            ("taxa", "Taxa", taxa or "No taxon"),
-            ("captured_at", "Captured", media.captured_at),
-            ("locality", "Locality", media.locality.visible_name if private and media.locality else media.locality),
-            ("location", "Location", "Hidden" if private else media.location),
-            ("sequence", "Sequence", media.sequence),
-            ("note", "Note", media.note),
-        ]:
+        for field, label, value in _media_facts(media, real, private):
+            if field == "location" and not has_coordinates:
+                continue
             facts.append(
                 {
                     "field": field,
                     "label": label,
                     "value": value,
                     "different": field in differences,
-                    "options": (
-                        [
-                            option
-                            for option in plan["transfer_options"]
-                            if media.pk == keep_id
-                            and option["field"] == field
-                            and not (private and field in {"location", "locality"})
-                        ]
-                        if plan
-                        else []
-                    ),
-                    "manual": field in {"identities", "taxa"} and field in differences,
+                    "warning": differences.get(field),
+                    "selectable": media.pk in sources.get(field, ()),
+                    "selected": media.pk == chosen_fields.get(field, keep_id),
+                    "manual": field in {"identities", "taxa"} and field in differences and field not in sources,
                 }
             )
         cards.append(
@@ -637,29 +717,97 @@ def review(request, proposal_uuid):
                 "boxes": _observation_boxes(real),
             }
         )
-    if len(cards) > 2:
+    # Distinct identities can have identical display names.
+    if len(cards) > 1:
         for column in zip(*(card["facts"] for card in cards)):
-            if len({fact["value"] for fact in column}) > 1:
+            if any(fact["different"] for fact in column) or len({fact["value"] for fact in column}) > 1:
                 for fact in column:
                     fact["different"] = True
 
+    group_warnings = []
+    if plan:
+        for detail in _review_details(plan, display_members, _predicted_names(display_members), private):
+            if not detail["cells"]:
+                group_warnings.append(detail["label"])
+                continue
+            for card, value in zip(cards, detail["cells"]):
+                card["facts"].append({
+                    "field": detail["field"],
+                    "label": detail["label"],
+                    "value": value,
+                    "different": True,
+                    "selectable": card["media"].pk in sources.get(detail["field"], ()),
+                    "selected": card["media"].pk == chosen_fields.get(detail["field"], keep_id),
+                })
+    if plan:
+        kept_facts = next(card["facts"] for card in cards if card["role"] == "keep")
+        for card in cards:
+            for fact, original in zip(card["facts"], kept_facts):
+                if fact["selectable"] or not fact["different"]:
+                    continue
+                field = fact["field"]
+                if card["role"] == "candidate":
+                    fact["reason"] = "Outside selection"
+                elif field in sources and fact["value"] == original["value"]:
+                    fact["reason"] = "Same as kept file"
+                elif field in service.TRANSFER_LABELS and not fact["value"] and not (
+                    private and field in {"location", "locality"}
+                ):
+                    fact["reason"] = "No value to copy"
+                else:
+                    fact["reason"] = _readonly_reason(field, private)
+    for card in cards:
+        card["facts"].sort(key=lambda fact: not fact["different"])
+
+    queue = _review_navigation(request, proposal)
+    origin = {"status": _status(request) if "status" in request.GET else proposal.status}
+    page = request.GET.get("page", "")
+    origin["page"] = page if page.isdecimal() and len(page) <= 9 else queue.get("page", 1)
+    scan_id = None if proposal.scan.workgroup_id else proposal.scan.uuid
+    if proposal.scan.workgroup_id and request.GET.get("scan"):
+        try:
+            candidate = UUID(request.GET["scan"])
+        except ValueError:
+            pass
+        else:
+            if models.DuplicateScan.objects.filter(uuid=candidate, workgroup_id=proposal.scan.workgroup_id).exists():
+                scan_id = candidate
+    back_url = reverse(
+        "caidapp:duplicate_scan" if scan_id else "caidapp:duplicates",
+        args=[scan_id] if scan_id else None,
+        query=origin,
+        fragment=f"group-{proposal.uuid}",
+    )
+    if scan_id:
+        origin["scan"] = scan_id
     swap_url = ""
-    if plan and len(remove_ids) == 1:
-        swap_url = (
-            reverse("caidapp:duplicate_review", args=[proposal.uuid])
-            + f"?keep={remove_ids[0]}&subset=1&remove={keep_id}"
-        )
+    if plan:
+        for card in cards:
+            if card["role"] != "delete":
+                continue
+            target = card["media"].pk
+            query = {**origin, "keep": target}
+            if "subset" in request.GET or len(remove_ids) == 1:
+                query.update(subset=1, remove=sorted(selected_ids - {target}))
+            card["keep_url"] = reverse("caidapp:duplicate_review", args=[proposal.uuid], query=query)
+            if len(remove_ids) == 1:
+                swap_url = card["keep_url"]
     return render(
         request,
         "caidapp/duplicate_review.html",
         {
             "proposal": proposal,
-            "queue": _review_navigation(request, proposal),
+            "queue": queue,
+            "back_url": back_url,
+            "queue_query": urlencode({"scan": scan_id}) if scan_id else "",
+            "group_warnings": group_warnings,
+            "manual_edit": any(fact.get("manual") for card in cards for fact in card["facts"]),
             "can_review": request.user.caiduser.can_edit("other"),
             "members": cards,
             "all_members": members,
-            "review_details": _review_details(plan, display_members) if plan else [],
             "keep_number": file_numbers.get(keep_id),
+            "metadata_choices": bool(sources),
+            "note_source": by_id.get(chosen_fields.get("note", keep_id)),
             "identity_merges": service.identity_merge_candidates(proposal, chosen),
             "plan": plan,
             "token": token,

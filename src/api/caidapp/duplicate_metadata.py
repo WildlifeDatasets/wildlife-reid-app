@@ -26,7 +26,7 @@ EXIF_RUNTIME_FIELDS = frozenset(
 )
 
 
-def _comparable_exif(value):
+def parse_exif(value):
     """Support the existing Python-dict string, JSON string and object formats."""
     original = value
     if isinstance(value, str):
@@ -37,8 +37,13 @@ def _comparable_exif(value):
                 value = ast.literal_eval(value)
             except (ValueError, SyntaxError, TypeError, RecursionError):
                 return original
+    return value
+
+
+def _comparable_exif(value):
+    value = parse_exif(value)
     if not isinstance(value, dict):
-        return original
+        return value
     return {key: item for key, item in value.items() if key not in EXIF_RUNTIME_FIELDS}
 
 
