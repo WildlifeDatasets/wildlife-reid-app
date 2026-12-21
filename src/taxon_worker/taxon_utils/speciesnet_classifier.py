@@ -30,6 +30,21 @@ def prepare_speciesnet():
         return str(info.classifier.parent)
 
 
+def read_labels(labels_path):
+    """Read the classifier vocabulary in the same index order SpeciesNet uses."""
+    with open(labels_path, encoding="utf-8") as fp:
+        return {idx: line.strip() for idx, line in enumerate(fp)}
+
+
+def speciesnet_taxon_paths():
+    """Return every rank path in the SpeciesNet vocabulary without loading the network."""
+    os.environ.setdefault("KAGGLEHUB_CACHE", str(WEIGHTS_DIR / "kagglehub"))
+    prepare_speciesnet()
+    from speciesnet.utils import ModelInfo
+
+    return list(_Taxonomy(read_labels(ModelInfo(MODEL).classifier_labels)).paths.values())
+
+
 def _load_classifier():
     model_dir = prepare_speciesnet()
     from speciesnet import SpeciesNetClassifier

@@ -77,7 +77,7 @@ function checkStatuses(fetchUrl, list = null) {
 
             if (warning) warning.hidden = true;
             if (!list?.hasAttribute('data-active-only') || data.archives.some(item => item.processing)) {
-                setTimeout(checkStatuses, 10000, fetchUrl, list);
+                setTimeout(checkStatuses, 30000, fetchUrl, list);
             }
         })
         .catch(() => {
@@ -85,7 +85,7 @@ function checkStatuses(fetchUrl, list = null) {
             const message = 'Upload progress may be out of date. Retrying automatically.';
             if (notice && notice.textContent !== message) notice.textContent = message;
             if (notice) notice.hidden = false;
-            setTimeout(checkStatuses, 20000, fetchUrl, list);
+            setTimeout(checkStatuses, 30000, fetchUrl, list);
         });
 }
 
@@ -166,18 +166,45 @@ function updateLiveUploadProgress(row, item) {
     if (progress.detected != null) objects.push(progress.detected + ' detected');
     if (progress.classified != null) objects.push(progress.classified + ' classified');
     container.querySelector('[data-upload-objects]').textContent = objects.length ? 'Objects · ' + objects.join(' · ') : '';
-    const timing = [];
-    if (progress.elapsed != null) timing.push('Elapsed ' + uploadDuration(progress.elapsed));
-    if (progress.stage_remaining) timing.push('About ' + uploadDuration(progress.stage_remaining) + ' left in this stage');
-    container.querySelector('[data-upload-time]').textContent = timing.join(' · ');
+    const time = container.querySelector('[data-upload-time]');
+    if (progress.elapsed != null) {
+        // Never step backwards when the server's value lags the local clock by request latency.
+        time.dataset.elapsedBase = Math.max(progress.elapsed, localElapsed(time) ?? 0);
+        time.dataset.elapsedAt = performance.now();
+    } else {
+        delete time.dataset.elapsedBase;
+    }
+    if (progress.stage_remaining) time.dataset.remaining = progress.stage_remaining;
+    else delete time.dataset.remaining;
+    renderUploadTime(time);
     const file = container.querySelector('[data-upload-file]');
     file.hidden = !progress.current_file;
     file.textContent = progress.current_file || '';
 }
 
+function localElapsed(time) {
+    if (time.dataset.elapsedBase === undefined) return null;
+    return Number(time.dataset.elapsedBase)
+        + Math.floor((performance.now() - Number(time.dataset.elapsedAt)) / 1000);
+}
+
+function renderUploadTime(time) {
+    const timing = [];
+    const elapsed = localElapsed(time);
+    if (elapsed !== null) timing.push('Elapsed ' + uploadDuration(elapsed));
+    if (time.dataset.remaining) timing.push('About ' + uploadDuration(Number(time.dataset.remaining)) + ' left in this stage');
+    const text = timing.join(' · ');
+    if (time.textContent !== text) time.textContent = text;
+}
+
 document.querySelectorAll('[data-upload-status-url]').forEach(list => {
     checkStatuses(list.dataset.uploadStatusUrl, list);
 });
+
+// Tick elapsed time locally every second; the server is polled every 30 seconds.
+setInterval(() => {
+    document.querySelectorAll('[data-upload-progress]:not(.d-none) [data-upload-time]').forEach(renderUploadTime);
+}, 1000);
 
 function updateTooltip(element, message) {
     element.setAttribute('title', message || '');

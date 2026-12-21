@@ -4163,7 +4163,7 @@ class ObservationViewTest(TestCase):
         response = self.client.get(reverse("caidapp:observations"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["group_by"], "mediafile")
+        self.assertEqual(response.context["group_by"], "sequence")
         self.assertContains(response, f'id="observation-{first.id}"')
         self.assertContains(response, f'id="observation-{second.id}"')
         self.assertContains(response, "observation-bbox")
@@ -4216,7 +4216,7 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, f'data-sequence-id="{sequence.id}"')
         self.assertNotContains(response, "Observation selection")
         self.assertNotContains(response, "Observation fields")
-        self.assertContains(response, 'title="2 observations grouped by three-animals.jpg · 1 media file on this page"')
+        self.assertContains(response, 'title="2 observations grouped by Sequence 22 · 1 media file"')
         self.assertContains(response, 'class="observation-group-controls"', count=1)
         self.assertContains(response, 'class="observation-group-show">Show 2 observations')
         self.assertContains(response, 'class="observation-group-hide">Collapse')
@@ -4406,34 +4406,32 @@ class ObservationViewTest(TestCase):
         self.assertEqual(response.context["observation_groups"][0]["observations"][0].id, newer.id)
         self.assertEqual(response.context["observation_groups"][1]["observations"][0].id, older.id)
 
-    def test_taxon_sort_disables_ambiguous_grouping(self):
-        """Disable grouping for taxon sorting because one group can contain multiple taxa."""
+    def test_taxon_sort_keeps_sequence_grouping(self):
+        """Sort sequences by their first taxon instead of dropping the grouping."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
+        mixed_sequence = SequenceFactory(uploaded_archive=archive)
+        zebra_sequence = SequenceFactory(uploaded_archive=archive)
         taxon_z = TaxonFactory(name="Zebra taxon")
         taxon_a = TaxonFactory(name="Aardvark taxon")
-        observation_z = AnimalObservationFactory(
-            mediafile=MediaFileFactory(parent=archive, sequence=sequence), taxon=taxon_z
+        zebra_only = AnimalObservationFactory(
+            mediafile=MediaFileFactory(parent=archive, sequence=zebra_sequence), taxon=taxon_z
         )
-        observation_a = AnimalObservationFactory(
-            mediafile=MediaFileFactory(parent=archive, sequence=sequence), taxon=taxon_a
+        mixed_z = AnimalObservationFactory(
+            mediafile=MediaFileFactory(parent=archive, sequence=mixed_sequence), taxon=taxon_z
+        )
+        mixed_a = AnimalObservationFactory(
+            mediafile=MediaFileFactory(parent=archive, sequence=mixed_sequence), taxon=taxon_a
         )
 
-        response = self.client.get(
-            reverse("caidapp:observations"),
-            {"group": "sequence", "sort": "taxon"},
-        )
+        response = self.client.get(reverse("caidapp:observations"), {"group": "sequence", "sort": "taxon"})
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["group_by"], "none")
-        self.assertTrue(response.context["grouping_disabled_for_sort"])
+        self.assertEqual(response.context["group_by"], "sequence")
         self.assertEqual(
-            [group["observations"][0].id for group in response.context["observation_groups"]],
-            [observation_a.id, observation_z.id],
+            [[obs.id for obs in group["observations"]] for group in response.context["observation_groups"]],
+            [[mixed_a.id, mixed_z.id], [zebra_only.id]],
         )
-        self.assertContains(
-            response, "Grouping was disabled because one media file or sequence can contain multiple taxa"
-        )
+        self.assertNotContains(response, "Grouping was disabled")
 
     def test_grouped_context_sort_modes_render(self):
         """Render each supported grouped-context sort mode without losing the requested sort choice."""
