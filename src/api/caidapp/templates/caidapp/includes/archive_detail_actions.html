@@ -49,7 +49,7 @@
                         </a></li>
                         {% if uploadedarchive.source_archive_available or media_count %}
                         <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
-                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> {% if uploadedarchive.import_finished %}Re-run automatic classification…{% else %}Import recovery options…{% endif %}
                         </a></li>
                         {% endif %}
                     {% endif %}

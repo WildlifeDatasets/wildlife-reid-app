@@ -1,6 +1,8 @@
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import pandas as pd
 from caidapp import tasks
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -147,11 +149,75 @@ class TaxonRetryTest(TestCase):
         url = reverse("caidapp:run_processing", args=[archive.pk])
         with patch("caidapp.views.run_species_prediction_async") as start:
             page = self.client.get(url)
-            self.assertContains(page, "Process archive")
+            self.assertContains(page, "Restart import from ZIP")
             start.assert_not_called()
             with self.captureOnCommitCallbacks(execute=True):
                 self.client.post(url, {"review": page.context["review"]})
             start.assert_called_once_with(archive, extract_identites=archive.contains_identities, require_empty=True)
+
+    def test_registered_failed_import_can_restart_both_branches(self):
+        """Recover from the registration checkpoint with unchanged media IDs."""
+        with TemporaryDirectory() as root, self.settings(MEDIA_ROOT=root):
+            archive = UploadedArchiveFactory(
+                owner=self.archive.owner,
+                import_finished=False,
+                taxon_status="F",
+                outputdir="registered",
+                import_mapping={"read_timestamp_ocr": True},
+            )
+            path = Path(root) / "registered" / "images" / "one.webp"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"prepared")
+            media = MediaFileFactory(
+                parent=archive,
+                mediafile="registered/images/one.webp",
+                image_file="registered/images/one.webp",
+                original_filename="one.jpg",
+            )
+            manifest = path.parent.parent / "prepared-original.csv"
+            pd.DataFrame(
+                [
+                    {
+                        "media_id": media.pk,
+                        "original_path": "one.jpg",
+                        "image_path": "one.webp",
+                        "absolute_media_path": str(path),
+                    }
+                ]
+            ).to_csv(manifest)
+            url = reverse("caidapp:run_processing", args=[archive.pk])
+            page = self.client.get(url)
+            self.assertContains(page, "Restart processing")
+            with patch("caidapp.tasks.signature") as signature, patch(
+                "caidapp.capture_time_tasks.start_capture_times"
+            ) as capture, self.captureOnCommitCallbacks(execute=True):
+                self.client.post(url, {"review": page.context["review"], "action": "times"})
+            capture.assert_called_once_with(
+                archive.pk,
+                requested_by=self.archive.owner,
+                initial=True,
+                read_ocr=False,
+                media_ids=[media.pk],
+            )
+            signature.assert_not_called()
+            archive.refresh_from_db()
+            self.assertEqual(archive.taxon_status, "F")
+            with patch("caidapp.tasks.signature") as signature, patch(
+                "caidapp.capture_time_tasks.start_capture_times"
+            ) as capture, self.captureOnCommitCallbacks(execute=True):
+                self.client.post(url, {"review": page.context["review"], "action": "all"})
+            capture.assert_called_once_with(
+                archive.pk,
+                requested_by=self.archive.owner,
+                initial=True,
+                read_ocr=True,
+                media_ids=[media.pk],
+            )
+            self.assertEqual(signature.call_args.kwargs["kwargs"]["archive"]["manifest_path"], str(manifest))
+            archive.refresh_from_db()
+            self.assertEqual(archive.taxon_status, "TAIP")
+            self.assertFalse(archive.import_finished)
+            self.assertEqual(list(archive.mediafile_set.values_list("pk", flat=True)), [media.pk])
 
     def test_bad_second_result_rolls_back_first_file(self):
         """Leave both media files on their no-detection placeholders when the second result is malformed."""

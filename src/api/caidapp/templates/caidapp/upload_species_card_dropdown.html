@@ -58,7 +58,7 @@
             </a></li>
             {% if uploadedarchive.source_archive_available %}
             <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.id %}">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> {% if uploadedarchive.import_finished %}Re-run automatic classification…{% else %}Import recovery options…{% endif %}
             </a></li>
             {% elif uploadedarchive.import_finished %}
             <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">

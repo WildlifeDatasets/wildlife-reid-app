@@ -310,12 +310,21 @@ def test_spreadsheet_taxon_overrides_only_matching_rows(tmp_path, monkeypatch):
     import worker
 
     path = tmp_path / "post_update.csv"
-    pd.DataFrame({"original_path": ["one"], "predicted_category": ["Lynx lynx"]}).to_csv(path)
+    pd.DataFrame(
+        {
+            "original_path": ["one"],
+            "predicted_category": ["Lynx lynx"],
+            "absolute_media_path": ["/obsolete/one.webp"],
+            "image_path": ["obsolete.webp"],
+        }
+    ).to_csv(path)
     metadata = pd.DataFrame(
         {
             "original_path": ["one", "two"],
             "predicted_category": ["Animalia", "Canis lupus"],
             "predicted_prob": [0.8, 0.9],
+            "absolute_media_path": ["/prepared/one.webp", "/prepared/two.webp"],
+            "image_path": ["one.webp", "two.webp"],
         }
     )
     updated = worker.post_update_with_spreadsheet(metadata, path)
@@ -323,6 +332,8 @@ def test_spreadsheet_taxon_overrides_only_matching_rows(tmp_path, monkeypatch):
     assert updated.predicted_category.tolist() == ["Lynx lynx", "Canis lupus"]
     assert pd.isna(updated.predicted_prob.iloc[0])
     assert updated.predicted_prob.iloc[1] == 0.9
+    assert updated.absolute_media_path.tolist() == metadata.absolute_media_path.tolist()
+    assert updated.image_path.tolist() == metadata.image_path.tolist()
 
 
 def test_taxon_paths_cover_whole_vocabulary(tmp_path):

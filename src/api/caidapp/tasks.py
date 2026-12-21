@@ -440,6 +440,7 @@ def on_success_predict_taxon(
     extract_identites: bool = False,
     expected_taxon_task_id=None,
     manifest_path=None,
+    expected_retry_revision=None,
     **kwargs,
 ):
     """Apply taxon results and finish an upload in one database transaction."""
@@ -452,6 +453,12 @@ def on_success_predict_taxon(
                 archive.taxon_task_id != expected_taxon_task_id or archive.taxon_status != "TAIP"
             ):
                 return
+            if expected_retry_revision is not None:
+                from .services import taxon_retry
+
+                _, revision, _ = taxon_retry.targets(archive, lock=True)
+                if revision != expected_retry_revision:
+                    raise ValidationError("Registered media or observations changed during recovery.")
             if output.get("status") != "DONE":
                 archive.taxon_status = "F"
                 archive.identification_status = "F"
@@ -1295,30 +1302,8 @@ def register_prepared_taxon_archive(
             inference_id = str(uuid.uuid4())
             archive.taxon_task_id = inference_id
             archive.save(update_fields=["taxon_task_id"])
-        signature(
-            "predict_prepared_media",
-            kwargs={
-                "archive": {
-                    "manifest_path": manifest_path,
-                    "output_dir": str(Path(settings.MEDIA_ROOT) / archive.outputdir),
-                    "output_archive_file": output_archive_file,
-                    "output_metadata_file": output_metadata_file,
-                }
-            },
-        ).apply_async(
-            task_id=inference_id,
-            link=on_success_predict_taxon.s(
-                uploaded_archive_id=uploaded_archive_id,
-                zip_file=os.path.relpath(output_archive_file, settings.MEDIA_ROOT),
-                csv_file=os.path.relpath(output_metadata_file, settings.MEDIA_ROOT),
-                extract_identites=extract_identities,
-                expected_taxon_task_id=inference_id,
-                manifest_path=manifest_path,
-            ),
-            link_error=on_error_with_uploaded_archive.s(
-                uploaded_archive_id=uploaded_archive_id,
-                expected_taxon_task_id=inference_id,
-            ),
+        _submit_registered_archive_inference(
+            archive, inference_id, manifest_path, output_archive_file, output_metadata_file, extract_identities
         )
     except Exception:
         UploadedArchive.objects.filter(pk=uploaded_archive_id, taxon_task_id=archive.taxon_task_id).update(
@@ -1328,6 +1313,98 @@ def register_prepared_taxon_archive(
             status_message=traceback.format_exc(),
         )
         raise
+
+
+def _submit_registered_archive_inference(
+    archive,
+    inference_id,
+    manifest_path,
+    output_archive_file,
+    output_metadata_file,
+    extract_identities,
+    expected_retry_revision=None,
+):
+    callback = on_success_predict_taxon.s(
+        uploaded_archive_id=archive.pk,
+        zip_file=os.path.relpath(output_archive_file, settings.MEDIA_ROOT),
+        csv_file=os.path.relpath(output_metadata_file, settings.MEDIA_ROOT),
+        extract_identites=extract_identities,
+        expected_taxon_task_id=inference_id,
+        manifest_path=str(manifest_path),
+        **({"expected_retry_revision": expected_retry_revision} if expected_retry_revision is not None else {}),
+    )
+    signature(
+        "predict_prepared_media",
+        kwargs={
+            "archive": {
+                "manifest_path": str(manifest_path),
+                "output_dir": str(Path(settings.MEDIA_ROOT) / archive.outputdir),
+                "output_archive_file": str(output_archive_file),
+                "output_metadata_file": str(output_metadata_file),
+            }
+        },
+    ).apply_async(
+        task_id=inference_id,
+        link=callback,
+        link_error=on_error_with_uploaded_archive.s(
+            uploaded_archive_id=archive.pk,
+            expected_taxon_task_id=inference_id,
+        ),
+    )
+
+
+@transaction.atomic
+def queue_import_recovery(archive, revision, action, requested_by):
+    """Resume a failed initial import using its verified registration manifest."""
+    from .services import taxon_retry
+
+    if action not in {"all", "classification", "times", "times_ocr"}:
+        raise ValidationError("Unknown import recovery action.")
+    archive = UploadedArchive.objects.select_for_update().get(pk=archive.pk)
+    files, current_revision, protected = taxon_retry.targets(archive, lock=True)
+    if current_revision != revision:
+        raise ValidationError("The registered media changed. Review the upload again.")
+    manifest = taxon_retry.recovery_manifest(archive, files, protected)
+    if not manifest or archive.reclassification_status.get("state") in {"queued", "running"}:
+        raise ValidationError("The registered media are unavailable for automatic recovery.")
+    if action in {"all", "times", "times_ocr"}:
+        capture_time_tasks.start_capture_times(
+            archive.pk,
+            requested_by=requested_by,
+            initial=True,
+            read_ocr=action == "times_ocr"
+            or (action == "all" and archive.import_mapping.get("read_timestamp_ocr") is True),
+            media_ids=[file["media_id"] for file in files],
+        )
+    if action in {"times", "times_ocr"}:
+        return
+    inference_id = str(uuid.uuid4())
+    _run_taxon_classification_init_message(archive, commit=False)
+    archive.taxon_task_id = inference_id
+    archive.finished_at = None
+    output_archive_file, _, output_metadata_file = _run_taxon_classification_init(archive, commit=True)
+
+    def submit():
+        try:
+            _submit_registered_archive_inference(
+                archive,
+                inference_id,
+                manifest,
+                output_archive_file,
+                output_metadata_file,
+                archive.contains_identities,
+                expected_retry_revision=revision,
+            )
+        except Exception:
+            UploadedArchive.objects.filter(pk=archive.pk, taxon_task_id=inference_id, taxon_status="TAIP").update(
+                taxon_status="F",
+                identification_status="F",
+                finished_at=now(),
+                status_message="Could not queue import recovery.",
+            )
+            logger.exception("Could not resume import %s", archive.pk)
+
+    transaction.on_commit(submit)
 
 
 def _registered_source_paths(archive):
@@ -3571,13 +3648,19 @@ def combine_outlier_results(outputs, names, manifest_path, method):
     if isinstance(outputs, dict):
         outputs = [outputs]
     return combine(
-        dict(zip(names, outputs, strict=True)), rows, method=method,
+        dict(zip(names, outputs, strict=True)),
+        rows,
+        method=method,
         gallery="all_identified" if manifest["include_non_representative"] else "representatives",
     )
 
 
 def run_identification_outlier_detection_for_workgroup(
-    workgroup: WorkGroup, *, method="average", gallery="all_identified", defer_submission=False,
+    workgroup: WorkGroup,
+    *,
+    method="average",
+    gallery="all_identified",
+    defer_submission=False,
 ):
     """Launch a single review run with one or both outlier methods."""
     from .services.outlier_methods import METHODS

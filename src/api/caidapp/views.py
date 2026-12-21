@@ -2391,6 +2391,7 @@ def run_taxon_classification(request, uploadedarchive_id):
         return redirect("caidapp:uploadedarchive_detail", archive.pk)
     files, revision, protected = taxon_retry.targets(archive, lock=applying)
     initial = not files and not protected
+    recovery = taxon_retry.recovery_manifest(archive, files, protected) if not initial else None
     scope = bulk_review.review_scope(
         request,
         "taxon-retry",
@@ -2420,7 +2421,13 @@ def run_taxon_classification(request, uploadedarchive_id):
 
                 transaction.on_commit(start_import)
             else:
-                tasks.queue_taxon_retry(archive, files, revision)
+                action = request.POST.get("action", "all")
+                if not archive.import_finished:
+                    if not recovery or action not in {"all", "classification", "times", "times_ocr"}:
+                        raise ValidationError("Automatic recovery is unavailable for this upload.")
+                    tasks.queue_import_recovery(archive, revision, action, request.user.caiduser)
+                else:
+                    tasks.queue_taxon_retry(archive, files, revision)
         except ValidationError as exc:
             messages.error(request, exc.messages[0])
         return redirect(detail)
@@ -2430,6 +2437,7 @@ def run_taxon_classification(request, uploadedarchive_id):
         {
             "archive": archive,
             "initial": initial,
+            "recovery": bool(recovery),
             "count": len(files),
             "protected": protected,
             "detail": detail,

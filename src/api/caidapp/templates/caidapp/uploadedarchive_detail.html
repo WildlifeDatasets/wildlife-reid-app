@@ -32,7 +32,13 @@
              {% if processing_active %}data-upload-status-url="{% url 'caidapp:uploads_status_api' status_group %}" data-active-only{% endif %}>
         <div class="identity-panel-heading">
             <h2 id="archive-processing-heading">Processing</h2>
-            {% if taxon_actions.next_step and not processing_active %}
+            {% if can_start_reclassification and uploadedarchive.taxon_status == "F" and not uploadedarchive.email_import_month and not processing_active %}
+                {% if uploadedarchive.source_archive_available or media_count %}
+                    <a class="identity-detail-button is-primary" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
+                        {% if uploadedarchive.import_finished %}Re-run automatic classification…{% elif media_count %}Import recovery options…{% else %}Restart import…{% endif %}
+                    </a>
+                {% endif %}
+            {% elif taxon_actions.next_step and not processing_active %}
                 <a class="identity-detail-button is-primary" href="{{ taxon_actions.next_step.1 }}">
                     {{ taxon_actions.next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </a>
@@ -42,7 +48,14 @@
             {% include "caidapp/upload_live_status.html" with archive_status=processing_status expanded=True %}
         </div>
         {% if not processing_active and uploadedarchive.processing_status_message %}
-            <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>
+            {% if "Traceback (most recent call last)" in uploadedarchive.processing_status_message %}
+                <p class="archive-status-message">An error interrupted automatic processing.</p>
+                {% if can_start_reclassification %}
+                    <details><summary>Technical error details</summary><pre class="text-wrap">{{ uploadedarchive.processing_status_message }}</pre></details>
+                {% endif %}
+            {% else %}
+                <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>
+            {% endif %}
         {% endif %}
         {% if not processing_active %}
             <p class="archive-status-message identity-muted">
@@ -57,7 +70,7 @@
         {% if uploadedarchive.import_finished %}
           <p class="text-body-secondary small">The source ZIP is unavailable. Registered media files and observations remain accessible, including export of stored originals. Force initialization requires the source ZIP.</p>
         {% else %}
-          <p class="text-warning small">The source ZIP is unavailable. Completing the import requires the source ZIP.</p>
+          <p class="text-warning small">The source ZIP is unavailable. Restarting from the beginning requires the ZIP. If media registration finished, processing may be recovered using the prepared files.</p>
         {% endif %}
       {% endif %}
       {% if reclassification_status %}

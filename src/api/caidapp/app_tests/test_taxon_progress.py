@@ -430,7 +430,7 @@ class TaxonTaskDispatchTest(TestCase):
         )
         reclassify.assert_called_once_with(archive.pk, requested_by=operator)
         reclassify.reset_mock()
-        self.assertContains(self.client.get(force), "Review taxon classification")
+        self.assertContains(self.client.get(force), "Automatic processing")
         reclassify.assert_not_called()
 
     @patch("caidapp.tasks.signature")

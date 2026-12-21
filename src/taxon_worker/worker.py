@@ -496,10 +496,24 @@ def post_update_with_spreadsheet(metadata, post_update_csv_path, *, columns=None
     """Update metadata dataframe with values from post_update_csv_path."""
     # this is not well tested
     metadata_post_update = pd.read_csv(post_update_csv_path, index_col=0).drop(columns=["media_id"], errors="ignore")
-    if columns is not None:
-        metadata_post_update = metadata_post_update[
-            [column for column in metadata_post_update if column in columns or column == "original_path"]
-        ]
+    # Exported spreadsheets can contain paths and inference results from an older
+    # upload. Only import user metadata, never replace the prepared media paths.
+    if columns is None:
+        columns = {
+            "datetime",
+            "locality_name",
+            "vanilla_location",
+            "latitude",
+            "longitude",
+            "unique_name",
+            "code",
+            "juv_code",
+            "taxon",
+            "predicted_category",
+        }
+    metadata_post_update = metadata_post_update[
+        [column for column in metadata_post_update if column in columns or column == "original_path"]
+    ]
     if "original_path" in metadata_post_update.columns:
         if "media_id" in metadata:
             metadata_post_update = metadata_post_update.drop_duplicates("original_path", keep="last")

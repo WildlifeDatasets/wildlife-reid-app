@@ -38,7 +38,7 @@
         {% endif %}
         {% if not archive.email_import_month and archive.source_archive_available %}
             <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' archive.pk %}">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> {% if archive.import_finished %}Re-run automatic classification…{% else %}Import recovery options…{% endif %}
             </a></li>
         {% elif archive.import_finished and not archive.email_import_month %}
             <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">

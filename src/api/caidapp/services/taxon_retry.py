@@ -1,9 +1,57 @@
 """Reclassify registered media without rebuilding the upload or deleting observations."""
 
 from hashlib import sha256
+from pathlib import Path
 
+import pandas as pd
 from caidapp.models import AnimalObservation
+from caidapp.services.original_media import original_relative_path
+from django.conf import settings
 from django.core.exceptions import ValidationError
+
+
+def recovery_manifest(archive, files, protected):
+    """Find a prepared manifest matching all untouched registered media."""
+    if archive.import_finished or archive.taxon_status != "F" or not files or protected:
+        return None
+    root = Path(settings.MEDIA_ROOT).resolve()
+    directory = (root / archive.outputdir).resolve()
+    if not directory.is_relative_to(root):
+        return None
+    registered = {file["media_id"]: file for file in files}
+    try:
+        original_paths = {media.pk: original_relative_path(media) for media in archive.mediafile_set.all()}
+        candidates = sorted(directory.glob("prepared-*.csv"), key=lambda item: item.stat().st_mtime, reverse=True)
+    except (OSError, ValidationError):
+        return None
+    for path in candidates:
+        try:
+            if not path.resolve().is_relative_to(directory):
+                continue
+            frame = pd.read_csv(path, index_col=0)
+            if frame["media_id"].isna().any() or not frame["media_id"].is_unique:
+                continue
+            if set(frame["media_id"]) != set(registered):
+                continue
+            for row in frame.itertuples():
+                file = registered[row.media_id]
+                image = (directory / "images" / row.image_path).resolve()
+                media = Path(row.absolute_media_path).resolve()
+                if (
+                    row.original_path != original_paths[row.media_id]
+                    or not image.is_relative_to(directory)
+                    or not media.is_relative_to(directory)
+                    or image != (root / file["image_path"]).resolve()
+                    or media != (root / file["media_path"]).resolve()
+                    or not image.is_file()
+                    or not media.is_file()
+                ):
+                    break
+            else:
+                return path
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            continue
+    return None
 
 
 def targets(archive, *, lock=False):
