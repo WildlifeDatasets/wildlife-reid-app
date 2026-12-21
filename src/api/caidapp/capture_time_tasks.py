@@ -116,12 +116,6 @@ def _finish(run, error=""):
     run.finished_at = timezone.now()
     run.model_snapshot = {"upload_id": run.model_snapshot["upload_id"]}
     run.save()
-    if not error and run.trigger == "automatic":
-        upload_id = run.model_snapshot["upload_id"]
-        if UploadedArchive.objects.filter(pk=upload_id, import_mapping__has_key="test_import_source_id").exists():
-            from .tasks import retire_test_upload_zip
-
-            transaction.on_commit(partial(retire_test_upload_zip.delay, upload_id), robust=True)
 
 
 def _publish(task, run_id, batch_id, **options):

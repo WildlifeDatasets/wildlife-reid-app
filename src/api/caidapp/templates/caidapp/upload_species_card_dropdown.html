@@ -44,11 +44,6 @@
         <i class="bi bi-check" aria-hidden="true"></i> Verify taxa
     </a></li>
     {% endif %}
-    {% if request.user.is_staff and uploadedarchive.import_finished %}
-        <li><a class="dropdown-item" href="{% url 'caidapp:create_test_upload' uploadedarchive.pk %}">
-            <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Create test upload from originals
-        </a></li>
-    {% endif %}
     {% if taxon_actions.manage and request.user.is_staff or taxon_actions.manage and request.session.impersonate_user_id %}
         {% include "caidapp/reset_taxon_processing_item.html" %}
         <li><hr class="dropdown-divider"></li>

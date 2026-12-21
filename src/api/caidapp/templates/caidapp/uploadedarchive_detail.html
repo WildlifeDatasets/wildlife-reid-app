@@ -12,9 +12,6 @@
 <header class="dashboard-title archive-heading">
     <div>
         <h1>{{ archive_name }}</h1>
-        {% if uploadedarchive.import_mapping.test_import_source_id %}
-            <p>Test import · Source upload #{{ uploadedarchive.import_mapping.test_import_source_id }}</p>
-        {% endif %}
         {% if uploadedarchive.owner.workgroup %}
             <p><i class="bi bi-people" aria-hidden="true"></i> {{ uploadedarchive.owner.workgroup.name }}</p>
         {% endif %}
@@ -65,7 +62,7 @@
       {% if not uploadedarchive.source_archive_available and not uploadedarchive.email_import_month %}
         {% if uploadedarchive.import_finished %}
           <p class="text-body-secondary small">The source ZIP is unavailable. Registered media files and observations remain accessible, including export of stored originals. Force initialization requires the source ZIP.</p>
-        {% elif not processing_active or not uploadedarchive.import_mapping.test_import_source_id %}
+        {% else %}
           <p class="text-warning small">The source ZIP is unavailable. Completing the import requires the source ZIP.</p>
         {% endif %}
       {% endif %}

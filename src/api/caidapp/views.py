@@ -2473,45 +2473,6 @@ def export_original_media(request, uploadedarchive_id):
     return redirect("caidapp:task_detail", run_uuid=run.uuid)
 
 
-@login_required
-def create_test_upload(request, uploadedarchive_id):
-    """Create an independent upload from verified originals, for staff debugging."""
-    if not request.user.is_staff:
-        raise PermissionDenied("Only administrators can create test imports.")
-    source = get_object_or_404(UploadedArchive, pk=uploadedarchive_id, import_finished=True)
-    if request.method not in ("GET", "POST"):
-        return HttpResponseNotAllowed(["GET", "POST"])
-    form = forms.TestUploadForm(request.POST if request.method == "POST" else None, source=source)
-    if request.method == "POST" and form.is_valid():
-        archive = form.save(commit=False)
-        archive.owner = request.user.caiduser
-        mapping = source.import_mapping or {}
-        archive.import_mapping = {
-            key: mapping[key] for key in ("spreadsheet", "directory_structure", "path_source") if key in mapping
-        }
-        archive.import_mapping.update(
-            read_timestamp_ocr=form.cleaned_data["read_timestamp_ocr"],
-            directory_mapping=form.cleaned_data["directory_mapping"],
-            path_regex=archive.path_structure_regex,
-            test_import_source_id=source.pk,
-        )
-        archive.taxon_task_id = str(uuid.uuid4())
-        archive.taxon_status = "TAIP"
-        archive.status_message = "Preparing test import from stored originals"
-        archive.uploaded_at = timezone.now()
-        archive.started_at = timezone.now()
-        archive.save()
-        try:
-            tasks.prepare_test_upload.apply_async(args=[archive.pk, source.pk], task_id=archive.taxon_task_id)
-        except Exception:
-            logger.exception("Could not queue test upload %s", archive.pk)
-            UploadedArchive.objects.filter(pk=archive.pk, taxon_task_id=archive.taxon_task_id).update(
-                taxon_status="F", status_message="Could not queue test import."
-            )
-        return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=archive.pk)
-    return render(request, "caidapp/test_upload.html", {"form": form, "source": source})
-
-
 # def init_identification(request, taxon_str:str="Lynx Lynx"):
 #     return redirect("/caidapp/uploads")
 

@@ -31,11 +31,6 @@
     {% endif %}
     {% if request.user.is_staff %}
         <li><hr class="dropdown-divider"></li>
-        {% if archive.import_finished %}
-            <li><a class="dropdown-item" href="{% url 'caidapp:create_test_upload' archive.pk %}">
-                <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Create test upload from originals
-            </a></li>
-        {% endif %}
         {% if archive.zip_file %}
             <li><a class="dropdown-item" href="{{ archive.zip_file.url }}">
                 <i class="bi bi-download" aria-hidden="true"></i> Download worker output

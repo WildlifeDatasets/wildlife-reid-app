@@ -29,11 +29,6 @@
                     {% if taxon_actions.manage %}<li><hr class="dropdown-divider"></li>{% endif %}
                     {% include "caidapp/reset_taxon_processing_item.html" %}
                     {% if uploadedarchive.import_finished %}
-                        {% if request.user.is_staff %}
-                            <li><a class="dropdown-item" href="{% url 'caidapp:create_test_upload' uploadedarchive.pk %}">
-                                <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Create test upload from originals
-                            </a></li>
-                        {% endif %}
                         <li>
                             <form method="post" action="{% url 'caidapp:export_original_media' uploadedarchive.pk %}">
                                 {% csrf_token %}
