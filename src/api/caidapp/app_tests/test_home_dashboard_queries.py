@@ -182,8 +182,8 @@ class HomeDashboardQueriesTest(TestCase):
         self.member.save(update_fields=["workgroup_admin", "is_observer", "show_taxon_classification"])
         self.client.force_login(self.member.user)
         response = self.client.get(reverse("caidapp:dash_identities"))
-        self.assertIsNone(response.context["primary_next_step"])
-        self.assertEqual(response.context["next_step_candidates"], [])
+        self.assertIsNone(response.context["next_action"])
+        self.assertNotContains(response, reverse("caidapp:manual_identification"))
         snapshot = models.IdentificationDashboardSnapshot.objects.get(workgroup=self.group)
         self.assertEqual(snapshot.payload["primary_next_step"]["code"], "manual_identification")
 
@@ -196,8 +196,8 @@ class HomeDashboardQueriesTest(TestCase):
 
         response = self.client.get(reverse("caidapp:dash_identities"))
 
-        self.assertIsNone(response.context["primary_next_step"])
-        self.assertEqual(response.context["next_step_candidates"], [])
+        self.assertIsNone(response.context["next_action"])
+        self.assertNotContains(response, "?upload_target=identification")
 
     def test_automatic_work_is_not_recommended_for_video_only_or_non_admin(self):
         """Filter automatic identification prompts by media type and workgroup role."""

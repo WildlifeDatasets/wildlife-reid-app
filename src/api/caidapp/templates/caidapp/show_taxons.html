@@ -92,10 +92,6 @@
                             {{ taxon.mediafile_count }} media file{{ taxon.mediafile_count|pluralize }}
                         </a>
                         <div class="taxon-links">
-                            <a href="{% url 'caidapp:observations' %}?taxon={{ taxon.pk }}">
-                                Observations
-                            </a>
-
                             {% if can_edit_taxa %}
                                 <a href="{% url 'caidapp:update_taxon' taxon_id=taxon.pk %}?next={{ request.get_full_path|urlencode }}">
                                     Edit

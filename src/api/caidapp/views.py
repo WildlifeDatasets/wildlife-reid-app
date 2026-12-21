@@ -894,31 +894,72 @@ def dash_identities(request) -> HttpResponse:
     if workgroup.identification_model is None:
         messages.error(request, "No identification model for workgroup. Please set it before running identification.")
 
+    # Reference statistics are expensive and come from the periodic snapshot; queue counts are live.
     dashboard_context = identification_dashboard_context(workgroup)
     can_upload = member.show_reid and member.can_edit("other") and user_can_use_new_upload(request.user)
     can_edit_identities = member.show_reid and member.can_edit("identity")
-    upload_steps = {"no_uploads": can_upload, "no_identities": can_upload and can_edit_identities}
-    next_steps = [
-        step for step in dashboard_context["next_step_candidates"] if upload_steps.get(step.code, can_edit_identities)
+    querysets = dict(_identification_workflow_queues(member))
+    counts = {action: queryset.count() for action, queryset in querysets.items()}
+    first_without_reference = querysets["mark_references"].first() if counts["mark_references"] else None
+    queues = [
+        {
+            "action": "review_suggestions",
+            "label": "Review suggestions" if can_edit_identities else "Unreviewed suggestions",
+            "description": "Confirm or reject the identities the model suggests.",
+            "icon": "bi-check2-circle",
+            "count": counts["review_suggestions"],
+            "unit": "observation",
+            "url": reverse("caidapp:not_identified_mediafiles"),
+        },
+        {
+            "action": "assign_identities",
+            "label": "Assign identities" if can_edit_identities else "Unidentified observations",
+            "description": (
+                "Choose identities one media file at a time."
+                if can_edit_identities
+                else "Observations without an identity."
+            ),
+            "icon": "bi-person-check",
+            "count": counts["assign_identities"],
+            "unit": "observation",
+            "url": reverse("caidapp:manual_identification") if can_edit_identities else None,
+        },
+        {
+            "action": "mark_references",
+            "label": "Choose references" if can_edit_identities else "Identities without references",
+            "description": "Identities with observations but no reference file for matching.",
+            "icon": "bi-star",
+            "count": counts["mark_references"],
+            "unit": "identity",
+            "url": (
+                reverse("caidapp:individual_identity_mediafiles", args=[first_without_reference.pk])
+                if can_edit_identities and first_without_reference
+                else None
+            ),
+        },
     ]
-    if next_steps and next_steps[0].code == "no_uploads":
-        next_steps = [step for step in next_steps if step.code != "no_identities"]
-    dashboard_context.update(
-        workgroup=workgroup,
-        can_upload=can_upload,
-        can_upload_references=can_upload and forms.NewUploadForm.user_can_choose_identified_dataset(request.user),
-        can_edit_identities=can_edit_identities,
-        next_step_candidates=next_steps,
-        primary_next_step=next_steps[0] if next_steps else None,
-    )
+    next_action = None
+    if can_edit_identities:
+        next_action = next((queue["action"] for queue in queues if queue["count"] and queue["url"]), None)
+    stats = dashboard_context["identification_stats"]
+    review_count = counts["review_suggestions"]
 
     return render(
         request,
         "caidapp/dash_identities.html",
         dict(
-            btn_styles=_single_species_button_style(request, dashboard_context["identification_stats"]),
+            workgroup=workgroup,
+            can_upload=can_upload,
+            can_upload_references=can_upload and forms.NewUploadForm.user_can_choose_identified_dataset(request.user),
+            can_edit_identities=can_edit_identities,
+            queues=queues,
+            next_action=next_action,
+            identity_count=member.number_of_identities(),
+            reference_files=stats["reference_files"],
+            eligible_references=stats["representative"],
+            identity_queue_count=review_count,
+            btn_styles=_single_species_button_style(request, stats, n_for_confirmation=review_count),
             refresh_progress=dashboard_progress(workgroup.pk),
-            **dashboard_context,
         ),
     )
 
@@ -1316,6 +1357,33 @@ def _taxon_workflow_queues(caiduser, *, include_send_to_identification=True):
         yield "send_to_identification", models.get_taxon_archives_ready_for_identification(caiduser)
 
 
+def _identification_workflow_queues(caiduser):
+    """Return the identification work queues in recommendation order.
+
+    Review and assignment queues count observations, the atomic unit. Every observation with a pending
+    suggestion is still unidentified, so it is also part of the assignment queue.
+    """
+    workgroup = caiduser.workgroup
+    yield "review_suggestions", _identification_queue(workgroup)
+    yield "assign_identities", models.filter_observations_for_identification(
+        AnimalObservation.objects.filter(
+            mediafile__in=models.MediaFile.objects.for_user(caiduser),
+            mediafile__parent__is_for_identification=True,
+            mediafile__parent__import_finished=True,
+        ),
+        workgroup=workgroup,
+        require_identity=False,
+    )
+    observations = AnimalObservation.objects.filter(identity=OuterRef("pk"))
+    yield "mark_references", (
+        IndividualIdentity.objects.filter(owner_workgroup=workgroup)
+        .exclude(name="nan")
+        .filter(Exists(observations))
+        .exclude(Exists(observations.filter(identity_is_representative=True)))
+        .order_by("name", "pk")
+    )
+
+
 def _taxon_workflow_state(caiduser) -> dict:
     counts = {action: queue.count() for action, queue in _taxon_workflow_queues(caiduser)}
     return {
@@ -1374,7 +1442,8 @@ def _home_next_step(caiduser, *, refresh_scheduled=False) -> dict | None:
         if not identified.exists():
             return manual_identification
 
-    confirmation_count = models.get_pending_identification_reviews(workgroup).count()
+    # Same queue definitions and order as the Individual identification dashboard.
+    confirmation_count = dict(_identification_workflow_queues(caiduser))["review_suggestions"].count()
     if confirmation_count:
         return {
             "label": "Confirm identification",
@@ -2770,7 +2839,7 @@ def stop_init_identification(request):
 
 
 # TODO rename to identification button style
-def _single_species_button_style(request, dashboard_stats=None) -> dict:
+def _single_species_button_style(request, dashboard_stats=None, *, n_for_confirmation=None) -> dict:
     workgroup = request.user.caiduser.workgroup
 
     is_initiated = workgroup.identification_model_is_initialized()
@@ -2786,7 +2855,8 @@ def _single_species_button_style(request, dashboard_stats=None) -> dict:
         # Button availability must reflect current data, even with an older snapshot.
         exists_representative = not is_initiated and workgroup.mediafiles_for_train_or_init_identification().exists()
 
-    n_for_confirmation = models.get_pending_identification_reviews(workgroup).count()
+    if n_for_confirmation is None:
+        n_for_confirmation = models.get_pending_identification_reviews(workgroup).count()
     exists_for_confirmation = n_for_confirmation > 0
     suggest_upload = (
         is_initiated
