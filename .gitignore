@@ -171,3 +171,5 @@ temp_data/*
 
 # deploy.sh history
 .deploy-history.log
+# .env templates for the server environments
+!deploy/env/

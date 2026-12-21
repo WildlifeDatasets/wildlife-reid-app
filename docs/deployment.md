@@ -5,19 +5,22 @@ The server (147.228.43.21, Ubuntu 24.04, two GPUs) runs two copies of the app fr
 
 | | prod | staging |
 |---|---|---|
-| URL | https://caid.kky.zcu.cz | https://caid-staging.kky.zcu.cz |
+| URL | https://caid.kky.zcu.cz | http://147.228.43.21:13581 |
 | Checkout | `~/Projects/CarnivoreID-App` | `~/Projects/CarnivoreID-App-staging` |
 | Compose project | `carnivoreid-app` | `carnivoreid-app-staging` |
 | Port (host nginx → app) | 13580 | 13581 |
 | Deploys | release tags `v*` | `origin/main` or any ref |
-| Media (SSHFS on NAS) | `/home/caid_shared_data` | `/home/caid_shared_data_staging` |
+| Media | NAS, SSHFS `/home/caid_shared_data` | local Docker volume (`deploy/compose.staging.yml`) |
 | Backed up | daily, 5 days kept | no (refreshed from prod backups) |
 
 Each checkout has its own `.env` (templates in `deploy/env/`). Because each environment has
 its own Compose project name, it gets its own containers, volumes, networks, broker and
 database. `TAG=:prod` / `TAG=:staging` keeps their images apart.
 
-The host nginx terminates HTTPS (certbot) and proxies each domain to its port.
+For prod, the host nginx terminates HTTPS (certbot) and proxies to port 13580. Staging is
+served directly on the server IP over plain HTTP: no domain, no certificate, no Google
+sign-in, and it is reachable from the internet. To give it a domain later, see
+`deploy/nginx/` and the comments in `deploy/env/staging.env.example`.
 
 ## Deploying
 
@@ -120,39 +123,30 @@ sudo bash -c 'source /etc/caid-backup/caid-backup.env; export RESTIC_REPOSITORY 
 
 ## Setting up staging (once)
 
-1. **DNS:** ask the kky.zcu.cz DNS admin for `caid-staging.kky.zcu.cz` → 147.228.43.21.
-   Hostnames cannot contain `_`, so `caid_staging` would not work.
-2. **Media folder:** create the staging media folder on the NAS, next to prod's:
+1. **Checkout and `.env`:**
    ```bash
-   ssh CaIDApp@147.228.43.25 mkdir -p /home/caid_shared_data_staging
-   ```
-3. **Checkout and `.env`:**
-   ```bash
-   cd ~/Projects
-   git clone <repo-url> CarnivoreID-App-staging
-   cd CarnivoreID-App-staging
+   git clone <repo-url> ~/Projects/CarnivoreID-App-staging
+   cd ~/Projects/CarnivoreID-App-staging
    cp deploy/env/staging.env.example .env && chmod 600 .env
    ```
-   Fill in the secrets with new values:
+   Fill in new secrets, not prod's:
    - `DJANGO_SECRET_KEY`: `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`
-   - `EMAIL_IMPORT_ENCRYPTION_KEY`: a Fernet key, from
-     `docker run --rm api:prod python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-   - Copy `SFTP_PASSWORD`, `HF_TOKEN` and `SENTRY_DSN` from prod's `.env`.
-   - For Google sign-in, add the staging redirect URI to the OAuth client.
+   - `EMAIL_IMPORT_ENCRYPTION_KEY`: a Fernet key (`Fernet.generate_key()`). With a key that
+     differs from prod's, staging cannot decrypt the mailbox passwords it copies from prod.
+   - `HF_TOKEN`: copy it from prod's `.env`.
 
-   Keep `CAID_EMAIL_IMPORT_ENABLED=false`: staging's database is a copy of prod's, and it
-   must not take emails from the mailboxes prod imports from.
-4. **First deploy:** `./deploy.sh staging`, then
-   `sudo caid-restore-db carnivoreid-app-staging` to load prod data.
-   The images live only in prod's media folder, so staging shows records without their
-   images unless you copy some media files into the staging folder.
-5. **nginx and HTTPS:**
+   Keep `CAID_EMAIL_IMPORT_ENABLED=false`, so staging does not take emails from the
+   mailboxes prod imports from.
+2. **First deploy:** `./deploy.sh staging <ref>`.
+3. **Prod data:** `sudo caid-restore-db carnivoreid-app-staging`. Until the nightly backup is
+   installed, load prod's pre-deploy dump instead:
    ```bash
-   sudo cp deploy/nginx/caid-staging.kky.zcu.cz.conf /etc/nginx/sites-available/caid-staging.kky.zcu.cz
-   sudo ln -s /etc/nginx/sites-available/caid-staging.kky.zcu.cz /etc/nginx/sites-enabled/
-   sudo nginx -t && sudo systemctl reload nginx
-   sudo certbot --nginx -d caid-staging.kky.zcu.cz
+   docker compose stop api operations_monitor taxon_worker duplicate_worker identification_worker
+   docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\""'
+   zcat ~/caid-predeploy/<dump>.sql.gz | docker compose exec -T db sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+   docker compose up -d
    ```
+   Staging's media volume is empty, so records show without their images.
 
 ## Moving prod to this setup (once)
 
