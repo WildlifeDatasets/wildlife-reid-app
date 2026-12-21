@@ -8,26 +8,7 @@
 }
 .identity-dashboard a { text-underline-offset: .2em }
 .identity-dashboard a:not(.identity-button, .dropdown-item, .upload-link, .identification-refresh-circle) { color: var(--accent) }
-.identity-dashboard .identity-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .45rem;
-    min-height: 42px;
-    padding: .55rem .9rem;
-    border-radius: 2rem;
-    border: 1px solid var(--rule);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: .88rem;
-    font-weight: 650;
-    line-height: 1.25;
-    text-decoration: none;
-}
-.identity-dashboard .identity-button:hover,
 .identity-dashboard .identity-button[aria-expanded=true] { border-color: var(--accent); background: var(--tint) }
-.identity-dashboard .identity-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
-.identity-dashboard .identity-button.is-primary:hover { background: var(--accent); border-color: var(--accent) }
 .identity-dashboard .identity-button.is-danger { color: var(--bs-danger-text-emphasis); border-color: var(--bs-danger-border-subtle) }
 .identity-dashboard .dropdown-menu { width: max-content; max-width: min(21rem, calc(100vw - 2rem)); max-height: 65svh; overflow-y: auto }
 .identity-dashboard .dropdown-item { white-space: normal; font-size: .9rem; padding-block: .45rem }
@@ -145,3 +126,5 @@
     .identity-queue-card { gap: .75rem }
     .identity-settings { overflow-wrap: anywhere }
 }
+
+.identity-queues > :only-child { grid-column: 1 / -1 }

@@ -1,4 +1,4 @@
-from django.urls import include, path
+from django.urls import path
 
 from . import (
     views,
@@ -7,6 +7,7 @@ from . import (
     views_bbox,
     views_beta_stability,
     views_comparison,
+    views_data_cleaning,
     views_duplicates,
     views_email_import,
     views_embedding_runs,
@@ -14,6 +15,7 @@ from . import (
     views_locality,
     views_mediafile,
     views_note_mentions,
+    views_pair_review,
     views_uploads,
 )
 
@@ -37,6 +39,15 @@ urlpatterns = [
         views.get_individual_identity_from_foridentification,
         name="observation_identity_suggestions",
     ),
+    path("data-cleaning/", views_data_cleaning.dashboard, name="data_cleaning"),
+    path("data-cleaning/history/", views_data_cleaning.history, name="cleaning_history"),
+    path(
+        "data-cleaning/history/<int:pk>/undo-identity/",
+        views_data_cleaning.undo,
+        {"identity": True},
+        name="undo_identity_decision",
+    ),
+    path("data-cleaning/history/<int:pk>/undo-duplicate/", views_data_cleaning.undo, name="undo_duplicate_decision"),
     path("duplicates/", views_duplicates.duplicate_list, name="duplicates"),
     path("duplicates/bulk-review/", views_duplicates.bulk_review, name="duplicate_bulk_review"),
     path("duplicates/jobs/<uuid:run_uuid>/", views_duplicates.duplicate_job, name="duplicate_job"),
@@ -60,6 +71,7 @@ urlpatterns = [
     path("tasks/", views_embedding_runs.task_list, name="task_list"),
     path("tasks/<uuid:run_uuid>/apply-note-review/", views_note_mentions.apply_review, name="apply_note_review"),
     path("media_files/note-identity-suggestions/", views_note_mentions.suggestions, name="note_identity_suggestions"),
+    path("administration/", views_admin.administration, name="administration"),
     path("tasks/model-weights/", views_admin.download_model_weights, name="download_model_weights"),
     path(
         "tasks/compare-observations/",
@@ -184,10 +196,10 @@ urlpatterns = [
     path("<int:uploadedarchive_id>/capture-times/", views.start_upload_capture_times, name="start_capture_times"),
     path(
         "<int:uploadedarchive_id>/run_taxon_classification_force_init/",
-        views.run_taxon_classification_force_init,
+        views.run_taxon_classification,
         name="run_taxon_classification_force_init",
     ),
-    path("refresh_data/", views.refresh_data, name="refresh_data"),
+    path("refresh_data/", views_admin.do_admin_stuff, {"process_name": "refresh_data"}, name="refresh_data"),
     path(
         "<int:uploadedarchive_id>/export_original_media/",
         views.export_original_media,
@@ -202,7 +214,7 @@ urlpatterns = [
     # TODO remove manage_localities
     # path("manage_localities/", views_locality.manage_localities, name="manage_localities"),
     # TODO turn id into pk because of generic views
-    path("delete_locality/<int:locality_id>/", views_locality.LocalityDeleteView.as_view(), name="delete_locality"),
+    path("delete_locality/<int:locality_id>/", views_locality.delete_locality, name="delete_locality"),
     path(
         "update_locality/<int:locality_id>/",
         views_locality.update_locality,
@@ -218,6 +230,7 @@ urlpatterns = [
     path("media_files/", views.media_files_update, name="media_files"),
     path("sequences/", views.sequences, name="sequences"),
     path("observations/", views.observations, name="observations"),
+    path("observations/annotate-pairs/", views_pair_review.review, name="pair_review"),
     path(
         "observations/export/beta-stability/", views_beta_stability.beta_stability_export, name="beta_stability_export"
     ),
@@ -275,7 +288,7 @@ urlpatterns = [
     ),
     path(
         "observation/<int:pk>/delete/",
-        views_mediafile.ObservationDeleteView.as_view(),
+        views_mediafile.delete_observation,
         name="observation_delete",
     ),
     # Albums
@@ -606,7 +619,11 @@ urlpatterns = [
     path("check_date/<str:date>/", views_uploads.camera_trap_check_date_view, name="check_date"),
     path("check_date/", views_uploads.camera_trap_check_date_view, name="check_date_empty"),
     # urls.py
-    path("users_stats/", views.ImageUploadGraphView.as_view(), name="users_stats"),
+    path(
+        "users_stats/",
+        views_admin.installation_admin_required(views.ImageUploadGraphView.as_view()),
+        name="users_stats",
+    ),
     # path("select_reid_model/", views.select_reid_model, name="select_reid_model"),
     path(
         "merge_identities/<int:individual_identity_from_id>/<int:individual_identity_to_id>/",
@@ -705,7 +722,6 @@ urlpatterns = [
         views.UpdateUploadedArchiveBySpreadsheetFile.as_view(),
         name="update_uploaded_archive_with_spreadsheet",
     ),
-    path("pygwalker/", include("djangoaddicts.pygwalker.urls")),
     path("pygwalker_mediafiles/", views.MyPygWalkerView.as_view(), name="pygwalker_mediafiles"),
     path(
         "pygwalker_localities/",
@@ -773,12 +789,14 @@ urlpatterns = [
     # path("uploads_status_api/<bool:species>/", views.uploads_status_api, name="uploads_status_api"),
     path("uploads_status_api/<str:group>/", views.uploads_status_api, name="uploads_status_api"),
     path("sentry-debug/", trigger_error),
+    path("home/checklist/", views.checklist_visibility, name="checklist_visibility"),
     path("home/", views.home_view, name="home"),
     path("wellcome/", views.WellcomeView.as_view(), name="wellcome"),
     path("pre_identify/", views.pre_identify_view, name="pre_identify"),
     path(
         "assign_unidentified_to_identification/",
-        views.assign_unidentified_to_identification_view,
+        views_admin.do_admin_stuff,
+        {"process_name": "assign_unidentified"},
         name="assign_unidentified_to_identification",
     ),
     path(
@@ -827,7 +845,7 @@ urlpatterns = [
     ),
     path(
         "notifications/<int:pk>/delete/",
-        views.NotificationDeleteView.as_view(),
+        views.remove_notification,
         name="notification-delete",
     ),
 ]

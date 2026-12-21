@@ -19,7 +19,7 @@ WRAP_TEST_DATA_DIR = os.getenv("WRAP_TEST_DATA_DIR")
 
 
 def make_zip_file(filename, entries):
-    """Build an in-memory upload archive containing the supplied files."""
+    """Build an uploaded ZIP file containing the given path-to-content entries."""
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for path, content in entries.items():
@@ -37,8 +37,58 @@ class UploadZipServiceTest(SimpleTestCase):
             self.assertEqual(archive.read("camera/first.jpg"), b"photo")
             self.assertEqual(archive.read("camera/notes.txt"), b"notes")
 
+    def test_media_members_use_bounded_reads_and_disk_backed_output(self):
+        """Copy media files into the upload archive with bounded reads and a disk-backed result."""
+
+        class BoundedUpload(SimpleUploadedFile):
+            def read(self, size=-1):
+                if not 0 < size <= 1024 * 1024:
+                    raise AssertionError(f"Unbounded upload read of {size} bytes")
+                return self.file.read(size)
+
+        content = os.urandom(2 * 1024 * 1024 + 17)
+        video = BoundedUpload("camera.mp4", content)
+        photo = BoundedUpload("frame.jpg", b"frame")
+        result = upload_services.build_upload_zip([video, photo])
+        with result.file as output:
+            self.assertEqual(os.fstat(output.fileno()).st_size, output.size)
+            self.assertEqual(output.tell(), 0)
+            self.assertEqual(video.tell(), 0)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(archive.read(video.name), content)
+                self.assertEqual(archive.read(photo.name), b"frame")
+
+    def test_repack_streams_embedded_metadata_and_preserves_media(self):
+        """Repack a ZIP with an embedded spreadsheet without reading whole members and keep its media files."""
+        source = make_zip_file("camera.zip", {"a.jpg": b"photo", "data.csv": b"original_path\na.jpg\n"})
+        with patch.object(zipfile.ZipFile, "read", side_effect=AssertionError("whole member read")):
+            result = upload_services.build_upload_zip([source])
+        with result.file as output, zipfile.ZipFile(output) as archive:
+            self.assertEqual(os.fstat(output.fileno()).st_size, output.size)
+            self.assertEqual(archive.read("a.jpg"), b"photo")
+            csv = archive.read(upload_services.NORMALIZED_SPREADSHEET_FILENAME)
+            self.assertEqual(csv.decode("utf-8-sig").splitlines(), ["original_path", "a.jpg"])
+
+    def test_failed_copy_closes_temporary_archive(self):
+        """Close the temporary archive when copying an uploaded file fails."""
+        upload = SimpleUploadedFile("camera.jpg", b"photo")
+        with tempfile.TemporaryFile() as output:
+            with patch.object(upload_services.tempfile, "TemporaryFile", return_value=output):
+                with patch.object(upload_services, "copyfileobj", side_effect=OSError("interrupted")):
+                    with self.assertRaisesMessage(OSError, "interrupted"):
+                        upload_services.build_upload_zip([upload])
+            self.assertTrue(output.closed)
+
+    def test_unmodified_zip_needs_no_temporary_archive(self):
+        """Return a ZIP that needs no changes as-is without creating a temporary archive."""
+        source = make_zip_file("camera.zip", {"a.jpg": b"photo"})
+        with patch.object(upload_services.tempfile, "TemporaryFile", side_effect=AssertionError("repacked")):
+            with upload_services.build_upload_zip([source]).file as output:
+                self.assertIs(output, source)
+                self.assertEqual(output.tell(), 0)
+
     def test_explicit_and_inline_spreadsheets_cannot_be_combined(self):
-        """Reject conflicting sources of upload metadata."""
+        """Reject an upload that has both an inline and an explicit spreadsheet."""
         with self.assertRaisesMessage(ValueError, "Keep one CSV or XLSX spreadsheet per upload."):
             upload_services.build_upload_zip(
                 [SimpleUploadedFile("photo.jpg", b"photo"), SimpleUploadedFile("inside.csv", b"original_path\n")],
@@ -46,7 +96,7 @@ class UploadZipServiceTest(SimpleTestCase):
             )
 
     def test_full_selection_manifests_skip_the_spreadsheet_at_any_position(self):
-        """Resolve media paths independently of the spreadsheet's selection position."""
+        """Keep media file paths from the manifest wherever the spreadsheet sits in the selection."""
         media = [("north/camera.jpg", b"north"), ("south/camera.jpg", b"south")]
         spreadsheet = ("dataset/metadata.csv", b"original_path\nnorth/camera.jpg\nsouth/camera.jpg\n")
         for position in range(3):
@@ -61,19 +111,19 @@ class UploadZipServiceTest(SimpleTestCase):
 
                 result = upload_services.build_upload_zip(files, relative_path_manifest=manifest)
 
-                with zipfile.ZipFile(result.file) as archive:
+                with result.file, zipfile.ZipFile(result.file) as archive:
                     self.assertEqual(archive.namelist()[:2], [path for path, _ in media])
                     for path, content in media:
                         self.assertEqual(archive.read(path), content)
                     self.assertEqual(archive.read("metadata.csv"), spreadsheet[1])
 
     def test_manifest_cannot_assign_another_filename_to_media(self):
-        """Reject a manifest that associates a media file with the wrong name."""
+        """Ignore a manifest path that would rename a media file to a spreadsheet filename."""
         result = upload_services.build_upload_zip(
             [SimpleUploadedFile("photo.jpg", b"photo")],
             relative_path_manifest=[{"filename": "photo.jpg", "relative_path": "camera/metadata.csv"}],
         )
-        with zipfile.ZipFile(result.file) as archive:
+        with result.file, zipfile.ZipFile(result.file) as archive:
             self.assertEqual(archive.namelist(), ["photo.jpg"])
             self.assertEqual(archive.read("photo.jpg"), b"photo")
 
@@ -111,6 +161,15 @@ class NewUploadViewTest(TestCase):
             self.user.is_staff = is_staff
             self.user.save()
 
+    def test_history_follows_upload_target(self):
+        """Show the matching history when both workflows are enabled."""
+        self._set_capabilities()
+        for target, route in (("identification", "uploads_identities"), ("taxon_processing", "uploads")):
+            with self.subTest(target=target):
+                response = self.client.get(reverse("caidapp:new_upload"), {"upload_target": target})
+                url = reverse(f"caidapp:{route}")
+                self.assertContains(response, f'data-history-target="{target}" href="{url}">')
+
     def _post_upload(self, extra_data=None, files=None):
         data = {
             "locality_at_upload": "Brdy",
@@ -142,7 +201,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_upload_endpoints_and_navigation_require_effective_permissions(self, run_processing):
-        """Check upload authorization and visible navigation for workflow roles."""
+        """Deny upload endpoints and hide upload links for members without effective upload permissions."""
         routes = (
             "new_upload",
             "upload_archive",
@@ -179,7 +238,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_staff_and_workgroup_admin_keep_upload_access_without_workflow_flags(self, run_processing):
-        """Keep upload access for administrators even when workflow flags are disabled."""
+        """Allow staff and workgroup admins to upload even with both workflow flags disabled."""
         for group_admin in (False, True):
             with self.subTest(workgroup_admin=group_admin):
                 self._set_capabilities(
@@ -204,7 +263,7 @@ class NewUploadViewTest(TestCase):
         self.assertNotContains(response, "New Upload")
         self.assertNotContains(response, "This is a beta upload flow")
         self.assertContains(response, "Where should this upload go?")
-        self.assertContains(response, "the upload contains identified individuals and the images are representative")
+        self.assertContains(response, "Use these media files as references for individual identification.")
 
     def test_taxon_only_user_does_not_see_processing_choices(self):
         """Hide workflow and base-dataset choices when only taxon processing is available."""
@@ -214,7 +273,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertNotContains(response, "base dataset")
+        self.assertNotContains(response, "Reference upload with known identities")
         self.assertEqual(response.context["form"]["upload_target"].value(), "taxon_processing")
 
     def test_reid_only_non_admin_does_not_see_base_dataset_choice(self):
@@ -225,7 +284,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertNotContains(response, "base dataset")
+        self.assertNotContains(response, "Reference upload with known identities")
         self.assertEqual(response.context["form"]["upload_target"].value(), "identification")
 
     def test_reid_only_admin_with_dataset_access_sees_base_dataset_choice(self):
@@ -236,7 +295,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertContains(response, "base dataset")
+        self.assertContains(response, "Reference upload with known identities")
 
     def test_reid_only_admin_with_base_between_regular_uploads_sees_base_dataset_choice(self):
         """Offer the base-dataset choice even when the existing base appears among regular uploads."""
@@ -250,7 +309,7 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertContains(response, "base dataset")
+        self.assertContains(response, "Reference upload with known identities")
 
     def test_get_accepts_identification_query_defaults(self):
         """Initialize the identification target and representative-data flag from query parameters."""
@@ -290,7 +349,8 @@ class NewUploadViewTest(TestCase):
         self._set_capabilities(show_taxon_classification=False, show_reid=True, workgroup_admin=False)
         response = self.client.get(reverse("caidapp:new_upload"))
         history = reverse("caidapp:uploads_identities")
-        self.assertContains(response, f'class="upload-history" href="{history}"')
+        self.assertContains(response, f'data-history-target="identification" href="{history}">')
+        self.assertNotContains(response, 'data-history-target="taxon_processing"')
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_multiple_media_files_are_packed_into_zip(self, run_processing):
@@ -311,7 +371,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_upload_saves_timestamp_ocr_opt_in(self, run_processing):
-        """Persist the user's choice to read timestamps with OCR."""
+        """Store the timestamp OCR opt-in in the upload's import mapping."""
         response = self._post_upload(extra_data={"read_timestamp_ocr": "on"})
 
         self.assertEqual(response.status_code, 200)
@@ -321,7 +381,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_browser_manifest_preserves_media_paths_and_bytes_at_each_spreadsheet_position(self, run_processing):
-        """Preserve each selected media file when metadata is interspersed in the selection."""
+        """Preserve media file paths and bytes from the browser manifest at every spreadsheet position."""
         media = [("dataset/north/photo.JPG", b"north photo"), ("dataset/south/clip.mp4", b"south clip")]
         spreadsheet = b"original_path\ndataset/north/photo.JPG\ndataset/south/clip.mp4\n"
         manifest = [
@@ -337,6 +397,7 @@ class NewUploadViewTest(TestCase):
 
                 self.assertEqual(response.status_code, 200, response.content)
                 upload = models.UploadedArchive.objects.get(pk=response.json()["uploaded_archive_id"])
+                self.assertIn(reverse("caidapp:uploadedarchive_detail", args=[upload.pk]), response.json()["html"])
                 self.assertEqual(upload.name, "dataset")
                 self.assertEqual(upload.mediafiles_at_upload, 2)
                 with zipfile.ZipFile(upload.archivefile.path) as archive:
@@ -358,7 +419,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_zip_upload_with_optional_external_spreadsheet(self, run_processing):
-        """Accept ZIP uploads with a single optional external metadata spreadsheet."""
+        """Accept a ZIP upload with or without an external spreadsheet and prefer the external one."""
         media = {"camera/first.jpg": b"first", "camera/second.webp": b"second"}
         internal = b"original_path,taxon\ncamera/first.jpg,Felis\n"
         external = b"original_path,taxon\ncamera/first.jpg,Lynx\n"
@@ -396,7 +457,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_zip_with_external_xlsx_applies_column_mapping(self, run_processing):
-        """Normalize an external XLSX spreadsheet using the selected column mapping."""
+        """Apply the column mapping to an external XLSX uploaded together with a ZIP."""
         source = make_zip_file("camera.zip", {"camera/first.jpg": b"first"})
         spreadsheet = self._make_xlsx_file("metadata.xlsx", [{"file_ref": "camera/first.jpg", "species": "Lynx"}])
         spreadsheet_bytes = spreadsheet.read()
@@ -420,7 +481,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_invalid_selections_create_no_archive_and_dispatch_no_jobs(self, run_processing):
-        """Reject invalid selections before creating archives or dispatching workers."""
+        """Reject invalid file selections without creating an upload, stored files, consent or jobs."""
 
         def zip_upload(name):
             return make_zip_file(name, {"camera/photo.jpg": b"photo"})
@@ -466,7 +527,7 @@ class NewUploadViewTest(TestCase):
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_legacy_upload_validates_before_packaging_and_preserves_zip_metadata(self, run_processing):
-        """Apply upload validation and preserve ZIP metadata in the legacy form."""
+        """Validate a legacy upload before packaging and keep the name and locality taken from the ZIP."""
         url = reverse("caidapp:upload_archive")
         zip_entries = {"camera/first.jpg": b"first"}
         invalid = self.client.post(

@@ -1509,6 +1509,8 @@ def prepare_media_directory(
     if post_update_csv_path is not None:
         find_any_spreadsheet_and_save_as_csv(source_dir, post_update_csv_path)
 
+    if defer_timestamps and progress is not None:
+        progress.stage("normalize_media", "Preparing media")
     # df["original_path"].map(lambda fn: dataset_tools.make_hash(fn, prefix="media_data"))
     df = make_dataset(
         dataframe=df,

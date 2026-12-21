@@ -6,7 +6,9 @@
     justify-content: space-between;
     gap: 1rem;
 }
-.dashboard-title { margin-bottom: 1.3rem }
+.dashboard-title { margin-bottom: var(--gap); flex-wrap: wrap }
+.dashboard-title > * { min-width: 0 }
+.dashboard-title h1 { overflow-wrap: anywhere }
 .dashboard-title h1 { font-size: clamp(2rem, 3.1vw, 2.75rem) }
 .dashboard-title p {
     display: flex;
@@ -17,22 +19,8 @@
     color: var(--muted);
     overflow-wrap: anywhere;
 }
-.upload-link {
-    display: inline-flex;
-    align-items: center;
-    gap: .6rem;
-    color: var(--surface);
-    background: var(--ink);
-    padding: .75rem 1.25rem;
-    font-weight: 600;
-    font-size: .95rem;
-    line-height: 1.35;
-    border-radius: 2rem;
-    text-decoration: none;
-    white-space: nowrap;
-}
 .upload-link i { font-size: 1.15rem }
-.upload-link:hover { background: var(--accent) }
+
 
 .workflows, .analytics { display: grid; gap: var(--gap); grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column }
 .workflow {
@@ -109,6 +97,7 @@
     background: var(--tint);
     border-radius: 12px;
 }
+.next-step + .workflows { margin-top: 1rem }
 .next-step i { font-size: 1.18rem }
 .next-step a { display: flex; align-items: center; gap: .8rem; color: var(--ink); font-weight: 650; text-decoration: none; flex: 1 }
 .next-step a:hover { text-decoration: underline; text-underline-offset: .2rem }
@@ -155,7 +144,7 @@
     .dashboard-title { margin-bottom: 1.15rem }
     .dashboard-title p { font-size: .85rem }
     .dashboard-title h1 { font-size: 1.8rem }
-    .upload-link { font-size: .86rem; padding: .7rem .95rem; gap: .4rem }
+
     .analytics, .workflows { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr) }
     .workflow { min-height: 156px; padding: 1.2rem; gap: 1rem }
     .workflow span { font-size: 1.6rem }
@@ -178,9 +167,6 @@
     .workflow span { font-size: 1.48rem }
     .workflow::after { height: 68% }
     .workflows { gap: .75rem }
-}
-@media (max-width: 375px) {
-    .upload-link { padding-inline: .8rem }
 }
 @media (max-width: 360px) {
     .dashboard-title { gap: .45rem }
@@ -251,11 +237,81 @@
 .upload-name a { color: var(--ink); text-decoration: none; }
 .upload-name a:hover { text-decoration: underline; }
 .upload-list-actions { display: flex; align-items: center; gap: .4rem; }
-.upload-live-progress { margin-top: .35rem; font-size: .875rem; }
-.upload-live-stage { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .65rem; }
-.upload-live-stage [data-upload-count] { color: var(--muted); white-space: nowrap; }
-.upload-live-progress progress { width: 100%; height: .55rem; accent-color: var(--accent); }
-.upload-live-file { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+.upload-live-status .badge {
+    --status-ink: var(--muted);
+    --status-fill: var(--paper);
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: .22rem .55rem;
+    border-radius: 2rem;
+    color: var(--status-ink);
+    background: var(--status-fill) !important;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: left;
+    font-size: .79rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.upload-live-status .badge.bg-success {
+    --status-ink: var(--accent);
+    --status-fill: var(--tint);
+}
+
+.upload-live-status .badge.bg-primary {
+    --status-ink: var(--bs-info-text-emphasis);
+    --status-fill: var(--bs-info-bg-subtle);
+}
+
+.upload-live-status .badge.bg-danger {
+    --status-ink: var(--bs-danger-text-emphasis);
+    --status-fill: var(--bs-danger-bg-subtle);
+}
+
+.upload-live-status .badge:is(.bg-secondary, .bg-warning) {
+    --status-ink: var(--bs-warning-text-emphasis);
+    --status-fill: var(--bs-warning-bg-subtle);
+}
+
+.upload-live-status { min-width: 0; }
+.upload-live-progress {
+    margin-top: .5rem;
+    color: var(--muted);
+    font-size: .85rem;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.upload-live-stage {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .2rem .65rem;
+    color: var(--ink);
+}
+.upload-live-progress [data-upload-percent] { color: var(--accent); white-space: nowrap; }
+.upload-live-progress progress:not([hidden]) {
+    display: block;
+    margin-block: .4rem;
+    width: 100%;
+    height: .65rem;
+    accent-color: var(--accent);
+}
+.upload-live-progress progress[data-stage-meter] { height: .4rem; }
+.upload-live-progress [data-upload-timeline]:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    margin: .85rem 0;
+    padding: .75rem;
+    border-radius: .65rem;
+    background: var(--paper);
+    list-style: none;
+}
+.upload-live-progress [aria-current="step"] { color: var(--accent); font-weight: 750; }
+.upload-live-file { font-size: .8rem; }
 .upload-activity { margin-block: 0 var(--gap); }
 .upload-activity .overview-heading > a { color: var(--accent); white-space: nowrap; font-size: .9rem; }
 .upload-activity-row { grid-template-columns: minmax(0, 1fr) minmax(14rem, 36%); }
@@ -265,4 +321,61 @@
     .upload-list-row:not(.upload-activity-row) .upload-list-status { grid-column: 2 / -1; grid-row: 2; }
     .upload-list-actions { grid-column: 3; grid-row: 1; align-self: start; }
     .upload-activity-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+.analytics > :only-child { grid-column: 1 / -1 }
+
+#getting-started {
+    container-type: inline-size;
+    scroll-margin-top: calc(var(--navbar-height) + 1rem);
+    margin-block: var(--gap);
+    padding: .65rem clamp(.75rem, 2vw, 1.15rem);
+    border: 1px solid var(--rule);
+    border-radius: 1rem;
+    background: var(--surface);
+    color: var(--muted);
+}
+#getting-started h2 { font-size: 1.13rem; color: var(--ink) }
+#getting-started progress { accent-color: var(--images); width: 6rem; height: .65rem }
+#getting-started ol {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: .25rem 1rem;
+    margin: .65rem 0 0;
+    border-top: 1px solid var(--rule);
+    padding-top: .5rem;
+}
+#getting-started ol a {
+    display: flex;
+    height: 100%;
+    align-items: center;
+    gap: .6rem;
+    min-height: 44px;
+    color: var(--ink);
+    font-size: .92rem;
+    font-weight: 550;
+    text-decoration: none;
+}
+#getting-started ol a:is(:hover, :focus-visible) { text-decoration: underline; color: var(--images) }
+#getting-started button { min-height: 44px; padding-inline: .25rem; color: var(--images) }
+@container (max-width: 54rem) {
+    #getting-started ol { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@container (max-width: 34rem) {
+    #getting-started ol { grid-template-columns: minmax(0, 1fr) }
+    #getting-started form { order: 1 }
+    #getting-started h2 { flex: 1 0 auto }
+    #getting-started span.small { order: 2 }
+    #getting-started progress { order: 3; flex: 1 }
+    #getting-started p.small { padding-top: .5rem }
+}
+#getting-started i { color: var(--muted); font-size: 1.1rem }
+#getting-started .bi-check-circle-fill { color: var(--images) }
+
+#getting-started .scope { width: fit-content; max-width: 100%; margin-block: .4rem .65rem }
+#getting-started .scope a { display: grid; align-items: center; min-height: 40px; text-align: center }
+@container (max-width: 34rem) {
+    #getting-started .scope { width: 100% }
+    #getting-started .scope a { flex: 1 1 auto; padding-inline: .35rem }
 }

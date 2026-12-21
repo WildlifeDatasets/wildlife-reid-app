@@ -26,7 +26,7 @@ if (mergeForm) {
         if (confirmation && !window.confirm(confirmation)) event.preventDefault();
         if (event.submitter === mergeSelected) {
             const count = checkboxes.filter(checkbox => checkbox.checked).length;
-            if (!count || !window.confirm(`Merge ${count} selected pairs in the displayed direction? Source identities will be removed.`)) {
+            if (!count) {
                 event.preventDefault();
             }
         }
@@ -88,6 +88,7 @@ if (progress) {
     const pollStatus = async () => {
         try {
             const response = await fetch(progress.dataset.statusUrl, {
+                signal: AbortSignal.timeout?.(20000), cache: "no-store",
                 headers: {"X-Requested-With": "XMLHttpRequest"}, credentials: "same-origin"
             });
             if (!response.ok) throw new Error("Status unavailable");

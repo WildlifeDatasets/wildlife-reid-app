@@ -32,6 +32,31 @@ class WorkgroupMemberManagementTest(TestCase):
 
         self.assertNotIn("caidusers", form.fields)
 
+    def test_admin_workflow_edit_preserves_stored_permissions(self):
+        """Admin editing rights are fixed, even when changing visible workflows."""
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:workgroup_member_update", args=[self.admin.pk])
+        page = self.client.get(url)
+        self.assertNotContains(page, 'name="is_observer"')
+        self.assertNotContains(page, 'name="can_edit_identity_data"')
+        self.assertEqual(self.client.post(url, {"show_reid": "on"}).status_code, 302)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.show_reid)
+        self.assertFalse(self.admin.show_taxon_classification)
+        self.assertTrue(self.admin.can_edit_identity_data)
+
+    def test_invalid_identity_rule_opens_settings_section(self):
+        """Keep validation feedback visible after submission."""
+        self.client.force_login(self.admin.user)
+        url = reverse("caidapp:workgroup-update", args=[self.workgroup.pk])
+        page = self.client.post(url, {"name": "Research team", "sequence_time_limit": 120, "identity_code_regex": "["})
+        self.assertIn("identity_code_regex", page.context["form"].errors)
+        self.assertContains(page, 'class="identity-detail-panel workgroup-options" open', count=1)
+
+        self.assertContains(page, 'aria-invalid="true"', count=1)
+        self.assertContains(page, 'aria-describedby="id_identity_code_regex_error id_identity_code_regex_helptext"')
+        self.assertContains(page, 'id="id_identity_code_regex_error"', count=1)
+
     def test_edit_permissions_are_enabled_by_default(self):
         """Enable record-edit permissions by default without making new members observers."""
         user = CaidUserFactory()
@@ -62,7 +87,7 @@ class WorkgroupMemberManagementTest(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_member_cannot_change_workflows_through_personal_forms(self):
-        """Prevent members from changing workflow access in personal settings."""
+        """Ignore workflow and admin fields a regular member posts through the welcome and settings forms."""
         self.member.show_taxon_classification = False
         self.member.show_reid = True
         self.member.save(update_fields=["show_taxon_classification", "show_reid"])
@@ -92,7 +117,7 @@ class WorkgroupMemberManagementTest(TestCase):
                 self.assertTrue(self.member.show_wellcome_message_on_next_login)
 
     def test_admin_can_change_permitted_workflow_preferences(self):
-        """Allow administrators to update permitted workflow preferences."""
+        """Let a workgroup admin change only the workflow preferences each personal form offers."""
         self.client.force_login(self.admin.user)
         welcome = reverse("caidapp:wellcome")
         page = self.client.get(welcome)
@@ -114,7 +139,7 @@ class WorkgroupMemberManagementTest(TestCase):
         self.assertFalse(self.admin.show_reid)
 
     def test_observer_can_save_and_dismiss_welcome_with_no_record_edit_permissions(self):
-        """Allow observers to save personal preferences without granting record editing."""
+        """Let an observer save or dismiss the welcome page without gaining workflows or edit permissions."""
         self.member.is_observer = True
         self.member.can_edit_other_records = False
         self.member.show_taxon_classification = False

@@ -1,6 +1,6 @@
 .identification-queue { max-width: 1180px; margin: auto; container-type: inline-size }
 .identification-queue a { text-underline-offset: .2em }
-.queue-back, .queue-default a {
+.queue-default a {
     display: inline-flex;
     align-items: center;
     gap: .45rem;
@@ -9,8 +9,7 @@
     font-weight: 650;
     text-decoration: none;
 }
-.queue-back { margin-bottom: .65rem }
-.queue-back:hover, .queue-default a:hover { text-decoration: underline }
+.queue-default a:hover { text-decoration: underline }
 
 .queue-default {
     display: flex;
@@ -71,7 +70,7 @@
 .queue-record .queue-media { display: inline-flex; min-height: 26px; align-items: center; color: var(--accent); font-size: .86rem; text-decoration: none }
 .queue-taxa { font-size: .92rem }
 .queue-taxa .queue-label { color: var(--muted); font-size: .78rem; margin-bottom: .15rem !important }
-.queue-badge, .identification-queue .queue-button {
+.queue-badge {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -82,18 +81,8 @@
 }
 .queue-badge { background: var(--paper); color: var(--muted); padding: .36rem .7rem }
 .queue-badge.is-verified { color: var(--accent); background: var(--tint) }
-.identification-queue .queue-button {
-    min-height: 42px;
-    padding: .55rem .85rem;
-    text-decoration: none;
-    border: 1px solid var(--rule);
-    color: var(--ink);
-    background: var(--surface);
-}
-.identification-queue .queue-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
-.identification-queue .queue-button:hover { background: var(--tint); color: var(--accent); border-color: var(--accent) }
 .queue-empty { display: grid; justify-items: center; text-align: center; gap: .8rem; padding: 2rem 1rem }
-.queue-empty h3 { font-size: 1.25rem }
+.queue-empty h2 { font-size: 1.25rem }
 .queue-empty p { color: var(--muted) }
 .queue-pages { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .65rem 1rem; margin-top: 1rem }
 

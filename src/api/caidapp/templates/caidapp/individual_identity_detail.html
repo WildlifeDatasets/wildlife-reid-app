@@ -7,7 +7,7 @@
 {% endblock %}
 {% block body %}
 <div class="identity-detail">
-    <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Identities</a>
+    <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {% if request.GET.next %}Back{% else %}Identities{% endif %}</a>
     <header class="dashboard-title">
         <div><h1>{{ individual_identity.name }}</h1><p>{{ individual_identity.owner_workgroup }}{% if individual_identity.code %} · {{ individual_identity.code }}{% endif %}</p></div>
         {% if can_edit_identity %}<a class="upload-link" href="{% url 'caidapp:individual_identity_update' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit identity</a>{% endif %}
@@ -19,16 +19,16 @@
             <section class="identity-detail-panel" aria-labelledby="identity-information-title">
                 <h2 id="identity-information-title">Identity information</h2>
                 <dl class="identity-detail-values">
-                    <div><dt>Code</dt><dd>{{ individual_identity.code|default:'—' }}</dd></div>
-                    <div><dt>Juvenile code</dt><dd>{{ individual_identity.juv_code|default:'—' }}</dd></div>
+                    {% if individual_identity.juv_code %}<div><dt>Juvenile code</dt><dd>{{ individual_identity.juv_code|default:'—' }}</dd></div>{% endif %}
                     <div><dt>Sex</dt><dd>{{ individual_identity.get_sex_display }}</dd></div>
                     <div><dt>Coat type</dt><dd>{{ individual_identity.get_coat_type_display }}</dd></div>
-                    <div><dt>Birth date</dt><dd>{{ individual_identity.birth_date|date:'j M Y'|default:'Unknown' }}</dd></div>
-                    <div><dt>Death date</dt><dd>{{ individual_identity.death_date|date:'j M Y'|default:'Unknown' }}</dd></div>
-                    <div><dt>Last seen</dt><dd>{{ last_seen|date:'j M Y'|default:'Unknown' }}</dd></div>
-                    <div><dt>Updated by</dt><dd>{{ individual_identity.updated_by|default:'Unknown' }}</dd></div>
+                    {% if individual_identity.birth_date %}<div><dt>Birth date</dt><dd>{{ individual_identity.birth_date|date:'j M Y'|default:'Unknown' }}</dd></div>{% endif %}
+                    {% if individual_identity.death_date %}<div><dt>Death date</dt><dd>{{ individual_identity.death_date|date:'j M Y'|default:'Unknown' }}</dd></div>{% endif %}
+                    {% if last_seen %}<div><dt>Last seen</dt><dd>{{ last_seen|date:'j M Y'|default:'Unknown' }}</dd></div>{% endif %}
+                    {% if individual_identity.updated_by %}<div><dt>Updated by</dt><dd>{{ individual_identity.updated_by|default:'Unknown' }}</dd></div>{% endif %}
                 </dl>
             </section>
+            {% if mother or father %}
             <section class="identity-detail-panel" aria-labelledby="identity-pedigree-title">
                 <h2 id="identity-pedigree-title">Pedigree</h2>
                 <dl class="identity-detail-values">
@@ -36,10 +36,13 @@
                     <div><dt>Father</dt><dd>{% if father %}<a href="{% url 'caidapp:individual_identity_detail' father.pk %}">{{ father }}</a>{% else %}Unknown{% endif %}</dd></div>
                 </dl>
             </section>
+            {% endif %}
+            {% if individual_identity.note %}
             <section class="identity-detail-panel" aria-labelledby="identity-notes-title">
                 <h2 id="identity-notes-title">Notes</h2>
-                {% if individual_identity.note %}<p class="identity-note">{{ individual_identity.note|linebreaksbr }}</p>{% else %}<p class="identity-muted">No notes recorded.</p>{% endif %}
+                <p class="identity-note">{{ individual_identity.note|linebreaksbr }}</p>
             </section>
+            {% endif %}
         </div>
         <div class="identity-detail-stack">{% include 'caidapp/includes/identity_detail_summary.html' %}</div>
     </div>

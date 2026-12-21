@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from . import (
+    admin_runs,
     duplicate_jobs,
     embedding_runs,
     export_runs,
@@ -23,6 +24,7 @@ from . import (
     observation_comparisons,
 )
 from .observation_embeddings import reset_workgroup_embeddings
+from .phase_estimates import task_estimate
 from .services import note_mention_review
 from .services.identity_review import input_version
 
@@ -63,14 +65,16 @@ def _runs_for(request):
     if workgroup_id:
         scope |= Q(kind__in=duplicate_jobs.KINDS, requested_by=member, workgroup_id=workgroup_id)
     if model_weight_runs.can_manage(request.user):
-        scope |= Q(kind=model_weight_runs.KIND)
+        scope |= Q(kind__in=[model_weight_runs.KIND, *admin_runs.OPERATIONS])
     if request.user.is_staff and workgroup_id:
         scope |= Q(kind=note_mention_review.KIND, requested_by=request.user.caiduser, workgroup_id=workgroup_id)
-    return models.TaskRun.objects.filter(scope).select_related("artifact")
+    return models.TaskRun.objects.filter(scope).select_related("artifact", "workgroup")
 
 
 def _refresh(run):
     """Dispatch status checks without applying embedding lifecycle rules to exports."""
+    if run.kind in admin_runs.OPERATIONS:
+        return run
     if run.kind == model_weight_runs.KIND:
         return model_weight_runs.refresh(run)
     if run.kind in observation_comparisons.COMPARISON_LABELS:
@@ -112,6 +116,13 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             operation_label="Review identity mentions in notes", scope_label="Workgroup", result_summary=run.message
         )
         return payload
+    if run.kind in admin_runs.OPERATIONS:
+        payload.update(
+            operation_label=admin_runs.OPERATIONS[run.kind].title,
+            scope_label=run.workgroup.name if run.workgroup_id else "All workgroups",
+            result_summary=run.message,
+        )
+        return payload
     if run.kind == model_weight_runs.KIND:
         payload.update(
             operation_label="Download model weights",
@@ -131,7 +142,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
         return payload
     if run.kind == identification_refresh.KIND:
         steps = []
-        for key, label in identification_refresh.STEPS.items():
+        for key, label in identification_refresh.recorded_steps(run.result.get("steps", {})).items():
             entry = result["steps"].get(key)
             if entry is None:
                 continue
@@ -140,7 +151,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
             analysis_progress = None
             status = entry["status"]
             message = entry.get("message", "")
-            if include_items and entry.get("record_id"):
+            if (include_items or status == "running") and entry.get("record_id"):
                 if key == "features":
                     child = models.TaskRun.objects.filter(
                         pk=entry["record_id"],
@@ -168,8 +179,12 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
                             entry["record_id"],
                             run.workgroup_id,
                         )
-                    if staff_links or key not in {"outliers", "merges"}:
+                    if include_items and (staff_links or key not in {"outliers", "merges"}):
                         detail_url = _refresh_step_url(key, entry["record_id"], run.workgroup_id)
+            if status == "running":
+                phase = (progress or {}).get("phase") or analysis_progress or {}
+                payload["estimate"] = phase.get("estimate")
+                payload["task_estimate"] = task_estimate(run, phase)
             steps.append(
                 {
                     "key": key,
@@ -236,8 +251,15 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
     )
     if run.status == "failed" and not include_items:
         payload["result_summary"] = run.message
-    if include_items and run.kind == "embedding":
+    if run.kind == "embedding" and (include_items or run.status in {"running", "finalizing"}):
         payload["observation_progress"] = embedding_runs.observation_progress(run, payload["counts"])
+        phase = (payload["observation_progress"] or {}).get("phase") or {}
+        payload["estimate"] = phase.get("estimate")
+    if run.kind == "embedding":
+        payload["task_estimate"] = task_estimate(
+            run, (payload.get("observation_progress") or {}).get("phase"), payload["counts"]
+        )
+    if include_items and run.kind == "embedding":
         payload["diagnostics"] = embedding_runs.run_diagnostics(run)
         if run.manifest_path and (manifest_access or run.status == "attention"):
             try:
@@ -323,11 +345,20 @@ def embedding_run_start(request):
     if not caiduser.workgroup_id:
         return JsonResponse({"message": "Join a workgroup before generating embeddings."}, status=400)
     scope = request.POST.get("scope")
-    if scope not in {"observations", "mediafiles", "filtered_observations"}:
+    if scope == "pair_review":
+        from .workflow_selection import resolve
+
+        selection = resolve(request, "pair_review")
+        if not selection or not caiduser.can_edit("identity"):
+            return JsonResponse({"message": "This review selection is no longer available."}, status=403)
+    if scope not in {"observations", "mediafiles", "filtered_observations", "pair_review"}:
         return JsonResponse({"message": "Choose a valid embedding scope."}, status=400)
     try:
         ids = []
-        if scope in {"observations", "mediafiles"}:
+        if scope == "pair_review":
+            ids = selection.payload["observations"]
+            scope = "observations"
+        elif scope in {"observations", "mediafiles"}:
             ids = sorted({int(value) for value in request.POST.getlist(f"{scope[:-1]}_ids")})
             if not ids or any(value <= 0 for value in ids):
                 raise ValueError
@@ -415,7 +446,7 @@ def manage_workgroup_embeddings(request):
     return redirect("caidapp:task_list")
 
 
-def _task_page(request, state, page_number=None, *, per_page=25):
+def _task_page(request, state, page_number=None, *, per_page=25, finished_exports_only=False):
     """Page the same visible task sources for the Dashboard and full history."""
     runs = _runs_for(request)
     if state == "active":
@@ -424,6 +455,8 @@ def _task_page(request, state, page_number=None, *, per_page=25):
         runs = runs.filter(status__in=TERMINAL_STATUSES)
     elif state == "downloads":
         runs = runs.filter(kind="export")
+        if finished_exports_only:
+            runs = runs.filter(status__in=TERMINAL_STATUSES)
     sources = {"task": runs}
     group_id = request.user.caiduser.workgroup_id
     if group_id and state != "downloads":
@@ -472,10 +505,14 @@ def _task_schedule(request):
 def dashboard_tasks(request):
     """Return a bounded preview without loading the complete task history."""
     active_page, active = _task_page(request, "active", per_page=4)
-    _, exports = _task_page(request, "downloads", per_page=3)
+    # Refreshing an active run can finish it before the export query below.
+    active = [run for run in active if not run.get("is_terminal")]
+    _, exports = _task_page(request, "downloads", per_page=3, finished_exports_only=True)
+    active_urls = {run["detail_url"] for run in active}
+    exports = [run for run in exports if run["detail_url"] not in active_urls]
     return {
         "dashboard_active_tasks": active,
-        "dashboard_active_task_count": active_page.paginator.count,
+        "dashboard_active_task_count": active_page.paginator.count - len(active_page) + len(active),
         "dashboard_recent_exports": exports,
         "schedule": _task_schedule(request),
     }
@@ -582,6 +619,9 @@ def task_detail(request, run_uuid):
                 expected = assigned.get(str(item["id"]), item)["version"]
                 item["is_current"] = input_version(observation, observation.mediafile) == expected
         for row in page:
+            if run.kind == "review_known":
+                margin = _comparison_margin(row)
+                row["comparison_margin"] = margin if margin != float("-inf") else None
             query_id = assigned.get(str(row["query"]["id"]), {}).get("assigned_identity_id")
             for candidate in row["candidates"]:
                 candidate_id = assigned.get(str(candidate["id"]), {}).get("assigned_identity_id")
@@ -592,7 +632,13 @@ def task_detail(request, run_uuid):
             {
                 "run": payload,
                 "page_obj": page,
-                "can_group": run.kind == "compare_unknown" and user_can_manage_identification(request.user),
+                "can_group": (
+                    run.kind == "compare_unknown"
+                    and run.status == "succeeded"
+                    and user_can_manage_identification(request.user)
+                ),
+                "can_start_comparison": user_can_manage_identification(request.user),
+                "all_references": run.model_snapshot.get("include_non_representative", False),
             },
         )
     return render(
@@ -691,7 +737,9 @@ def start_observation_comparison(request):
         )
     except ValidationError as exc:
         messages.error(request, exc.message)
-        return redirect("caidapp:pre_identify")
+        return redirect(
+            "caidapp:data_cleaning" if request.POST.get("mode") == "review_known" else "caidapp:pre_identify"
+        )
     return redirect("caidapp:task_detail", run_uuid=run.uuid)
 
 
@@ -715,7 +763,12 @@ def group_observation_pair(request, run_uuid):
         messages.warning(request, exc.message if isinstance(exc, ValidationError) else "Select a valid pair.")
     else:
         messages.success(request, f"Pair assigned to {identity.name}.")
-    return redirect("caidapp:task_detail", run_uuid=run.uuid)
+    detail_url = reverse("caidapp:task_detail", kwargs={"run_uuid": run.uuid})
+    page = request.POST.get("page", "")
+    query_id = request.POST.get("query_id", "")
+    if page.isascii() and page.isdecimal() and len(page) <= 8 and query_id.isascii() and query_id.isdecimal():
+        return redirect(f"{detail_url}?page={page}#query-{query_id}")
+    return redirect(detail_url)
 
 
 @login_required

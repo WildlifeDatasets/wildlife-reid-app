@@ -9,10 +9,12 @@
     {% if not view.received %}<a class="identity-detail-button is-primary" href="{% url 'caidapp:workgroup_invitation' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Invite member</a>{% endif %}
 </header>
 {% if not view.received %}{% include "caidapp/includes/workgroup_navigation.html" %}{% endif %}
-<div class="workspace-list-heading">
-    <h2>{% if view.received %}Received invitations{% else %}Sent invitations{% endif %}</h2>
-    {% if not view.received %}<a href="{% url 'caidapp:workgroup_invitations_for_user' %}">Your invitations <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
-</div>
+{% if not view.received %}
+    <div class="workspace-list-heading">
+        <h2>Sent invitations</h2>
+        <a href="{% url 'caidapp:workgroup_invitations_for_user' %}">Your invitations <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    </div>
+{% endif %}
 {% if workgroup_invitations %}
     <ul class="workspace-list" role="list">
         {% for invitation in workgroup_invitations %}

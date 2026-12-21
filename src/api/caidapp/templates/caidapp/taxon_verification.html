@@ -26,6 +26,9 @@
             {% render_field filter.form.search type="search" class="form-control" %}</div>
         <div><label for="{{ filter.form.taxon.id_for_label }}">Taxon</label>{% render_field filter.form.taxon class="form-select" %}</div>
         <button class="taxon-review-button" type="submit">Apply filters</button>
+        {% if request.GET.search or request.GET.taxon %}
+            <a class="taxon-review-back" href="{% querystring request.GET search=None taxon=None page=None %}">Clear filters</a>
+        {% endif %}
     </form>
     {% if verification_groups %}
         <form method="post" id="taxon-verification-form">
@@ -33,12 +36,13 @@
             <div class="taxon-review-panel taxon-review-toolbar">
                 <div>
                     <h2>{{ number_of_mediafiles }} media file{{ number_of_mediafiles|pluralize }} awaiting review</h2>
-                    <p class="taxon-review-muted">{% if can_verify_taxa %}Bulk verification applies to assigned taxa. Open a file to resolve missing taxa and confirm no detection.{% else %}You have read-only access to this queue.{% endif %}</p>
+                    <p class="taxon-review-muted">{% if can_verify_taxa %}Select assigned taxa to verify them together. Open a media file to correct a detection.{% else %}You have read-only access to this queue.{% endif %}</p>
                 </div>
                 {% if can_verify_taxa %}
                     <div class="taxon-review-actions">
-                        <label class="taxon-check" hidden for="taxon-select-page"><input id="taxon-select-page" class="form-check-input" type="checkbox"> Select eligible observations on this page</label>
+                        <label class="taxon-check" hidden for="taxon-select-page"><input id="taxon-select-page" class="form-check-input" type="checkbox"> Select eligible on page</label>
                         <button class="taxon-review-button is-primary" type="submit" name="btnVerifyTaxonObservations" value="1">Verify selected observations</button>
+                        <button class="taxon-review-button" type="button" id="taxon-clear-selection" hidden>Clear</button>
                         <span id="taxon-selected-count" class="taxon-review-muted" role="status"></span>
                     </div>
                 {% endif %}
@@ -59,7 +63,7 @@
                                             {% for observation in file.verification_observations %}
                                                 {% with bbox=observation.review_bbox %}
                                                     {% if bbox %}
-                                                        <span class="taxon-verify-box" aria-hidden="true"
+                                                        <span class="taxon-verify-box" data-review-box="{{ forloop.counter }}" aria-hidden="true"
                                                               style="--box-x:{{ bbox.0|mul:100|floatformat:'3u' }}%; --box-y:{{ bbox.1|mul:100|floatformat:'3u' }}%; --box-width:{{ bbox.2|mul:100|floatformat:'3u' }}%; --box-height:{{ bbox.3|mul:100|floatformat:'3u' }}%;">
                                                             <span>{{ forloop.counter }}</span>
                                                         </span>
@@ -73,10 +77,10 @@
                                 </div>
                                 <div class="taxon-verify-card-body">
                                     <h3>{{ file.original_filename|default:file }}</h3>
-                                    <p class="taxon-review-muted">{{ file.parent }}</p>
+                                    {% if not active_uploadedarchive %}<p class="taxon-review-muted">{{ file.parent }}</p>{% endif %}
                                     <ul>
                                         {% for observation in file.verification_observations %}
-                                            <li>
+                                            <li data-review-row="{{ forloop.counter }}">
                                                 {% if can_verify_taxa and observation.can_bulk_verify and not observation.needs_focused_review %}
                                                     <label class="taxon-check">
                                                         <input class="form-check-input js-verify-taxon-observation" type="checkbox" name="selected_taxon_observation_ids" value="{{ observation.pk }}">
@@ -88,9 +92,9 @@
                                                 <span class="taxon-review-muted">
                                                     {% if observation.is_no_detection_placeholder or observation.taxon.name == 'Nothing' %}
                                                         {% if observation.taxon_verified %}Verified{% else %}Needs confirmation{% endif %}
-                                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs annotation
+                                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs a taxon
                                                     {% elif observation.taxon_verified %}Verified
-                                                    {% elif observation.needs_focused_review and can_verify_taxa %}Review in media file
+                                                    {% elif observation.needs_focused_review and can_verify_taxa %}Review individually
                                                     {% else %}Unverified{% endif %}
                                                 </span>
                                             </li>
@@ -114,7 +118,7 @@
     {% else %}
         <section class="taxon-review-panel">
             <h2>No media files match this review queue</h2>
-            <p>Clear the filters or return to Taxon classification.</p>
+
         </section>
     {% endif %}
 </div>

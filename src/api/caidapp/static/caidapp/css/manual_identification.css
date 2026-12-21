@@ -6,36 +6,7 @@
 .manual-identification a { text-underline-offset: .2em }
 .manual-identification .dashboard-title { flex-wrap: wrap }
 .manual-identification .dashboard-title a, .manual-assigned a { color: var(--accent) }
-.manual-back {
-    display: inline-flex;
-    align-items: center;
-    gap: .45rem;
-    color: var(--accent);
-    font-size: .9rem;
-    font-weight: 650;
-    text-decoration: none;
-    min-height: 28px;
-    margin-bottom: .65rem;
-}
-.manual-back:hover { text-decoration: underline }
 .manual-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem }
-.manual-identification .manual-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .45rem;
-    min-height: 42px;
-    padding: .55rem .85rem;
-    border: 1px solid var(--rule);
-    border-radius: 2rem;
-    background: var(--surface);
-    color: var(--ink);
-    font-size: .87rem;
-    font-weight: 650;
-    text-decoration: none;
-}
-.manual-identification .manual-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
-.manual-identification .manual-button:hover { background: var(--tint); color: var(--accent); border-color: var(--accent) }
 .manual-workspace {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);

@@ -102,6 +102,8 @@ def _signal_context(sender=None, task_id=None, task=None, args=None, kwargs=None
 @signals.worker_ready.connect
 def _on_worker_ready(sender=None, **kwargs):
     logger.info("Celery worker ready: %s", _signal_context(sender=sender, **kwargs))
+    if str(getattr(sender, "hostname", "")).startswith("beta-review@"):
+        return
     # Warm missing or stale snapshots after a restart, without waiting for Beat.
     try:
         app.send_task(

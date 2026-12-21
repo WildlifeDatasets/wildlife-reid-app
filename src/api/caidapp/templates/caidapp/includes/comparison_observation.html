@@ -1,19 +1,20 @@
 {% if item.media %}
-  <div>
-    <a href="{% url 'caidapp:media_file_update' item.media.id %}?next={{ request.get_full_path|urlencode }}#observation-{{ item.id }}">
-      Observation {{ item.id }}
-      {% if item.media.preview or item.media.thumbnail %}
-        <span class="d-block position-relative" style="width: min(12rem, 100%);">
-          <img class="w-100" loading="lazy"
-               src="{% if item.media.preview %}{{ item.media.preview.url }}{% else %}{{ item.media.thumbnail.url }}{% endif %}"
-               alt="Observation {{ item.id }}">
-          {% include 'caidapp/includes/identification_bbox_overlay.html' with review_bbox=item.bbox %}
-        </span>
-      {% endif %}
-    </a>
-    {% if item.current_identity %}<div>{{ item.current_identity }}</div>{% endif %}
-    {% if not item.is_current %}<div class="text-body-secondary">Changed since comparison</div>{% endif %}
-  </div>
+    {% with preview=item.media.card_image %}
+        <a class="comparison-record-link" href="{% url 'caidapp:media_file_update' item.media.id %}?next={{ request.get_full_path|urlencode }}#observation-{{ item.id }}">
+            {% if preview %}
+                <span class="comparison-record-preview">
+                    <img src="{{ preview.url }}" alt="Observation {{ item.id }}" loading="lazy" decoding="async">
+                    {% include "caidapp/includes/identification_bbox_overlay.html" with review_bbox=item.bbox %}
+                </span>
+                <span class="comparison-no-preview" hidden><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>
+            {% else %}
+                <span class="comparison-no-preview"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>
+            {% endif %}
+            <span class="comparison-record-name">Observation #{{ item.id }}</span>
+        </a>
+        <p class="comparison-record-identity">{% if item.current_identity %}{{ item.current_identity }}{% else %}Unidentified{% endif %}</p>
+        {% if not item.is_current %}<p class="comparison-stale">Changed since comparison</p>{% endif %}
+    {% endwith %}
 {% else %}
-  <span class="text-body-secondary">Observation {{ item.id }} is unavailable.</span>
+    <div class="comparison-no-preview"><i class="bi bi-image" aria-hidden="true"></i> Observation #{{ item.id }} is unavailable.</div>
 {% endif %}

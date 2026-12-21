@@ -114,16 +114,32 @@ class WorkgroupForm(forms.ModelForm):
             "detection_model_path",
             "detection_model_architecture",
         ]
+        labels = {
+            "sequence_time_limit": "Sequence time limit (seconds)",
+            "check_taxon_before_identification": "Only identify observations with a matching taxon",
+            "identity_code_regex": "Identity code pattern",
+            "identity_merge_distinguishing_regex": "Merge exclusion pattern",
+            "detection_model_path": "Model path or URL",
+            "detection_model_architecture": "Architecture",
+        }
         help_texts = {
-            "check_taxon_before_identification": "Do the identification only for media files "
-            + "and observations with the correct taxon. "
-            + "Ignore the other observations and media files.",
-            "identity_code_regex": "Regex used to extract identity codes from identity names, for example B75.",
+            "default_taxon_for_identification": (
+                "Changing this resets the default for all members and existing uploads."
+            ),
+            "check_taxon_before_identification": "",
+            "identity_code_regex": "Regular expression for extracting codes such as B75 from identity names.",
             "identity_merge_distinguishing_regex": (
-                "Regex used to extract an identity-distinguishing token. If two names match the regex but "
-                "the extracted values differ, they will not be suggested for merging."
+                "When both names match this regular expression, different extracted values prevent a merge suggestion."
+            ),
+            "detection_model_path": (
+                "Use weights compatible with the architecture. Leave blank to analyze whole media files."
             ),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["identification_model"].empty_label = "Use the first available public model"
+        self.fields["default_taxon_for_identification"].empty_label = "Use Animalia"
 
 
 # class MergeIdentityForm(forms.Form):
@@ -179,7 +195,7 @@ class CaIDUserSettingsForm(forms.ModelForm):
         labels = {
             "show_taxon_classification": "Show taxon classification",
             "show_reid": "Show individual identification",
-            "show_base_between_regular_uploads": "Include reference uploads in Identification Uploads",
+            "show_base_between_regular_uploads": "Include reference uploads in Identification uploads",
             "default_taxon_for_identification": "Default taxon for identification",
             "timezone": "Time zone",
             "ml_consent_given": "I agree to the use of my uploaded images and videos for training AI models.",
@@ -208,18 +224,22 @@ class WorkgroupMemberWorkflowForm(forms.ModelForm):
             "is_observer",
         )
         labels = {
-            "show_taxon_classification": "Taxon workflow",
-            "show_reid": "Identification workflow",
+            "show_taxon_classification": "Taxon classification",
+            "show_reid": "Individual identification",
             "can_edit_taxon_data": "Edit taxon annotations",
             "can_edit_identity_data": "Edit identities and identity assignments",
             "can_edit_other_records": "Edit other records",
             "is_observer": "Read-only observer",
         }
         help_texts = {
-            "is_observer": (
-                "Observer can view data but cannot change any records. This overrides all editing permissions."
-            ),
+            "is_observer": "Saving as read-only clears all editing permissions.",
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.workgroup_admin:
+            for name in ("can_edit_taxon_data", "can_edit_identity_data", "can_edit_other_records"):
+                self.fields[name].disabled = True
 
     def clean(self):
         """Disable edit flags for observers and reject making a workgroup admin read-only."""
@@ -333,6 +353,45 @@ class IndividualIdentityForm(forms.ModelForm):
     # )
 
 
+class ReviewedIdentityMergeForm(IndividualIdentityForm):
+    """Require a deliberate choice for each conflicting structured code."""
+
+    def __init__(self, *args, source, target, **kwargs):
+        from .identity_changes import CODE_FIELDS, code_options
+
+        super().__init__(*args, **kwargs)
+        self.conflicts = {}
+        for field, values in code_options(source, target).items():
+            if len(values) > 1:
+                self.conflicts[field] = values
+                self.initial[field] = ""
+                self.fields[field] = forms.ChoiceField(
+                    label=CODE_FIELDS[field],
+                    choices=[
+                        ("", "Choose a code to keep"),
+                        (values[0], f"{values[0]} · {target.name}"),
+                        (values[1], f"{values[1]} · {source.name}"),
+                    ],
+                    error_messages={"required": "Choose which code to keep before merging."},
+                )
+            elif values:
+                self.initial[field] = values[0]
+                self.fields[field].disabled = True
+
+    def clean(self):
+        """Keep the values not chosen for conflicting fields in the note."""
+        data = super().clean()
+        note = data.get("note", "")
+        for field, values in self.conflicts.items():
+            if field in data:
+                other = next(value for value in values if value != data[field])
+                entry = f"Previous {self.fields[field].label.lower()}: {other}"
+                if entry not in note.splitlines():
+                    note = f"{note}\n{entry}".strip()
+        data["note"] = note
+        return data
+
+
 class MergeIdentitiesForm(forms.Form):
     class Meta:
         model = IndividualIdentity
@@ -410,7 +469,7 @@ class UploadedArchiveUpdateForm(forms.ModelForm):
     class Meta:
         model = UploadedArchive
         fields = ("name", "locality_at_upload", "locality_check_at")
-        labels = {"name": "Archive name", "locality_check_at": "Check date and time"}
+        labels = {"name": "Upload name", "locality_check_at": "Check date and time"}
         widgets = {
             "locality_check_at": forms.DateTimeInput(
                 format="%Y-%m-%dT%H:%M:%S", attrs={"type": "datetime-local", "step": "1"}
@@ -864,8 +923,10 @@ class MediaFileBulkForm(forms.Form):
     """Bulk operation inputs, deliberately independent of legacy MediaFile fields."""
 
     taxon = forms.ModelChoiceField(queryset=models.Taxon.objects.none(), required=False)
-    identity = forms.ModelChoiceField(queryset=IndividualIdentity.objects.none(), required=False)
-    identity_is_representative = forms.BooleanField(required=False)
+    identity = forms.ModelChoiceField(
+        queryset=IndividualIdentity.objects.none(), required=False, empty_label="Clear identity"
+    )
+    identity_is_representative = forms.BooleanField(required=False, label="Use as reference")
     taxon_verified = forms.BooleanField(required=False)
 
     def __init__(self, *args, **kwargs):
@@ -934,7 +995,10 @@ class MediaFileFilenameMetadataForm(forms.Form):
     force_rewrite_filled_data = forms.BooleanField(
         label="Overwrite existing values",
         required=False,
-        help_text="By default, the extraction fills only empty fields.",
+        help_text=(
+            "By default, the extraction fills only empty fields. Overwriting can reassign selected observations. "
+            "Existing identity profiles stay unchanged."
+        ),
     )
 
     def clean_path_regex(self):
@@ -945,7 +1009,14 @@ class MediaFileFilenameMetadataForm(forms.Form):
 class ChangeMediaFilesTimeForm(forms.Form):
     change_by_hours = forms.FloatField(label="Change by hours", required=False)
     change_by_days = forms.FloatField(label="Change by days", required=False)
-    change_by_years = forms.FloatField(label="Change by years", required=False)
+    change_by_years = forms.IntegerField(label="Change by years", required=False)
+
+    def clean(self):
+        """Require a nonzero time adjustment."""
+        values = super().clean()
+        if not self.errors and not any(values.values()):
+            raise forms.ValidationError("Enter a nonzero time adjustment.")
+        return values
 
 
 class SpreadsheetFileImportForm(forms.Form):
@@ -1082,6 +1153,8 @@ class AnimalObservationForm(forms.ModelForm):
     def clean(self):
         """Require a taxon for new verification and preserve historical no-detection records."""
         data = super().clean()
+        if data.get("identity_is_representative") and not data.get("identity"):
+            self.add_error("identity_is_representative", "Choose an identity before marking a representative.")
         if {"taxon", "taxon_verified"}.intersection(self.changed_data):
             taxon = data.get("taxon")
             if data.get("taxon_verified") and (not taxon or taxon.name == models.TAXON_NOT_CLASSIFIED):

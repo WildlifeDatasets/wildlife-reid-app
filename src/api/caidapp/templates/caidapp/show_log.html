@@ -1,24 +1,12 @@
-{% extends 'base.html' %}
-{% load static %}
-{% block head %}
-{% endblock %}
-{% block body %}
-    {% if user.is_authenticated %}
-
-        <div class="pagetitle">
-            <h1>Log</h1>
-            {#            <nav> <ol class="breadcrumb">#}
-            {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-            {#                </ol>#}
-            {#            </nav>#}
-        </div><!-- End Page Title -->
-        <section class="section">
-            {% for line in log %}
-                {{ line }}<br>
-            {% endfor %}
-        </section>
-        </div>
-
-    {% endif %}
+{% extends 'caidapp/task_workspace_base.html' %}
+{% block title %}System log · Wildlife ReID{% endblock %}
+{% block workspace %}
+{% if user.is_staff %}
+<a class="identity-detail-back" href="{% url 'caidapp:administration' %}"><i class="bi bi-arrow-left"></i> Administration</a>
+{% endif %}
+<header class="dashboard-title"><h1>System log</h1></header>
+<section class="identity-detail-panel font-monospace small">
+    {% for line in log %}{{ line }}<br>{% empty %}No log entries are available.{% endfor %}
     <div id="logend"></div>
+</section>
 {% endblock %}

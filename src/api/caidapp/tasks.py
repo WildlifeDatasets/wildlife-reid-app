@@ -30,6 +30,7 @@ from PIL import Image
 
 from . import capture_time_tasks  # noqa: F401  (register timestamp callbacks on the API worker)
 from . import observation_comparisons  # noqa: F401  (register comparison tasks on the API worker)
+from . import pair_review  # noqa: F401  (register the dedicated review worker task)
 from . import reclassification_tasks  # noqa: F401  (register prediction callbacks on the API worker)
 from . import sequence_tasks  # noqa: F401  (register sequence recalculation on the API worker)
 from . import model_tools, models
@@ -288,11 +289,11 @@ def import_observations_task(self, observation_import_id: int) -> dict:
         logger.warning("Observation import %s no longer exists", observation_import_id)
         return {"status": "missing"}
 
-    observation_import.status = models.ObservationImport.STATUS_PROCESSING
-    observation_import.started_at = now()
-    observation_import.error_message = ""
-    observation_import.save(update_fields=["status", "started_at", "error_message"])
-    self.update_state(state="PROGRESS", meta={"completed": 0, "total": 0, "message": "Reading spreadsheet"})
+    claimed = models.ObservationImport.objects.filter(
+        pk=observation_import_id, status=models.ObservationImport.STATUS_QUEUED
+    ).update(status=models.ObservationImport.STATUS_PROCESSING, started_at=now(), error_message="")
+    if not claimed:
+        return {"status": "ignored"}
 
     def report_progress(completed: int, total: int) -> None:
         self.update_state(
@@ -301,6 +302,7 @@ def import_observations_task(self, observation_import_id: int) -> dict:
         )
 
     try:
+        self.update_state(state="PROGRESS", meta={"completed": 0, "total": 0, "message": "Reading spreadsheet"})
         # Imported lazily to avoid the views/tasks import cycle during Django startup.
         from .views import _import_observation_dataframe, _read_uploaded_spreadsheet
 
@@ -535,6 +537,14 @@ def prepare_observation_embeddings(workgroup_id, task_id):
     from .observation_embeddings import prepare_scheduled_embeddings
 
     return prepare_scheduled_embeddings(workgroup_id, task_id)
+
+
+@shared_task(queue="celery")
+def run_admin_operation(run_id):
+    """Run a confirmed administration request."""
+    from .admin_runs import execute
+
+    execute(run_id)
 
 
 @shared_task
@@ -1462,6 +1472,13 @@ def apply_added_image_inference(results, media_id):
     ):
         return
     result = results[0]
+    _apply_registered_detections(media, result)
+    media.metadata_json = {**metadata, **result, "taxon_inference_complete": True}
+    media.save(update_fields=["metadata_json"])
+    notify_for_email_image(media)
+
+
+def _apply_registered_detections(media, result):
     archive = media.parent
     fixed_taxon = archive.taxon_for_identification if archive.contains_single_taxon else None
     taxon = fixed_taxon or get_taxon(result["predicted_category"])
@@ -1476,9 +1493,70 @@ def apply_added_image_inference(results, media_id):
         identity=None,
         identity_is_representative=False,
     )
-    media.metadata_json = {**metadata, **result, "taxon_inference_complete": True}
-    media.save(update_fields=["metadata_json"])
-    notify_for_email_image(media)
+
+
+@shared_task
+def apply_taxon_retry(results, upload_id, task_id, expected):
+    """Stage results in the callback and commit only a complete, still-current batch."""
+    from .services import taxon_retry
+
+    active = UploadedArchive.objects.filter(pk=upload_id, taxon_task_id=task_id, taxon_status="TAIP")
+    try:
+        with transaction.atomic():
+            archive = active.select_for_update().first()
+            if archive is None:
+                return
+            files, revision, _ = taxon_retry.targets(archive, lock=True)
+            if revision != expected:
+                raise ValidationError("The reviewed observations changed during classification.")
+            taxon_retry.validate(results, files)
+            media = archive.mediafile_set.in_bulk([file["media_id"] for file in files])
+            for result in results:
+                _apply_registered_detections(media[result["media_id"]], result)
+            active.update(taxon_status="TAID", finished_at=now(), status_message="Classification complete.")
+    except Exception:
+        active.update(
+            taxon_status="F",
+            finished_at=now(),
+            status_message="Classification failed or records changed. No detections were applied.",
+        )
+        raise
+
+
+def queue_taxon_retry(archive, files, revision):
+    """Reserve this reviewed scope under the archive lock and publish after commit."""
+    if not files or archive.taxon_status == "TAIP" or not archive.import_finished:
+        raise ValidationError("No eligible media files or processing is already in progress.")
+    if archive.reclassification_status.get("state") in {"queued", "running"}:
+        raise ValidationError("Wait until taxon reclassification finishes.")
+    task_id = str(uuid.uuid4())
+    archive.taxon_task_id = task_id
+    archive.taxon_status = "TAIP"
+    archive.status_message = "Classifying unreviewed media files"
+    archive.started_at = now()
+    archive.finished_at = None
+    archive.save(update_fields=["taxon_task_id", "taxon_status", "status_message", "started_at", "finished_at"])
+
+    def submit():
+        try:
+            signature("predict_prepared_media", kwargs={"files": files}).apply_async(
+                task_id=task_id,
+                link=apply_taxon_retry.s(archive.pk, task_id, revision),
+                link_error=taxon_retry_failed.si(archive.pk, task_id),
+            )
+        except Exception:
+            taxon_retry_failed(archive.pk, task_id)
+            logger.exception("Could not queue classification for upload %s", archive.pk)
+
+    transaction.on_commit(submit)
+
+
+@shared_task
+def taxon_retry_failed(upload_id, task_id):
+    """Mark a classification retry as failed while it still owns the upload."""
+    UploadedArchive.objects.filter(pk=upload_id, taxon_task_id=task_id, taxon_status="TAIP").update(
+        taxon_status="F", finished_at=now(), status_message="Classification failed. No observations were changed."
+    )
 
 
 def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):
@@ -1498,9 +1576,14 @@ def make_thumbnail_for_uploaded_archive(uploaded_archive: UploadedArchive):
 
 
 def run_species_prediction_async(
-    uploaded_archive: UploadedArchive, *, extract_identites=False, force_init=False, requested_by=None
+    uploaded_archive: UploadedArchive,
+    *,
+    extract_identites=False,
+    force_init=False,
+    require_empty=False,
+    requested_by=None,
 ):
-    """Process a source ZIP or refresh registered crop predictions after its removal."""
+    """Prepare a ZIP import, then register and classify its media in separate tasks."""
     prepare_id = str(uuid.uuid4())
     with transaction.atomic():
         archive = UploadedArchive.objects.select_for_update().get(pk=uploaded_archive.pk)
@@ -1513,10 +1596,12 @@ def run_species_prediction_async(
             raise ValidationError("Email uploads use per-image classification.")
         if archive.taxon_status == "TAIP":
             raise ValidationError("Taxon processing is already running for this upload.")
+        if require_empty and archive.mediafile_set.exists():
+            raise ValidationError("Review registered media files before retrying classification.")
         if not archive.source_archive_available:
             if force_init:
                 raise ValidationError("Force initialization requires the source ZIP, which is unavailable.")
-            if not archive.import_finished:
+            if require_empty or not archive.import_finished:
                 raise ValidationError("The source ZIP is required to finish importing this upload.")
             from .services.reclassification import start_reclassification
 
@@ -1524,6 +1609,8 @@ def run_species_prediction_async(
             if actor is None:
                 raise ValidationError("An operator is required to start reclassification.")
             return start_reclassification(archive.pk, requested_by=actor)
+        if force_init and archive.mediafile_set.exists():
+            raise ValidationError("Review registered media files before retrying classification.")
         if archive.mediafile_set.filter(added_directory__isnull=False).exists():
             raise ValidationError("Archive-based classification is unavailable after images have been added.")
         deleted_paths = _source_archive_deleted_paths(archive)
@@ -1544,20 +1631,12 @@ def run_species_prediction_async(
         _run_taxon_classification_init_message(archive, commit=False)
         if force_init:
             archive.import_finished = False
-            if allowed_original_paths is not None:
-                archive.import_mapping = {
-                    **archive.import_mapping,
-                    "source_archive_force_rebuild_paths": allowed_original_paths,
-                }
-                archive.save(update_fields=["import_mapping"])
         archive.taxon_task_id = prepare_id
         output_archive_file, output_dir, output_metadata_file = _run_taxon_classification_init(archive, commit=True)
         defer_timestamps = not archive.import_finished
 
     try:
-        if force_init:
-            archive.mediafile_set.all().delete()
-        else:
+        if not force_init:
             update_metadata_csv_by_uploaded_archive(archive)
 
         manifest_path = str(output_dir / f"prepared-{prepare_id}.csv")
@@ -1647,7 +1726,7 @@ def _run_taxon_classification_init(uploaded_archive, commit: bool = False):
     uploaded_archive.started_at = django.utils.timezone.now()
     output_archive_file = output_dir / "images.zip"
     output_metadata_file = output_dir / "metadata.csv"
-    uploaded_archive.csv_file = str(Path(uploaded_archive.outputdir) / "metadata.csv")
+    uploaded_archive.csv_file = output_metadata_file.relative_to(settings.MEDIA_ROOT).as_posix()
     if commit:
         uploaded_archive.save()
     return output_archive_file, output_dir, output_metadata_file
@@ -3362,7 +3441,7 @@ def _find_mediafiles_for_identification(
     pass
 
 
-def assign_unidentified_to_identification(caiduser: CaIDUser):
+def assign_unidentified_to_identification(caiduser: CaIDUser, *, progress=None):
     """Assign unidentified media files to identification for the workgroup of the given user."""
     workgroup = caiduser.workgroup
     if workgroup is None:
@@ -3376,7 +3455,8 @@ def assign_unidentified_to_identification(caiduser: CaIDUser):
     ).select_related("mediafile")
     identities = list(IndividualIdentity.objects.filter(owner_workgroup=workgroup).exclude(name=""))
 
-    for observation in observations.iterator():
+    records = progress(observations) if progress else observations.iterator()
+    for observation in records:
         with transaction.atomic():
             mediafile = MediaFile.objects.select_for_update().get(pk=observation.mediafile_id)
             target = observations.filter(pk=observation.pk).first()

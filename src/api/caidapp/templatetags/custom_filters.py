@@ -2,10 +2,28 @@ import math
 
 from django import template
 
-from .. import models
+from .. import media_access, models
 from ..permissions import can_send_taxon_archive
 
 register = template.Library()
+
+
+@register.simple_tag
+def form_control(field):
+    """Connect the shared control to its help and all validation messages."""
+    widget = field.field.widget
+    classes = {"checkbox": "form-check-input", "select": "form-select"}
+    control_class = classes.get(getattr(widget, "input_type", None), "form-control")
+    attrs = {"class": f"{widget.attrs.get('class', '')} {control_class}".strip()}
+    descriptions = widget.attrs.get("aria-describedby", "").split()
+    if field.errors:
+        attrs["aria-invalid"] = "true"
+        descriptions.append(f"{field.auto_id}_error")
+    if field.help_text:
+        descriptions.append(f"{field.auto_id}_helptext")
+    if descriptions:
+        attrs["aria-describedby"] = " ".join(dict.fromkeys(descriptions))
+    return field.as_widget(attrs=attrs)
 
 
 @register.simple_tag
@@ -99,3 +117,9 @@ def taxon_archive_actions(profile, archive):
         "delete": profile.can_edit("other") and archive.taxon_status != "TAIP",
         "next_step": next_step,
     }
+
+
+@register.filter
+def public_media_url(field_file):
+    """Return a time-limited media URL for a page that visitors open without signing in."""
+    return media_access.public_media_url(field_file)

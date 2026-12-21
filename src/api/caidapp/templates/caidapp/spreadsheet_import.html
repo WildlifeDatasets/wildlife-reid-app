@@ -46,10 +46,13 @@
     <aside class="identity-detail-panel workgroup-fields spreadsheet-guide" aria-labelledby="spreadsheet-guide">
         <h2 id="spreadsheet-guide">Column guide</h2>
         {% if import_kind == "observations" %}
-            <p>Start from an Observation export so existing records have the correct IDs.</p>
+            <p>Start with a fresh Observations export. Keep the IDs and <code>record_revision</code> unchanged. If a record has changed, the entire import stops. Export again and reapply your edits.</p>
+            <p><code>detection_status</code> is read-only. A confirmed absence records a completed review. Pending means the file still needs review. Use the observation editor to change that decision.</p>
+            <p>Custom spreadsheets without revisions cannot detect intervening edits. Include only the fields you intend to change.</p>
             <dl class="spreadsheet-columns">
                 <div><dt><code>mediafile_id</code></dt><dd>Required. Identifies the media file for each row.</dd></div>
-                <div><dt><code>observation_id</code></dt><dd>Update the specified observation. Leave blank to create one; a completely blank observation row from an export preserves the media file without adding an observation.</dd></div>
+                <div><dt><code>observation_id</code></dt><dd>Update the specified observation. Leave blank to create one only when supplying observation data. Rows containing only media file metadata update the file without adding observations.</dd></div>
+                <div><dt>Review flags</dt><dd>Changing a taxon clears verification. Changing an identity clears representative status. Set <code>taxon_verified</code> or <code>identity_is_representative</code> to true only to approve the new assignment.</dd></div>
                 <div><dt><code>mediafile_note</code> (or <code>note</code>)</dt><dd>Media-file note. Rows for the same media file must agree.</dd></div>
                 <div><dt><code>bbox_cx</code>, <code>bbox_cy</code>, <code>bbox_w</code>, <code>bbox_h</code></dt><dd>YOLO-style normalized center and size values between 0 and 1.</dd></div>
                 <div><dt><code>locality_id</code>, <code>identity_id</code>, <code>unique_name</code></dt><dd>Match existing records or use the creation options. Identity names must be explicit names.</dd></div>

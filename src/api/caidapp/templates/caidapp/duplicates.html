@@ -4,10 +4,12 @@
 {% block title %}Duplicates · Wildlife ReID{% endblock %}
 
 {% block workspace %}
+{% include "caidapp/includes/cleaning_navigation.html" %}
 <header class="dashboard-title">
     <div><h1>Duplicates</h1><p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p></div>
     <a class="identity-detail-button" href="{% url 'caidapp:home' %}#dashboard-tasks"><i class="bi bi-list-task" aria-hidden="true"></i> Tasks</a>
 </header>
+<a class="identity-detail-button mb-3" data-resume="duplicates-{{ user.pk }}-{{ workgroup.pk }}" hidden>Resume review</a>
 <p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
 <div id="duplicate-list-content"{% if pending %} data-workspace-refresh="5000" data-refresh-error="The duplicate list could not be refreshed. Retrying shortly."{% endif %}>
     {% include "caidapp/includes/duplicate_progress.html" with stats=summary_stats %}
@@ -37,6 +39,7 @@
 {% endblock %}
 
 {% block script %}
+<script src="{% static 'caidapp/js/cleaning-review.js' %}"></script>
 <script src="{% static 'caidapp/js/duplicate-selection.js' %}"></script>
 {% if pending %}<script src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>{% endif %}
 {% endblock %}

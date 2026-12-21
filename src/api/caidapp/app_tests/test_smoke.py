@@ -1,4 +1,5 @@
 import logging
+from unittest.mock import mock_open, patch
 
 from caidapp.app_tests.factories import (
     AnimalObservationFactory,
@@ -24,6 +25,39 @@ User = get_user_model()
 
 
 class UrlSmokeTest(TestCase):
+    POST_ONLY_NAMES = {
+        "duplicate_bulk_review",
+        "duplicate_scan_start",
+        "embedding_run_start",
+        "manage_workgroup_embeddings",
+        "download_model_weights",
+        "refresh_data",
+        "assign_unidentified_to_identification",
+        "do_admin_stuff",
+        "start_observation_comparison",
+        "bbox_fill_missing_start",
+        "run_identification_outlier_detection",
+        "accept_identification_outlier_suggestion",
+        "undo_identity_decision",
+        "undo_duplicate_decision",
+        "merge_selected_identities",
+        "checklist_visibility",
+        "stop_impersonation",
+        "train_identification",
+        "init_identification",
+        "stop_init_identification",
+        "run_identification_on_unidentified",
+        "refresh_merge_identities_suggestions",
+        "switch_private_mode",
+    }
+    SELECTION_REQUIRED = {
+        "beta_stability_export",
+        "download_csv_for_sequences",
+        "download_xlsx_for_sequences",
+        "download_csv_for_observations_selection",
+        "download_xlsx_for_observations_selection",
+        "download_zip_for_observations",
+    }
     MUTATING_NAMES = {
         "accept_identification_outlier_suggestion",
         "apply_note_review",
@@ -154,14 +188,27 @@ class UrlSmokeTest(TestCase):
                 query = {"kind": "mediafile", "id": self.mediafile.pk}
             elif name == "comparison_search":
                 query = {"kind": "mediafile"}
-            response = self.client.get(url, query)
-            self.assertIn(
-                response.status_code,
-                [200, 302, 403],  # 403 pro neautorizované přístupy, které jsou v pořádku
-                f"{url} ({name}) failed with {response.status_code}",
-            )
-            tested += 1
-            print(f"✓ {name}: {response.status_code}")
+            with self.subTest(route=name):
+                if name == "show_log":
+                    with patch("caidapp.views.open", mock_open(read_data="Test log entry\n")):
+                        response = self.client.get(url)
+                    self.assertContains(response, "Test log entry")
+                else:
+                    response = self.client.get(url, query)
+                tested += 1
+                if name in self.POST_ONLY_NAMES:
+                    self.assertEqual(response.status_code, 405)
+                    self.assertEqual(response.headers["Allow"], "POST")
+                    continue
+                if name in self.SELECTION_REQUIRED:
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("This selection expired or changed", response.json()["message"])
+                    continue
+                self.assertIn(
+                    response.status_code,
+                    [200, 302, 403],  # 403 pro neautorizované přístupy, které jsou v pořádku
+                    f"{url} ({name}) failed with {response.status_code}",
+                )
 
         print(f"Tested {tested} caidapp URLs")
 

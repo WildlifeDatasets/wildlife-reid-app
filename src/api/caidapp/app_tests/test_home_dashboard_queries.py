@@ -151,6 +151,9 @@ class HomeDashboardQueriesTest(TestCase):
         self.group.identification_model = models.IdentificationModel.objects.create(name="Uninitialized model")
         self.group.save(update_fields=["identification_init_at", "identification_model"])
         self.assertEqual(views._home_next_step(self.member)["label"], "Init identification")
+        self.assertIsNone(views._home_next_step(self.member, refresh_scheduled=True))
+        models.IdentificationRunStatistic.objects.create(workgroup=self.group, operation="init")
+        self.assertIsNone(views._home_next_step(self.member))
 
     def test_confirmation_count_matches_pending_observations(self):
         """Use the number of pending observations for the confirmation recommendation."""

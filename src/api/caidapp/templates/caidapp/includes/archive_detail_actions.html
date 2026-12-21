@@ -1,7 +1,7 @@
 <div class="identity-detail-actions archive-actions">
     {% if taxon_actions.manage %}
         <a class="identity-detail-button" href="{% url 'caidapp:update_uploadedarchive' uploadedarchive.pk %}">
-            <i class="bi bi-pencil" aria-hidden="true"></i> Edit archive
+            <i class="bi bi-pencil" aria-hidden="true"></i> Edit upload
         </a>
     {% endif %}
     <div class="dropdown">
@@ -16,7 +16,7 @@
     </div>
     {% if taxon_actions.manage or request.user.is_staff or request.session.impersonate_user_id %}
         <div class="dropdown">
-            <button class="identity-detail-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More archive actions">
+            <button class="identity-detail-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More upload actions">
                 <i class="bi bi-three-dots" aria-hidden="true"></i>
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
@@ -47,12 +47,9 @@
                         <li><a class="dropdown-item" href="{{ uploadedarchive.metadata_csv_url }}">
                             <i class="bi bi-table" aria-hidden="true"></i> Download internal taxon processing CSV
                         </a></li>
-                        {% if uploadedarchive.source_archive_available %}
+                        {% if uploadedarchive.source_archive_available or media_count %}
                         <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
-                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
-                        </a></li>
-                        <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' uploadedarchive.pk %}">
-                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification (force init)
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
                         </a></li>
                         {% endif %}
                     {% endif %}
@@ -83,10 +80,8 @@
                 {% endif %}
                 {% if taxon_actions.delete %}
                     <li><hr class="dropdown-divider"></li>
-                    <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' uploadedarchive.pk collection_route %}"
-                           onclick="return confirm('Delete this archive?')">
-                        <i class="bi bi-trash" aria-hidden="true"></i> Delete archive
-                    </a></li>
+                    <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' uploadedarchive.pk collection_route %}?next={{ request.get_full_path|urlencode }}">
+                        <i class="bi bi-trash" aria-hidden="true"></i> Delete upload…</a></li>
                 {% endif %}
             </ul>
         </div>

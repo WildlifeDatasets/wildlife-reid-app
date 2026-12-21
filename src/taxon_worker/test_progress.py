@@ -73,7 +73,7 @@ def test_sam3_download_explains_why_detection_progress_is_waiting():
 
 
 def test_ocr_progress_counts_attempts_and_reports_current_file():
-    """Report each OCR attempt with the corresponding media filename."""
+    """Count failed and successful OCR attempts and report the file currently being read."""
     from taxon_utils.sequence_identification import get_datetime_from_ocr
 
     task = Mock()
@@ -94,7 +94,7 @@ def test_ocr_progress_counts_attempts_and_reports_current_file():
 
 
 def test_optional_ocr_preserves_embedded_timestamps_and_only_scans_media():
-    """Skip OCR when disabled while retaining embedded timestamp extraction."""
+    """Keep embedded timestamps without OCR and run OCR only on media files with opted-in suffixes."""
     from taxon_utils.sequence_identification import add_datetime
 
     paths = [Path("metadata.csv"), Path("camera.JPG")]
@@ -118,3 +118,68 @@ def test_optional_ocr_preserves_embedded_timestamps_and_only_scans_media():
         read_ocr.assert_called_once_with([paths[1]], progress=reporter)
         assert dates == [exif_dates[0], "2026-01-04 12:00:00"]
         assert sources == [exif_sources[0], "OCR"]
+
+
+def test_retry_counts_objects_separately_and_estimates_current_stage():
+    """Count detected and classified objects separately on a retry and estimate the stage's remaining time."""
+    import pandas as pd
+
+    task = Mock()
+    reporter = ProgressReporter(task, do_init=False, retry=True)
+    metadata = pd.DataFrame({"detection_results": [[{}, {}], [], [{}]]})
+    with patch("progress.time.monotonic", return_value=10) as clock:
+        reporter.stage("detection", "Detecting objects")
+        detect = reporter.object_callback(metadata, "detected")
+        clock.return_value = 20
+        detect(2, 3)
+        info = task.update_state.call_args.kwargs["meta"]
+        assert info["stages"] == ["detection", "classification"]
+        assert info["stage_remaining"] == 5
+        detect(3, 3)
+        reporter.stage("classification", "Classifying taxa")
+        classify = reporter.object_callback(metadata, "classified")
+        classify(2, 3)
+        info = task.update_state.call_args.kwargs["meta"]
+        assert info["detected"] == 3 and info["classified"] == 2
+        classify(3, 3)
+        assert task.update_state.call_args.kwargs["meta"]["percent"] == 99
+
+
+def test_image_only_plan_excludes_skipped_work():
+    """Drop omitted OCR and video preview stages from the progress plan."""
+    reporter = ProgressReporter(Mock(), do_init=True)
+    reporter.omit("read_ocr")
+    reporter.omit("video_previews")
+    assert reporter.ranges["detection"][0] < 20
+    assert "video_previews" not in reporter.ranges
+
+
+def test_registered_manifest_carries_plan_but_exports_only_media_results():
+    """Read the progress plan from the manifest but pass only media results to the finishing step."""
+    import pandas as pd
+    import worker
+
+    def detect(metadata, progress_callback, **kwargs):
+        metadata.at[0, "detection_results"] = [{}, {}]
+        metadata.at[1, "detection_results"] = []
+        progress_callback(2, 2)
+        return metadata
+
+    def classify(metadata, progress_callback):
+        progress_callback(2, 2)
+
+    task = Mock()
+    task.request.id = None
+    stages = ["prepare_metadata", "read_exif", "normalize_media", "detection", "classification", "previews", "finalize"]
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "manifest.csv"
+        pd.DataFrame({"media_id": [1, 2], "_progress_stages": ",".join(stages)}).to_csv(path)
+        with (
+            patch.object(worker.inference_detection, "detect_animal_on_metadata", detect),
+            patch.object(worker.data_processing_pipeline, "run_taxon_classification_inference", classify),
+            patch.object(worker, "_finish_archive_metadata") as finish,
+        ):
+            result = worker._predict_prepared_manifest(task, path, directory, "output.zip", "metadata.csv")
+        assert result == {"status": "DONE", "stages": stages, "detected": 2, "classified": 2}
+        assert "_progress_stages" not in finish.call_args.args[0]
+        assert task.update_state.call_args_list[0].kwargs["meta"]["percent"] == 17

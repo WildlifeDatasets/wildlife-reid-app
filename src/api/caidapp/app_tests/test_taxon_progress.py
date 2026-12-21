@@ -40,7 +40,17 @@ class TaxonProgressApiTest(TestCase):
         """Return the taxon worker's detection stage and 54 percent progress."""
         async_result.return_value = Mock(
             state="PROGRESS",
-            info={"percent": 54, "stage": "detection", "message": "Detecting animals"},
+            info={
+                "percent": 54,
+                "stage": "detection",
+                "message": "Detecting objects",
+                "completed": 2,
+                "total": 5,
+                "detected": 7,
+                "classified": -1,
+                "stages": ["detection", "classification"],
+                "stage_remaining": 45,
+            },
         )
 
         response = self.client.get(self.url, {"ids": str(self.archive.id)})
@@ -49,11 +59,15 @@ class TaxonProgressApiTest(TestCase):
         progress = response.json()["archives"][0]["progress"]
         self.assertEqual(progress["percent"], 54)
         self.assertEqual(progress["stage"], "detection")
+        self.assertEqual(progress["detected"], 7)
+        self.assertNotIn("classified", progress)
+        self.assertEqual(progress["stage_remaining"], 45)
+        self.assertEqual(progress["stages"], ["detection", "classification"])
         async_result.assert_called_once_with("taxon-task-1")
 
     @patch("caidapp.views.AsyncResult")
     def test_returns_ocr_counts_and_current_file(self, async_result):
-        """Return OCR counters and the currently processed file through the progress API."""
+        """Return OCR stage counts and the current file from the running task's progress."""
         async_result.return_value = Mock(
             state="PROGRESS",
             info={
@@ -78,7 +92,7 @@ class TaxonProgressApiTest(TestCase):
         self.assertEqual(item["progress"]["current_file"], "camera-018.jpg")
 
     def test_upload_and_dashboard_render_live_progress_for_visible_jobs(self):
-        """Show live processing progress for uploads visible to the current user."""
+        """Render live progress for the member's active upload on the uploads and home pages only."""
         self.archive.name = "Active camera upload"
         self.archive.status_message = "Processing will be done in a minute"
         self.archive.save(update_fields=["name", "status_message"])
@@ -200,16 +214,15 @@ class TaxonTaskDispatchTest(TestCase):
             archive.import_finished = True
             archive.taxon_status = "TV"
             archive.save(update_fields=["import_finished", "taxon_status"])
-            tasks.run_species_prediction_async(archive, force_init=True)
-            archive.refresh_from_db()
-            self.assertEqual(archive.import_mapping["source_archive_force_rebuild_paths"], ["camera/a.jpg"])
-            self.assertEqual(signature.call_args.kwargs["kwargs"]["allowed_original_paths"], ["camera/a.jpg"])
-            register(["camera/a.jpg", "camera/b.jpg", "duplicate.jpg"], archive.taxon_task_id)
+            retained_id = archive.mediafile_set.get().pk
+            with self.assertRaises(ValidationError):
+                tasks.run_species_prediction_async(archive, force_init=True)
             archive.refresh_from_db()
             self.assertEqual(archive.import_mapping["source_archive_nonregistered_paths"], excluded)
             self.assertNotIn("source_archive_force_rebuild_paths", archive.import_mapping)
             self.assertEqual(archive.import_mapping["source_archive_deleted_paths"], ["camera/b.jpg"])
             self.assertEqual(archive.mediafile_set.get().original_filename, "camera/a.jpg")
+            self.assertEqual(archive.mediafile_set.get().pk, retained_id)
 
     @patch("caidapp.tasks.update_metadata_csv_by_uploaded_archive")
     @patch("caidapp.tasks._run_taxon_classification_init_message")
@@ -321,13 +334,13 @@ class TaxonTaskDispatchTest(TestCase):
         self.assertNotContains(response, force)
         self.assertContains(response, "Force initialization requires the source ZIP")
         self.assertRedirects(
-            self.client.get(reverse("caidapp:run_processing", args=[archive.pk])),
+            self.client.post(reverse("caidapp:start_reclassification", args=[archive.pk])),
             detail,
             fetch_redirect_response=False,
         )
         reclassify.assert_called_once_with(archive.pk, requested_by=operator)
         reclassify.reset_mock()
-        self.assertRedirects(self.client.get(force, HTTP_REFERER=detail), detail, fetch_redirect_response=False)
+        self.assertContains(self.client.get(force), "Review taxon classification")
         reclassify.assert_not_called()
 
     @patch("caidapp.tasks.signature")
@@ -517,6 +530,18 @@ class TaxonTaskDispatchTest(TestCase):
 
 
 class TaxonProgressTemplateTest(TestCase):
+    def test_live_status_uses_one_overall_meter_and_expands_only_on_detail(self):
+        """Render one overall meter always and the stage meter and timeline only when expanded."""
+        archive = UploadedArchiveFactory(taxon_status="TAIP")
+        for expanded in (True, False):
+            html = render_to_string(
+                "caidapp/upload_live_status.html", {"uploadedarchive": archive, "expanded": expanded}
+            )
+            self.assertEqual(html.count("data-upload-meter"), 1)
+            self.assertIn("data-upload-objects", html)
+            self.assertEqual("data-stage-meter" in html, expanded)
+            self.assertEqual("data-upload-timeline" in html, expanded)
+
     def test_processing_archive_renders_progress_indicator(self):
         """Render a visible progress ring associated with the processing archive ID."""
         archive = UploadedArchiveFactory(taxon_status="TAIP", status_message="Processing upload")

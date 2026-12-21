@@ -5,10 +5,17 @@
     <div class="upload-live-progress{% if uploadedarchive.taxon_status != 'TAIP' %} d-none{% endif %}"
          data-upload-progress>
         <div class="upload-live-stage">
-            <span data-upload-stage aria-live="polite">{{ uploadedarchive.processing_status_message|default:"Processing upload" }}</span>
-            <span data-upload-count></span>
+            <strong data-upload-stage aria-live="polite">{{ uploadedarchive.processing_status_message|default:"Processing upload" }}</strong>
+            <strong data-upload-percent title="Estimated overall progress"></strong>
         </div>
-        <progress aria-label="Current stage progress" data-upload-meter hidden></progress>
+        <progress aria-label="Overall processing progress" data-upload-meter max="100"></progress>
+        <div data-upload-count></div>
+        {% if expanded %}
+            <progress aria-label="Current stage progress" data-stage-meter hidden></progress>
+            <ol data-upload-timeline aria-label="Processing stages" hidden></ol>
+        {% endif %}
+        <div data-upload-objects></div>
+        <div data-upload-time></div>
         <div class="upload-live-file" data-upload-file hidden></div>
     </div>
 </div>

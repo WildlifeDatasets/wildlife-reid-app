@@ -1,0 +1,28 @@
+{% extends "caidapp/dashboard_base.html" %}
+{% block title %}Review classification · Wildlife ReID{% endblock %}
+{% block body %}
+<section class="card mx-auto p-4 text-break" style="max-width: 44rem">
+    <h1 class="h4">Review taxon classification</h1>
+    <p>{{ archive.name }} · Upload #{{ archive.pk }}</p>
+    {% if initial %}
+    <p>Process the source archive and register its media files. There are no existing media files in this upload.</p>
+    {% else %}
+    <p>Only media files with one unreviewed no-detection record are eligible. New detections will replace that placeholder. Existing objects, confirmed absences and manually edited records are preserved.</p>
+    <p><strong>{{ count }} eligible</strong> · {{ protected }} excluded</p>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="review" value="{{ review }}">
+        {% if archive.taxon_status == "TAIP" %}
+            <p>Wait for upload processing to finish before retrying.</p>
+        {% elif initial %}
+            <button type="submit" class="btn btn-primary">Process archive</button>
+        {% elif not archive.import_finished %}
+            <p>The upload is incomplete. Registered media files will stay unchanged.</p>
+        {% elif count %}
+            <button type="submit" class="btn btn-primary">Classify {{ count }} media file{{ count|pluralize }}</button>
+        {% endif %}
+        <a href="{{ detail }}" class="btn btn-outline-secondary">Cancel</a>
+    </form>
+</section>
+{% endblock %}

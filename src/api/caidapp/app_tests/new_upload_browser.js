@@ -49,6 +49,7 @@
     }
 
     const submissions = [];
+    let status = 400;
     window.XMLHttpRequest = class extends EventTarget {
         constructor() {
             super();
@@ -57,6 +58,14 @@
         open() {}
         send(data) {
             submissions.push(data);
+            this.status = status;
+            this.upload.dispatchEvent(new Event("load"));
+            assert(byId("upload-phase").textContent.includes("Checking"), "Missing server validation phase");
+            assert(byId("new-upload-progress").classList.contains("d-none"), "Transfer meter still visible");
+            if (!status) {
+                this.dispatchEvent(new Event("error"));
+                return;
+            }
             this.response = {ok: false, errors: {upload_files: [{message: "Correct the selection and retry."}]}};
             this.dispatchEvent(new Event("load"));
         }
@@ -64,6 +73,10 @@
 
     try {
         await waitForSelection();
+        const guide = byId("upload-guide");
+        assert(guide.open === matchMedia("(min-width: 900px)").matches, "Incorrect initial upload guide state");
+        guide.querySelector("summary").click();
+        assert(guide.open !== matchMedia("(min-width: 900px)").matches, "Upload guide did not toggle");
         assert(next.disabled, "An empty selection should block Continue");
         for (const [files, message] of [
             [[zip, otherZip], "Choose only one ZIP archive"],
@@ -77,6 +90,8 @@
         ]) {
             await select(files);
             assert(next.disabled, `Continue was enabled for ${files.map(file => file.name)}`);
+            assert(picker.getAttribute("aria-invalid") === "true", "The invalid selection was not announced");
+            assert(picker.getAttribute("aria-describedby") === messages.id, "The file error is not linked");
             assert(messages.textContent.includes(message), `Missing validation message: ${message}`);
             form.dispatchEvent(new Event("submit", {cancelable: true}));
             assert(submissions.length === 0, "Invalid selection was submitted");
@@ -96,6 +111,7 @@
         document.querySelector('[aria-label="Remove first.jpg"]').click();
         await waitForSelection();
         assert(!next.disabled, "Removing the invalid file should recover the selection");
+        assert(picker.getAttribute("aria-invalid") === "false", "Stale file validation error");
         await select([csv]);
         assert(!next.disabled, "A ZIP archive and one external spreadsheet should be accepted");
         await clear();
@@ -107,7 +123,10 @@
         await select([first, second], folderPicker);
         assert(!next.disabled, "Individual media files should be accepted through the folder picker");
         next.click();
+        assert(byId("edit-files").hidden, "Back and Edit files duplicate each other during setup");
+        byId("id_read_timestamp_ocr").checked = true;
         next.click();
+        assert(byId("review-ocr").textContent === "Yes", "Review omitted timestamp processing");
         byId("id_ml_consent").checked = true;
         const drag = new DataTransfer();
         drag.items.add(zip);
@@ -141,6 +160,15 @@
             );
             assert(!error.hidden && error.textContent.includes("retry"), "Server validation error was not shown");
             assert(!byId("new-upload-submit").disabled, "Upload error left the wizard unable to retry");
+            if (position === 2) {
+                for (const [code, message] of [[413, "smaller batch"], [403, "sign-in"], [503, "Check Uploads"], [0, "interrupted"]]) {
+                    status = code;
+                    form.requestSubmit();
+                    assert(error.textContent.includes(message), "Missing guidance for " + code);
+                    assert(!byId("new-upload-submit").disabled, "Retry unavailable after " + code);
+                    assert(!byId("upload-phase").textContent, "Stale progress after " + code);
+                }
+            }
             byId("edit-files").click();
             await clear();
         }

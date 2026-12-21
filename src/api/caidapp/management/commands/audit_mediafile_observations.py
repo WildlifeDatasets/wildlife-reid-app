@@ -3,22 +3,6 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS, transaction
 from django.db.models import Count, Q
 
-OBJECT_DATA_QUERY = (
-    Q(taxon__isnull=False)
-    | Q(predicted_taxon__isnull=False)
-    | Q(predicted_taxon_confidence__isnull=False)
-    | Q(identity__isnull=False)
-    | Q(bbox_x_center__isnull=False)
-    | Q(bbox_y_center__isnull=False)
-    | Q(bbox_width__isnull=False)
-    | Q(bbox_height__isnull=False)
-    | Q(identity_is_representative=True)
-    | Q(taxon_verified=True)
-    | Q(taxon_verified_at__isnull=False)
-    | ~Q(orientation="N")
-    | Q(metadata_json__isnull=False)
-)
-
 
 def invariant_violations(database=DEFAULT_DB_ALIAS):
     """Return querysets for missing observations and conflicting or malformed placeholders."""
@@ -34,7 +18,7 @@ def invariant_violations(database=DEFAULT_DB_ALIAS):
         "conflicting": mediafiles.filter(observation_count__gt=1, placeholder_count__gt=0),
         "malformed": AnimalObservation.objects.using(database)
         .filter(is_no_detection_placeholder=True)
-        .filter(OBJECT_DATA_QUERY),
+        .filter(AnimalObservation.object_data_query()),
     }
 
 
@@ -86,10 +70,22 @@ class Command(BaseCommand):
             violations["malformed"].update(is_no_detection_placeholder=False)
 
             conflicting_ids = list(invariant_violations(database)["conflicting"].values_list("id", flat=True))
-            AnimalObservation.objects.using(database).filter(
+            conflicts = AnimalObservation.objects.using(database).filter(
                 mediafile_id__in=conflicting_ids,
                 is_no_detection_placeholder=True,
-            ).delete()
+            )
+            reviewed = (
+                conflicts.select_for_update()
+                .filter(Q(taxon_verified=True) | Q(taxon_verified_at__isnull=False))
+                .values_list("mediafile_id", flat=True)
+                .first()
+            )
+            if reviewed is not None:
+                raise CommandError(
+                    f"Media file #{reviewed} has a reviewed absence alongside other observations. "
+                    "Resolve this conflict manually. No repairs were saved."
+                )
+            conflicts.filter(taxon_verified=False, taxon_verified_at__isnull=True).delete()
 
         remaining = invariant_violations(database)
         remaining_counts = {name: queryset.count() for name, queryset in remaining.items()}

@@ -353,6 +353,32 @@ Files changed during detection are skipped, and detector errors leave annotation
 unchanged. This action uses the existing bbox worker and job table; no additional
 database migration is required.
 
+## Interactive β-Stability review
+
+In **Observations**, select at least two observations. To review a full filtered
+dataset, select a row and then **Select all matching**.
+
+- **Annotate pairs · β-Stability** uses the authors’ standard algorithm. Two
+  observations open a direct manual comparison without requiring embeddings.
+- **Actions → β-Stability for large selections** uses the same review engine
+  with bounded score sampling, blockwise nearest neighbors and a final check
+  for unresolved weak links. The proposed groups and questions can differ.
+- **My β-Stability reviews** reopens background reviews for 30 days after
+  submission or the last update. Reselecting the observations after expiry
+  rebuilds the graph from current inputs and the reviewer's saved judgments.
+
+Videos, no-detection placeholders and unfinished uploads are excluded. The app
+uses the newest shared, current embedding profile. If necessary, generate
+embeddings and return to the review to check again. Each answer updates the
+graph in the background. **Review last answer** corrects the latest decision.
+The engine may request another answer about a contested pair. Proposed groups
+and answers can be downloaded as CSV. Identity assignments stay unchanged.
+
+Rebuild the API image and run migrations when upgrading. The API startup scripts
+launch one dedicated Celery consumer for the `beta_review` queue. See the
+[implementation assessment and benchmark](docs/beta-review.md) for sizing,
+restart behavior and limitations.
+
 # License
 
 This project uses Annotorious (https://recogito.github.io/annotorious/),

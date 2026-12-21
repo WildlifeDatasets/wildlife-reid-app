@@ -7,28 +7,9 @@
 
 .observations-page .dashboard-title { flex-wrap: wrap }
 .observations-page a { text-underline-offset: .2em }
-.observation-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .45rem;
-    min-height: 42px;
-    padding: .5rem .85rem;
-    border: 1px solid var(--rule);
-    border-radius: 9px;
-    background: var(--surface);
-    color: var(--ink);
-    font-size: .88rem;
-    font-weight: 650;
-    line-height: 1.25;
-    text-decoration: none;
-}
-.observation-button:hover { border-color: var(--accent); background: var(--tint); color: var(--accent) }
-.observation-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
-.observation-button.is-primary:hover { background: var(--accent); border-color: var(--accent) }
 .observation-button.is-current { background: var(--tint); color: var(--accent) }
 
-.observation-search-panel, .observation-controls, .observation-bulk-fields, .observation-empty, .observation-table-panel {
+.observation-bulk-fields, .observation-empty, .observation-table-panel {
     border: 1px solid var(--rule);
     border-radius: 14px;
     background: var(--surface);
@@ -39,15 +20,58 @@
     gap: .55rem;
     flex-wrap: wrap;
 }
-.observation-search-bar { padding: .85rem }
 .observation-search-field { flex: 1 1 16rem; position: relative; min-width: 0 }
-.observation-search-field i {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    inset-inline-start: .8rem;
+.observation-checks { font-size: .85rem; color: var(--muted); text-decoration: none }
+.observation-checks:hover { color: var(--accent); text-decoration: underline }
+.observations-page .observation-search-bar { padding: 0; gap: .45rem; flex-wrap: nowrap }
+.observations-page .observation-search-panel { background: transparent; border: 0 }
+.observations-page .observation-search-bar .observation-search-field { flex: 1 1 auto }
+.observations-page .observation-search-bar > button.observation-button { flex: none; min-height: 44px }
+.observations-page .observation-search-bar .observation-search-submit {
+    margin-inline-start: -3.2rem;
+    width: 44px;
+    z-index: 1;
+    border: 0;
+    background: transparent;
     color: var(--accent);
-    pointer-events: none;
+}
+.observation-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .65rem }
+.observation-filter-chips a:not(.observation-clear-filters) {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    background: var(--tint);
+    color: var(--accent);
+    padding: .3rem .6rem;
+    font-size: .82rem;
+    text-decoration: none;
+    border-radius: 2rem;
+}
+.observation-filter-chips a:hover { text-decoration: underline }
+.observation-view-state { white-space: nowrap }
+.observations-page .browse-controls.observation-controls {
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+    margin-block: .5rem 1rem;
+    padding: .35rem 0 .65rem;
+    gap: .35rem .8rem;
+}
+.observations-page form:not(.has-selection) .observation-controls { background: transparent }
+.observations-page .has-selection .observation-controls { border-radius: 10px; padding-inline: .5rem }
+.observation-controls :is(.observation-results-header, .observation-selection-actions) .observation-button:not(:hover) {
+    border-color: transparent;
+    background: transparent;
+}
+@container (max-width: 860px) {
+    .observation-view-state { display: none }
+}
+@container (max-width: 470px) {
+    .observations-page .dashboard-title { gap: .3rem; margin-bottom: .65rem }
+    .observation-checks { font-size: .78rem }
+    .observation-checks i { display: none }
+    .observations-page .observation-filter-body { padding-inline: 0 }
+    .observations-page .observation-search-bar .form-control { font-size: .9rem }
 }
 .observations-page :is(.form-control, .form-select) {
     background-color: var(--surface);
@@ -56,7 +80,7 @@
     border-radius: 8px;
 }
 .observations-page .form-control::placeholder { color: var(--muted) }
-.observation-search-field .form-control { min-height: 44px; padding-inline-start: 2.45rem }
+.observation-search-field .form-control { min-height: 44px; padding-inline-end: 2.8rem }
 .observation-clear-filters { padding-inline: .35rem; font-size: .88rem; font-weight: 650; color: var(--accent) }
 .observation-filter-count, .observation-pill {
     border-radius: 2rem;
@@ -118,7 +142,6 @@
 .observation-page-select:hover { background: var(--paper) }
 .observation-page-select:has(input:disabled) { color: var(--muted); cursor: default }
 .observations-page .form-check-input { cursor: pointer; border-color: var(--muted) }
-.observations-page .form-check-input:is(:checked,:indeterminate) { background-color: #276247; border-color: #276247 }
 .observations-page .form-check-input:disabled { cursor: default }
 
 .observation-display-controls {
@@ -150,6 +173,50 @@
 }
 .observation-groups-large { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .observation-group { display: contents }
+.observation-group-collapsed {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--surface);
+}
+.observation-group-collapsed .observation-group-member { flex: 1; border: 0 }
+.observation-group-collapsed > .metadata-disclosure { order: 2; padding: 0 .9rem; margin-bottom: .65rem }
+.observation-group-collapsed .observation-group-name,
+.observation-group-collapsed .observation-card .observation-individual,
+.observation-group-collapsed :is(.observation-image-select, .observation-image-readonly),
+.observation-group-expanded .observation-card .observation-cover-body { display: none }
+.observation-group-collapsed:has(.js-observation-group-checkbox:is(:checked,:indeterminate)) { border-color: var(--accent) }
+.observation-group-expanded:has(> .observation-group-controls) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    gap: .65rem var(--observation-gap);
+    padding-bottom: .8rem;
+    border-bottom: 1px solid var(--rule);
+}
+.observation-group-expanded > :is(.observation-group-controls, .metadata-disclosure) {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+}
+.observation-group-controls { display: flex; gap: .35rem; align-items: center; justify-content: space-between; flex-wrap: wrap }
+.observation-group-name { font-size: .92rem; overflow-wrap: anywhere }
+.observation-group-collapsed .observation-group-controls {
+    position: absolute;
+    inset: .55rem .55rem auto;
+    z-index: 4;
+    pointer-events: none;
+}
+@container (max-width: 310px) {
+    .observation-group-collapsed .observation-group-controls :is(button, label) { font-size: .73rem; padding-inline: .35rem; gap: .22rem }
+}
+.observation-group-controls > * { pointer-events: auto }
+.observation-group-controls .observation-group-select { margin-inline-start: auto }
+.observation-group-controls .observation-group-toggle { margin-inline-end: auto }
+.observation-group-expanded .observation-group-controls :is(button, label) { background: var(--tint); color: var(--accent); border-color: transparent }
 .observation-group-member {
     position: relative;
     min-width: 0;
@@ -162,7 +229,6 @@
 .observation-group-extra { display: none }
 .observation-group-expanded-visible { display: flex }
 .observation-group-member:has(.js-observation-checkbox:checked),
-.observation-group-member:has(.js-observation-group-checkbox:is(:checked,:indeterminate)),
 .observation-group-hover-highlight { border-color: var(--accent) }
 
 .observation-card {
@@ -176,17 +242,42 @@
     scroll-margin-top: calc(var(--navbar-height) + 1rem);
 }
 .observation-card:target { outline: 2px solid var(--accent); outline-offset: 3px }
-.observation-card .card-body { display: flex; flex-direction: column; padding: .9rem; overflow-wrap: anywhere }
-.observation-card .card-body > .mt-3 { margin-top: auto !important; padding-top: .75rem }
-#appbody .observation-card-group-title { margin-bottom: .35rem; font-weight: 700 }
-.observation-card-field { display: flex; align-items: baseline; gap: .5rem; min-width: 0; margin-bottom: .28rem }
-.observation-card-field > i, .observations-page .media-metadata-field > i { flex: 0 0 1rem; text-align: center; color: var(--accent) }
-.observation-card-field > :is(a, span, time) { min-width: 0 }
-.observation-card-field.text-truncate span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-.observation-info-button { display: inline-flex; align-items: center; justify-content: center; padding: .25rem; font-size: 1.1rem; text-decoration: none }
+.observation-card .card-body { display: flex; flex-direction: column; overflow-wrap: anywhere; gap: .15rem; padding: .8rem .9rem .55rem }
+.observation-taxon { font-weight: 650; line-height: 1.35; color: var(--ink) }
+.observation-identity { font-size: .91rem; color: var(--muted) }
+.observation-context { font-size: .8rem; color: var(--muted); margin-top: .1rem }
+.observation-context > * + *::before { content: " · " }
+.observation-card :is(.observation-taxon, .observation-identity, .observation-context) a { color: inherit; text-decoration: none }
+.observation-card :is(.observation-taxon, .observation-identity, .observation-context) a:hover { color: var(--accent); text-decoration: underline }
+.observation-missing-box { color: var(--muted); font-size: .75rem; font-weight: 500; margin-inline-start: .4rem }
+.observation-card-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: auto;
+    padding-top: .4rem;
+    gap: .25rem .85rem;
+}
+.observation-card-actions > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    color: var(--accent);
+    font-size: .84rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+.observation-card-actions > a:hover { text-decoration: underline }
+.observation-card-actions .dropdown { margin-inline-start: auto }
+.observation-card-actions .dropdown-menu { min-width: min(13rem, 80vw) }
+.observation-card-actions .btn { color: var(--ink); min-width: 36px; min-height: 36px }
+.observation-card-actions .btn:hover { background: var(--tint) }
+@media (pointer: coarse) {
+    .observation-card-actions > a, .observation-card-actions .btn { min-height: 44px; min-width: 44px }
+}
 .observation-info-details :is(dt,dd) { padding-block: .25rem }
 .observation-info-tooltip .tooltip-inner { max-width: min(360px, 85vw); text-align: left; white-space: pre-line }
-.observation-card .metadata-disclosure > summary { color: var(--accent) }
+.observation-group .metadata-disclosure > summary { color: var(--accent) }
 .observations-page :is(.observation-card, .observation-list-table) a.link-secondary { color: var(--accent) !important }
 .observations-page :is(.observation-card, .observation-list-table) :is(.btn-outline-primary,.btn-outline-secondary) {
     --bs-btn-color: var(--accent);
@@ -233,7 +324,7 @@
     pointer-events: none;
 }
 .observation-preview-crop .observation-preview-crop-badge { display: inline-flex }
-.observation-group-controls, .observation-image-select, .observation-image-readonly {
+.observation-image-select, .observation-image-readonly {
     position: absolute;
     top: .6rem;
     z-index: 4;
@@ -244,7 +335,6 @@
     border-radius: 6px;
     color: #fff;
 }
-.observation-group-controls { inset-inline-start: .6rem; display: flex; gap: .35rem }
 .observation-group-toggle, .observation-group-select, .observation-image-select, .observation-image-readonly {
     display: inline-flex;
     align-items: center;
@@ -259,47 +349,45 @@
     border-radius: 6px;
     background: #10251ceb;
     color: #fff;
-    font-size: .83rem;
-    font-weight: 650;
+    font-size: .77rem;
+    font-weight: 600;
 }
-.observation-group-toggle:hover { background: #d2f594; color: #10251c }
+.observation-group-controls .observation-group-toggle:is(:hover, :focus-visible) { background: #d2f594; color: #10251c }
+.observation-group-toggle[aria-expanded=false] .observation-group-hide,
+.observation-group-toggle[aria-expanded=true] .observation-group-show { display: none }
+.observation-group-toggle[aria-expanded=true] .bi-chevron-down { transform: rotate(180deg) }
 .observation-group-select, .observation-image-select { cursor: pointer }
 .observation-group-select .form-check-input, .observation-image-select .form-check-input { width: 1rem; height: 1rem; margin: 0; border-color: #d3e2d6 }
-.observation-group-collapsed .observation-group-lead .observation-image-select,
-.observation-group-expanded .observation-group-select { display: none }
 
-.observation-table-panel, .observation-list-group-details .table-responsive {
-    position: relative;
-    max-width: 100%;
-    overflow-x: auto;
-}
+.observation-table-panel { position: relative; max-width: 100%; overflow-x: auto }
 .observation-list-table { margin-bottom: 0 }
-.observation-group-table { width: 100%; table-layout: fixed }
-.observation-table-panel .observation-list-table, .observation-list-detail-table { min-width: 660px }
-.observation-list-table, .observation-list-detail-table { --bs-table-bg: transparent; --bs-table-color: var(--ink); --bs-table-border-color: var(--rule) }
-.observation-list-table :is(th, td) { padding: .7rem; vertical-align: middle }
+.observation-table-panel .observation-list-table { min-width: 660px }
+.observation-list-table { --bs-table-bg: transparent; --bs-table-color: var(--ink); --bs-table-border-color: var(--rule) }
+.observation-list-table :is(th, td) { padding: .5rem; vertical-align: middle }
 .observation-list-table th { background: var(--paper); color: var(--muted); font-size: .78rem; white-space: nowrap }
 .observation-list-table :is(th, td):first-child { padding-inline-start: 1rem }
 .observation-list-table :is(th, td):last-child { padding-inline-end: 1rem }
 .observation-list-member:target, .observation-list-member:has(.js-observation-checkbox:checked) { background: var(--tint) }
-.observation-list-table .observation-list-group-shell > td { border: 0; padding: 0 0 .75rem !important }
-.observation-list-group-block { border: 1px solid var(--rule); border-radius: 14px; background: var(--surface) }
+.observation-list-group-block { background: var(--surface) }
+button.observation-list-group-cover { border: 0; padding: 0 }
 .observation-list-group-summary {
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr);
     gap: .65rem;
     align-items: start;
-    padding: .85rem;
+    padding: .5rem 1rem;
 }
 .observation-list-group-summary > .form-check-input { margin-top: .54rem }
 .observation-list-group-main { min-width: 0; overflow-wrap: anywhere }
 .observation-list-group-toggle { display: inline-flex; align-items: baseline; gap: .4rem; padding: .25rem 0; text-align: start; text-decoration: none }
 .observation-list-group-toggle[aria-expanded=true] i { transform: rotate(90deg) }
 .observation-list-group-summary .metadata-disclosure { margin-bottom: 0 }
-.observation-list-group-details { border-top: 1px solid var(--rule) }
-.observation-list-group-details .table-responsive { border-radius: 0 0 13px 13px }
-.observation-list-member td:nth-child(4) { min-width: 9rem }
-.observation-list-table tr:last-child > td { border-bottom: 0 }
+.observation-list-member td:nth-child(4) { min-width: 7rem }
+.observation-list-member td:nth-child(5) { min-width: 7rem }
+.observation-list-member td:nth-child(6) { min-width: 6rem }
+.observation-list-member td a:not(.btn) { text-decoration: none }
+.observation-list-member td a:hover { text-decoration: underline }
+.observation-list-table tbody:last-child tr:last-child > td { border-bottom: 0 }
 .observation-list-preview, .observation-list-thumb { display: inline-block; width: 80px; height: 60px; vertical-align: middle; border-radius: 6px }
 .observation-list-group-cover-placeholder { display: grid; place-items: center; background: var(--paper); color: var(--muted) }
 .observation-list-preview .observation-preview-crop-badge { bottom: .2rem; inset-inline-start: .2rem; padding: .14rem .26rem }
@@ -321,13 +409,44 @@
 }
 @container (max-width: 660px) {
     .observation-groups-large { grid-template-columns: minmax(0, 1fr) }
+    .observation-group-expanded .observation-group-name { order: 1; flex-basis: 100% }
+    .observation-group-expanded:has(> .observation-group-controls) { row-gap: .35rem }
 }
 @container (max-width: 470px) {
-    .observation-search-field { flex-basis: 100% }
     .observation-display-controls { gap: .65rem .8rem }
     .observation-list-group-cover { width: 54px; height: 44px }
     .observation-list-group-summary { padding: .65rem; gap: .5rem }
 }
 @media (prefers-reduced-motion: reduce) {
     .observation-group-member, .observation-list-group-details { transition: none !important }
+}
+
+.action-sheet-header { display: none }
+@media (max-width: 640px) {
+    #observation-actions-menu.show {
+        position: fixed !important;
+        inset: auto 0 0 !important;
+        transform: none !important;
+        width: 100%;
+        max-width: none;
+        max-height: 78dvh !important;
+        border-radius: 1rem 1rem 0 0;
+        padding: 0 0 max(1rem, env(safe-area-inset-bottom));
+        overscroll-behavior: contain;
+        box-shadow: 0 -12px 40px rgb(0 0 0 / 22%);
+    }
+    .action-sheet-header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: .5rem 1rem;
+        font-size: .875rem;
+        background: var(--bs-body-bg);
+        border-bottom: 1px solid var(--bs-border-color);
+    }
+    .action-sheet-header .btn-close { padding: .875rem }
+    #observation-actions-menu .dropdown-item { white-space: normal; min-height: 44px }
 }

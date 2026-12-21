@@ -1,4 +1,3 @@
-.taxon-review-back { display: inline-flex; gap: .45rem; color: var(--accent); margin-bottom: .65rem }
 .taxon-review-panel, .taxon-verify-card {
     border: 1px solid var(--rule);
     border-radius: 14px;
@@ -20,25 +19,8 @@
 .taxon-review-actions { align-items: end }
 .taxon-review-actions > div { min-width: 0; flex: 1 1 13rem }
 .taxon-review-toolbar .taxon-review-actions { align-items: center; margin-top: .75rem }
-.taxon-review-button {
-    display: inline-flex;
-    align-items: center;
-    gap: .4rem;
-    min-height: 42px;
-    padding: .5rem .85rem;
-    border: 1px solid var(--rule);
-    border-radius: 2rem;
-    color: var(--ink);
-    background: var(--surface);
-    text-decoration: none;
-    font-size: .9rem;
-    font-weight: 650;
-}
-.taxon-review-button:hover { color: var(--accent); background: var(--tint) }
-.taxon-review-button.is-primary { background: var(--ink); color: var(--surface); border-color: var(--ink) }
 .taxon-review-button:disabled { opacity: .58; cursor: default }
 .taxon-review .manual-observation:target { border-color: var(--accent) }
-.taxon-search { display: grid; gap: .3rem }
 .taxon-check .form-check-input { margin: 0 }
 .taxon-review [hidden], .taxon-verification [hidden] { display: none }
 .taxon-handoff { max-width: 780px }
@@ -80,3 +62,23 @@
 .taxon-verify-card-body ul { list-style: none; width: 100%; margin: 0; padding: 0 }
 .taxon-verify-card-body li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .55rem; padding: .4rem 0; border-top: 1px solid var(--rule); font-size: .89rem }
 .taxon-review-pagination { margin: 1rem 0 }
+
+.taxon-review .manual-field { min-width: 0 }
+.taxon-review .manual-observation.has-changes { box-shadow: inset 4px 0 var(--accent) }
+.taxon-review .select2-container { min-width: 0; max-width: 100% }
+.taxon-review .select2-selection--single {
+    display: flex; align-items: center; min-height: 42px; border: 1px solid var(--rule);
+    border-radius: 9px; background: var(--surface);
+}
+.taxon-review .select2-selection--single .select2-selection__rendered { width: 100%; color: var(--ink) }
+.taxon-review .select2-selection--single .select2-selection__arrow { top: 7px }
+.taxon-review .select2-selection--single .select2-selection__placeholder { color: var(--muted) }
+.taxon-review .select2-container--focus .select2-selection { outline: 2px solid var(--accent) }
+.taxon-verify-card-body li.is-selected { background: var(--tint) }
+.taxon-verify-box.is-selected { border-color: #9af4bd; box-shadow: 0 0 0 2px #143929 }
+.taxon-verify-box.is-selected > span { background: #9af4bd }
+.taxon-review-toolbar .taxon-review-actions { min-height: 42px }
+@media (min-width: 900px) {
+    .taxon-review-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem }
+    .taxon-review-toolbar .taxon-review-actions { margin-top: 0 }
+}

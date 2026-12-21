@@ -1,6 +1,7 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 
+{% block title %}Home · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
@@ -11,17 +12,36 @@
 {% with profile=user.caiduser %}
 <header class="dashboard-title">
     <div>
-        <h1>Dashboard</h1>
+        <h1>Home</h1>
         {% if profile.workgroup %}
             <p><i class="bi bi-people" aria-hidden="true"></i> {{ profile.workgroup.name }}</p>
         {% endif %}
     </div>
-    {% if can_upload %}
-        <a class="upload-link" href="{% url 'caidapp:new_upload' %}">
+    {% if can_upload and not first_upload %}
+        <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">
             <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
         </a>
     {% endif %}
 </header>
+
+{% if home_next_step and not first_upload %}
+    <div class="next-step">
+        <i class="bi bi-compass" aria-hidden="true"></i>
+        <span>Suggested next step:</span>
+        <a href="{{ home_next_step.url }}">
+            {{ home_next_step.label }}
+            {% if home_next_step.count %}
+                <span class="queue-size">{{ home_next_step.count }} {{ home_next_step.unit }}{{ home_next_step.count|pluralize }}</span>
+            {% endif %}
+            <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        </a>
+    </div>
+{% elif can_upload and first_upload %}
+    <div class="next-step">
+        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
+        <a href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">Upload media <span class="queue-size">{% if profile.show_reid and profile.show_taxon_classification %}Mixed or unknown species? Classify taxa first. One species? Identify individuals.{% else %}Images, videos, folders or ZIP files{% endif %}</span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    </div>
+{% endif %}
 
 {% if profile.show_taxon_classification or profile.show_reid %}
 <nav class="workflows" aria-label="Workflows">
@@ -33,7 +53,8 @@
     {% endif %}
     {% if profile.show_reid %}
         {% if profile.workgroup %}
-            <a class="workflow identify" href="{% url 'caidapp:dash_identities' %}">
+            {% url 'caidapp:dash_identities' as identification_url %}
+            <a class="workflow identify" href="{{ identification_url }}">
                 <span>Individual<br>identification</span>
                 <i class="bi bi-arrow-right" aria-hidden="true"></i>
             </a>
@@ -47,24 +68,7 @@
 </nav>
 {% endif %}
 
-{% if home_next_step %}
-    <div class="next-step">
-        <i class="bi bi-compass" aria-hidden="true"></i>
-        <span>Suggested next step:</span>
-        <a href="{{ home_next_step.url }}">
-            {{ home_next_step.label }}
-            {% if home_next_step.count %}
-                <span class="queue-size">{{ home_next_step.count }} {{ home_next_step.unit }}{{ home_next_step.count|pluralize }}</span>
-            {% endif %}
-            <i class="bi bi-arrow-right" aria-hidden="true"></i>
-        </a>
-    </div>
-{% elif can_upload and not archive_count %}
-    <div class="next-step">
-        <i class="bi bi-compass" aria-hidden="true"></i>
-        <span>Start by uploading images or videos. You can also add a folder or a ZIP file.</span>
-    </div>
-{% endif %}
+{% include "caidapp/includes/getting_started.html" %}
 
 {% if processing_uploads %}
     <section class="upload-activity" aria-labelledby="upload-activity-title">
@@ -72,6 +76,7 @@
             <h2 id="upload-activity-title">Upload activity</h2>
             <a href="{% url 'caidapp:uploads' %}">View uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
+        <p class="small text-warning-emphasis" role="status" data-upload-warning hidden></p>
         <ul class="upload-list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'species' %}" data-active-only>
             {% for uploadedarchive in processing_uploads %}
                 <li class="upload-list-row upload-activity-row" data-archive-id="{{ uploadedarchive.id }}">
@@ -91,6 +96,7 @@
 <p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
 {% include "caidapp/includes/dashboard_task_activity.html" %}
 
+{% if archive_count or personal_scope or media_totals.total_mediafiles %}
 <section id="overview" aria-labelledby="overview-title">
     <div class="overview-heading">
         <h2 id="overview-title">Collection overview</h2>
@@ -101,16 +107,18 @@
             </nav>
         {% endif %}
     </div>
+    {% if archive_count or media_totals.total_mediafiles %}
     <dl class="totals">
-        <div><dt><i class="bi bi-archive" aria-hidden="true"></i>Archives</dt><dd>{{ archive_count }}</dd></div>
+        <div><dt><i class="bi bi-archive" aria-hidden="true"></i>Uploads</dt><dd>{{ archive_count }}</dd></div>
         <div><dt><i class="bi bi-collection" aria-hidden="true"></i>Media files</dt><dd>{{ media_totals.total_mediafiles }}</dd></div>
         <div><dt><i class="bi bi-image" aria-hidden="true"></i>Images</dt><dd>{{ media_totals.images_count }}</dd></div>
         <div><dt><i class="bi bi-camera-video" aria-hidden="true"></i>Videos</dt><dd>{{ media_totals.videos_count }}</dd></div>
     </dl>
+    {% if monthly_uploads or top_taxa %}
     <div class="analytics">
+        {% if monthly_uploads %}
         <section class="chart-panel" aria-labelledby="monthly-title">
             <h3 id="monthly-title">Monthly Images vs Videos</h3>
-            {% if monthly_uploads %}
                 {{ monthly_uploads|json_script:"monthly-data" }}
                 <div class="chart" id="monthly-chart" aria-hidden="true"></div>
                 <details open>
@@ -124,16 +132,11 @@
                         </tbody>
                     </table>
                 </details>
-            {% else %}
-                <div class="empty-chart">
-                    <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
-                    <p>{% if media_totals.total_mediafiles %}Monthly totals will appear after the next chart update.{% else %}Monthly totals will appear after the first upload.{% endif %}</p>
-                </div>
-            {% endif %}
         </section>
+        {% endif %}
+        {% if top_taxa %}
         <section class="chart-panel" aria-labelledby="taxa-title">
             <h3 id="taxa-title">Top Taxa by Media Files</h3>
-            {% if top_taxa %}
                 {{ top_taxa|json_script:"taxa-data" }}
                 <div class="chart" id="taxa-chart" aria-hidden="true"></div>
                 <details open>
@@ -147,16 +150,16 @@
                         </tbody>
                     </table>
                 </details>
-            {% else %}
-                <div class="empty-chart">
-                    <i class="bi bi-diagram-3" aria-hidden="true"></i>
-                    <p>Taxa will appear here once observations have been classified.</p>
-                </div>
-            {% endif %}
         </section>
+        {% endif %}
     </div>
     <p class="chart-source">Charts updated {{ home_dashboard_updated_at|date:"j M Y, H:i T" }} · {{ home_dashboard_source }}</p>
+    {% endif %}
+    {% else %}
+    <p>No personal uploads yet.</p>
+    {% endif %}
 </section>
+{% endif %}
 {% endwith %}
 {% endblock %}
 
@@ -164,9 +167,9 @@
     {% if monthly_uploads or top_taxa %}
         <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     {% endif %}
-    <script defer src="{% static 'caidapp/js/home.js' %}"></script>
+    <script defer src="{% static 'caidapp/js/home.js' %}?v=checklist"></script>
     <script defer src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>
     {% if processing_uploads %}
-        <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-activity"></script>
+        <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-feedback"></script>
     {% endif %}
 {% endblock %}

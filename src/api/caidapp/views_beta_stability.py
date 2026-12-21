@@ -10,9 +10,7 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import render
 
-from . import models
-
-BETA_STABILITY_SELECTION_KEY = "beta_stability_export_observation_ids"
+from . import models, workflow_selection
 
 
 def authorized_observations(caiduser, observation_ids):
@@ -39,9 +37,10 @@ def selected_profiles(observations, profile_uuids):
 
 
 @login_required
+@workflow_selection.export("observations")
 def beta_stability_export(request):
     """Show profile/options selection or queue a ZIP using the existing download workflow."""
-    ids = request.session.get(BETA_STABILITY_SELECTION_KEY, [])
+    ids = request.workflow.payload["beta_ids"]
     observations = authorized_observations(request.user.caiduser, ids)
     if request.GET.get("download") == "1":
         if not ids or set(observations.values_list("pk", flat=True)) != set(ids):
@@ -78,6 +77,8 @@ def beta_stability_export(request):
         "caidapp/beta_stability_export.html",
         {
             "profiles": profiles,
+            "selection": request.workflow.pk,
+            "return_url": request.workflow.payload["return_url"],
             "observation_count": observations.count(),
         },
     )

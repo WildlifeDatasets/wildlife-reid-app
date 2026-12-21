@@ -1,7 +1,6 @@
 {% extends "caidapp/workgroup_base.html" %}
 {% block title %}{{ headline }} · Wildlife ReID{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% url 'caidapp:automation_rules' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Automation rules</a>
 <header class="dashboard-title">
     <div><h1>{{ headline }}</h1><p>{{ user.caiduser.workgroup.name }}</p></div>
     {% if rule.pk %}<a class="identity-detail-button" href="{% url 'caidapp:automation_rule_test' rule.pk %}"><i class="bi bi-play-circle" aria-hidden="true"></i> Test saved rule</a>{% endif %}

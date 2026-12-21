@@ -1,4 +1,4 @@
-{% load static %}
+{% load static page_help %}
 {% load custom_filters %}
 {% load widget_tweaks %}
 {% load compress %}
@@ -39,16 +39,9 @@
     <link href="{% static 'caidapp/anwa.png' %}" rel="apple-touch-icon">
 
     {% block page_libraries %}
-    <!-- Google Fonts -->
-    <link href="https://fonts.gstatic.com" rel="preconnect">
-    <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i" rel="stylesheet">
-
     <!-- jQuery -->
     <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
 
-    <!-- Bootstrap 5.3 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    
     <!-- Icons -->
     <script src="https://kit.fontawesome.com/b3fe7a968a.js" crossorigin="anonymous"></script>
 
@@ -57,10 +50,10 @@
     <script src="https://cdn.jsdelivr.net/npm/@annotorious/annotorious@latest/dist/annotorious.js"></script>
 
     {% endblock %}
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="{% static 'caidapp/vendor/bootstrap-icons/bootstrap-icons.css' %}" rel="stylesheet">
     <!-- App layout CSS -->
     <link href="{% static 'caidapp/css/layout.css' %}" rel="stylesheet">
-    <link href="{% static 'caidapp/css/color_scheme.css' %}" rel="stylesheet">
+    <link href="{% static 'caidapp/css/color_scheme.css' %}?v=forest" rel="stylesheet">
     <link href="{% static 'caidapp/css/mediafile-info.css' %}" rel="stylesheet">
 
     <!-- Custom app styles -->
@@ -69,7 +62,7 @@
     {% endcompress %}
 
     {% if user.is_authenticated %}
-        <link href="{% static 'caidapp/css/app-shell.css' %}" rel="stylesheet">
+        <link href="{% static 'caidapp/css/app-shell.css' %}?v=forest" rel="stylesheet">
     {% endif %}
     {% block head %}{% endblock %}
 </head>
@@ -78,36 +71,45 @@
 
 <!-- ===================== -->
 <!-- NAVBAR               -->
+<a class="skip-main" href="#main-content">Skip to main content</a>
 <!-- ===================== -->
-<nav class="navbar navbar-dark bg-dark fixed-top px-3 border-bottom mt-0">
+<nav aria-label="Account and navigation" class="navbar navbar-dark bg-dark fixed-top px-3 border-bottom mt-0">
 
     <!-- Mobile toggle -->
     {% if user.is_authenticated %}
-    <button class="btn btn-outline-light me-2 d-lg-none" 
+    <button class="btn btn-outline-light me-2 d-xl-none"
             type="button" 
             data-bs-toggle="offcanvas" 
-            data-bs-target="#sidebar" aria-label="Open navigation" aria-controls="sidebar">
+            data-bs-target="#sidebar" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
         <i class="bi bi-list"></i>
     </button>
 
     <!-- Desktop toggle -->
-    <button class="btn btn-outline-light me-2 d-none d-lg-inline" 
+    <button class="btn btn-outline-light me-2 d-none d-xl-inline"
             id="sidebarToggle" aria-label="Toggle navigation" aria-controls="sidebar"
             type="button">
         <i class="bi bi-list"></i>
     </button>
     {% endif %}
 
+    {% page_help request.resolver_match.url_name as guide %}
     <a class="navbar-brand fw-semibold" href="/">Wildlife ReID</a>
 
     <div class="ms-auto d-flex align-items-center gap-3">
-        <button class="btn btn-outline-light"
-        aria-label="Toggle color theme" title="Toggle color theme" onclick="toggleTheme()">
-  <i class="bi bi-moon-stars"></i>
-</button>
-        <a class="nav-link text-light" aria-label="Documentation" title="Documentation" href="https://wildlifedatasets.github.io/wildlife-reid-app/">
-            <i class="bi bi-book"></i>
-        </a>
+        {% if guide and user.is_authenticated %}
+            <button type="button" class="btn btn-outline-light" data-bs-toggle="offcanvas" data-bs-target="#page-help"
+                    aria-controls="page-help" aria-label="Help for this page" title="Help for this page">
+                <i class="bi bi-question-circle" aria-hidden="true"></i>
+            </button>
+        {% endif %}
+        <div class="navbar-utilities d-flex">
+            <button type="button" class="btn btn-outline-light" aria-label="Toggle color theme" title="Toggle color theme" onclick="toggleTheme()">
+                <i class="bi bi-moon-stars" aria-hidden="true"></i><span>Toggle color theme</span>
+            </button>
+            <a class="nav-link" aria-label="Documentation" title="Documentation" href="https://wildlifedatasets.github.io/wildlife-reid-app/">
+                <i class="bi bi-book" aria-hidden="true"></i><span>Documentation</span>
+            </a>
+        </div>
         {% if user.is_authenticated %}
             <a class="nav-link text-light position-relative"
                href="{% url 'caidapp:notifications' %}"
@@ -124,6 +126,27 @@
     {%  include 'caidapp/users_menu.html' %}
     </div>
 </nav>
+{% if guide and user.is_authenticated %}
+<aside class="offcanvas offcanvas-end" tabindex="-1" id="page-help" aria-labelledby="page-help-title">
+    <div class="offcanvas-header border-bottom">
+        <h2 class="offcanvas-title h5" id="page-help-title">{{ guide.title }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close help"></button>
+    </div>
+    <div class="offcanvas-body">
+        {% for question, answer in guide.questions %}
+            <h3 class="h6 fw-semibold">{{ question }}</h3>
+            <p class="mb-4">{{ answer }}</p>
+        {% endfor %}
+        {% if request.resolver_match.url_name == "home" %}
+            <button type="button" class="workspace-button" data-bs-dismiss="offcanvas" data-jump-to-checklist>
+                Getting started checklist
+            </button>
+        {% else %}
+            <a class="workspace-button" href="{% url 'caidapp:home' %}#getting-started">Getting started checklist</a>
+        {% endif %}
+    </div>
+</aside>
+{% endif %}
 
 <!-- ===================== -->
 <!-- APP LAYOUT           -->
@@ -132,141 +155,113 @@
 
     {% if user.is_authenticated %}
     <!-- SIDEBAR -->
-    <div class="offcanvas offcanvas-start d-flex flex-column" id="sidebar" tabindex="-1">
+    <div class="offcanvas offcanvas-start d-flex flex-column" id="sidebar" tabindex="-1" aria-labelledby="sidebar-title">
         
-        <div class="offcanvas-header d-lg-none">
-            <h5 class="offcanvas-title">Menu</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        <div class="offcanvas-header d-xl-none">
+            <h2 class="offcanvas-title fs-5" id="sidebar-title">Navigation</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close navigation"></button>
         </div>
 
-        <div class="sidebar-nav flex-grow-1 overflow-y-auto">
+        <nav aria-label="Main navigation" class="sidebar-nav flex-grow-1 overflow-y-auto">
             <ul class="nav nav-pills flex-column gap-1 p-2">
                 
-                <!-- Home -->
+                <li class="sidebar-heading">Workspace</li>
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:home' %}">
-                        <i class="bi bi-house"></i> <span>Home</span>
+                        <i class="bi bi-house" aria-hidden="true"></i> <span>Home</span>
                     </a>
                 </li>
-
                 {% if can_upload %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:new_upload' %}">
-                        <i class="bi bi-cloud-arrow-up"></i> <span>Upload</span>
+                        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> <span>Upload media</span>
                     </a>
                 </li>
                 {% endif %}
-
-                <!-- Taxon Section -->
                 {% if user.caiduser.show_taxon_classification %}
                 <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" 
-                       data-bs-toggle="collapse" href="#menu-taxon" role="button" aria-expanded="false">
-                       <div class="d-flex align-items-center">
-                           <i class="bi bi-diagram-3"></i> <span>Taxon</span>
-                       </div>
-                       <i class="bi bi-chevron-down ms-auto"></i>
+                    <a class="nav-link" href="{% url 'caidapp:taxon_processing' %}"{% if request.resolver_match.url_name == 'uploads' or request.resolver_match.url_name == 'check_dates' or request.resolver_match.url_name == 'check_dates_with_year' or request.resolver_match.url_name == 'check_date' or request.resolver_match.url_name == 'check_date_empty' or request.resolver_match.url_name == 'uploads_ready_for_identification' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-diagram-3" aria-hidden="true"></i> <span>Taxon classification</span>
                     </a>
-                    <div class="collapse" id="menu-taxon">
-                        <ul class="nav flex-column ms-3">
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:taxon_processing' %}">Processing</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:uploads' %}">Camera Trap Checks</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:show_taxons' %}">Taxons</a>
-                            </li>
-                        </ul>
-                    </div>
                 </li>
                 {% endif %}
-
-                <!-- Individuality Section -->
                 {% if user.caiduser.workgroup %}
                 <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" 
-                       data-bs-toggle="collapse" href="#menu-identity" role="button" aria-expanded="false">
-                       <div class="d-flex align-items-center">
-                           <i class="bi bi-fingerprint"></i> <span>Individuality</span>
-                       </div>
-                       <i class="bi bi-chevron-down ms-auto"></i>
-                    </a>
-                    <div class="collapse" id="menu-identity">
-                        <ul class="nav flex-column ms-3">
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:dash_identities' %}">Re-identification</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:uploads_identities' %}">Uploads</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:individual_identities' %}"{% if request.resolver_match.url_name == 'individual_identity_detail' or request.resolver_match.url_name == 'individual_identity_update' or request.resolver_match.url_name == 'individual_identity_create' or request.resolver_match.url_name == 'merge_identities' or request.resolver_match.url_name == 'suggest_merge_identities' or request.resolver_match.url_name == 'show_identity_code_suggestions' %} data-current-section="true"{% endif %}>Identities</a>
-                            </li>
-                            {% if user.caiduser.workgroup and user.caiduser.workgroup_admin and user.caiduser.show_base_dataset %}
-                            <li class="nav-item">
-                                <a class="nav-link" href="{% url 'caidapp:uploads_known_identities' %}">Base dataset</a>
-                            </li>
-                            {% endif %}
-                        </ul>
-                    </div>
-                </li>
-                {% endif %}
-
-                <!-- Standard Links -->
-                <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:sequences' %}">
-                        <i class="bi bi-collection"></i> <span>Sequences</span>
+                    <a class="nav-link" href="{% url 'caidapp:dash_identities' %}"{% if request.resolver_match.url_name == 'uploads_identities' or request.resolver_match.url_name == 'uploads_known_identities' or request.resolver_match.url_name == 'manual_identification' or request.resolver_match.url_name == 'manual_identification_mediafile' or request.resolver_match.url_name == 'not_identified_mediafiles' or request.resolver_match.url_name == 'get_individual_identity' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-fingerprint" aria-hidden="true"></i> <span>Individual identification</span>
                     </a>
                 </li>
-                {% if user.is_staff or user.is_superuser or user.caiduser.workgroup_admin %}
                 <li class="nav-item">
-                    <a class="nav-link d-flex align-items-center" href="{% url 'caidapp:media_files' %}"{% if request.resolver_match.url_name == 'media_file_update' %} data-current-section="true"{% endif %}>
-                        <i class="bi bi-images"></i> <span>Media files</span>
-                        <span class="ms-auto" title="Administrators only">
-                            <i class="bi bi-lock-fill" aria-hidden="true"></i>
-                            <span class="visually-hidden">Administrators only</span>
-                        </span>
+                    <a class="nav-link" href="{% url 'caidapp:data_cleaning' %}"{% block cleaning_section %}{% endblock %}>
+                        <i class="bi bi-stars" aria-hidden="true"></i> <span>Data cleaning</span>
                     </a>
                 </li>
                 {% endif %}
+                <li class="sidebar-heading">Collection</li>
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:observations' %}">
-                        <i class="bi bi-bounding-box"></i> <span>Observations</span>
+                        <i class="bi bi-bounding-box" aria-hidden="true"></i> <span>Observations</span>
                     </a>
                 </li>
                 <li class="nav-item">
+                    <a class="nav-link" href="{% url 'caidapp:sequences' %}">
+                        <i class="bi bi-collection" aria-hidden="true"></i> <span>Media files and sequences</span>
+                    </a>
+                </li>
+                {% if user.caiduser.workgroup %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'caidapp:individual_identities' %}"{% if request.resolver_match.url_name == 'individual_identity_detail' or request.resolver_match.url_name == 'individual_identity_update' or request.resolver_match.url_name == 'individual_identity_create' or request.resolver_match.url_name == 'merge_identities' or request.resolver_match.url_name == 'suggest_merge_identities' or request.resolver_match.url_name == 'show_identity_code_suggestions' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-person-badge" aria-hidden="true"></i> <span>Identities</span>
+                    </a>
+                </li>
+                {% endif %}
+                {% if user.caiduser.show_taxon_classification %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'caidapp:show_taxons' %}">
+                        <i class="bi bi-tags" aria-hidden="true"></i> <span>Taxa</span>
+                    </a>
+                </li>
+                {% endif %}
+                <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:localities' %}">
-                        <i class="bi bi-geo-alt"></i> <span>Localities</span>
+                        <i class="bi bi-geo-alt" aria-hidden="true"></i> <span>Localities</span>
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:albums' %}">
-                        <i class="bi bi-inboxes"></i> <span>Albums</span>
+                        <i class="bi bi-inboxes" aria-hidden="true"></i> <span>Albums</span>
                     </a>
                 </li>
-
-                <!-- Admin Section -->
+                <li class="sidebar-heading">Management</li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'caidapp:task_list' %}"{% if request.resolver_match.url_name == 'task_detail' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-list-task" aria-hidden="true"></i> <span>Task history</span>
+                    </a>
+                </li>
                 {% if user.caiduser.workgroup and user.caiduser.workgroup_admin %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}"{% if request.resolver_match.url_name == "workgroup_members" or request.resolver_match.url_name == "workgroup_member_update" or request.resolver_match.url_name == "workgroup_invitations" or request.resolver_match.url_name == "workgroup_invitation" or request.resolver_match.url_name == "email_import_settings" or request.resolver_match.url_name == "automation_rules" or request.resolver_match.url_name == "automation_rule_create" or request.resolver_match.url_name == "automation_rule_edit" or request.resolver_match.url_name == "automation_rule_test" %} data-current-section="true"{% endif %}>
-                        <i class="bi bi-gear"></i> <span>Workgroup Admin</span>
+                        <i class="bi bi-gear" aria-hidden="true"></i> <span>Workgroup settings</span>
                     </a>
                 </li>
                 {% endif %}
-                
-{#                {% if user.is_staff %}#}
-{#                <li class="nav-item mt-3">#}
-{#                    <hr class="my-1">#}
-{#                    <a class="nav-link" href="{% url 'admin:index' %}">#}
-{#                        <i class="bi bi-lock"></i> <span>Django Admin</span>#}
-{#                    </a>#}
-{#                </li>#}
-{#                {% endif %}#}
-
+                {% if user.is_staff or user.is_superuser or user.caiduser.workgroup_admin %}
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center" href="{% url 'caidapp:media_files' %}"{% if request.resolver_match.url_name == 'media_file_update' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-lock" aria-hidden="true"></i> <span>Manage media files</span>
+                    </a>
+                </li>
+                {% endif %}
+                {% if user.is_staff %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'caidapp:administration' %}">
+                        <i class="bi bi-tools" aria-hidden="true"></i> <span>Administration</span>
+                    </a>
+                </li>
+                {% endif %}
             </ul>
-        </div>
+            <div class="sidebar-utilities"></div>
+        </nav>
 
         <!-- Sidebar Footer (Logos) -->
         <div class="sidebar-footer mt-auto p-3 text-center border-top">
@@ -281,7 +276,7 @@
     {% endif %}
 
     <!-- CONTENT -->
-    <main class="content-wrapper flex-fill p-4">
+    <main id="main-content" tabindex="-1" class="content-wrapper flex-fill p-4">
 {#    <div class="container-fluid">#}
         <div id="appbody">
             <div id="edge-upload-warning" class="alert alert-warning mb-4 d-none" role="alert">
@@ -293,30 +288,12 @@
                     </div>
                 </div>
             </div>
-            {% if messages %}
-                <div class="alert alert-warning mb-4" role="alert">
-                    <ul class="messages mb-0 ps-3">
-                        {% for message in messages %}
-                            <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>
-                        {% endfor %}
-                    </ul>
+            {% for message in messages %}
+                <div class="alert mb-3 {% if message.level >= 40 %}alert-danger{% elif message.level >= 30 %}alert-warning{% elif message.level >= 25 %}alert-success{% else %}alert-info{% endif %}"
+                     role="{% if message.level >= 30 %}alert{% else %}status{% endif %}">
+                    {{ message }}
                 </div>
-            {% endif %}
-
-            <!-- Loading Modal -->
-            <div class="modal fade" id="loadingModal" tabindex="-1" aria-labelledby="loadingModalLabel" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title" id="loadingModalLabel">Loading</h5>
-                        </div>
-                        <div class="modal-body text-center py-4">
-                            <div class="spinner-border text-primary mb-3" role="status"></div>
-                            <p class="mb-0">Please wait while your request is being processed...</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            {% endfor %}
             {% block body %}{% endblock %}
             {% block content %}{% endblock %}
 
@@ -328,17 +305,17 @@
 
 {% block scroll_top %}
 <!-- Scroll to Top -->
-<a href="#" aria-label="Scroll to top" class="btn btn-primary rounded-circle position-fixed bottom-0 end-0 m-4 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; z-index: 1050;" onclick="window.scrollTo({top: 0, behavior: 'smooth'}); return false;">
-    <i class="bi bi-arrow-up-short text-white"></i>
+<a href="#" aria-label="Scroll to top" class="btn btn-primary rounded-circle position-fixed bottom-0 end-0 m-4 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; z-index: 1050;" onclick="document.getElementById('main-content').focus(); window.scrollTo(0, 0); return false;">
+    <i class="bi bi-arrow-up-short"></i>
 </a>
 
 {% endblock %}
 <!-- Scripts -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.8/dist/umd/popper.min.js"></script>
+<script src="{% static 'caidapp/vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+
 
 <!-- Layout Control JS -->
-<script src="{% static 'caidapp/js/layout.js' %}"></script>
+<script src="{% static 'caidapp/js/layout.js' %}?v=request-feedback"></script>
 {% include 'caidapp/includes/mediafile_info_modal.html' %}
 <script src="{% static 'caidapp/js/mediafile-info.js' %}"></script>
 
@@ -354,13 +331,6 @@
             }
         }
 
-        // Add click event listener to links with the specific class
-        document.querySelectorAll('.trigger-loading-modal').forEach(function (link) {
-            link.addEventListener('click', function (event) {
-                var loadingModal = new bootstrap.Modal(document.getElementById('loadingModal'));
-                loadingModal.show();
-            });
-        });
     });
 
 </script>

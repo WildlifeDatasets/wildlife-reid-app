@@ -4,7 +4,7 @@
 {% block title %}Upload media · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
-    <link rel="stylesheet" href="{% static 'caidapp/css/upload.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/upload.css' %}?v=upload-feedback">
 {% endblock %}
 
 {% block body %}
@@ -16,9 +16,16 @@
                 <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
             {% endif %}
         </div>
-        <a class="upload-history" href="{% if form.can_use_reid and not form.can_use_taxon_classification %}{% url 'caidapp:uploads_identities' %}{% else %}{% url 'caidapp:uploads' %}{% endif %}">
-            <i class="bi bi-clock-history" aria-hidden="true"></i> View uploads
-        </a>
+        {% if form.can_use_taxon_classification %}
+            <a class="upload-history" data-history-target="taxon_processing" href="{% url 'caidapp:uploads' %}"{% if form.upload_target.value == 'identification' %} hidden{% endif %}>
+                <i class="bi bi-clock-history" aria-hidden="true"></i> Camera trap checks
+            </a>
+        {% endif %}
+        {% if form.can_use_reid %}
+            <a class="upload-history" data-history-target="identification" href="{% url 'caidapp:uploads_identities' %}"{% if form.upload_target.value != 'identification' %} hidden{% endif %}>
+                <i class="bi bi-clock-history" aria-hidden="true"></i> Identification uploads
+            </a>
+        {% endif %}
     </header>
     <noscript>Enable JavaScript to select files and upload them.</noscript>
     <form method="post" enctype="multipart/form-data" id="new-upload-form" data-localities='[
@@ -42,7 +49,7 @@
 
         <ol class="upload-steps" aria-label="Upload steps">
             <li aria-current="step"><span>1</span>Files</li>
-            <li><span>2</span>Metadata</li>
+            <li><span>2</span>Setup</li>
             <li><span>3</span>Review</li>
         </ol>
         <div class="upload-grid">
@@ -54,16 +61,16 @@
                         <img src="{% static 'caidapp/public/salamander.webp' %}" alt="">
                         <img src="{% static 'caidapp/public/lynx-small.webp' %}" alt="">
                     </div>
-                    <h3>Drop files or a folder here</h3>
-                    <p>Choose media files or one ZIP archive. You can add one CSV or XLSX.</p>
+                    <h3>Choose files or a folder</h3>
+                    <p>Select media files or one ZIP archive. You can add one CSV or XLSX.</p>
                     <div class="file-actions">
                         <label class="upload-link" for="{{ form.upload_files.id_for_label }}">
                             <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Choose files
-                            {{ form.upload_files|add_class:"visually-hidden" }}
+                            {{ form.upload_files|add_class:"visually-hidden"|attr:"aria-describedby:new-upload-file-summary" }}
                         </label>
                         <label class="secondary-action" id="folder-picker">
                             <i class="bi bi-folder2-open" aria-hidden="true"></i> Choose folder
-                            <input class="visually-hidden" type="file" id="upload-folder" webkitdirectory multiple>
+                            <input class="visually-hidden" type="file" id="upload-folder" aria-describedby="new-upload-file-summary" webkitdirectory multiple>
                         </label>
                     </div>
                 </div>
@@ -81,7 +88,7 @@
             </section>
 
             <section class="upload-wizard-step" data-step="1">
-                <h2 tabindex="-1">Metadata</h2>
+                <h2 tabindex="-1">Processing and metadata</h2>
                 <div id="new-upload-metadata-content">
                     {% if form.show_upload_target_choice %}
                     <fieldset class="processing">
@@ -105,8 +112,8 @@
                             <div class="form-check">
                                 {{ form.contains_identities|add_class:"form-check-input" }}
                                 <label for="{{ form.contains_identities.id_for_label }}" class="form-check-label"
-                                       title="Select this when the upload contains identified individuals and the images are representative, so the upload should become part of the base dataset.">
-                                    Identified individuals with high-quality, representative media files
+                                       title="Use these media files as references for individual identification.">
+                                    Reference upload with known identities and representative media files
                                 </label>
                             </div>
                         </div>
@@ -117,8 +124,8 @@
                     <div class="capture-details">
                         <div>
                             <label for="{{ form.locality_at_upload.id_for_label }}">Locality</label>
-                            {{ form.locality_at_upload|add_class:"form-control"|attr:"placeholder:Search or enter a locality"|attr:"autocomplete:off" }}
-                            <div class="list-group mt-1 d-none" id="new-upload-locality-suggestions"></div>
+                            {{ form.locality_at_upload|add_class:"form-control"|attr:"placeholder:Search or enter a locality"|attr:"autocomplete:off"|attr:"role:combobox"|attr:"aria-autocomplete:list"|attr:"aria-expanded:false"|attr:"aria-controls:new-upload-locality-suggestions"|attr:"aria-describedby:new-upload-locality-warning" }}
+                            <div class="list-group mt-1 d-none" id="new-upload-locality-suggestions" role="listbox" aria-label="Matching localities"></div>
                             <div class="small" role="status" id="new-upload-locality-warning"></div>
                         </div>
                         <div>
@@ -241,6 +248,7 @@
                 <h2 tabindex="-1">Review and consent</h2>
                 <dl class="review-details">
                     <div><dt>Processing</dt><dd id="review-target"></dd></div>
+                    <div><dt>Read printed timestamps (OCR)</dt><dd id="review-ocr"></dd></div>
                     <div><dt>Locality</dt><dd id="review-locality"></dd></div>
                     <div><dt>Check date</dt><dd id="review-date"></dd></div>
                 </dl>
@@ -255,14 +263,14 @@
             </section>
 
             <aside class="upload-aside">
-                <div id="upload-guide">
-                    <h2>Upload guide</h2>
+                <details id="upload-guide">
+                    <summary>Upload guide</summary>
                     <ul>
                         <li><i class="bi bi-collection-play"></i><div><strong>Media files</strong><p>{% if max_upload_files %}Select up to {{ max_upload_files }} files at once, or use a ZIP for larger batches.{% else %}Choose images and videos or a ZIP archive.{% endif %}</p></div></li>
                         <li><i class="bi bi-folder2"></i><div><strong>Folders</strong><p>Keep your folder structure to use names as localities, taxa or identities.</p></div></li>
                         <li><i class="bi bi-table"></i><div><strong>Optional spreadsheet</strong><p>Add one CSV or XLSX alongside your media files or inside the ZIP.</p></div></li>
                     </ul>
-                </div>
+                </details>
                 <div id="upload-selection" hidden>
                     <h2>Your selection</h2>
                     <dl id="selection-details"></dl>
@@ -272,6 +280,7 @@
             </aside>
         </div>
         <div id="upload-error" role="alert" tabindex="-1" hidden></div>
+        <p id="upload-phase" class="mx-3 text-center" role="status"></p>
         <div id="new-upload-progress" class="progress d-none">
             <div class="progress-bar" role="progressbar" aria-label="Upload progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
         </div>
@@ -294,5 +303,5 @@
 {% block script %}
     <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script defer src="{% static 'caidapp/new_upload.js' %}"></script>
+    <script defer src="{% static 'caidapp/new_upload.js' %}?v=upload-feedback"></script>
 {% endblock %}

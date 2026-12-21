@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -8,7 +9,8 @@ from shutil import copyfileobj
 from typing import Any
 
 import pandas as pd
-from django.core.files.base import ContentFile
+from django.conf import settings
+from django.core.files.base import File
 from django.utils import timezone
 
 from .fs_data import IMAGE_SUFFIXES, VIDEO_SUFFIXES
@@ -66,7 +68,7 @@ class ZipBuildResult:
 @dataclass
 class ZipSpreadsheetSource:
     filename: str
-    bytes: bytes
+    frame: pd.DataFrame
 
 
 def load_relative_path_manifest(raw_manifest: str) -> list[dict[str, Any]]:
@@ -184,20 +186,14 @@ def _apply_spreadsheet_path_adjustment(
     return adjusted_df
 
 
-def _build_normalized_spreadsheet_csv(
-    spreadsheet_file,
-    filename: str,
-    spreadsheet_column_mapping: dict[str, Any],
-    spreadsheet_path_adjustment: dict[str, Any],
-) -> bytes:
-    spreadsheet_file.seek(0)
-    df = _read_spreadsheet_dataframe(spreadsheet_file, filename, nrows=None)
-    spreadsheet_file.seek(0)
-    normalized_df = _normalize_spreadsheet_columns(df, spreadsheet_column_mapping)
-    normalized_df = _apply_spreadsheet_path_adjustment(normalized_df, spreadsheet_path_adjustment)
-    buffer = io.StringIO()
-    normalized_df.to_csv(buffer, index=False)
-    return buffer.getvalue().encode("utf-8-sig")
+def _copy_upload_member(archive, name, upload):
+    """Stream a request file into the archive and leave it ready for reuse."""
+    upload.seek(0)
+    try:
+        with archive.open(name, "w", force_zip64=True) as target:
+            copyfileobj(upload, target, length=File.DEFAULT_CHUNK_SIZE)
+    finally:
+        upload.seek(0)
 
 
 def split_upload_files(upload_files, spreadsheet_file=None):
@@ -259,7 +255,9 @@ def _inspect_upload_zip(upload_file, *, read_spreadsheet: bool) -> ZipSpreadshee
             if not any(PurePosixPath(name).suffix.lower() in MEDIA_SUFFIXES for name in names):
                 raise ValueError("The ZIP archive must contain at least one media file.")
             if read_spreadsheet and (preferred_name := _preferred_zip_spreadsheet_name(names)):
-                return ZipSpreadsheetSource(filename=preferred_name, bytes=source_zip.read(preferred_name))
+                with source_zip.open(preferred_name) as source:
+                    frame = _read_spreadsheet_dataframe(source, preferred_name, nrows=None)
+                return ZipSpreadsheetSource(filename=preferred_name, frame=frame)
     finally:
         upload_file.seek(0)
     return None
@@ -326,7 +324,7 @@ def build_archive_name(has_single_zip_upload: bool, upload_files, relative_paths
 
 
 def build_path_regex_from_directory_mapping(
-    directory_mapping: dict[str, Any], *, directory_count: int | None = None
+    directory_mapping: dict[str, Any], *, directory_count: int | None = None, allow_identity_codes: bool = False
 ) -> str:
     """Build a path regex from directory roles, including ignored folders at a known depth."""
     if not directory_mapping:
@@ -353,6 +351,9 @@ def build_path_regex_from_directory_mapping(
         # Keep accepting mappings saved by older upload forms.
         "unique_name": r"(?P<unique_name>[^/]+)",
     }
+    if allow_identity_codes:
+        # The selected-file extraction preview resolves both codes before applying assignments.
+        role_patterns.update(code=r"(?P<code>[^/]+)", juv_code=r"(?P<juv_code>[^/]+)")
     path_depth = directory_count if directory_count is not None else max(normalized_mapping.values()) + 1
     parts = []
     for position in range(path_depth):
@@ -371,7 +372,7 @@ def build_upload_zip(
     spreadsheet_column_mapping=None,
     spreadsheet_path_adjustment=None,
 ):
-    """Package uploads and normalized spreadsheet metadata into a ZIP or reuse a suitable archive."""
+    """Build or reuse a ZIP. The caller must close the returned file after storage."""
     upload_files, spreadsheet_file = split_upload_files(upload_files, spreadsheet_file)
     has_single_zip_upload = PurePosixPath(upload_files[0].name).suffix.lower() == ".zip"
     # The wizard sends payload-only rows. Also accept manifests that list the external spreadsheet.
@@ -399,30 +400,22 @@ def build_upload_zip(
         directory_warnings.append("Directory structure was selected, but no relative paths were detected.")
 
     spreadsheet_summary = SpreadsheetSummary()
-    zip_spreadsheet_source = None
+    sheet = None
     if has_single_zip_upload:
-        zip_spreadsheet_source = _inspect_upload_zip(upload_files[0], read_spreadsheet=spreadsheet_file is None)
+        sheet = _inspect_upload_zip(upload_files[0], read_spreadsheet=spreadsheet_file is None)
     if spreadsheet_file:
-        spreadsheet_summary = read_spreadsheet_summary(spreadsheet_file)
-    elif zip_spreadsheet_source is not None:
-        df = _read_spreadsheet_dataframe(io.BytesIO(zip_spreadsheet_source.bytes), zip_spreadsheet_source.filename)
-        spreadsheet_summary = _build_spreadsheet_summary(zip_spreadsheet_source.filename, df)
+        spreadsheet_file.seek(0)
+        try:
+            frame = _read_spreadsheet_dataframe(spreadsheet_file, spreadsheet_file.name, nrows=None)
+            sheet = ZipSpreadsheetSource(filename=spreadsheet_file.name, frame=frame)
+        finally:
+            spreadsheet_file.seek(0)
 
-    normalized_spreadsheet_bytes = None
-    if spreadsheet_file:
-        normalized_spreadsheet_bytes = _build_normalized_spreadsheet_csv(
-            spreadsheet_file,
-            spreadsheet_file.name,
-            spreadsheet_column_mapping,
-            spreadsheet_path_adjustment,
-        )
-    elif zip_spreadsheet_source is not None:
-        normalized_spreadsheet_bytes = _build_normalized_spreadsheet_csv(
-            io.BytesIO(zip_spreadsheet_source.bytes),
-            zip_spreadsheet_source.filename,
-            spreadsheet_column_mapping,
-            spreadsheet_path_adjustment,
-        )
+    normalized = None
+    if sheet is not None:
+        spreadsheet_summary = _build_spreadsheet_summary(sheet.filename, sheet.frame)
+        normalized = _normalize_spreadsheet_columns(sheet.frame, spreadsheet_column_mapping)
+        normalized = _apply_spreadsheet_path_adjustment(normalized, spreadsheet_path_adjustment)
 
     import_mapping = {
         "spreadsheet": {
@@ -431,7 +424,7 @@ def build_upload_zip(
             "normalized_columns": spreadsheet_summary.normalized_columns,
             "column_mapping": spreadsheet_column_mapping,
             "path_adjustment": spreadsheet_path_adjustment,
-            "normalized_csv_filename": NORMALIZED_SPREADSHEET_FILENAME if normalized_spreadsheet_bytes else "",
+            "normalized_csv_filename": NORMALIZED_SPREADSHEET_FILENAME if normalized is not None else "",
         },
         "directory_structure": directory_structure,
         "directory_mapping": directory_mapping,
@@ -444,7 +437,7 @@ def build_upload_zip(
     }
     log_messages = [*directory_warnings, *spreadsheet_summary.warnings]
 
-    if has_single_zip_upload and spreadsheet_file is None and normalized_spreadsheet_bytes is None:
+    if has_single_zip_upload and normalized is None:
         archive_name = build_archive_name(has_single_zip_upload, upload_files, relative_paths)
         return ZipBuildResult(
             file=upload_files[0],
@@ -455,41 +448,47 @@ def build_upload_zip(
             spreadsheet_summary=spreadsheet_summary,
         )
 
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        if has_single_zip_upload:
-            upload_files[0].seek(0)
-            with zipfile.ZipFile(upload_files[0], "r") as source_zip:
-                for source_info in source_zip.infolist():
-                    name = source_info.filename
-                    if normalized_spreadsheet_bytes and PurePosixPath(name).name == NORMALIZED_SPREADSHEET_FILENAME:
-                        continue
-                    times = read_zip_file_times(upload_files[0], source_info)
-                    info = zip_info_with_times(name, times)
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    info.external_attr = source_info.external_attr
-                    with source_zip.open(source_info) as source, zip_file.open(info, "w", force_zip64=True) as target:
-                        copyfileobj(source, target)
-            upload_files[0].seek(0)
-        else:
-            for index, upload_file in enumerate(upload_files):
-                upload_file.seek(0)
-                zip_file.writestr(relative_paths[index], upload_file.read())
-                upload_file.seek(0)
-
-        if spreadsheet_file:
-            spreadsheet_file.seek(0)
-            zip_file.writestr(_safe_zip_path(spreadsheet_file.name), spreadsheet_file.read())
-            spreadsheet_file.seek(0)
-
-        if normalized_spreadsheet_bytes:
-            zip_file.writestr(NORMALIZED_SPREADSHEET_FILENAME, normalized_spreadsheet_bytes)
-
-    buffer.seek(0)
     archive_name = build_archive_name(has_single_zip_upload, upload_files, relative_paths)
     filename = f"{archive_name}.zip"
+    # Storage consumes File.chunks() after the ZIP central directory is complete.
+    buffer = tempfile.TemporaryFile(dir=settings.FILE_UPLOAD_TEMP_DIR)
+    try:
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
+            if has_single_zip_upload:
+                upload_files[0].seek(0)
+                with zipfile.ZipFile(upload_files[0], "r") as source_zip:
+                    for source_info in source_zip.infolist():
+                        name = source_info.filename
+                        if normalized is not None and PurePosixPath(name).name == NORMALIZED_SPREADSHEET_FILENAME:
+                            continue
+                        times = read_zip_file_times(upload_files[0], source_info)
+                        info = zip_info_with_times(name, times)
+                        info.compress_type = zipfile.ZIP_DEFLATED
+                        info.external_attr = source_info.external_attr
+                        with source_zip.open(source_info) as source, zip_file.open(
+                            info, "w", force_zip64=True
+                        ) as target:
+                            copyfileobj(source, target)
+                upload_files[0].seek(0)
+            else:
+                for name, upload in zip(relative_paths, upload_files):
+                    _copy_upload_member(zip_file, name, upload)
+
+            if spreadsheet_file:
+                _copy_upload_member(zip_file, _safe_zip_path(spreadsheet_file.name), spreadsheet_file)
+
+            if normalized is not None:
+                with zip_file.open(NORMALIZED_SPREADSHEET_FILENAME, "w", force_zip64=True) as target:
+                    with io.TextIOWrapper(target, encoding="utf-8-sig", newline="") as text:
+                        normalized.to_csv(text, index=False)
+
+        buffer.seek(0)
+    except BaseException:
+        buffer.close()
+        raise
+
     return ZipBuildResult(
-        file=ContentFile(buffer.read(), name=filename),
+        file=File(buffer, name=filename),
         filename=filename,
         archive_name=archive_name,
         import_mapping=import_mapping,

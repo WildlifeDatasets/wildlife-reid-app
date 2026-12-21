@@ -1,7 +1,7 @@
 {% if cards %}
     <div class="similar-pair-cards">
         {% for card in cards %}
-            <article class="identity-detail-panel similar-pair-card" data-pair-index="{{ card.review_index }}" data-name-a="{{ card.a.identity.name }}" data-name-b="{{ card.b.identity.name }}">
+            <article class="identity-detail-panel similar-pair-card" data-pair-index="{{ card.review_index }}" {% if not card.is_resolved %}data-review-key="{{ card.a.identity.pk }}-{{ card.b.identity.pk }}"{% endif %} data-name-a="{{ card.a.identity.name }}" data-name-b="{{ card.b.identity.name }}">
                 <p class="similar-pair-score"><strong>{% if score_type == 'mega' %}Cosine similarity: {{ card.similarity|floatformat:3 }}{% elif score_type == 'name' %}Name/code distance: {{ card.similarity|floatformat:0 }}{% elif score_type == 'pixel' %}Matching samples: {{ card.similarity|floatformat:0 }}{% else %}Matched points: {{ card.similarity|floatformat:0 }}{% endif %}</strong></p>
                 <div class="similar-pair-sides">
                     {% include 'caidapp/similar_identity_pair_side.html' with side=card.a side_class='similar-pair-left' %}

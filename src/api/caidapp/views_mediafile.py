@@ -15,16 +15,16 @@ from django.db import transaction
 from django.db.models import Q
 from django.db.models.query import QuerySet
 from django.forms import inlineformset_factory
-from django.http import FileResponse, Http404, JsonResponse, QueryDict, StreamingHttpResponse
+from django.http import FileResponse, Http404, QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, resolve_url
 from django.urls import Resolver404, get_script_prefix, resolve, reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_safe
-from django.views.generic import DeleteView, DetailView
+from django.views.generic import DetailView
 from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
-from . import forms, models
+from . import forms, models, observation_review, record_review
 from .forms import MediaFileForm
 from .models import Album, AnimalObservation, MediaFile
 from .views import (
@@ -35,7 +35,6 @@ from .views import (
     _parse_int_query_param_or_404,
     _review_items,
     _scope_taxon_verification_files,
-    edit_verifiable_taxa,
     sequences,
 )
 
@@ -99,7 +98,7 @@ def download_original_media(request, mediafile_id):
 @login_required
 def stream_video(request, mediafile_id):
     """Stream video file."""
-    mediafile = get_object_or_404(MediaFile, id=mediafile_id)
+    mediafile = get_object_or_404(MediaFile.objects.for_user(request.user.caiduser), id=mediafile_id)
     if mediafile.media_type != "video":
         raise Http404("Not a video file")
 
@@ -253,8 +252,11 @@ class BboxDerivativeInvalidationMixin:
         return response
 
 
-class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, UpdateWithInlinesView):
+class MediaFileUpdateView(
+    LoginRequiredMixin, observation_review.EditorRevisionMixin, BboxDerivativeInvalidationMixin, UpdateWithInlinesView
+):
     model = MediaFile
+    sequence_action = True
     form_class = MediaFileForm
     inlines = [ObservationInline]
     template_name = "caidapp/media_file_update.html"
@@ -306,6 +308,16 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
         if not member.can_edit("taxon"):
             raise PermissionDenied
         self.object = self.get_object(self.get_queryset().select_for_update(of=("self",)))
+        rows = list(
+            self.object.observations.filter(is_no_detection_placeholder=False)
+            .select_related("taxon", "identity")
+            .order_by("pk")
+        )
+        if any(row.identity_id for row in rows) and not member.can_edit("identity"):
+            raise PermissionDenied
+        review = observation_review.review_absence(request, self.object, rows)
+        if review is not None:
+            return review
         _confirm_no_detection_in_full_editor(self.object, member)
         self.object.parent.update_status()
         messages.success(request, "Confirmed no detection for this media file.")
@@ -414,16 +426,35 @@ class MediaFileUpdateView(LoginRequiredMixin, BboxDerivativeInvalidationMixin, U
         return context
 
 
-class ObservationDeleteView(LoginRequiredMixin, DeleteView):
-    model = AnimalObservation
-    template_name = "caidapp/generic_form.html"
-    context_object_name = "observation"
-
-    def get_success_url(self):
-        """After deletion, return to media file edit."""
-        # po smazání se vrátíš na editaci mediafile
-        mediafile = self.object.mediafile
-        return reverse("caidapp:media_file_update", args=[mediafile.id])
+@login_required
+@record_review.reviewed_action
+def delete_observation(request, pk):
+    """Review and delete one observation while keeping its media file."""
+    files = MediaFile.objects.for_user(request.user.caiduser)
+    observations = AnimalObservation.objects.filter(mediafile__in=files, is_no_detection_placeholder=False)
+    observation = get_object_or_404(record_review.writable(request, observations), pk=pk)
+    media = observation.mediafile
+    editor = reverse("caidapp:media_file_update", args=[media.pk])
+    response = record_review.review(
+        request,
+        observation,
+        "Delete observation",
+        editor,
+        (observation.pk, media.pk, media.original_filename, observation.identity_id, observation.taxon_id),
+        [("Observations", 1)],
+        name="",
+        files=[(media.pk, media.original_filename)],
+        detail=(
+            "Only this observation and its bounding box will be removed. "
+            "The media file and all other observations remain."
+        ),
+    )
+    if response is not None:
+        return response
+    observation.delete()
+    models.UploadedArchive.objects.filter(pk=media.parent_id).update(output_updated_at=None)
+    messages.success(request, "Observation deleted. The media file was kept.")
+    return redirect(editor)
 
 
 def _manual_identification_next_url(mediafiles, current_mediafile=None):
@@ -449,7 +480,7 @@ ManualIdentityAssignmentFormSet = inlineformset_factory(
 )
 
 
-class MediaFileManualIdentificationView(LoginRequiredMixin, DetailView):
+class MediaFileManualIdentificationView(LoginRequiredMixin, observation_review.EditorRevisionMixin, DetailView):
     """Assign identities while walking through identification media files."""
 
     template_name = "caidapp/manual_identification.html"
@@ -557,7 +588,7 @@ TaxonReviewFormSet = inlineformset_factory(
 )
 
 
-class MediaFileGetMissingTaxonView(LoginRequiredMixin, DetailView):
+class MediaFileGetMissingTaxonView(LoginRequiredMixin, observation_review.EditorRevisionMixin, DetailView):
     """Review classifications individually while stepping through a media queue."""
 
     template_name = "caidapp/taxon_review.html"
@@ -772,12 +803,8 @@ def verify_taxa_view(request, uploaded_archive_id: Optional[int] = None):
 
 @login_required
 def taxons_on_page_are_verified(request):
-    """Verify assigned taxa on the last page, restricted to the active workgroup."""
-    member = request.user.caiduser
-    mediafiles = models.get_mediafiles_with_missing_verification(member).filter(
-        pk__in=request.session.get("mediafile_ids_page", [])
-    )
-    edit_verifiable_taxa(AnimalObservation.objects.filter(mediafile__in=mediafiles), member)
+    """Old page links must never act on the browser's most recent selection."""
+    messages.info(request, "Select the observations to verify in the review queue.")
     return redirect("caidapp:verify_taxa")
 
 
@@ -798,37 +825,6 @@ def set_mediafiles_records_per_page(request, records_per_page: int):
 
 
 @login_required
-@transaction.atomic
-def confirm_prediction(request, mediafile_id: int) -> JsonResponse:
-    """Accept unreviewed model predictions without replacing a verified classification."""
-    member = request.user.caiduser
-    media = models.get_mediafiles_with_missing_verification(member)
-    mediafile = get_object_or_404(media.select_for_update(of=("self",)), pk=mediafile_id)
-    candidates = (
-        mediafile.observations.select_for_update()
-        .filter(
-            models.missing_taxon_observation_q(),
-            taxon_verified=False,
-            is_no_detection_placeholder=False,
-            predicted_taxon__isnull=False,
-        )
-        .exclude(predicted_taxon__name__in=["Nothing", models.TAXON_NOT_CLASSIFIED])
-    )
-    now = timezone.now()
-    count = 0
-    for observation in candidates:
-        observation.taxon_id = observation.predicted_taxon_id
-        observation.taxon_verified = True
-        observation.taxon_verified_at = now
-        observation.updated_by = member
-        observation.updated_at = now
-        observation.save(update_fields=["taxon", "taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
-        count += 1
-    if count:
-        mediafile.parent.update_status()
-    return JsonResponse(
-        {
-            "success": bool(count),
-            "message": f"Confirmed {count} predictions." if count else "No unreviewed predictions to confirm.",
-        }
-    )
+def confirm_prediction(request, mediafile_id: int):
+    """Route old confirmation links to the individual observation review."""
+    return redirect("caidapp:verify_taxon_mediafile", pk=mediafile_id)

@@ -6,11 +6,11 @@ from pathlib import Path
 from celery.result import AsyncResult
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count
 from django.utils import timezone
 
 from . import embedding_runs, models, observation_comparisons
 from .observation_embeddings import backfill_observations, embedding_generation
+from .phase_estimates import add_estimate, task_estimate
 from .services.identity_review import model_version
 from .services.shared_identification import reference_observations
 
@@ -19,10 +19,20 @@ STEPS = {
     "features": "Calculate missing image features",
     "identify": "Suggest identities for unidentified observations",
     "unknown": "Find similar unidentified observations",
+}
+# Show historical and in-flight steps without scheduling them for new runs.
+LEGACY_CHECKS = {
     "known": "Review assigned identities",
     "outliers": "Outlier detection in assigned identities",
     "merges": "Find possible identity merges",
 }
+
+
+def recorded_steps(steps):
+    """Return the labels of the known steps recorded for a refresh."""
+    return {key: label for key, label in (STEPS | LEGACY_CHECKS).items() if key in steps}
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -187,6 +197,8 @@ def analysis_progress(step, record_id, workgroup_id):
                         if type(completed) is int and type(total) is int and 0 <= completed <= total and total > 0:
                             if unit in ("batches", "pairs"):
                                 progress.update(completed=completed, total=total, unit=unit)
+                                if completed < total:
+                                    add_estimate(progress, metadata)
                     return progress
     return {"label": "Waiting for worker progress"}
 
@@ -210,11 +222,11 @@ def dashboard_progress(workgroup_id):
         "status": run.status,
         "active": run.status not in embedding_runs.TERMINAL,
         "message": run.message,
-        "total_steps": len(STEPS),
+        "total_steps": len(STEPS | recorded_steps(steps)),
     }
     if not data["active"]:
         return data
-    for index, (key, label) in enumerate(STEPS.items(), start=1):
+    for index, (key, label) in enumerate((STEPS | recorded_steps(steps)).items(), start=1):
         step = steps.get(key, {})
         if step.get("status") == "running":
             data.update(step=index, step_label=label)
@@ -237,17 +249,22 @@ def dashboard_progress(workgroup_id):
                                     data["feature_progress"] = {
                                         field: progress.get(field) for field in ("label", "completed", "total")
                                     }
+                                    add_estimate(data["feature_progress"], progress)
                         except Exception:
                             logger.debug("Could not read feature progress for refresh %s.", run.pk, exc_info=True)
             elif step.get("record_id"):
                 data["analysis_progress"] = analysis_progress(key, step["record_id"], workgroup_id)
+            if data.get("feature_status") != "attention":
+                data["task_estimate"] = task_estimate(
+                    run, data.get("feature_progress") or data.get("analysis_progress")
+                )
             break
     return data
 
 
 def _launch(step, group):
     """Start the existing job and return its database record or a skip reason."""
-    from . import tasks, views
+    from . import views
 
     observations = backfill_observations(group.pk)
     if step == "features":
@@ -258,21 +275,6 @@ def _launch(step, group):
         if len(list(observations.filter(identity__isnull=True).values_list("pk", flat=True)[:2])) < 2:
             return "At least two unidentified observations with bounding boxes are required."
         return observation_comparisons.start(group, None, "compare_unknown", defer_submission=True)
-    if step == "known":
-        known = observations.filter(identity__owner_workgroup=group)
-        if not known.exists():
-            return "No identified observations with bounding boxes are available."
-        references = reference_observations(group, include_non_representative=True, restrict_taxon=False)
-        reference_ids = list(references.values_list("pk", flat=True)[:2])
-        if not reference_ids or (len(reference_ids) == 1 and not known.exclude(pk=reference_ids[0]).exists()):
-            return "No other identified reference observation is available."
-        return observation_comparisons.start(
-            group,
-            None,
-            "review_known",
-            include_non_representative=True,
-            defer_submission=True,
-        )
     if step == "identify":
         if not reference_observations(group, include_non_representative=True).exists():
             return "No identified reference observations are available."
@@ -294,21 +296,7 @@ def _launch(step, group):
             or "No eligible unidentified observations for the selected taxon."
         )
 
-    known = models.AnimalObservation.objects.filter(
-        mediafile__parent__owner__workgroup=group,
-        mediafile__parent__import_finished=True,
-        mediafile__media_type="image",
-        identity__owner_workgroup=group,
-        is_no_detection_placeholder=False,
-    )
-    if step == "outliers":
-        enough_members = known.values("identity_id").annotate(members=Count("pk")).filter(members__gte=3)
-        if len(list(enough_members.values_list("identity_id", flat=True)[:2])) < 2:
-            return "At least two identities with three observations each are required."
-        return tasks.run_identification_outlier_detection_for_workgroup(group, defer_submission=True)[0]
-    if len(list(known.values_list("identity_id", flat=True).distinct()[:2])) < 2:
-        return "At least two identified animals are required."
-    return tasks.run_similar_identity_pairs_for_workgroup(group, defer_submission=True)
+    raise ValueError(f"Unknown prediction step: {step}")
 
 
 def _child_status(step, child_id):
@@ -353,6 +341,10 @@ def advance(run_id):
     if run is None:
         return
     steps = run.result["steps"]
+    # Older refreshes can finish an already running check, but never start another.
+    for key in LEGACY_CHECKS:
+        if steps.get(key, {}).get("status") == "queued":
+            steps[key].update(status="skipped", message="Available separately in Data cleaning.")
     now = timezone.now()
     changed = run.model_snapshot != {
         **model_version(group.identification_model),
@@ -393,7 +385,7 @@ def advance(run_id):
         if isinstance(child, str):
             progress.update(status="skipped", message=child)
             continue
-        progress.update(status="running", record_id=child.pk)
+        progress.update(status="running", record_id=child.pk, started_ts=now.timestamp())
         run.status = "running"
         run.started_at = run.started_at or now
         run.message = STEPS[step]

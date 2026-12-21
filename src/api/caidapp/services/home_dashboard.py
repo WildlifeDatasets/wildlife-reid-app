@@ -8,6 +8,7 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from .. import models
+from ..permissions import user_can_use_new_upload
 
 
 def _scope_mediafiles_queryset(caiduser: models.CaIDUser, personal: bool) -> QuerySet[models.MediaFile]:
@@ -125,4 +126,52 @@ def render_home_dashboard_context(
         "home_dashboard_source": "daily snapshot" if snapshot else "live",
         "monthly_uploads": list(months.values()),
         "top_taxa": payload["top_taxons"],
+    }
+
+
+def getting_started(profile: models.CaIDUser, *, personal: bool, path: str | None = None) -> dict[str, Any]:
+    """Use the dashboard scope for collection milestones and the account for exports."""
+    collection = _scope_mediafiles_queryset(profile, personal)
+    can_classify = profile.show_taxon_classification and profile.can_edit("taxon")
+    can_identify = bool(profile.show_reid and profile.workgroup_id and profile.can_edit("identity"))
+    choose_path = can_classify and can_identify
+    if choose_path:
+        if path not in {"single", "mixed"}:
+            # Follow the member's latest upload even when colleagues use a different workflow.
+            latest = (
+                models.UploadedArchive.objects.filter(owner=profile)
+                .order_by("-uploaded_at", "-pk")
+                .values_list("contains_single_taxon", flat=True)
+                .first()
+            )
+            if latest is None:
+                latest = not collection.filter(parent__contains_single_taxon=False).exists()
+            path = "single" if latest else "mixed"
+        collection = collection.filter(parent__contains_single_taxon=path == "single")
+    else:
+        path = None
+    files = collection.filter(parent__import_finished=True)
+    observations = models.AnimalObservation.objects.filter(mediafile__in=files)
+    steps = []
+
+    def step(label, route, done):
+        steps.append({"label": label, "route": f"caidapp:{route}", "done": done})
+
+    if user_can_use_new_upload(profile.user):
+        step("Upload media", "new_upload", collection.filter(parent__owner=profile).exists())
+    if can_classify and path != "single":
+        ready = models.taxon_review_ready_mediafiles(collection)
+        processed = ready.exists()
+        step("Finish taxon processing", "taxon_processing", processed)
+        verified = models.AnimalObservation.objects.filter(mediafile__in=ready, taxon_verified=True).exists()
+        step("Verify a taxon or confirm an empty capture", "taxon_processing", verified)
+    if can_identify:
+        identified = observations.filter(is_no_detection_placeholder=False, identity__owner_workgroup=profile.workgroup)
+        step("Identify an individual", "dash_identities", identified.exists())
+    step("Export observations as CSV or XLSX", "observations", profile.exported_observation_metadata)
+    return {
+        "steps": steps,
+        "completed": sum(step["done"] for step in steps),
+        "path": path,
+        "upload_target": {"single": "identification", "mixed": "taxon_processing"}.get(path),
     }

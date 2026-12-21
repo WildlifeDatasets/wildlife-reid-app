@@ -1,7 +1,9 @@
 <ul class="dropdown-menu dropdown-menu-end">
-    <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">
-        <i class="bi bi-info-circle" aria-hidden="true"></i> Archive details
-    </a></li>
+    {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
+        <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">
+            <i class="bi bi-info-circle" aria-hidden="true"></i> View progress
+        </a></li>
+    {% endif %}
     {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
         <li><button type="button" class="dropdown-item download-mediafiles-button" data-id="{{ archive.pk }}">
             <i class="bi bi-archive" aria-hidden="true"></i> Download media files
@@ -36,10 +38,7 @@
         {% endif %}
         {% if not archive.email_import_month and archive.source_archive_available %}
             <li><a class="dropdown-item" href="{% url 'caidapp:run_processing' archive.pk %}">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Run taxon classification
-            </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:run_taxon_classification_force_init' archive.pk %}">
-                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Force taxon classification initialization
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Review taxon classification
             </a></li>
         {% elif archive.import_finished and not archive.email_import_month %}
             <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">
@@ -70,9 +69,7 @@
     {% endif %}
     {% if can_manage_archives and archive.taxon_status != "TAIP" %}
         <li><hr class="dropdown-divider"></li>
-        <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' archive.pk upload_list_route %}"
-               onclick="return confirm('Delete this archive and its media files?')">
-            <i class="bi bi-trash" aria-hidden="true"></i> Delete archive
-        </a></li>
+        <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' archive.pk upload_list_route %}?next={{ request.get_full_path|urlencode }}">
+            <i class="bi bi-trash" aria-hidden="true"></i> Delete upload…</a></li>
     {% endif %}
 </ul>

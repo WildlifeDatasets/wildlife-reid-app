@@ -80,6 +80,9 @@ def refresh_identification_dashboard_snapshot(workgroup):
             "mediafiles": caiduser.number_of_media_files_for_identification(),
             "known_identity": caiduser.number_of_media_files_with_known_identity(),
             "missing_identity": manual_identification_count,
+            "reference_files": workgroup.mediafiles_for_identification(
+                representative_only=True, require_identity=True, require_import_finished=False
+            ).count(),
             "representative": workgroup.number_of_representative_media_files(),
         },
     }

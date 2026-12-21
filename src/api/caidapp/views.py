@@ -8,7 +8,9 @@ import re
 import traceback
 import urllib.parse
 import uuid
-from functools import wraps
+from collections import Counter
+from copy import copy
+from functools import cached_property, wraps
 from io import BytesIO
 from pathlib import Path
 from string import Formatter
@@ -21,6 +23,7 @@ import django.utils.timezone
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import pygwalker as pyg
 from celery import current_app, signature
 from celery.result import AsyncResult
 from django.conf import settings
@@ -50,13 +53,13 @@ from django.db.models import (
     Q,
     QuerySet,
     Subquery,
+    Sum,
     Value,
     Window,
 )
-from django.db.models.functions import Cast, Coalesce
+from django.db.models.functions import Cast, Coalesce, Greatest
 from django.forms import modelformset_factory
-from django.forms.models import model_to_dict
-from django.http import FileResponse, HttpRequest, HttpResponseNotAllowed, JsonResponse
+from django.http import FileResponse, HttpRequest, HttpResponseBadRequest, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import Http404, HttpResponse, get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
@@ -66,11 +69,27 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.decorators.http import require_GET, require_POST
-from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from djangoaddicts.pygwalker.views import PygWalkerView
 from tqdm import tqdm
 
-from . import filters, forms, model_tools, models, tasks, upload_services, views_general, views_locality, views_uploads
+from . import (
+    bulk_review,
+    filters,
+    forms,
+    identity_changes,
+    model_tools,
+    models,
+    observation_review,
+    record_review,
+    spreadsheet_review,
+    tasks,
+    upload_services,
+    views_general,
+    views_locality,
+    views_uploads,
+    workflow_selection,
+)
 from .forms import (  # WorkgroupUsersForm,
     AlbumForm,
     IndividualIdentityForm,
@@ -85,8 +104,6 @@ from .forms import (  # WorkgroupUsersForm,
 from .model_extra import (
     best_identity_merge_candidate,
     compute_identity_suggestions,
-    user_has_rw_acces_to_uploadedarchive,
-    user_has_rw_access_to_mediafile,
 )
 from .models import (
     Album,
@@ -105,10 +122,11 @@ from .models import (
 )
 from .observation_embeddings import embedding_generation
 from .permissions import can_send_taxon_archive, user_can_use_new_upload
-from .services.home_dashboard import render_home_dashboard_context
+from .services import cleaning
+from .services.home_dashboard import getting_started, render_home_dashboard_context
 from .services.identification_coverage import workgroup_coverage
 from .services.identification_dashboard import identification_dashboard_context
-from .services.identity_review import input_version, model_version
+from .services.identity_review import input_version, model_version, outlier_is_current
 from .services.individual_summary import summarize_individuals
 from .services.media_bboxes import mediafile_bbox_unions
 from .services.note_mentions import append_to_selection
@@ -124,7 +142,7 @@ from .tasks import (
     update_metadata_csv_by_uploaded_archive,
 )
 from .views_locality import _set_localities_to_mediafiles_of_uploadedarchive
-from .views_tools import add_querystring_to_context
+from .views_tools import add_querystring_to_context, catalog_return_url
 
 logger = logging.getLogger("app")
 User = get_user_model()
@@ -146,15 +164,15 @@ def _annotate_identity_mediafile_stats(queryset: QuerySet) -> QuerySet:
 
 IDENTITY_PER_PAGE_OPTIONS = (6, 12, 24, 48, 96)
 IDENTITY_SORT_FIELDS = {
-    "name",
-    "sex",
-    "birth_date",
-    "death_date",
-    "coat_type",
-    "mediafile_count",
-    "representative_mediafile_count",
-    "locality_count",
-    "last_seen",
+    "name": "Name",
+    "sex": "Sex",
+    "birth_date": "Birth date",
+    "death_date": "Death date",
+    "coat_type": "Coat type",
+    "mediafile_count": "Media files",
+    "representative_mediafile_count": "References",
+    "locality_count": "Localities",
+    "last_seen": "Last seen",
 }
 
 
@@ -193,11 +211,6 @@ MEDIAFILE_EXPORT_SCHEMAS = {
     "flat": "{hash}_{species}_{identity}{dotext}",
 }
 
-SEQUENCE_DOWNLOAD_SESSION_KEY = "sequence_download_mediafile_ids"
-SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY = "sequence_download_return_url"
-OBSERVATION_DOWNLOAD_SESSION_KEY = "observation_download_mediafile_ids"
-OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY = "observation_download_observation_ids"
-OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY = "observation_download_return_url"
 OBSERVATION_PER_PAGE_OPTIONS = (24, 48, 96, 192)
 
 SEQUENCE_EXPORT_COLUMNS = [
@@ -220,6 +233,8 @@ SEQUENCE_EXPORT_COLUMNS = [
     ("mediafile_id", "Media file ID"),
     ("sequence_id", "Sequence ID"),
     ("observation_id", "Observation ID"),
+    ("record_revision", "Record revision for reimport"),
+    ("detection_status", "Detection status"),
     ("taxon_id", "Taxon ID"),
     ("predicted_category", "Taxon"),
     ("media_type", "Media type"),
@@ -257,6 +272,8 @@ SEQUENCE_EXPORT_DEFAULT_COLUMNS = [
     "mediafile_id",
     "sequence_id",
     "observation_id",
+    "record_revision",
+    "detection_status",
     "taxon_id",
     "predicted_category",
     "media_type",
@@ -333,6 +350,7 @@ def impersonate_user(request):
 
 
 @login_required
+@require_POST
 def stop_impersonation(request):
     """Stop impersonation."""
     if "impersonate_user_id" in request.session:
@@ -443,6 +461,24 @@ def _start_selected_reclassification(request, mediafile_ids):
 
 
 @login_required
+@require_POST
+def checklist_visibility(request):
+    """Save only the signed-in member's checklist preference."""
+    profile = request.user.caiduser
+    profile.hide_getting_started = request.POST.get("action") == "hide"
+    profile.save(update_fields=["hide_getting_started"])
+    url = reverse("caidapp:home")
+    params = {}
+    if request.POST.get("scope") == "personal":
+        params["scope"] = "personal"
+    if request.POST.get("guide") in {"single", "mixed"}:
+        params["guide"] = request.POST["guide"]
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    return redirect(url + "#getting-started")
+
+
+@login_required
 def home_view(request):
     """Show the active workflows and the selected collection's statistics."""
     from .views_embedding_runs import dashboard_tasks
@@ -453,7 +489,12 @@ def home_view(request):
 
     profile = request.user.caiduser
     context = render_home_dashboard_context(profile, personal=request.GET.get("scope") == "personal")
-    context["home_next_step"] = _home_next_step(profile)
+    if not profile.hide_getting_started:
+        context["checklist"] = getting_started(
+            profile, personal=context["personal_scope"], path=request.GET.get("guide")
+        )
+    context["home_next_step"] = _home_next_step(profile, refresh_scheduled=bool(task_context["schedule"]))
+    context["first_upload"] = not (context["personal_scope"] or context["archive_count"] or context["home_next_step"])
     context["processing_uploads"] = get_filtered_mediafiles(request.user, taxon_status="TAIP").order_by(
         "-uploaded_at", "-pk"
     )
@@ -520,6 +561,14 @@ def uploadedarchive_mediafiles(request, uploadedarchive_id):
     )
 
 
+class _BrowsePaginator(Paginator):
+    """Count distinct records without sorting or selecting full annotated rows."""
+
+    @cached_property
+    def count(self):
+        return self.object_list.order_by().values("pk").distinct().count()
+
+
 def _prepare_page(
     paginator: Paginator, request: Optional = None, page_number: Optional[int] = None
 ) -> Tuple[Page, List, dict]:
@@ -548,12 +597,12 @@ def _prepare_page(
 
 @staff_or_impersonated_staff_required
 def show_log(request):
-    """List of uploads."""
-    logfile = Path("/data/logging.log")
-    # read lines from logfile
-    with open(logfile, "r") as f:
-        log = f.readlines()
-
+    """Show the application log when it is available on this installation."""
+    try:
+        with open("/data/logging.log", encoding="utf-8", errors="replace") as stream:
+            log = stream.readlines()
+    except OSError:
+        log = []
     return render(request, "caidapp/show_log.html", {"log": log})
 
 
@@ -626,13 +675,9 @@ def update_taxon(request, taxon_id: Optional[int] = None):
             taxon = form.save(commit=False)
             taxon.updated_by = request.user.caiduser
             taxon.save()
-            next_url = request.POST.get("next")
-            if next_url and url_has_allowed_host_and_scheme(
-                next_url,
-                allowed_hosts={request.get_host()},
-                require_https=request.is_secure(),
-            ):
-                if taxon_id is None:
+            next_url = catalog_return_url(request)
+            if next_url:
+                if taxon_id is None and urllib.parse.urlsplit(next_url).path != reverse("caidapp:show_taxons"):
                     next_url = _append_created_selection_to_next_url(request, next_url, "created_taxon_id", taxon.id)
                 return redirect(next_url)
             return redirect("caidapp:show_taxons")
@@ -652,6 +697,7 @@ def update_taxon(request, taxon_id: Optional[int] = None):
             "form": form,
             "headline": headline,
             "button": button_text,
+            "cancel_button_url": catalog_return_url(request) or reverse("caidapp:show_taxons"),
             "nav_dict": nav_dict,
         },
     )
@@ -691,7 +737,7 @@ class CaIDUserSettingsView(View):
         profile = request.user.caiduser
         nav_dict = {"Invitations": reverse("caidapp:workgroup_invitations_for_user")}
         if profile.workgroup_admin and profile.workgroup_id:
-            nav_dict["Workgroup Settings"] = reverse("caidapp:workgroup-update", args=[profile.workgroup_id])
+            nav_dict["Workgroup settings"] = reverse("caidapp:workgroup-update", args=[profile.workgroup_id])
         return render(
             request,
             self.template_name,
@@ -738,15 +784,10 @@ def get_filtered_mediafiles(
 
 @login_required
 def uploads_species(request) -> HttpResponse:
-    """View for mediafiles with contains_single_taxon=False and taxon_for_identification__isnull=True."""
-    queryset = get_filtered_mediafiles(
-        request.user,
-        contains_single_taxon=False,
-        contains_identities=False,
-    ).exclude(is_for_identification=True, taxon_for_identification__isnull=True)
+    """Show every accessible check, regardless of its processing workflow."""
+    queryset = get_filtered_mediafiles(request.user)
     page_context = views_uploads.paginate_upload_archive_previews(queryset, request)
-
-    dates = views_uploads._get_check_dates(request, contains_single_taxon=False, taxon_for_identification__isnull=None)
+    dates = views_uploads._get_check_dates(request)
     sorted_grouped_dates = views_uploads._get_grouped_dates(dates)
     # get list of years
     years = list(sorted_grouped_dates.keys())
@@ -794,7 +835,7 @@ def _render_identification_uploads(request, *, base_dataset):
             **page_context,
             **controls,
             "base_dataset": base_dataset,
-            "upload_list_title": "Base Dataset" if base_dataset else "Identification Uploads",
+            "upload_list_title": "Reference uploads" if base_dataset else "Identification uploads",
             "upload_list_route": "caidapp:uploads_known_identities" if base_dataset else "caidapp:uploads_identities",
             "can_upload": controls["can_upload"] and member.show_reid and (not base_dataset or can_upload_references),
             "show_base_dataset": base_dataset
@@ -839,6 +880,8 @@ def dash_identities(request) -> HttpResponse:
     next_steps = [
         step for step in dashboard_context["next_step_candidates"] if upload_steps.get(step.code, can_edit_identities)
     ]
+    if next_steps and next_steps[0].code == "no_uploads":
+        next_steps = [step for step in next_steps if step.code != "no_identities"]
     dashboard_context.update(
         workgroup=workgroup,
         can_upload=can_upload,
@@ -889,17 +932,6 @@ def identification_information(request) -> HttpResponse:
     latest_identify_run = run_statistics.filter(operation="identify").first()
     current_model = workgroup.identification_model
     initialized_model = workgroup.identification_initialized_model
-    recent_similar_pair_results = list(workgroup.similar_pair_results.all()[:10]) if request.user.is_staff else []
-    recent_outlier_results = (
-        list(
-            models.IdentificationOutlierSuggestionResult.objects.filter(workgroup=workgroup).order_by("-created_at")[
-                :10
-            ]
-        )
-        if request.user.is_staff
-        else []
-    )
-
     mediafiles = MediaFile.objects.filter(parent__owner__workgroup=workgroup)
     counts = {
         "identities": IndividualIdentity.objects.filter(owner_workgroup=workgroup).count(),
@@ -932,10 +964,6 @@ def identification_information(request) -> HttpResponse:
             "latest_init_run": latest_init_run,
             "latest_identify_run": latest_identify_run,
             "recent_runs": recent_runs,
-            "recent_similar_pair_results": recent_similar_pair_results,
-            "latest_similar_pair_result": recent_similar_pair_results[0] if recent_similar_pair_results else None,
-            "recent_outlier_results": recent_outlier_results,
-            "latest_outlier_result": recent_outlier_results[0] if recent_outlier_results else None,
             "counts": counts,
             "coverage": workgroup_coverage(workgroup),
         },
@@ -1277,7 +1305,7 @@ def _taxon_workflow_state(caiduser) -> dict:
     }
 
 
-def _home_next_step(caiduser) -> dict | None:
+def _home_next_step(caiduser, *, refresh_scheduled=False) -> dict | None:
     """Suggest a task only when the corresponding workflow and edit rights are enabled."""
     can_identify = caiduser.workgroup_id and caiduser.show_reid and caiduser.can_edit("identity")
     if caiduser.show_taxon_classification and caiduser.can_edit("taxon"):
@@ -1289,7 +1317,7 @@ def _home_next_step(caiduser) -> dict | None:
                 "",
                 "media file",
             ),
-            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "archive"),
+            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "upload"),
         }
         for action, queue in _taxon_workflow_queues(
             caiduser, include_send_to_identification=can_identify and caiduser.can_edit("other")
@@ -1304,9 +1332,15 @@ def _home_next_step(caiduser) -> dict | None:
 
     workgroup = caiduser.workgroup
     pending_mediafiles = models.get_mediafiles_with_missing_identity(caiduser)
-    has_pending = pending_mediafiles.exists()
-    manual_identification = {"label": "Manual identification", "url": reverse("caidapp:manual_identification")}
-    if has_pending:
+    pending = pending_mediafiles.aggregate(total=Count("pk"), images=Count("pk", filter=Q(media_type="image")))
+    pending_count = pending["total"]
+    manual_identification = {
+        "label": "Manual identification",
+        "url": reverse("caidapp:manual_identification"),
+        "count": pending_count,
+        "unit": "media file",
+    }
+    if pending_count:
         identified = models.filter_observations_for_identification(
             AnimalObservation.objects.filter(
                 mediafile__parent__owner__workgroup=workgroup,
@@ -1328,10 +1362,19 @@ def _home_next_step(caiduser) -> dict | None:
             "url": reverse("caidapp:get_individual_identity"),
         }
 
-    if not has_pending:
+    if not pending_count:
         return None
-    if not user_can_manage_identification(caiduser.user) or not pending_mediafiles.filter(media_type="image").exists():
+    if not user_can_manage_identification(caiduser.user) or not pending["images"]:
         return manual_identification
+
+    from . import embedding_runs, identification_refresh
+
+    runs = models.IdentificationRunStatistic.objects.filter(workgroup=workgroup, finished_at__isnull=True)
+    refreshes = models.TaskRun.objects.filter(workgroup=workgroup, kind=identification_refresh.KIND).exclude(
+        status__in=embedding_runs.TERMINAL
+    )
+    if refresh_scheduled or runs.order_by().values("pk").union(refreshes.order_by().values("pk"), all=True).exists():
+        return None
 
     if workgroup.identification_model_is_initialized():
         return {"label": "Run identification", "url": reverse("caidapp:pre_identify")}
@@ -1348,7 +1391,7 @@ def _home_next_step(caiduser) -> dict | None:
 def sample_data(request):
     """Sample data."""
     # TODO do we need page with sample data from our database? Maybe a link to public dataset would be enough?
-    sample_data_collection = get_object_or_404(ArchiveCollection, name="sample_data")
+    sample_data_collection = ArchiveCollection.objects.filter(name="sample_data").first()
     return render(
         request,
         "caidapp/sample_data.html",
@@ -1356,6 +1399,7 @@ def sample_data(request):
     )
 
 
+@require_POST
 def logout_view(request):
     """Logout from the application."""
     logout(request)
@@ -1418,6 +1462,7 @@ class IdentityListView(LoginRequiredMixin, ListView):
             _identity_workspace_queryset(self.request.user.caiduser).filter(pk__in=selected_ids)
         ).order_by("name", "id")
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         """Handle bulk identity actions from list and card views."""
         action = request.POST.get("bulk_action")
@@ -1433,6 +1478,15 @@ class IdentityListView(LoginRequiredMixin, ListView):
             query_string = urllib.parse.urlencode({"individual_identity_ids": selected_ids}, doseq=True)
             return redirect(f"{reverse('caidapp:sequences')}?{query_string}")
 
+        if action in {"confirm_delete", "delete_selected"}:
+            identities = _identity_workspace_queryset(request.user.caiduser).filter(pk__in=selected_ids).order_by("pk")
+            assignments = AnimalObservation.objects.filter(identity_id__in=selected_ids).order_by("pk")
+            if action == "delete_selected":
+                identities = identities.select_for_update(of=("self",))
+                assignments = assignments.select_for_update()
+            records = list(identities.values_list("pk", "name"))
+            assignments = list(assignments.values_list("pk", "identity_id"))
+            scope = bulk_review.review_scope(request, "identities", records, assignments)
         if action == "confirm_delete":
             cancel_url = request.POST.get("cancel_url")
             if not cancel_url or not url_has_allowed_host_and_scheme(
@@ -1443,6 +1497,8 @@ class IdentityListView(LoginRequiredMixin, ListView):
                 request,
                 "caidapp/individual_identities_bulk_delete_confirm.html",
                 {
+                    "delete_review": bulk_review.SIGNER.sign(scope),
+                    "assignment_count": len(assignments),
                     "identities": selected_identities,
                     "selected_identity_ids": selected_ids,
                     "return_url": request.get_full_path(),
@@ -1451,7 +1507,9 @@ class IdentityListView(LoginRequiredMixin, ListView):
             )
 
         if action == "delete_selected" and request.POST.get("confirm_delete") == "yes":
-            deleted_count = selected_identities.count()
+            if not bulk_review.confirmed(request, scope):
+                return bulk_review.stale_review(request)
+            deleted_count = len(selected_ids)
             selected_identities.delete()
             messages.success(request, f"Deleted {deleted_count} identities.")
             return_url = request.POST.get("return_url")
@@ -1508,13 +1566,27 @@ class IdentityListView(LoginRequiredMixin, ListView):
         class_prefix = "identities_" + self.request.GET.get("view", "cards")
         context["sort_key"] = self.request.session.get(f"sort_{class_prefix}", "name")
         context["sort_direction"] = self.request.session.get(f"dir_{class_prefix}", "asc")
-        context["sort_label"] = context["sort_key"].replace("_", " ").capitalize()
+        context["sort_options"] = IDENTITY_SORT_FIELDS
+        context["sort_label"] = IDENTITY_SORT_FIELDS[context["sort_key"]]
         context["view_mode"] = "cards" if class_prefix == "identities_cards" else "list"
-        context["has_active_identity_filters"] = any(
-            value
-            for key, value in self.request.GET.items()
-            if key not in {"page", "view", "sort", "dir", "per_page", "search"}
-        )
+        chips = []
+        for field in self.filterset.form:
+            if field.name == "search":
+                continue
+            if getattr(field.field, "empty_label", None) == "---------":
+                field.field.empty_label = "Any"
+            keys = {
+                "mediafile_count": ("mediafile_count_min", "mediafile_count_max"),
+                "last_seen": ("last_seen_min", "last_seen_max"),
+            }.get(field.name, (field.name,))
+            if not any(self.request.GET.get(key) not in (None, "", "unknown") for key in keys):
+                continue
+            remaining = self.request.GET.copy()
+            for key in (*keys, "page"):
+                remaining.pop(key, None)
+            chips.append((field.label, remaining))
+        context["identity_filter_chips"] = chips
+        context["has_active_identity_filters"] = bool(chips)
         member = self.request.user.caiduser
         context["can_open_identity_sequences"] = member.can_edit("other")
         context["can_edit_identities"] = member.can_edit("identity")
@@ -1680,13 +1752,32 @@ class IndividualIdentityUpdateView(LoginRequiredMixin, UpdateView):
 
 
 @login_required
+@record_review.reviewed_action
 def delete_individual_identity(request, individual_identity_id):
-    """Delete individual identity if it belongs to the user."""
-    individual_identity = get_object_or_404(
-        _identity_workspace_queryset(request.user.caiduser),
-        pk=individual_identity_id,
+    """Review and delete an identity."""
+    identities = _identity_workspace_queryset(request.user.caiduser)
+    identity = get_object_or_404(record_review.writable(request, identities, "identity"), pk=individual_identity_id)
+    assignments = record_review.rows(
+        request, models.AnimalObservation.objects.filter(identity=identity), "mediafile_id", permission="identity"
     )
-    individual_identity.delete()
+    children = record_review.rows(
+        request, IndividualIdentity.objects.filter(Q(mother=identity) | Q(father=identity)), permission="identity"
+    )
+    response = record_review.review(
+        request,
+        identity,
+        "Delete identity",
+        reverse("caidapp:individual_identities"),
+        (identity.pk, identity.name, assignments, children),
+        [("Observation assignments", len(assignments)), ("Parent links", len(children))],
+        name=identity.name,
+        observation_ids=[row[0] for row in assignments],
+        detail="Observations will become unassigned. Media files and other identities stay intact.",
+    )
+    if response is not None:
+        return response
+    identity.delete()
+    messages.success(request, "Identity deleted. Observations were kept.")
     return redirect("caidapp:individual_identities")
 
 
@@ -1771,7 +1862,7 @@ def get_individual_identity_zoomed(request, foridentification_id: int, reid_sugg
         pk=reid_suggestion_id,
     )
     top_mediafile = reid_suggestion.mediafile
-    top_name = reid_suggestion.name
+    top_name = reid_suggestion.identity.name
     top_score = reid_suggestion.score
     paired_points = reid_suggestion.paired_points
     html_img_src = None
@@ -2051,11 +2142,21 @@ def get_individual_identity_from_foridentification(
 
     context = _review_context(request, item, observation, return_url)
     observation = context["target_observation"]
-    suggestions = (
-        list(_review_suggestions(request, item).select_related("identity", "mediafile", "reference_observation"))
-        if context["review_is_current"]
-        else []
-    )
+    # Confirm once per identity while preserving each observation-specific comparison.
+    by_identity = {}
+    if context["review_is_current"]:
+        matches = (
+            _review_suggestions(request, item)
+            .select_related("identity", "mediafile", "reference_observation")
+            .order_by(F("score").desc(nulls_last=True), "pk")
+        )
+        for match in matches:
+            if match.identity_id in by_identity:
+                by_identity[match.identity_id].other_matches.append(match)
+            else:
+                match.other_matches = []
+                by_identity[match.identity_id] = match
+    suggestions = list(by_identity.values())
     for suggestion in suggestions:
         representatives = get_best_representative_mediafiles(
             suggestion.identity, orientation=observation.orientation if observation else None
@@ -2064,7 +2165,7 @@ def get_individual_identity_from_foridentification(
             [suggestion.mediafile] + [media for media in representatives if media != suggestion.mediafile]
         )[:max_representative_mediafiles]
         suggestion.is_representative_dict = is_candidate_for_representative_mediafile(
-            suggestion.mediafile, suggestion.identity
+            item.mediafile, suggestion.identity
         )
 
     remaining = IndividualIdentity.objects.none()
@@ -2254,37 +2355,66 @@ def set_individual_identity(request, mediafiles_for_identification_id: int, indi
 
 
 @staff_or_impersonated_staff_required
-def run_taxon_classification_force_init(request, uploadedarchive_id):
-    """Run processing of uploaded archive with removal of previous outputs."""
-    return run_taxon_classification(request, uploadedarchive_id=uploadedarchive_id, force_init=True)
+@transaction.atomic
+def run_taxon_classification(request, uploadedarchive_id):
+    """Review eligible registered media before running a non-destructive retry."""
+    from .services import taxon_retry
 
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    applying = request.method == "POST"
+    archives = UploadedArchive.objects.select_for_update() if applying else UploadedArchive.objects
+    archive = get_object_or_404(archives, pk=uploadedarchive_id)
+    if archive.email_import_month is not None:
+        messages.error(request, "Email uploads use per-file classification.")
+        return redirect("caidapp:uploadedarchive_detail", archive.pk)
+    files, revision, protected = taxon_retry.targets(archive, lock=applying)
+    initial = not files and not protected
+    scope = bulk_review.review_scope(
+        request,
+        "taxon-retry",
+        revision,
+        (
+            archive.taxon_task_id,
+            archive.taxon_status,
+            protected,
+            archive.import_finished,
+            archive.archivefile.name,
+        ),
+    )
+    detail = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
+    if applying:
+        if not bulk_review.confirmed(request, scope, "review"):
+            return bulk_review.stale_review(request)
+        try:
+            if initial:
 
-@staff_or_impersonated_staff_required
-def run_taxon_classification(request, uploadedarchive_id, force_init=False):
-    """Run processing of uploaded archive."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    try:
-        if (
-            uploaded_archive.email_import_month is None
-            and uploaded_archive.mediafiles_at_upload == 0
-            and uploaded_archive.source_archive_available
-        ):
-            uploaded_archive.number_of_media_files_in_archive()
-        run = run_species_prediction_async(
-            uploaded_archive,
-            force_init=force_init,
-            extract_identites=uploaded_archive.contains_identities,
-            requested_by=request.user.caiduser,
-        )
-    except ValidationError as exc:
-        messages.error(request, exc.messages[0])
-    else:
-        if run is not None:
-            messages.success(request, "Taxon reclassification queued for registered observations.")
-            return redirect("caidapp:uploadedarchive_detail", uploadedarchive_id=uploaded_archive.pk)
-    # next_page = request.GET.get("next", "/caidapp/uploads")
-    # return redirect(next_page)
-    return redirect(request.META.get("HTTP_REFERER", "/"))
+                def start_import():
+                    try:
+                        run_species_prediction_async(
+                            archive, extract_identites=archive.contains_identities, require_empty=True
+                        )
+                    except ValidationError as exc:
+                        messages.error(request, exc.messages[0])
+
+                transaction.on_commit(start_import)
+            else:
+                tasks.queue_taxon_retry(archive, files, revision)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        return redirect(detail)
+    return render(
+        request,
+        "caidapp/taxon_retry.html",
+        {
+            "archive": archive,
+            "initial": initial,
+            "count": len(files),
+            "protected": protected,
+            "detail": detail,
+            "review": bulk_review.SIGNER.sign(scope),
+        },
+    )
 
 
 @staff_or_impersonated_staff_required
@@ -2405,6 +2535,7 @@ def str_bumpversion(version_str: str) -> str:
 
 
 @login_required
+@require_POST
 def train_identification(
     request,
     # taxon_str: str = "Lynx lynx"
@@ -2534,6 +2665,7 @@ def train_identification(
 
 
 @login_required
+@require_POST
 def init_identification_view(
     request,
     # taxon_str: str = "Lynx lynx"
@@ -2571,6 +2703,8 @@ def init_identification_view(
     return redirect("caidapp:dash_identities")
 
 
+@login_required
+@require_POST
 def stop_init_identification(request):
     """Stop identification initialization."""
     if not user_can_manage_identification(request.user):
@@ -2676,15 +2810,7 @@ def _single_species_button_style(request, dashboard_stats=None) -> dict:
 
 
 @login_required
-def assign_unidentified_to_identification_view(request):
-    """Assign unidentified archive to identification."""
-    # logger.debug("Generating CSV for run_identification...")
-    caiduser = request.user.caiduser
-    tasks.assign_unidentified_to_identification(caiduser)
-    return redirect(request.META.get("HTTP_REFERER", "/"))
-
-
-@login_required
+@require_POST
 def run_identification_on_unidentified(request):
     """Run identification suggestions for all finished uploaded archives."""
     if not user_can_manage_identification(request.user):
@@ -2718,7 +2844,7 @@ def run_identification_view(request, uploadedarchive_id):
         raise PermissionDenied
     uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id, owner__workgroup=workgroup)
     if uploaded_archive.taxon_status == "TAIP" or uploaded_archive.identification_status == "IAIP":
-        messages.info(request, "Wait for the current archive processing to finish.")
+        messages.info(request, "Wait for the current upload processing to finish.")
         return redirect(request.META.get("HTTP_REFERER", "/"))
     if workgroup.identification_model is None:
         messages.error(request, "No identification model for workgroup. Please set it before running identification.")
@@ -3000,20 +3126,20 @@ def new_album(request):
             album = form.save(commit=False)
             album.owner = request.user.caiduser
             album.save()
-            return redirect("caidapp:album_detail", album.id)
+            return redirect("caidapp:album", album.hash)
     else:
         form = AlbumForm()
     return render(
         request,
-        "caidapp/model_form_upload.html",
-        {"form": form, "headline": "New Album", "button": "Create"},
+        "caidapp/album_update.html",
+        {"form": form, "headline": "New album", "button": "Create album"},
     )
 
 
 @login_required
 def album_update(request, album_hash):
     """Show and update media file."""
-    album = get_object_or_404(Album, hash=album_hash)
+    album = get_object_or_404(Album, hash=album_hash, owner=request.user.caiduser)
     if request.method == "POST":
         form = AlbumForm(request.POST, instance=album)
         if form.is_valid():
@@ -3031,11 +3157,27 @@ def album_update(request, album_hash):
 
 
 @login_required
+@record_review.reviewed_action
 def delete_album(request, album_hash):
-    """Delete album if it belongs to the user."""
-    album = get_object_or_404(Album, hash=album_hash)
-    if album.owner == request.user.caiduser:
-        album.delete()
+    """Review and delete an album owned by the member."""
+    albums = Album.objects.filter(owner=request.user.caiduser)
+    album = get_object_or_404(record_review.writable(request, albums), hash=album_hash)
+    entries = record_review.rows(request, Album.mediafiles.through.objects.filter(album=album), "mediafile_id")
+    shares = record_review.rows(request, models.AlbumShareRole.objects.filter(album=album), "user_id", "role_id")
+    response = record_review.review(
+        request,
+        album,
+        "Delete album",
+        reverse("caidapp:albums"),
+        (album.pk, album.name, album.description, entries, shares),
+        [("Album entries", len(entries)), ("Sharing permissions", len(shares))],
+        name=album.name,
+        detail="The album and its shared links will be removed. Media files and observations stay intact.",
+    )
+    if response is not None:
+        return response
+    album.delete()
+    messages.success(request, "Album deleted. Media files and observations were kept.")
     return redirect("caidapp:albums")
 
 
@@ -3135,41 +3277,47 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             )
             return JsonResponse({"ok": False, "html": html}, status=400)
 
-        blocking_import_log = [
-            line for line in zip_result.import_log.splitlines() if "too shallow" in line or "no relative paths" in line
-        ]
-        if blocking_import_log:
-            html = render_to_string(
-                "caidapp/partial_message.html",
-                {
-                    "headline": "Directory mapping needs attention",
-                    "text": "\n".join(blocking_import_log),
-                    "next": reverse_lazy("caidapp:new_upload"),
-                    "next_text": "Back to upload",
+        with zip_result.file:
+            blocking_import_log = [
+                line
+                for line in zip_result.import_log.splitlines()
+                if "too shallow" in line or "no relative paths" in line
+            ]
+            if blocking_import_log:
+                html = render_to_string(
+                    "caidapp/partial_message.html",
+                    {
+                        "headline": "Directory mapping needs attention",
+                        "text": "\n".join(blocking_import_log),
+                        "next": reverse_lazy("caidapp:new_upload"),
+                        "next_text": "Back to upload",
+                    },
+                    request=request,
+                )
+                return JsonResponse({"ok": False, "html": html, "import_log": blocking_import_log}, status=400)
+
+            caiduser = request.user.caiduser
+            if not caiduser.ml_consent_given and form.cleaned_data.get("ml_consent"):
+                caiduser.ml_consent_given = True
+                caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(caiduser.timezone))
+                caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
+
+            uploaded_archive = UploadedArchive(
+                owner=caiduser,
+                locality_at_upload=form.cleaned_data.get("locality_at_upload", ""),
+                locality_check_at=form.cleaned_data.get("locality_check_at"),
+                contains_single_taxon=form.cleaned_data["taxon_mode"] == "single_taxon",
+                contains_identities=form.cleaned_data.get("contains_identities", False),
+                is_for_identification=form.cleaned_data.get("is_for_identification", False),
+                taxon_for_identification=form.cleaned_data.get("taxon_for_identification"),
+                import_log=zip_result.import_log,
+                import_mapping={
+                    **zip_result.import_mapping,
+                    "read_timestamp_ocr": form.cleaned_data["read_timestamp_ocr"],
                 },
-                request=request,
+                path_structure_regex=zip_result.import_mapping.get("path_regex", ""),
             )
-            return JsonResponse({"ok": False, "html": html, "import_log": blocking_import_log}, status=400)
-
-        caiduser = request.user.caiduser
-        if not caiduser.ml_consent_given and form.cleaned_data.get("ml_consent"):
-            caiduser.ml_consent_given = True
-            caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(caiduser.timezone))
-            caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
-
-        uploaded_archive = UploadedArchive(
-            owner=caiduser,
-            locality_at_upload=form.cleaned_data.get("locality_at_upload", ""),
-            locality_check_at=form.cleaned_data.get("locality_check_at"),
-            contains_single_taxon=form.cleaned_data["taxon_mode"] == "single_taxon",
-            contains_identities=form.cleaned_data.get("contains_identities", False),
-            is_for_identification=form.cleaned_data.get("is_for_identification", False),
-            taxon_for_identification=form.cleaned_data.get("taxon_for_identification"),
-            import_log=zip_result.import_log,
-            import_mapping={**zip_result.import_mapping, "read_timestamp_ocr": form.cleaned_data["read_timestamp_ocr"]},
-            path_structure_regex=zip_result.import_mapping.get("path_regex", ""),
-        )
-        uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
+            uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
         uploaded_archive.name = zip_result.archive_name
         if uploaded_archive.locality_at_upload:
             uploaded_archive.locality_at_upload_object = models.get_locality(
@@ -3179,12 +3327,6 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         counts = uploaded_archive.number_of_media_files_in_archive()
 
         run_species_prediction_async(uploaded_archive, extract_identites=uploaded_archive.contains_identities)
-
-        next_url = reverse_lazy("caidapp:uploads")
-        if uploaded_archive.contains_identities:
-            next_url = reverse_lazy("caidapp:uploads_known_identities")
-        elif uploaded_archive.contains_single_taxon:
-            next_url = reverse_lazy("caidapp:uploads_identities")
 
         summary_lines = [
             f"Uploaded {counts['file_count']} files "
@@ -3198,10 +3340,10 @@ class NewUploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         html = render_to_string(
             "caidapp/partial_message.html",
             {
-                "headline": "Upload finished",
+                "headline": "Upload received",
                 "text": "\n".join(summary_lines),
-                "next": next_url,
-                "next_text": "Back to uploads",
+                "next": reverse("caidapp:uploadedarchive_detail", args=[uploaded_archive.pk]),
+                "next_text": "Track processing",
             },
             request=request,
         )
@@ -3265,33 +3407,36 @@ def upload_archive(
                 )
                 return JsonResponse({"ok": False, "html": html}, status=400)
 
-            caiduser = request.user.caiduser
-            if not caiduser.ml_consent_given:
-                if form.cleaned_data.get("ml_consent"):
-                    caiduser.ml_consent_given = True
-                    caiduser.ml_consent_given_date = timezone.now().astimezone(ZoneInfo(request.user.caiduser.timezone))
-                    caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
-                else:
-                    messages.error(
-                        request,
-                        "To upload data, you must agree to their use for training AI models.",
-                    )
-                    return JsonResponse(
-                        {
-                            "html": render_to_string(
-                                "caidapp/partial_message.html",
-                                context={
-                                    "headline": "Consent required",
-                                    "text": "Upload cancelled. Consent of AI training required.",
-                                    "next": reverse_lazy("caidapp:uploads"),
-                                    "next_text": "Back to uploads",
-                                },
-                                request=request,
-                            )
-                        }
-                    )
-            uploaded_archive = form.save(commit=False)
-            uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
+            with zip_result.file:
+                caiduser = request.user.caiduser
+                if not caiduser.ml_consent_given:
+                    if form.cleaned_data.get("ml_consent"):
+                        caiduser.ml_consent_given = True
+                        caiduser.ml_consent_given_date = timezone.now().astimezone(
+                            ZoneInfo(request.user.caiduser.timezone)
+                        )
+                        caiduser.save(update_fields=["ml_consent_given", "ml_consent_given_date"])
+                    else:
+                        messages.error(
+                            request,
+                            "To upload data, you must agree to their use for training AI models.",
+                        )
+                        return JsonResponse(
+                            {
+                                "html": render_to_string(
+                                    "caidapp/partial_message.html",
+                                    context={
+                                        "headline": "Consent required",
+                                        "text": "Upload cancelled. Consent of AI training required.",
+                                        "next": reverse_lazy("caidapp:uploads"),
+                                        "next_text": "Back to uploads",
+                                    },
+                                    request=request,
+                                )
+                            }
+                        )
+                uploaded_archive = form.save(commit=False)
+                uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
             uploaded_archive.import_log = zip_result.import_log
             uploaded_archive.import_mapping = zip_result.import_mapping
             uploaded_archive.owner = caiduser
@@ -3364,7 +3509,7 @@ def update_uploadedarchive(request, uploadedarchive_id):
     profile = request.user.caiduser
     uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
     if not profile.can_edit("other"):
-        raise PermissionDenied("You do not have permission to edit this archive.")
+        raise PermissionDenied("You do not have permission to edit this upload.")
 
     archive_name = uploaded_archive.name or uploaded_archive.get_name() or "Upload"
     private_mode = request.session.get("private_mode")
@@ -3384,7 +3529,7 @@ def update_uploadedarchive(request, uploadedarchive_id):
                 uploaded_archive.save(update_fields=[*form.changed_data, "locality_at_upload_object"])
             else:
                 uploaded_archive.save(update_fields=form.changed_data)
-        messages.success(request, "Archive details saved.")
+        messages.success(request, "Upload details saved.")
         return redirect("caidapp:uploadedarchive_detail", uploaded_archive.pk)
 
     return render(
@@ -3400,36 +3545,31 @@ def update_uploadedarchive(request, uploadedarchive_id):
 
 
 @login_required
+@record_review.reviewed_action
 def delete_upload(request, uploadedarchive_id, next_page="caidapp:uploads"):
-    """Delete uploaded file."""
-    uploadedarchive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
-    if not request.user.caiduser.can_edit("other"):
-        raise PermissionDenied
-    if uploadedarchive.taxon_status == "TAIP":
-        messages.error(request, "Wait for processing to finish before deleting this archive.")
-        return redirect(next_page)
-    if user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploadedarchive):
-        uploadedarchive.delete()
-    else:
-        messages.error(request, "Not allowed to delete this uploaded archive.")
-    return redirect(next_page)
+    """Review and delete an upload with its media files."""
+    member = request.user.caiduser
+    archives = UploadedArchive.objects.filter(**models.user_has_access_filter_params(member, "owner"))
+    archive = get_object_or_404(record_review.writable(request, archives), pk=uploadedarchive_id)
+    if next_page not in {"caidapp:uploads", "caidapp:uploads_identities", "caidapp:uploads_known_identities"}:
+        next_page = "caidapp:uploads"
+    return record_review.delete_media(request, archive, upload=True) or redirect(next_page)
 
 
 @login_required
+@record_review.reviewed_action
 def delete_mediafile(request, mediafile_id):
-    """Delete uploaded file."""
-    mediafile = get_object_or_404(MediaFile, pk=mediafile_id)
-    if user_has_rw_access_to_mediafile(request.user.caiduser, mediafile, accept_none=True):
-        from .services.media_deletion import delete_user_mediafiles
+    """Review and delete one media file."""
+    files = MediaFile.objects.for_user(request.user.caiduser)
+    if request.method == "POST":
+        from .services.media_deletion import lock_media_uploads
 
-        parent_id = mediafile.parent_id
-        delete_user_mediafiles(MediaFile.objects.filter(pk=mediafile.pk))
-        if parent_id is None:
-            return redirect("caidapp:home")
-        else:
-            return redirect("caidapp:uploadedarchive_mediafiles", uploadedarchive_id=parent_id)
-    else:
-        return HttpResponseNotAllowed("Not allowed to delete this media file.")
+        lock_media_uploads(files.filter(pk=mediafile_id))
+    mediafile = get_object_or_404(record_review.writable(request, files), pk=mediafile_id)
+    parent_id = mediafile.parent_id
+    return record_review.delete_media(request, mediafile, upload=False) or redirect(
+        "caidapp:uploadedarchive_mediafiles", uploadedarchive_id=parent_id
+    )
 
 
 @login_required
@@ -3438,9 +3578,15 @@ def albums(request):
     albums = (
         Album.objects.filter(Q(albumsharerole__user=request.user.caiduser) | Q(owner=request.user.caiduser))
         .distinct()
-        .select_related("cover")
+        .annotate(
+            preview_id=Coalesce(
+                Subquery(MediaFile.objects.card_candidates().filter(pk=OuterRef("cover_id")).values("pk")[:1]),
+                Subquery(MediaFile.objects.card_candidates().filter(album=OuterRef("pk")).values("pk")[:1]),
+            )
+        )
         .order_by("created_at")
     )
+    MediaFile.objects.load_collection_previews(albums)
     return render(request, "caidapp/albums.html", {"albums": albums})
 
 
@@ -3858,7 +4004,7 @@ def _get_filtered_mediafiles_queryset(
         taxon = _get_active_taxon_from_request(request)
         page_title = f"Media files - {taxon.name}"
     elif init_identification_candidates:
-        page_title = "Media files - init identification candidates"
+        page_title = "Eligible reference files"
     else:
         page_title = "Media files"
 
@@ -3956,7 +4102,8 @@ def _get_observation_records_per_page(request: HttpRequest) -> int:
         except (TypeError, ValueError):
             value = OBSERVATION_PER_PAGE_OPTIONS[0]
         if value in OBSERVATION_PER_PAGE_OPTIONS:
-            request.session["observations_records_per_page"] = value
+            if request.session.get("observations_records_per_page") != value:
+                request.session["observations_records_per_page"] = value
             return value
     return request.session.get("observations_records_per_page", OBSERVATION_PER_PAGE_OPTIONS[0])
 
@@ -4068,22 +4215,47 @@ def _get_mediafiles_for_observation_export(request: HttpRequest) -> QuerySet:
     )
 
 
+def _observation_attachment(request, response, extension):
+    """Record the first nonempty observation spreadsheet generated for this account."""
+    profile = request.user.caiduser
+    if not profile.exported_observation_metadata:
+        profile.exported_observation_metadata = True
+        profile.save(update_fields=["exported_observation_metadata"])
+    response["Content-Disposition"] = f"attachment; filename=observation_metadata.{extension}"
+    return response
+
+
+def _quick_observation_export(request):
+    """Limit both the parent query and prefetched rows to the filtered observations."""
+    if request.GET.get("export_scope") == "mediafiles":
+        return _get_mediafiles_for_observation_export(request)
+    rows, _ = _get_observations_queryset(request)
+    sequence_id = _parse_int_query_param_or_404(request.GET.get("sequence"), "sequence id")
+    if sequence_id is not None:
+        rows = rows.filter(mediafile__sequence_id=sequence_id)
+    return (
+        MediaFile.objects.filter(pk__in=rows.order_by().values("mediafile_id"))
+        .select_related("parent", "locality", "sequence")
+        .prefetch_related(Prefetch("observations", queryset=rows.order_by("pk")))
+        .order_by("sequence_id", "captured_at", "id")
+    )
+
+
 @login_required
 def download_csv_for_observations_view(request: HttpRequest) -> HttpResponse:
-    """Download import-compatible metadata for mediafiles matched by observations."""
-    mediafiles = _get_mediafiles_for_observation_export(request)
+    """Download import-compatible metadata for the requested observation scope."""
+    mediafiles = _quick_observation_export(request)
     df = _sequence_export_dataframe(mediafiles, request, SEQUENCE_EXPORT_DEFAULT_COLUMNS)
     if df.empty:
         return HttpResponse("No data available to export.", content_type="text/plain")
     response = HttpResponse(df.to_csv(index=False), content_type="text/csv")
-    response["Content-Disposition"] = "attachment; filename=observation_metadata.csv"
-    return response
+    return _observation_attachment(request, response, "csv")
 
 
 @login_required
 def download_xlsx_for_observations_view(request: HttpRequest) -> HttpResponse:
-    """Download import-compatible XLSX for mediafiles matched by observations."""
-    mediafiles = _get_mediafiles_for_observation_export(request)
+    """Download import-compatible XLSX for the requested observation scope."""
+    mediafiles = _quick_observation_export(request)
     df = _sequence_export_dataframe(mediafiles, request, SEQUENCE_EXPORT_DEFAULT_COLUMNS)
     if df.empty:
         return HttpResponse("No data available to export.", content_type="text/plain")
@@ -4092,39 +4264,47 @@ def download_xlsx_for_observations_view(request: HttpRequest) -> HttpResponse:
         model_tools.convert_datetime_to_naive(df).to_excel(writer, index=False, sheet_name="Observations")
     output.seek(0)
     response = HttpResponse(output, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    response["Content-Disposition"] = "attachment; filename=observation_metadata.xlsx"
-    return response
+    return _observation_attachment(request, response, "xlsx")
 
 
 @login_required
 def prepare_observation_download(request: HttpRequest) -> HttpResponse:
     """Prepare selected observations, falling back to the current filter without a selection."""
     mediafiles = _get_mediafiles_for_observation_export(request)
-    from .views_beta_stability import BETA_STABILITY_SELECTION_KEY
 
-    beta_observations, _ = _get_observations_queryset(request)
-    beta_observations = beta_observations.filter(mediafile_id__in=mediafiles.values("id"))
+    export_observations, _ = _get_observations_queryset(request)
+    export_observations = export_observations.filter(mediafile_id__in=mediafiles.values("id"))
+    scope = request.POST.get("export_scope", "")
+    beta_stability = scope in {"beta_selected", "beta_matching"}
+    if beta_stability:
+        scope = scope.removeprefix("beta_")
     requested_ids = request.POST.getlist("selected_observation_ids")
-    if requested_ids and not request.POST.get("select_all_filtered"):
-        beta_observations = beta_observations.filter(pk__in=[int(value) for value in requested_ids if value.isdigit()])
-    request.session[BETA_STABILITY_SELECTION_KEY] = list(beta_observations.values_list("pk", flat=True))
-    if requested_ids or request.POST.get("select_all_filtered"):
-        observations, _ = _get_observations_queryset(request)
-        observations = observations.filter(mediafile_id__in=mediafiles.values("id"))
-        if not request.POST.get("select_all_filtered"):
-            observations = observations.filter(id__in=[int(value) for value in requested_ids if value.isdigit()])
-        observation_ids = list(observations.values_list("id", flat=True))
-        request.session[OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY] = observation_ids
+    all_filtered = request.POST.get("select_all_filtered") == "on"
+    selected = scope != "matching" and (bool(requested_ids) or all_filtered)
+    if scope == "selected" and not selected:
+        return HttpResponseBadRequest("Select observations before exporting.")
+    if selected and not all_filtered:
+        requested_pks = [int(value) for value in requested_ids if value.isdigit()]
+        export_observations = export_observations.filter(pk__in=requested_pks)
+    if scope == "selected":
+        editable_files = MediaFile.objects.for_user(request.user.caiduser)
+        export_observations = export_observations.filter(mediafile_id__in=editable_files.values("pk"))
+    observation_ids = list(export_observations.values_list("pk", flat=True))
+    if selected:
         mediafiles = mediafiles.filter(observations__id__in=observation_ids).distinct()
-    else:
-        request.session.pop(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY, None)
     mediafile_ids = list(mediafiles.values_list("id", flat=True))
-    request.session[OBSERVATION_DOWNLOAD_SESSION_KEY] = mediafile_ids
     return_url = reverse("caidapp:observations")
     if request.GET:
         return_url = f"{return_url}?{request.GET.urlencode()}"
-    request.session[OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY] = return_url
-    return redirect("caidapp:download_observations")
+    return workflow_selection.start(
+        request,
+        "observations",
+        mediafile_ids,
+        return_url,
+        beta_stability=beta_stability,
+        observations=observation_ids if selected or beta_stability else None,
+        beta_ids=observation_ids,
+    )
 
 
 @login_required
@@ -4173,16 +4353,6 @@ def observations(request: HttpRequest) -> HttpResponse:
         .values_list("mediafile__sequence_id", flat=True)
         .distinct()
     )
-    editable_sequence_direct_mediafile_count = (
-        editable_observations.exclude(mediafile__sequence_id__isnull=True)
-        .order_by()
-        .values("mediafile_id")
-        .distinct()
-        .count()
-    )
-    editable_sequence_mediafile_count = (
-        MediaFile.objects.for_user(request.user.caiduser).filter(sequence_id__in=editable_sequence_ids).count()
-    )
     form_bulk_processing = MediaFileBulkForm(
         request.POST or None,
         workgroup=request.user.caiduser.workgroup,
@@ -4213,6 +4383,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             "btnBulkProcessing_id_taxon_verified": "taxon_verified",
         }
         selection_actions = {
+            "btnAppendNote",
             "btnRedetectBboxes",
             "btnFillMissingBboxes",
             "btnBulkProcessing_set_full_image_bbox",
@@ -4222,9 +4393,13 @@ def observations(request: HttpRequest) -> HttpResponse:
             "btnDissolveSequences",
             "btnExtractFilenameMetadata",
             "btnDownloadObservations",
+            "btnAnnotatePairs",
             *observation_field_actions,
         }
-        requested_selection_action = next((key for key in selection_actions if key in request.POST), None)
+        requested_actions = selection_actions.intersection(request.POST)
+        if len(requested_actions) > 1:
+            return HttpResponseBadRequest("Choose one bulk action at a time.")
+        requested_selection_action = next(iter(requested_actions), None)
         if requested_selection_action and not selected_observation_ids:
             messages.warning(request, "Select at least one editable observation.")
             return redirect(request.get_full_path())
@@ -4277,35 +4452,7 @@ def observations(request: HttpRequest) -> HttpResponse:
             return redirect(request.get_full_path())
 
         if requested_selection_action == "btnDeleteObservations":
-            updated_at = django.utils.timezone.now()
-            with transaction.atomic():
-                affected_mediafiles = list(MediaFile.objects.select_for_update().filter(id__in=selected_mediafile_ids))
-                deletable_observations = AnimalObservation.objects.filter(
-                    pk__in=selected_observations.exclude(is_no_detection_placeholder=True).values("pk")
-                )
-                deleted_count = deletable_observations.count()
-                skipped_placeholder_count = selected_observations.filter(is_no_detection_placeholder=True).count()
-                deletable_observations.delete()
-                for mediafile in affected_mediafiles:
-                    if not AnimalObservation.objects.filter(mediafile=mediafile).exists():
-                        AnimalObservation.objects.create(
-                            mediafile=mediafile,
-                            is_no_detection_placeholder=True,
-                            updated_by=request.user.caiduser,
-                            updated_at=updated_at,
-                        )
-                MediaFile.objects.filter(id__in=[mediafile.id for mediafile in affected_mediafiles]).update(
-                    updated_by=request.user.caiduser,
-                    updated_at=updated_at,
-                )
-            messages.success(request, f"Deleted {deleted_count} observations.")
-            if skipped_placeholder_count:
-                messages.info(
-                    request,
-                    f"Kept {skipped_placeholder_count} no-detection placeholders "
-                    "so their media files remain represented.",
-                )
-            return redirect(request.get_full_path())
+            return bulk_review.review_or_delete(request, selected_mediafile_ids, selected_observation_ids)
 
         if requested_selection_action in observation_field_actions:
             if not form_bulk_processing.is_valid():
@@ -4315,54 +4462,62 @@ def observations(request: HttpRequest) -> HttpResponse:
             field_value = form_bulk_processing.cleaned_data[field_name]
             member = request.user.caiduser
             is_taxon_edit = field_name in {"taxon", "taxon_verified"}
-            if is_taxon_edit and not member.can_edit("taxon"):
+            if not member.can_edit("taxon" if is_taxon_edit else "identity"):
                 raise PermissionDenied
-            if field_name == "taxon_verified" and field_value:
-                count = edit_verifiable_taxa(selected_observations, member)
-                messages.success(request, f"Verified {count} observation{'s' if count != 1 else ''}.")
-                if selected_observations.filter(
-                    models.missing_taxon_observation_q() | Q(taxon__name="Nothing", taxon_verified=False)
-                ).exists():
-                    messages.info(request, "Review missing taxa and confirm no detection in Verify taxa.")
-                return redirect(request.get_full_path())
-            updated_at = django.utils.timezone.now()
-            changed_count = 0
-            skipped_count = 0
-            # Orientation changes need the same embedding invalidation as bbox edits.
-            for observation in selected_observations.select_related("identity"):
-                if field_name == "identity_is_representative" and field_value and not observation.identity_id:
-                    skipped_count += 1
-                    continue
-                previous_value = (
-                    getattr(observation, f"{field_name}_id", None)
-                    if field_name in {"taxon", "identity"}
-                    else getattr(observation, field_name)
+            if field_name == "taxon_verified":
+                return _review_taxa(request, selected_observations, requested_selection_action, field_value)
+            with transaction.atomic():
+                updated_at = django.utils.timezone.now()
+                changed_ids = []
+                skipped_count = 0
+                # Lock parents first, in the same order as the observation editor.
+                files = MediaFile.objects.for_user(member).filter(pk__in=selected_mediafile_ids)
+                locked_ids = list(files.order_by("pk").select_for_update().values_list("pk", flat=True))
+                targets = (
+                    AnimalObservation.objects.filter(pk__in=selected_observation_ids, mediafile_id__in=locked_ids)
+                    .order_by("pk")
+                    .select_for_update()
                 )
-                new_value = (
-                    field_value.id if field_name in {"taxon", "identity"} and field_value is not None else field_value
+                for observation in targets:
+                    if (
+                        field_name == "identity_is_representative"
+                        and field_value
+                        and (not observation.identity_id or observation.is_no_detection_placeholder)
+                    ):
+                        skipped_count += 1
+                        continue
+                    previous_value = (
+                        getattr(observation, f"{field_name}_id", None)
+                        if field_name in {"taxon", "identity"}
+                        else getattr(observation, field_name)
+                    )
+                    new_value = (
+                        field_value.id
+                        if field_name in {"taxon", "identity"} and field_value is not None
+                        else field_value
+                    )
+                    if previous_value == new_value:
+                        continue
+                    setattr(observation, field_name, field_value)
+                    update_fields = [field_name, "updated_by", "updated_at"]
+                    if field_name == "taxon":
+                        observation.taxon_verified = False
+                        observation.taxon_verified_at = None
+                        update_fields.extend(["taxon_verified", "taxon_verified_at"])
+                    if field_name == "identity":
+                        observation.identity_is_representative = False
+                        update_fields.append("identity_is_representative")
+                    observation.updated_by = request.user.caiduser
+                    observation.updated_at = updated_at
+                    observation.save(update_fields=update_fields)
+                    changed_ids.append(observation.pk)
+                changed = AnimalObservation.objects.filter(pk__in=changed_ids)
+                MediaFile.objects.filter(id__in=changed.values("mediafile_id")).update(
+                    updated_by=request.user.caiduser, updated_at=updated_at
                 )
-                setattr(observation, field_name, field_value)
-                update_fields = [field_name, "updated_by", "updated_at"]
-                if field_name == "taxon" and previous_value != new_value:
-                    observation.taxon_verified = False
-                    observation.taxon_verified_at = None
-                    update_fields.extend(["taxon_verified", "taxon_verified_at"])
-                if field_name == "identity" and previous_value != new_value:
-                    observation.identity_is_representative = False
-                    update_fields.append("identity_is_representative")
-                if field_name == "taxon_verified":
-                    observation.taxon_verified_at = updated_at if field_value else None
-                    update_fields.append("taxon_verified_at")
-                observation.updated_by = request.user.caiduser
-                observation.updated_at = updated_at
-                observation.save(update_fields=update_fields)
-                changed_count += 1
-            MediaFile.objects.filter(id__in=selected_observations.values("mediafile_id")).update(
-                updated_by=request.user.caiduser, updated_at=updated_at
-            )
-            if is_taxon_edit:
-                _refresh_taxon_archive_statuses(selected_observations)
-            messages.success(request, f"Updated {field_name.replace('_', ' ')} on {changed_count} observations.")
+                if is_taxon_edit:
+                    _refresh_taxon_archive_statuses(changed)
+            messages.success(request, f"Updated {field_name.replace('_', ' ')} on {len(changed_ids)} observations.")
             if skipped_count:
                 messages.warning(request, f"Skipped {skipped_count} observations without an identity.")
             return redirect(request.get_full_path())
@@ -4402,21 +4557,27 @@ def observations(request: HttpRequest) -> HttpResponse:
             return redirect(request.get_full_path())
 
         if "btnExtractFilenameMetadata" in request.POST:
-            return _start_filename_metadata_session(
+            return _start_filename_metadata(
                 request,
                 selected_mediafile_ids,
                 request.get_full_path(),
                 "Observations",
             )
 
-        if "btnDownloadObservations" in request.POST:
-            from .views_beta_stability import BETA_STABILITY_SELECTION_KEY
+        if requested_selection_action == "btnAnnotatePairs":
+            from .views_pair_review import start_review
 
-            request.session[BETA_STABILITY_SELECTION_KEY] = selected_observation_ids
-            request.session.pop(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY, None)
-            request.session[OBSERVATION_DOWNLOAD_SESSION_KEY] = selected_mediafile_ids
-            request.session[OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY] = request.get_full_path()
-            return redirect("caidapp:download_observations")
+            return start_review(request, selected_observations)
+
+        if "btnDownloadObservations" in request.POST:
+            return workflow_selection.start(
+                request,
+                "observations",
+                selected_mediafile_ids,
+                request.get_full_path(),
+                observations=None,
+                beta_ids=selected_observation_ids,
+            )
 
     group_ordering = []
     if group_by != "none":
@@ -4480,7 +4641,7 @@ def observations(request: HttpRequest) -> HttpResponse:
     else:
         observation_ordering = ["id"]
     observation_queryset = observation_queryset.order_by(*group_ordering, *observation_ordering)
-    paginator = Paginator(observation_queryset, per_page=records_per_page)
+    paginator = _BrowsePaginator(observation_queryset, per_page=records_per_page)
     page_obj, _, page_context = _prepare_page(paginator, request=request)
     observations_on_page = list(page_obj.object_list)
     page_observation_ids = [observation.id for observation in observations_on_page]
@@ -4543,6 +4704,9 @@ def observations(request: HttpRequest) -> HttpResponse:
         for observation in group_observations:
             observations_by_mediafile.setdefault(observation.mediafile_id, []).append(observation)
         real_observations = [obs for obs in group_observations if not obs.is_no_detection_placeholder]
+        group["object_count"] = len(real_observations)
+        group["placeholder_count"] = len(group_observations) - len(real_observations)
+        group["missing_taxon"] = any(not obs.taxon_id for obs in real_observations)
         group["individuals_summary"] = summarize_individuals(
             (members[0].mediafile.media_type, members) for members in observations_by_mediafile.values()
         )
@@ -4582,16 +4746,49 @@ def observations(request: HttpRequest) -> HttpResponse:
         group["captured_at_start"] = min(captured_values) if captured_values else None
         group["captured_at_end"] = max(captured_values) if captured_values else None
 
-    active_filter_values = (
-        field.value() for field in observation_filter.form if field.name not in {"search", "captured_at"}
-    )
-    active_filter_count = sum(value not in (None, "", "unknown") for value in active_filter_values)
-    active_filter_count += int(any(observation_filter.form["captured_at"].value() or ())) + int(sequence_id is not None)
+    filter_chips = []
+
+    def add_filter_chip(label, *keys):
+        query = request.GET.copy()
+        for key in (*keys, "page"):
+            query.pop(key, None)
+        filter_chips.append((label, query))
+
+    for field in observation_filter.form:
+        if getattr(field.field, "empty_label", None) == "---------":
+            field.field.empty_label = "Any"
+        if field.name in {"search", "captured_at"} or field.value() in (None, "", "unknown"):
+            continue
+        if field.name.startswith("objects_per_image"):
+            add_filter_chip(field.label, field.name, "multiple_in_mediafile")
+        else:
+            add_filter_chip(field.label, field.name)
+    if any(observation_filter.form["captured_at"].value() or ()):
+        add_filter_chip("Captured", "captured_at_min", "captured_at_max")
+    if sequence_id is not None:
+        add_filter_chip("Sequence", "sequence")
+    active_filter_count = len(filter_chips)
     display_query = request.GET.copy()
     for key in list(display_query):
         if key not in {"view", "preview", "group", "sort", "per_page"}:
             del display_query[key]
 
+    # Project identifiers only. The permission and album joins can repeat rows.
+    editable_counts = (
+        editable_observations.order_by()
+        .values("pk", "mediafile_id", "mediafile__sequence_id")
+        .aggregate(
+            observations=Count("pk", distinct=True),
+            files=Count("mediafile_id", distinct=True),
+            sequences=Count("mediafile__sequence_id", distinct=True),
+            sequenced_files=Count("mediafile_id", distinct=True, filter=Q(mediafile__sequence_id__isnull=False)),
+        )
+    )
+    editable_sequence_mediafile_count = (
+        (MediaFile.objects.for_user(request.user.caiduser).filter(sequence_id__in=editable_sequence_ids).count())
+        if editable_counts["sequences"]
+        else 0
+    )
     context = {
         **page_context,
         "page_title": "Observations",
@@ -4605,16 +4802,26 @@ def observations(request: HttpRequest) -> HttpResponse:
         "records_per_page": records_per_page,
         "observation_per_page_options": OBSERVATION_PER_PAGE_OPTIONS,
         "number_of_observations": paginator.count,
-        "number_of_mediafiles": matching_mediafiles.count(),
+        "number_of_mediafiles": matching_mediafiles.order_by().values("pk").count(),
+        "can_annotate_pairs": request.user.caiduser.can_edit("identity"),
         "can_use_observation_bulk_actions": request.user.caiduser.can_edit("other"),
         "can_edit_observation_taxa": request.user.caiduser.can_edit("taxon"),
         "active_observation_filters": active_filter_count,
+        "observation_filter_chips": filter_chips,
+        "has_observation_groups": any(len(group["observations"]) > 1 for group in groups),
         "has_observation_query": active_filter_count > 0 or bool(observation_filter.form["search"].value()),
         "observation_display_query": display_query,
-        "number_of_editable_observations": editable_observations.count(),
-        "number_of_editable_observation_mediafiles": editable_observations.values("mediafile_id").distinct().count(),
-        "number_of_editable_observation_sequences": editable_sequence_ids.count(),
-        "number_of_editable_observation_sequence_mediafiles": editable_sequence_direct_mediafile_count,
+        "reference_counts": dict(
+            editable_observations.filter(identity_is_representative=True, identity_id__isnull=False)
+            .order_by()
+            .values("identity_id")
+            .annotate(total=Count("pk", distinct=True))
+            .values_list("identity_id", "total")
+        ),
+        "number_of_editable_observations": editable_counts["observations"],
+        "number_of_editable_observation_mediafiles": editable_counts["files"],
+        "number_of_editable_observation_sequences": editable_counts["sequences"],
+        "number_of_editable_observation_sequence_mediafiles": editable_counts["sequenced_files"],
         "number_of_mediafiles_in_editable_observation_sequences": editable_sequence_mediafile_count,
         "form_bulk_processing": form_bulk_processing,
     }
@@ -4814,7 +5021,8 @@ def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Opti
     if request.POST.get("select_all_filtered") == "on":
         if filtered_mediafiles is None:
             raise ValueError("Filtered mediafiles are required for an all-filtered selection")
-        return list(filtered_mediafiles.values_list("id", flat=True))
+        writable = MediaFile.objects.for_user(request.user.caiduser)
+        return list(writable.filter(pk__in=filtered_mediafiles.order_by().values("pk")).values_list("pk", flat=True))
     selected_sequence_ids = [int(v) for v in request.POST.getlist("selected_sequence_ids") if str(v).isdigit()]
     selected_mediafile_ids = {int(v) for v in request.POST.getlist("selected_mediafile_ids") if str(v).isdigit()}
     deselected_mediafile_ids = {int(v) for v in request.POST.getlist("deselected_mediafile_ids") if str(v).isdigit()}
@@ -4828,12 +5036,12 @@ def _resolve_selected_mediafile_ids_from_post(request, filtered_mediafiles: Opti
         selected_mediafile_ids.update(sequence_mediafile_ids)
 
     selected_mediafile_ids.difference_update(deselected_mediafile_ids)
-    accessible_ids = (
-        MediaFile.objects.for_user(request.user.caiduser)
-        .filter(id__in=selected_mediafile_ids)
-        .values_list("id", flat=True)
-    )
-    return sorted(accessible_ids)
+    writable = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_mediafile_ids)
+    if filtered_mediafiles is not None:
+        # A visible sequence includes context files outside the filter. Unrelated files do not qualify.
+        matching = filtered_mediafiles.order_by()
+        writable = writable.filter(Q(pk__in=matching.values("pk")) | Q(sequence_id__in=matching.values("sequence_id")))
+    return sorted(writable.values_list("pk", flat=True))
 
 
 def _append_mediafile_notes(request, selected_mediafile_ids):
@@ -4844,21 +5052,6 @@ def _append_mediafile_notes(request, selected_mediafile_ids):
     else:
         count = append_to_selection(request.user.caiduser, selected_mediafile_ids, request.POST["append_note"])
         messages.success(request, f"Updated notes on {count} media files.")
-    return redirect(request.get_full_path())
-
-
-def _delete_selected_mediafiles(request, selected_mediafile_ids):
-    """Delete selected writable media files and invalidate the affected upload outputs."""
-    from .services.media_deletion import delete_user_mediafiles
-
-    deleted_count = delete_user_mediafiles(
-        MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_mediafile_ids)
-    )
-
-    if deleted_count:
-        messages.success(request, f"Deleted {deleted_count} media files.")
-    else:
-        messages.warning(request, "Select at least one editable media file.")
     return redirect(request.get_full_path())
 
 
@@ -5066,7 +5259,7 @@ def _get_observation_for_filename_metadata(mediafile: MediaFile) -> Tuple[Option
         return None, True
     if observations:
         return observations[0], False
-    return AnimalObservation.objects.create(mediafile=mediafile), False
+    return AnimalObservation(mediafile=mediafile, is_no_detection_placeholder=True), False
 
 
 def _apply_value_to_observation(
@@ -5124,12 +5317,38 @@ def _filename_metadata_preview(sample, regex, apply_to_manually_updated):
     return preview
 
 
+def _filename_identity_plan(mediafiles, regex, member, include_manual, overwrite, applying):
+    candidates = {}
+    current = {}
+    files = (
+        mediafiles.select_related(None)
+        .only("original_filename", "mediafile", "updated_by")
+        .annotate(observation_count=Count("observations"), assigned=Max("observations__identity_id"))
+        .order_by("pk")
+    )
+    for file in files.iterator():
+        if (
+            (file.updated_by_id and not include_manual)
+            or file.observation_count > 1
+            or (file.assigned and not overwrite)
+        ):
+            continue
+        groups = _filename_metadata_groups(regex, _filename_metadata_path(file)) or {}
+        name = groups.get("unique_name") or groups.get("identity", "")
+        values = (name, groups.get("code", ""), groups.get("juv_code", ""))
+        if any(values):
+            candidates[file.pk] = values
+            current[file.pk] = file.assigned
+    return identity_changes.FilenameIdentityPlan(candidates, current, _identity_workspace_queryset(member), applying)
+
+
 def _apply_filename_metadata_to_mediafile(
     mediafile: MediaFile,
     regex,
     caiduser,
     apply_to_manually_updated: bool,
     force_rewrite_filled_data: bool,
+    identity_plan,
 ) -> str:
     """Apply metadata captured from original_filename to a single mediafile."""
     if mediafile.updated_by_id and not apply_to_manually_updated:
@@ -5157,6 +5376,8 @@ def _apply_filename_metadata_to_mediafile(
                 force_rewrite_filled_data,
             )
             if observation_changed:
+                observation.taxon_verified = False
+                observation.taxon_verified_at = None
                 changed_fields.append("taxon")
 
     locality_name = groups.get("locality")
@@ -5173,67 +5394,14 @@ def _apply_filename_metadata_to_mediafile(
             mediafile.locality = locality
             changed_fields.append("locality")
 
-    code = groups.get("code")
-    identity_name = groups.get("identity") or groups.get("unique_name")
-    juv_code = groups.get("juv_code")
-    identity = None
-    identity_metadata_present = bool(code or identity_name or juv_code)
-    if has_multiple_observations and identity_metadata_present:
+    if has_multiple_observations and any(groups.get(key) for key in ("identity", "unique_name", "code", "juv_code")):
         skipped_observation_metadata = True
-    elif observation is not None and observation.identity_id and not force_rewrite_filled_data:
-        identity = observation.identity
-    elif code:
-        identity = models.get_unique_code(code, workgroup=caiduser.workgroup)
-    elif identity_name:
-        identity = models.get_unique_name(identity_name, workgroup=caiduser.workgroup)
-    if identity is not None:
-        if has_multiple_observations:
-            skipped_observation_metadata = True
-        else:
-            identity_changed = False
-            if (
-                identity_name
-                and identity.name != identity_name
-                and _can_apply_filename_metadata_value(
-                    identity.name,
-                    force_rewrite_filled_data,
-                )
-            ):
-                identity.name = identity_name[:100]
-                identity_changed = True
-            if (
-                code
-                and identity.code != code
-                and _can_apply_filename_metadata_value(
-                    identity.code,
-                    force_rewrite_filled_data,
-                )
-            ):
-                identity.code = code[:50]
-                identity_changed = True
-            if (
-                juv_code
-                and identity.juv_code != juv_code
-                and _can_apply_filename_metadata_value(
-                    identity.juv_code,
-                    force_rewrite_filled_data,
-                )
-            ):
-                identity.juv_code = juv_code[:50]
-                identity_changed = True
-            if identity_changed:
-                identity.save()
-                changed_fields.append("identity_fields")
-            if (
-                _apply_value_to_observation(
-                    observation,
-                    "identity",
-                    identity,
-                    force_rewrite_filled_data,
-                )
-                and "identity" not in changed_fields
-            ):
-                changed_fields.append("identity")
+    elif identity_plan and observation is not None:
+        target_id = identity_plan.target_id(mediafile.pk, caiduser)
+        if target_id and observation.identity_id != target_id:
+            observation.identity_id = target_id
+            observation.identity_is_representative = False
+            changed_fields.append("identity")
 
     captured_at = _parse_filename_metadata_date(groups.get("check_date") or groups.get("date"))
     if (
@@ -5253,7 +5421,9 @@ def _apply_filename_metadata_to_mediafile(
         return "unchanged"
 
     mediafile.save()
-    if observation is not None:
+    if observation is not None and ("identity" in changed_fields or "taxon" in changed_fields):
+        observation.updated_by = caiduser
+        observation.updated_at = timezone.now()
         observation.save()
     if skipped_observation_metadata:
         return "updated_skipped_multiple_observations"
@@ -5274,28 +5444,22 @@ def _directory_parts_from_path(path: str) -> List[Tuple[int, str]]:
     return list(enumerate(path_parts[:-1]))
 
 
-def _start_filename_metadata_session(
+def _start_filename_metadata(
     request: HttpRequest,
     mediafile_ids: List[int],
     return_url: str,
     source_label: str,
 ) -> HttpResponse:
-    request.session["filename_metadata_mediafile_ids"] = mediafile_ids
-    request.session["filename_metadata_return_url"] = return_url
-    request.session["filename_metadata_source_label"] = source_label
-    return redirect("caidapp:apply_filename_metadata_to_mediafiles")
+    return workflow_selection.start(request, "metadata", mediafile_ids, return_url, source=source_label)
 
 
 @login_required
 def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int) -> HttpResponse:
     """Start filename/path metadata extraction for all media files in one upload."""
-    uploaded_archive = get_object_or_404(UploadedArchive, pk=uploadedarchive_id)
-    if not user_has_rw_acces_to_uploadedarchive(request.user.caiduser, uploaded_archive):
-        return HttpResponseNotAllowed("Not allowed to work with this uploaded archive.")
-
+    uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploadedarchive_id)
     return_url = request.GET.get("next") or reverse("caidapp:uploadedarchive_mediafiles", args=[uploaded_archive.pk])
     mediafile_ids = list(uploaded_archive.mediafile_set.values_list("id", flat=True))
-    return _start_filename_metadata_session(
+    return _start_filename_metadata(
         request,
         mediafile_ids,
         return_url,
@@ -5308,28 +5472,50 @@ def apply_filename_metadata_to_uploadedarchive(request, uploadedarchive_id: int)
 def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
     """Configure and apply filename/path metadata extraction to a selected mediafile set."""
     caiduser = request.user.caiduser
-    mediafile_ids = request.session.get("filename_metadata_mediafile_ids", [])
-    return_url = request.session.get("filename_metadata_return_url")
+    applying = request.method == "POST" and request.POST.get("action") == "apply"
+    selection = workflow_selection.resolve(request, "metadata", lock=applying)
+    payload = selection.payload if selection else {}
+    mediafile_ids = payload.get("files", [])
+    return_url = payload.get("return_url")
     if not return_url or not url_has_allowed_host_and_scheme(return_url, {request.get_host()}, request.is_secure()):
         return_url = reverse("caidapp:sequences")
-    source_label = request.session.get("filename_metadata_source_label") or "Sequences"
+    source_label = payload.get("source") or "Sequences"
     mediafiles = (
         MediaFile.objects.for_user(caiduser).filter(id__in=mediafile_ids).select_related("updated_by", "parent")
     )
+    if applying:
+        if caiduser.workgroup_id:
+            _lock_identity_pedigree(caiduser.workgroup_id)
+        else:
+            models.CaIDUser.objects.select_for_update().only("id").get(pk=caiduser.pk)
+        # Lock in the same order across overlapping previews, before validating any inputs.
+        list(mediafiles.order_by("pk").select_for_update(of=("self",)).values_list("pk", flat=True))
+        list(
+            AnimalObservation.objects.filter(mediafile_id__in=mediafiles)
+            .order_by("pk")
+            .select_for_update()
+            .values_list("pk", flat=True)
+        )
     mediafile_count = mediafiles.count()
+    if not mediafile_count or mediafile_count != len(mediafile_ids):
+        return render(
+            request,
+            "caidapp/mediafiles_filename_metadata.html",
+            {
+                "mediafile_count": 0,
+                "return_url": return_url,
+                "source_label": source_label,
+                "unavailable": bool(request.GET.get("selection")),
+            },
+        )
     multiple_observation_mediafile_count = (
         mediafiles.annotate(filename_metadata_observation_count=Count("observations"))
         .filter(filename_metadata_observation_count__gt=1)
         .count()
     )
-
-    if mediafile_count == 0:
-        return render(
-            request,
-            "caidapp/mediafiles_filename_metadata.html",
-            {"mediafile_count": 0, "return_url": return_url, "source_label": source_label},
-        )
-
+    identity_plan = None
+    preview_token = None
+    snapshot = workflow_selection.metadata_digest(mediafiles) if request.method == "POST" else None
     sample_mediafiles = list(mediafiles.order_by("id")[:10])
     sample_paths = [_filename_metadata_path(mediafile) for mediafile in sample_mediafiles]
     example_path = sample_paths[0] if sample_paths else ""
@@ -5342,7 +5528,7 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
         if form.is_valid():
             directory_mapping = upload_services.parse_json_mapping(form.cleaned_data["directory_mapping"])
             path_regex = form.cleaned_data["path_regex"] or upload_services.build_path_regex_from_directory_mapping(
-                directory_mapping, directory_count=len(example_directory_parts)
+                directory_mapping, directory_count=len(example_directory_parts), allow_identity_codes=True
             )
             regex = None
             if path_regex:
@@ -5353,8 +5539,34 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             else:
                 form.add_error("path_regex", "Choose path parts to extract, or enter an advanced regex.")
 
-            if request.POST.get("action") == "preview":
+            options = (
+                path_regex,
+                sorted(directory_mapping.items()),
+                form.cleaned_data["apply_to_manually_updated"],
+                form.cleaned_data["force_rewrite_filled_data"],
+            )
+            if regex and "taxon" in regex.groupindex and not caiduser.can_edit("taxon"):
+                form.add_error(None, "You need taxon editing permission to extract taxa.")
+                regex = None
+            if regex and {"unique_name", "identity", "code", "juv_code"}.intersection(regex.groupindex):
+                if not caiduser.can_edit("identity"):
+                    form.add_error(None, "You need identity editing permission to extract identities.")
+                    regex = None
+                else:
+                    identity_plan = _filename_identity_plan(
+                        mediafiles, regex, caiduser, options[2], options[3], applying
+                    )
+                    snapshot = (snapshot, identity_plan.snapshot)
+            scope = bulk_review.review_scope(request, "filename-metadata", options, snapshot)
+            if request.POST.get("action") == "preview" and regex is not None:
                 preview_regex = regex
+                preview_token = bulk_review.SIGNER.sign(scope)
+            elif regex is not None and not (applying and bulk_review.confirmed(request, scope, "preview_token")):
+                form.add_error(
+                    None,
+                    "This preview expired or no longer matches the settings or records. "
+                    "Nothing was saved. Preview again.",
+                )
             elif regex is not None:
                 status_counts = {
                     "updated": 0,
@@ -5372,12 +5584,17 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
                         caiduser,
                         form.cleaned_data["apply_to_manually_updated"],
                         form.cleaned_data["force_rewrite_filled_data"],
+                        identity_plan,
                     )
                     status_counts[status] = status_counts.get(status, 0) + 1
 
-                request.session.pop("filename_metadata_mediafile_ids", None)
-                request.session.pop("filename_metadata_return_url", None)
-                request.session.pop("filename_metadata_source_label", None)
+                if "taxon" in regex.groupindex or identity_plan:
+                    _refresh_taxon_archive_statuses(AnimalObservation.objects.filter(mediafile_id__in=mediafile_ids))
+                if identity_plan and identity_plan.skipped:
+                    messages.warning(
+                        request, f"Skipped unclear identity matches for {len(identity_plan.skipped)} media files."
+                    )
+                selection.delete()
                 updated_count = status_counts["updated"] + status_counts["updated_skipped_multiple_observations"]
                 skipped_multiple_observations = (
                     status_counts["skipped_multiple_observations"]
@@ -5402,6 +5619,9 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
         if preview_regex is not None
         else None
     )
+    if preview and identity_plan:
+        for row, file in zip(preview, sample_mediafiles):
+            row["identity_action"] = identity_plan.labels.get(file.pk, "Keep current identity assignment.")
     regex_chatgpt_prompt = _build_filename_metadata_regex_prompt(sample_paths[:5])
     example_filename = example_path.rsplit("/", 1)[-1]
 
@@ -5416,7 +5636,11 @@ def apply_filename_metadata_to_mediafiles(request) -> HttpResponse:
             "return_url": return_url,
             "source_label": source_label,
             "sample_paths": sample_paths,
+            "first_file_id": sample_mediafiles[0].pk,
+            "expires_at": selection.expires_at,
             "preview": preview,
+            "identity_plan": identity_plan,
+            "preview_token": preview_token,
             "directory_mapping": directory_mapping,
             "example_filename": example_filename,
             "example_directory_parts": example_directory_parts,
@@ -5477,8 +5701,12 @@ def sequences(
         "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST
     ):
         return verify_selected_file_taxa(request, full_mediafiles)
+    if request.method == "POST" and "btnChangeDatetime" in request.POST:
+        return bulk_review.change_time(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
     if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
-        return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
+        return bulk_review.review_or_delete(
+            request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
+        )
 
     if request.method == "POST" and "btnReclassifyTaxa" in request.POST:
         return _start_selected_reclassification(
@@ -5540,6 +5768,14 @@ def sequences(
         full_mediafiles.filter(sequence_id__in=page_sequence_ids).values_list("id", flat=True)
     )
 
+    def set_card_counts(mediafile):
+        objects = [obs for obs in mediafile.observations.all() if not obs.is_no_detection_placeholder]
+        mediafile.has_objects = bool(objects)
+        mediafile.unassigned_count = sum(obs.identity_id is None for obs in objects)
+
+    for mediafile in standalone_by_id.values():
+        set_card_counts(mediafile)
+
     sequence_lookup = {sequence.id: sequence for sequence in ordered_sequences}
     for sequence in ordered_sequences:
         mediafiles_in_sequence = list(sequence.mediafile_set.all())
@@ -5561,6 +5797,7 @@ def sequences(
         locality_counts = {}
         for mediafile in mediafiles_in_sequence:
             mediafile.matches_current_filter = mediafile.id in matching_mediafile_ids_on_page
+            set_card_counts(mediafile)
             if mediafile.locality is None:
                 continue
             locality_counts[mediafile.locality] = locality_counts.get(mediafile.locality, 0) + 1
@@ -5573,6 +5810,9 @@ def sequences(
         sequence.primary_locality = sequence.localities[0] if sequence.localities else None
         sequence.additional_localities = sequence.localities[1:]
         sequence.has_multiple_localities = len(sequence.localities) > 1
+        sequence.outside_count = sum(not file.matches_current_filter for file in mediafiles_in_sequence)
+        sequence.has_objects = any(file.has_objects for file in mediafiles_in_sequence)
+        sequence.unassigned_count = sum(file.unassigned_count for file in mediafiles_in_sequence)
     if request.method == "POST" and "btnAppendNote" in request.POST:
         return _append_mediafile_notes(request, _resolve_selected_mediafile_ids_from_post(request, full_mediafiles))
 
@@ -5605,6 +5845,17 @@ def sequences(
     ):
         if form_bulk_processing.is_valid():
             selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
+            if not selected_mediafile_ids:
+                messages.warning(request, "Select at least one editable media file.")
+                return redirect(request.get_full_path())
+            if "btnBulkProcessing_id_taxon_verified" in request.POST:
+                files = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_mediafile_ids)
+                return _review_taxa(
+                    request,
+                    AnimalObservation.objects.filter(mediafile__in=files),
+                    "btnBulkProcessing_id_taxon_verified",
+                    form_bulk_processing.cleaned_data["taxon_verified"],
+                )
             request.session["mediafile_ids"] = selected_mediafile_ids
             request.session["mediafiles_name_suggestion"] = mediafiles_name_suggestion
             selected_mediafiles = MediaFile.objects.filter(id__in=selected_mediafile_ids)
@@ -5667,8 +5918,9 @@ def sequences(
     if request.method == "POST" and "btnExtractFilenameMetadata" in request.POST:
         selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
         if not selected_mediafile_ids:
-            selected_mediafile_ids = list(full_mediafiles.values_list("id", flat=True))
-        return _start_filename_metadata_session(
+            messages.warning(request, "Select media files before extracting metadata from filenames.")
+            return redirect(request.get_full_path())
+        return _start_filename_metadata(
             request,
             selected_mediafile_ids,
             request.get_full_path(),
@@ -5676,13 +5928,17 @@ def sequences(
         )
 
     if request.method == "POST" and "btnDownloadSequences" in request.POST:
-        selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
-        if not selected_mediafile_ids:
+        if request.POST["btnDownloadSequences"] == "matching":
             selected_mediafile_ids = list(full_mediafiles.values_list("id", flat=True))
-        request.session[SEQUENCE_DOWNLOAD_SESSION_KEY] = selected_mediafile_ids
-        request.session[SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY] = request.get_full_path()
-        return redirect("caidapp:download_sequences")
+        else:
+            selected_mediafile_ids = _resolve_selected_mediafile_ids_from_post(request, full_mediafiles)
+        return workflow_selection.start(request, "sequences", selected_mediafile_ids, request.get_full_path())
 
+    totals = (
+        full_mediafiles.order_by()
+        .values("pk", "sequence_id")
+        .aggregate(files=Count("pk", distinct=True), sequences=Count("sequence_id", distinct=True))
+    )
     context = {
         **page_context,
         "page_title": "Media files and sequences"
@@ -5691,8 +5947,8 @@ def sequences(
         "can_start_reclassification": can_use_staff_actions(request),
         "form_bulk_processing": form_bulk_processing,
         "albums_available": albums_available,
-        "number_of_sequences": sequence_queryset.count(),
-        "number_of_mediafiles": full_mediafiles.count(),
+        "number_of_sequences": totals["sequences"],
+        "number_of_mediafiles": totals["files"],
         "show_overview_button": show_overview_button,
         "verification_mediafiles_url": reverse("caidapp:sequences")
         + (f"?uploadedarchive_id={active_uploadedarchive.pk}" if active_uploadedarchive else ""),
@@ -5757,6 +6013,40 @@ def sequences(
                     )
         context["verification_groups"] = review_files
         return render(request, "caidapp/taxon_verification.html", context)
+    # Keep path-based scopes intact when removing a single query filter.
+    display_query = request.GET.copy()
+    filter_chips = []
+    for key in list(display_query):
+        if key not in {"view", "sort", "per_page"}:
+            del display_query[key]
+    for field in mediafile_filter.form:
+        if getattr(field.field, "empty_label", None) == "---------":
+            field.field.empty_label = "Any"
+        if field.name in {"search", "uploadedarchive", "taxon"}:
+            continue
+        keys = ("captured_at_min", "captured_at_max") if field.name == "captured_at" else (field.name,)
+        if not any(request.GET.get(key) not in (None, "", "unknown") for key in keys):
+            continue
+        remaining = request.GET.copy()
+        for key in (*keys, "page"):
+            remaining.pop(key, None)
+        filter_chips.append((field.label, remaining))
+    context["media_filter_chips"] = filter_chips
+    context["media_display_query"] = display_query
+    context["has_media_filters"] = bool(
+        filter_chips
+        or request.GET.get("search")
+        or active_uploadedarchive
+        or active_taxon
+        or active_album
+        or active_identity
+        or active_identities
+        or active_locality
+        or request.GET.get("sequence")
+        or request.GET.get("taxon_verified")
+        or request.GET.get("init_identification_candidates")
+    )
+    context["has_expandable_sequences"] = any(sequence.mediafile_count > 1 for sequence in ordered_sequences)
     return render(request, "caidapp/sequences.html", context)
 
 
@@ -5871,14 +6161,14 @@ def media_files_update(
         "observations__taxon", "observations__predicted_taxon", "observations__identity"
     )
 
-    number_of_mediafiles = full_mediafiles.count()
+    paginator = _BrowsePaginator(full_mediafiles, per_page=records_per_page)
+    number_of_mediafiles = paginator.count
     logger.debug(f"{number_of_mediafiles=}")
 
     mediafiles_ids = list(full_mediafiles.values_list("id", flat=True))
     # logger.debug(f"{mediafiles_ids=}")
     request.session["mediafile_ids"] = mediafiles_ids
     request.session["mediafiles_name_suggestion"] = mediafiles_name_suggestion
-    paginator = Paginator(full_mediafiles, per_page=records_per_page)
     page_with_mediafiles, _, page_context = _prepare_page(
         paginator,
         request=request,
@@ -5890,10 +6180,13 @@ def media_files_update(
 
     MediaFileFormSet = modelformset_factory(MediaFile, form=MediaFileSelectionForm, extra=0)
     logger.debug("Processing POST or GET request")
-    if request.method == "POST" and "btnDeleteMediafiles" in request.POST:
+    if request.method == "POST" and {"btnDeleteMediafiles", "btnChangeDatetime"}.intersection(request.POST):
         page_query = full_mediafiles.filter(pk__in=page_ids)
         form = MediaFileFormSet(request.POST, queryset=page_query)
-        return _delete_selected_mediafiles(request, _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles))
+        ids = _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles)
+        if "btnChangeDatetime" in request.POST:
+            return bulk_review.change_time(request, ids)
+        return bulk_review.review_or_delete(request, ids)
 
     if request.method == "POST" and "btnAppendNote" in request.POST:
         page_query = full_mediafiles.filter(pk__in=page_ids)
@@ -5941,70 +6234,32 @@ def media_files_update(
         logger.debug("btnBulkProcessing")
         form_bulk_processing = MediaFileBulkForm(request.POST, workgroup=request.user.caiduser.workgroup)
 
-        form = MediaFileFormSet(request.POST)
-        logger.debug("form")
-        logger.debug(request.POST)
-        if form.is_valid() and form_bulk_processing.is_valid():
-            logger.debug("form is valid")
-            # if 'newsletter_sub' in .data:
-            #     # do subscribe
-            #     elif 'newsletter_unsub' in self.data:
-            selected_album_hash = form.data.get("selectAlbum", "")
-
-            select_all_in_the_pages = True if form.data.get("select_all", "") == "on" else False
-            logger.debug(f"{select_all_in_the_pages=}")
-            if "btnBulkProcessingAlbum" in form.data:
-                if selected_album_hash == "new":
-                    logger.debug("Creating new album")
-                    logger.debug("Select Album :" + form.data["selectAlbum"])
-                    album = create_new_album(request)
-                    selected_album_hash = album.hash
-
-            if select_all_in_the_pages:
-                # selected all m media file processing
-                bulk_result_counts = {}
-                for mediafile in full_mediafiles:
-
-                    result = _single_mediafile_update(
-                        request, mediafile, form, form_bulk_processing, selected_album_hash
-                    )
-                    bulk_result_counts[result] = bulk_result_counts.get(result, 0) + 1
-                    # album.cover = mediafile
-                    # album.save()
-            else:
-                bulk_result_counts = {}
-                for mediafileform in form:
-                    # go over selected mediafiles
-                    if mediafileform.is_valid():
-                        if mediafileform.cleaned_data["selected"]:
-                            logger.debug("mediafileform is valid")
-                            # reset selected field for refreshed view
-                            mediafileform.cleaned_data["selected"] = False
-                            mediafileform.selected = False
-                            instance: MediaFile = mediafileform.save(commit=False)
-                            result = _single_mediafile_update(
-                                request, instance, form, form_bulk_processing, selected_album_hash
-                            )
-                            bulk_result_counts[result] = bulk_result_counts.get(result, 0) + 1
-                            # album.cover = instance
-                            # album.save()
-            _add_bulk_processing_result_messages(request, bulk_result_counts)
-
-            if "btnBulkProcessingAlbum" in form.data:
-                if selected_album_hash == "new":
-                    album.cover = album.medifile_set.first()
-                    album.save()
-
-                    # mediafileform.save()
-            # form.save()
-        else:
-            logger.debug("bulk form is not valid")
-            logger.debug(form.errors)
-            logger.debug(form_bulk_processing.errors)
-        # queryform = MediaFileSetQueryForm(request.POST)
-        form_bulk_processing = MediaFileBulkForm(workgroup=request.user.caiduser.workgroup)
-        page_query = full_mediafiles.filter(id__in=[object.id for object in page_with_mediafiles])
-        form = MediaFileFormSet(queryset=page_query)
+        page_query = full_mediafiles.filter(pk__in=page_ids)
+        form = MediaFileFormSet(request.POST, queryset=page_query)
+        if not form_bulk_processing.is_valid():
+            messages.error(request, "The bulk value is not valid.")
+            return redirect(request.get_full_path())
+        selected_ids = _resolve_selected_mediafile_ids_from_formset(form, full_mediafiles)
+        selected = MediaFile.objects.for_user(request.user.caiduser).filter(pk__in=selected_ids)
+        if not selected.exists():
+            messages.warning(request, "Select at least one editable media file.")
+            return redirect(request.get_full_path())
+        for action in ("btnBulkProcessing_set_taxon_verified", "btnBulkProcessing_id_taxon_verified"):
+            if action in request.POST:
+                verify = (
+                    action == "btnBulkProcessing_set_taxon_verified"
+                    or form_bulk_processing.cleaned_data["taxon_verified"]
+                )
+                return _review_taxa(request, AnimalObservation.objects.filter(mediafile__in=selected), action, verify)
+        selected_album_hash = request.POST.get("selectAlbum", "")
+        if "btnBulkProcessingAlbum" in form.data and selected_album_hash == "new":
+            selected_album_hash = create_new_album(request).hash
+        bulk_result_counts = {}
+        for instance in selected:
+            result = _single_mediafile_update(request, instance, form, form_bulk_processing, selected_album_hash)
+            bulk_result_counts[result] = bulk_result_counts.get(result, 0) + 1
+        _add_bulk_processing_result_messages(request, bulk_result_counts)
+        return redirect(request.get_full_path())
     else:
 
         logger.debug("initial form processing")
@@ -6021,7 +6276,11 @@ def media_files_update(
         # "elided_page_range": elided_page_range,
         **page_context,
         "form_objects": form,
-        "page_title": page_title,
+        "page_title": (
+            "Manage media files"
+            if request.resolver_match.url_name == "media_files" and page_title == "Media files"
+            else page_title
+        ),
         "user_is_staff": request.user.is_staff,
         "can_start_reclassification": can_use_staff_actions(request),
         "form_bulk_processing": form_bulk_processing,
@@ -6072,23 +6331,30 @@ def _refresh_taxon_archive_statuses(observations):
 
 
 @transaction.atomic
-def edit_verifiable_taxa(observations, member):
-    """Mark assigned taxa verified and record the reviewer and timestamp."""
+def _review_taxa(request, observations, action, verify=True):
+    """Apply exactly the taxon assignments displayed in the signed review."""
+    member = request.user.caiduser
     if not member.can_edit("taxon"):
         raise PermissionDenied
-    eligible = models.bulk_verifiable_taxon_observations(observations).filter(taxon_verified=False)
-    ids = list(eligible.values_list("pk", flat=True))
+    # Older pages send the checkbox value separately.
+    if action == "btnBulkProcessing_id_taxon_verified" and request.POST[action] in {"verify", "reopen"}:
+        verify = request.POST[action] == "verify"
+    review, approved = observation_review.review_verification(request, observations, action, verify)
+    if review is not None:
+        return review
+    if not approved:
+        messages.info(request, "No selected observations are eligible for this verification change.")
+        return redirect(request.get_full_path())
     now = timezone.now()
-    count = eligible.filter(pk__in=ids).update(
-        taxon_verified=True, taxon_verified_at=now, updated_by=member, updated_at=now
+    rows = AnimalObservation.objects.filter(pk__in=approved)
+    count = rows.update(
+        taxon_verified=verify, taxon_verified_at=now if verify else None, updated_by=member, updated_at=now
     )
-    if count:
-        updated = AnimalObservation.objects.filter(pk__in=ids, taxon_verified_at=now, updated_by=member)
-        MediaFile.objects.filter(pk__in=updated.order_by().values("mediafile_id")).update(
-            updated_by=member, updated_at=now
-        )
-        _refresh_taxon_archive_statuses(updated)
-    return count
+    MediaFile.objects.filter(pk__in=rows.order_by().values("mediafile_id")).update(updated_by=member, updated_at=now)
+    _refresh_taxon_archive_statuses(rows)
+    verb = "Verified" if verify else "Reopened"
+    messages.success(request, f"{verb} {count} observation{'s' if count != 1 else ''}.")
+    return redirect(request.get_full_path())
 
 
 @transaction.atomic
@@ -6114,16 +6380,12 @@ def verify_selected_file_taxa(request, mediafiles):
     taxon = request.GET.get("taxon")
     if taxon:
         observations = observations.filter(taxon_id=_parse_int_query_param_or_404(taxon, "taxon id"))
-    count = edit_verifiable_taxa(observations, member)
-    messages.info(
-        request,
-        (
-            f"Verified {count} observation{'s' if count != 1 else ''}."
-            if count
-            else "Select observations with taxa awaiting verification."
-        ),
+    action = (
+        "btnVerifyTaxonObservations"
+        if "btnVerifyTaxonObservations" in request.POST
+        else "btnBulkProcessing_set_taxon_verified"
     )
-    return redirect(request.get_full_path())
+    return _review_taxa(request, observations, action)
 
 
 def _single_mediafile_update(request, instance, form, form_bulk_processing, selected_album_hash):
@@ -6138,6 +6400,9 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         else:
             logger.debug("No data found in form.")
 
+    if {"btnBulkProcessing_id_identity", "btnBulkProcessing_id_identity_is_representative"}.intersection(form.data):
+        if not request.user.caiduser.can_edit("identity"):
+            raise PermissionDenied
     if "btnBulkProcessingAlbum" in form.data:
         if selected_album_hash == "new":
             logger.debug("Creating new album")
@@ -6151,7 +6416,7 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         else:
             # logger.debug("selectAlbum")
             # logger.debug(f"{selected_album_hash=}")
-            album = get_object_or_404(Album, hash=selected_album_hash)
+            album = _get_album_for_user_or_404(request, selected_album_hash)
 
             # check if file is not already in album
             if instance.album_set.filter(pk=album.pk).count() == 0:
@@ -6161,7 +6426,10 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
     elif "btnBulkProcessing_id_taxon" in form.data:
         if not request.user.caiduser.can_edit("taxon"):
             raise PermissionDenied
-        observation = instance.first_observation_get_or_create
+        observations = list(instance.observations.order_by("pk")[:2])
+        if len(observations) > 1:
+            return "skipped_taxon_multiple_observations"
+        observation = observations[0] if observations else instance.first_observation_get_or_create
         taxon = form_bulk_processing.cleaned_data["taxon"]
         if observation.taxon != taxon:
             observation.taxon = taxon
@@ -6177,7 +6445,10 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         if len(observations) > 1:
             return "skipped_identity_multiple_observations"
         observation = observations[0] if observations else instance.first_observation_get_or_create
-        observation.identity = form_bulk_processing.cleaned_data["identity"]
+        identity = form_bulk_processing.cleaned_data["identity"]
+        if observation.identity != identity:
+            observation.identity_is_representative = False
+        observation.identity = identity
         instance.updated_by = request.user.caiduser
         instance.updated_at = django.utils.timezone.now()
         instance.save(update_fields=["updated_by", "updated_at"])
@@ -6187,39 +6458,16 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
         if len(observations) > 1:
             return "skipped_representative_multiple_observations"
         observation = observations[0] if observations else instance.first_observation_get_or_create
-        observation.identity_is_representative = form_bulk_processing.cleaned_data["identity_is_representative"]
+        representative = form_bulk_processing.cleaned_data["identity_is_representative"]
+        if representative and (not observation.identity_id or observation.is_no_detection_placeholder):
+            return "skipped_missing_identity"
+        observation.identity_is_representative = representative
         observation.updated_by = request.user.caiduser
         observation.updated_at = django.utils.timezone.now()
         observation.save(update_fields=["identity_is_representative", "updated_by", "updated_at"])
         instance.updated_by = request.user.caiduser
         instance.updated_at = django.utils.timezone.now()
         instance.save(update_fields=["updated_by", "updated_at"])
-    elif "btnBulkProcessingDelete" in form.data:
-        from .services.media_deletion import delete_user_mediafiles
-
-        delete_user_mediafiles(MediaFile.objects.filter(pk=instance.pk))
-    elif "btnBulkProcessing_id_taxon_verified" in form.data:
-        member = request.user.caiduser
-        if not member.can_edit("taxon"):
-            raise PermissionDenied
-        observation = instance.observations.order_by("pk").first()
-        if observation is None:
-            return "skipped_verify_unresolved_taxon"
-        requested_verified = form_bulk_processing.cleaned_data["taxon_verified"]
-        if requested_verified:
-            if not models.bulk_verifiable_taxon_observations(instance.observations.filter(pk=observation.pk)).exists():
-                return "skipped_verify_unresolved_taxon"
-            edit_verifiable_taxa(instance.observations.filter(pk=observation.pk), member)
-        else:
-            observation.taxon_verified = False
-            observation.taxon_verified_at = None
-            observation.updated_by = member
-            observation.updated_at = django.utils.timezone.now()
-            observation.save(update_fields=["taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
-            instance.parent.update_status()
-
-    elif "btnBulkProcessing_set_taxon_verified" in form.data:
-        edit_verifiable_taxa(instance.observations.all(), request.user.caiduser)
     elif "btnBulkProcessing_set_full_image_bbox" in form.data:
         _set_mediafile_bbox_to_full_image(instance, request.user.caiduser)
     elif "btnBulkProcessing_remove_bbox" in form.data:
@@ -6231,7 +6479,10 @@ def _single_mediafile_update(request, instance, form, form_bulk_processing, sele
 def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
     skipped_representative = result_counts.get("skipped_representative_multiple_observations", 0)
     skipped_identity = result_counts.get("skipped_identity_multiple_observations", 0)
-    skipped_verification = result_counts.get("skipped_verify_unresolved_taxon", 0)
+    skipped_taxon = result_counts.get("skipped_taxon_multiple_observations", 0)
+    missing = result_counts.get("skipped_missing_identity", 0)
+    if missing:
+        messages.warning(request, f"Skipped {missing} media files without an assigned identity.")
     if skipped_representative:
         messages.warning(
             request,
@@ -6246,75 +6497,20 @@ def _add_bulk_processing_result_messages(request, result_counts: dict) -> None:
             f"{skipped_identity} media files with multiple observations. "
             "Choose the animal in the media file detail instead.",
         )
-    if skipped_verification:
+    if skipped_taxon:
         messages.warning(
             request,
-            f"Skipped {skipped_verification} media files with observations requiring individual review. "
-            "Open Verify taxa to review missing taxa or confirm no detection.",
+            f"Skipped {skipped_taxon} media file{'s' if skipped_taxon != 1 else ''} with multiple observations. "
+            "Open Observations to choose which animals to classify.",
         )
-
-
-from dateutil.relativedelta import relativedelta  # Import relativedelta
 
 
 @login_required
 @transaction.atomic
 def change_mediafiles_datetime(request):
-    """Change time of media files."""
-    next_url = request.GET.get("next_url", None)
-    mediafile_ids = request.session.get("mediafile_ids", [])
-    mediafiles = MediaFile.objects.filter(id__in=mediafile_ids)
-    if request.method == "POST":
-        form = forms.ChangeMediaFilesTimeForm(request.POST)
-        if form.is_valid():
-            change_by_hours = form.cleaned_data["change_by_hours"]
-            change_by_days = form.cleaned_data["change_by_days"]
-            change_by_years = form.cleaned_data["change_by_years"]
-
-            for mediafile in mediafiles:
-                mediafile.captured_at = mediafile.captured_at + relativedelta(
-                    hours=change_by_hours if change_by_hours else 0,
-                    days=change_by_days if change_by_days else 0,
-                    years=change_by_years if change_by_years else 0,
-                )
-                mediafile.save()
-            # go to previous url
-
-            logger.debug("Going back")
-            if next_url is None:
-                prev_url = request.META.get("HTTP_REFERER", "/")
-                # next_url = reverse_lazy("caidapp:")
-                next_url = prev_url
-            return redirect(next_url)
-
-        else:
-            text_note = "Change time of media files. Use negative values to subtract time."
-            return render(
-                request,
-                "caidapp/update_form.html",
-                {
-                    "form": form,
-                    "headline": "Change time",
-                    "button": "Change",
-                    "text_note": text_note,
-                    "next": "caidapp:uploads",
-                },
-            )
-
-    else:
-        form = forms.ChangeMediaFilesTimeForm()
-
-    return render(
-        request,
-        "caidapp/update_form.html",
-        {
-            "form": form,
-            "headline": "Change time",
-            "button": "Change",
-            "text_note": "Change time of media files. Use negative values to subtract time.",
-            "next": "caidapp:uploads",
-        },
-    )
+    """Old bookmarks cannot safely identify which files the user selected."""
+    messages.info(request, "Select media files, then choose Change date and time.")
+    return redirect("caidapp:sequences")
 
 
 @login_required
@@ -6356,10 +6552,10 @@ def select_taxon_for_identification(request, uploadedarchive_id: int):
         or not archive.import_finished
         or archive.taxon_status not in {"TV", "TKN"}
     ):
-        messages.info(request, "This archive is no longer waiting to be sent to identification.")
+        messages.info(request, "This upload is no longer waiting to be sent to identification.")
         return redirect(next_url)
     if models.get_mediafiles_with_missing_taxon(profile, uploadedarchive=archive).exists():
-        messages.info(request, "Finish annotating missing taxa before sending this archive to identification.")
+        messages.info(request, "Finish annotating missing taxa before sending this upload to identification.")
         return redirect(next_url)
     taxa = (
         models.verifiable_taxon_observations(AnimalObservation.objects.filter(mediafile__parent=archive))
@@ -6754,48 +6950,18 @@ def _build_export_mediafiles_data(request: HttpRequest, mediafiles: QuerySet) ->
     return mediafiles_data
 
 
-def _get_sequence_download_mediafiles(request: HttpRequest) -> QuerySet:
-    """Return mediafiles selected for the sequence download workflow."""
-    mediafile_ids = request.session.get(SEQUENCE_DOWNLOAD_SESSION_KEY, [])
-    return (
-        MediaFile.objects.for_user(request.user.caiduser)
-        .filter(id__in=mediafile_ids)
-        .select_related("parent", "locality", "sequence")
-        .prefetch_related(
-            Prefetch(
-                "observations",
-                queryset=AnimalObservation.objects.select_related("taxon", "predicted_taxon", "identity").order_by(
-                    "id"
-                ),
-            )
-        )
-        .order_by("sequence_id", "captured_at", "id")
-    )
-
-
-def _get_observation_download_mediafiles(request: HttpRequest) -> QuerySet:
-    """Return mediafiles captured by the current Observations export scope."""
-    mediafile_ids = request.session.get(OBSERVATION_DOWNLOAD_SESSION_KEY, [])
-    observation_ids = request.session.get(OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY)
+def _download_mediafiles(request: HttpRequest) -> QuerySet:
+    """Use the same file scope and observation subset for counts, spreadsheets and ZIPs."""
+    selection = request.workflow
+    files = workflow_selection.visible_files(request.user.caiduser, selection.kind)
     observations = AnimalObservation.objects.select_related("taxon", "predicted_taxon", "identity").order_by("id")
-    if observation_ids is not None:
-        observations = observations.filter(id__in=observation_ids)
-        mediafile_ids = observations.filter(mediafile_id__in=mediafile_ids).values("mediafile_id")
-    caiduser = request.user.caiduser
+    ids = selection.payload.get("observations")
+    if ids is not None:
+        observations = observations.filter(pk__in=ids)
     return (
-        MediaFile.objects.filter(
-            Q(album__albumsharerole__user=caiduser)
-            | Q(**models.user_has_access_filter_params(caiduser, "parent__owner")),
-            id__in=mediafile_ids,
-        )
-        .distinct()
+        files.filter(pk__in=selection.payload["files"])
         .select_related("parent", "locality", "sequence")
-        .prefetch_related(
-            Prefetch(
-                "observations",
-                queryset=observations,
-            )
-        )
+        .prefetch_related(Prefetch("observations", queryset=observations))
         .order_by("sequence_id", "captured_at", "id")
     )
 
@@ -6851,17 +7017,19 @@ def _build_sequence_observation_export_records(
 
     records = []
     for mediafile in mediafiles:
-        observations = [
-            observation for observation in mediafile.observations.all() if not observation.is_no_detection_placeholder
-        ] or [None]
+        all_rows = list(mediafile.observations.all())
+        observations = [row for row in all_rows if not row.is_no_detection_placeholder] or all_rows or [None]
         mediafile_location_values = _location_export_values(mediafile)
-        for observation in observations:
+        for exported_row in observations:
+            observation = exported_row if exported_row and not exported_row.is_no_detection_placeholder else None
             taxon = observation.taxon if observation else None
             predicted_taxon = observation.predicted_taxon if observation else None
             identity = observation.identity if observation else None
             row = {
                 "mediafile_id": mediafile.id,
                 "observation_id": observation.id if observation else "",
+                "record_revision": spreadsheet_review.revision(mediafile, exported_row),
+                "detection_status": spreadsheet_review.detection_status(exported_row),
                 "taxon_id": taxon.id if taxon else "",
                 "original_path": mediafile.original_filename or mediafile.mediafile.name,
                 "export_path": mediafile_export_paths.get(mediafile.id, ""),
@@ -6920,6 +7088,7 @@ def _export_column_groups():
                 "taxon_id",
                 "predicted_category",
                 "taxon_verified",
+                "detection_status",
                 "predicted_taxon",
                 "predicted_taxon_id",
                 "predicted_taxon_confidence",
@@ -6954,6 +7123,7 @@ def _export_column_groups():
                 "mediafile_id",
                 "sequence_id",
                 "observation_id",
+                "record_revision",
                 "media_type",
                 "mediafile_note",
                 "note",
@@ -6970,24 +7140,34 @@ def _render_export_configuration(request, mediafiles, *, observations=False):
     """Render the shared export workspace without changing the saved selection."""
     if observations:
         collection = "Observations"
-        return_key = OBSERVATION_DOWNLOAD_RETURN_URL_SESSION_KEY
         route = "caidapp:observations"
         csv_route = "caidapp:download_csv_for_observations_selection"
         xlsx_route = "caidapp:download_xlsx_for_observations_selection"
         zip_route = "caidapp:download_zip_for_observations"
     else:
         collection = "Sequences"
-        return_key = SEQUENCE_DOWNLOAD_RETURN_URL_SESSION_KEY
         route = "caidapp:sequences"
         csv_route = "caidapp:download_csv_for_sequences"
         xlsx_route = "caidapp:download_xlsx_for_sequences"
         zip_route = "caidapp:download_zip_for_sequences"
-    return_url = request.session.get(return_key) or reverse(route)
+    return_url = request.workflow.payload["return_url"] or reverse(route)
+    selected_ids = request.workflow.payload["observations"] if observations else None
+    # Match the spreadsheet writer, including a blank row for a file without detections.
+    rows = Q(observations__is_no_detection_placeholder=False)
+    if selected_ids is not None:
+        rows &= Q(observations__pk__in=selected_ids)
+    totals = (
+        mediafiles.order_by()
+        .values("pk")
+        .annotate(row_count=Greatest(Count("observations", filter=rows, distinct=True), Value(1)))
+        .aggregate(files=Count("pk"), rows=Sum("row_count", default=0))
+    )
     return render(
         request,
         "caidapp/sequences_download.html",
         {
-            "mediafile_count": mediafiles.count(),
+            "mediafile_count": totals["files"],
+            "metadata_row_count": totals["rows"],
             "return_url": return_url,
             "export_column_groups": _export_column_groups(),
             "default_export_columns": SEQUENCE_EXPORT_DEFAULT_COLUMNS,
@@ -6999,22 +7179,27 @@ def _render_export_configuration(request, mediafiles, *, observations=False):
             "download_zip_url_name": zip_route,
             "show_import_link": not observations,
             "show_beta_stability_export": observations,
-            "observation_selection": observations
-            and OBSERVATION_DOWNLOAD_OBSERVATION_IDS_SESSION_KEY in request.session,
+            "observation_selection": selected_ids is not None,
+            "selection": request.workflow.pk,
+            "expires_at": request.workflow.expires_at,
+            "sample_files": list(mediafiles.values_list("pk", "original_filename")[:5]),
+            "sample_observations": selected_ids[:5] if selected_ids else [],
         },
     )
 
 
 @login_required
+@workflow_selection.export("sequences", configuration=True)
 def download_sequences_view(request) -> HttpResponse:
     """Configure downloads created from the current Sequences selection."""
-    return _render_export_configuration(request, _get_sequence_download_mediafiles(request))
+    return _render_export_configuration(request, _download_mediafiles(request))
 
 
 @login_required
+@workflow_selection.export("sequences")
 def download_csv_for_sequences_view(request) -> HttpResponse:
     """Download observation-level CSV from the current sequence download selection."""
-    mediafiles = _get_sequence_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     columns = _get_sequence_export_columns(request)
     df = _sequence_export_dataframe(mediafiles, request, columns)
     if df.empty:
@@ -7026,9 +7211,10 @@ def download_csv_for_sequences_view(request) -> HttpResponse:
 
 
 @login_required
+@workflow_selection.export("sequences")
 def download_xlsx_for_sequences_view(request) -> HttpResponse:
     """Download observation-level XLSX from the current sequence download selection."""
-    mediafiles = _get_sequence_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     columns = _get_sequence_export_columns(request)
     df = _sequence_export_dataframe(mediafiles, request, columns)
     if df.empty:
@@ -7046,9 +7232,10 @@ def download_xlsx_for_sequences_view(request) -> HttpResponse:
 
 
 @login_required
+@workflow_selection.export("sequences")
 def download_zip_for_sequences_view(request) -> JsonResponse:
     """Prepare ZIP with selected sequence media files and observation-level metadata."""
-    mediafiles = _get_sequence_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     if not mediafiles.exists():
         return JsonResponse({"message": "No media files were selected for download."}, status=400)
 
@@ -7057,7 +7244,6 @@ def download_zip_for_sequences_view(request) -> JsonResponse:
     except ValueError as exc:
         return JsonResponse({"message": str(exc)}, status=400)
 
-    mediafiles = _get_sequence_download_mediafiles(request)
     export_path_by_mediafile_id = {}
     for mediafile_data, mediafile in zip(mediafiles_data, mediafiles):
         export_path_by_mediafile_id[mediafile.id] = mediafile_data["output_name"]
@@ -7086,27 +7272,29 @@ def download_zip_for_sequences_view(request) -> JsonResponse:
 
 
 @login_required
+@workflow_selection.export("observations", configuration=True)
 def download_observations_view(request: HttpRequest) -> HttpResponse:
     """Configure the media-file and metadata export prepared from Observations."""
-    return _render_export_configuration(request, _get_observation_download_mediafiles(request), observations=True)
+    return _render_export_configuration(request, _download_mediafiles(request), observations=True)
 
 
 @login_required
+@workflow_selection.export("observations")
 def download_csv_for_observations_selection_view(request) -> HttpResponse:
     """Export metadata for the observation selection as a downloadable CSV response."""
-    mediafiles = _get_observation_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     df = _sequence_export_dataframe(mediafiles, request, _get_sequence_export_columns(request))
     if df.empty:
         return HttpResponse("No data available to export.", content_type="text/plain")
     response = HttpResponse(df.to_csv(index=False), content_type="text/csv")
-    response["Content-Disposition"] = "attachment; filename=observation_metadata.csv"
-    return response
+    return _observation_attachment(request, response, "csv")
 
 
 @login_required
+@workflow_selection.export("observations")
 def download_xlsx_for_observations_selection_view(request) -> HttpResponse:
     """Export metadata for the observation selection as an XLSX with timezone-naive dates."""
-    mediafiles = _get_observation_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     df = _sequence_export_dataframe(mediafiles, request, _get_sequence_export_columns(request))
     if df.empty:
         return HttpResponse("No data available to export.", content_type="text/plain")
@@ -7115,14 +7303,14 @@ def download_xlsx_for_observations_selection_view(request) -> HttpResponse:
         model_tools.convert_datetime_to_naive(df).to_excel(writer, index=False, sheet_name="Observations")
     output.seek(0)
     response = HttpResponse(output, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    response["Content-Disposition"] = "attachment; filename=observation_metadata.xlsx"
-    return response
+    return _observation_attachment(request, response, "xlsx")
 
 
 @login_required
+@workflow_selection.export("observations")
 def download_zip_for_observations_view(request) -> JsonResponse:
     """Prepare a ZIP with images and observation-level metadata."""
-    mediafiles = _get_observation_download_mediafiles(request)
+    mediafiles = _download_mediafiles(request)
     if not mediafiles.exists():
         return JsonResponse({"message": "No media files were selected for download."}, status=400)
     try:
@@ -7130,7 +7318,6 @@ def download_zip_for_observations_view(request) -> JsonResponse:
     except ValueError as exc:
         return JsonResponse({"message": str(exc)}, status=400)
 
-    mediafiles = _get_observation_download_mediafiles(request)
     export_path_by_mediafile_id = {
         mediafile.id: mediafile_data["output_name"] for mediafile_data, mediafile in zip(mediafiles_data, mediafiles)
     }
@@ -7321,37 +7508,6 @@ def _generate_new_hash_for_localities():
         locality.save()
 
 
-@login_required
-def refresh_data(request):
-    """Update new calculations for formerly uploaded archives."""
-    uploaded_archives = UploadedArchive.objects.all()
-    for uploaded_archive in uploaded_archives:
-        uploaded_archive.update_earliest_and_latest_captured_at()
-
-        if uploaded_archive.contains_single_taxon and uploaded_archive.taxon_for_identification is None:
-            # this fixes the compatibility with the old version before 2024-05
-            uploaded_archive.taxon_for_identification = models.get_taxon("Animalia")
-            uploaded_archive.save()
-
-        # uploaded_archive.refresh_status_after_migration(request)
-
-    # this was used to fix same hashes generated by wrong function
-    # _generate_new_hash_for_localities()
-
-    # _refresh_media_file_original_name(request)
-    # tasks.refresh_thumbnails()
-
-    # get taxon (and create it if it does not exist
-    models.get_taxon("Unclassifiable")
-
-    return redirect("caidapp:home")
-
-
-def _refresh_media_file_original_name(request):
-    for mediafile in MediaFile.objects.all():
-        mediafile.extract_original_filename()
-
-
 def shared_individual_identity_view(request, identity_hash: str):
     """Show shared individual identity to any user."""
     identity = get_object_or_404(IndividualIdentity, hash=identity_hash)
@@ -7415,6 +7571,7 @@ def get_item_number_uploaded_archives(request):
 
 
 @login_required
+@require_POST
 def switch_private_mode(request):
     """Switch private mode."""
     actual_mode = request.session.get("private_mode", False)
@@ -7452,9 +7609,11 @@ def _build_image_upload_graph_figure(mediafiles_df: pd.DataFrame):
 
 class ImageUploadGraphView(View):
     def get(self, request):
-        """Render the image upload graph."""
+        """Render media file uploads across workgroups."""
         mediafiles = MediaFile.objects.all().values("parent__uploaded_at", "parent__owner__user__username")
         df = pd.DataFrame(mediafiles)
+        if df.empty:
+            return render(request, "caidapp/image_upload_graph.html")
         df["parent__uploaded_at"] = pd.to_datetime(df["parent__uploaded_at"])
         df["date"] = df["parent__uploaded_at"].dt.date
 
@@ -7490,8 +7649,8 @@ def _prepare_merged_individual_identity_object(
         birth_date=individual_to.birth_date or individual_from.birth_date,
         death_date=individual_to.death_date or individual_from.death_date,
         note=f"{individual_to.note}\n{individual_from.note}\n" + differences_str,
-        code=individual_to.code,
-        juv_code=individual_to.juv_code,
+        code=individual_to.code or individual_from.code,
+        juv_code=individual_to.juv_code or individual_from.juv_code,
     )
     for field in IndividualIdentity.PARENT_FIELDS:
         id_field = f"{field}_id"
@@ -7512,9 +7671,11 @@ def generate_differences(individual1, individual2):
     return differences
 
 
-def get_individuals(request, id1, id2) -> Tuple[models.IndividualIdentity, models.IndividualIdentity]:
+def get_individuals(request, id1, id2, *, lock=False) -> Tuple[models.IndividualIdentity, models.IndividualIdentity]:
     """Fetch the individual identities."""
     identities = _identity_workspace_queryset(request.user.caiduser)
+    if lock:
+        identities = identities.select_for_update(of=("self",))
     individual_identity1 = get_object_or_404(
         identities,
         pk=id1,
@@ -7696,6 +7857,9 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
             "caidapp/merge_identities_preview.html",
             {
                 "form": form,
+                "merge_review": bulk_review.SIGNER.sign(
+                    identity_changes.merge_scope(request, individual_from, individual_to)
+                ),
                 "individual_from": individual_from,
                 "individual_to": individual_to,
                 "from_mediafiles": from_mediafiles,
@@ -7724,7 +7888,12 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
         if individual_from.pk == individual_to.pk:
             raise Http404("Choose two different identities to merge.")
         suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
-        form = IndividualIdentityForm(instance=suggestion, excluded_parent_ids=(individual_from.pk, individual_to.pk))
+        form = forms.ReviewedIdentityMergeForm(
+            source=individual_from,
+            target=individual_to,
+            instance=suggestion,
+            excluded_parent_ids=(individual_from.pk, individual_to.pk),
+        )
         return self._render_preview(request, individual_from, individual_to, form)
 
     @transaction.atomic
@@ -7732,15 +7901,22 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
         """Handle form submission."""
         _lock_identity_pedigree(request.user.caiduser.workgroup_id)
         individual_from, individual_to = get_individuals(
-            request, individual_identity_from_id, individual_identity_to_id
+            request, individual_identity_from_id, individual_identity_to_id, lock=True
         )
         if individual_from.pk == individual_to.pk:
             raise Http404("Choose two different identities to merge.")
 
         suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
-        form = IndividualIdentityForm(
-            request.POST,
-            instance=individual_to,
+        scope = identity_changes.merge_scope(request, individual_from, individual_to)
+        if not bulk_review.confirmed(request, scope, "merge_review"):
+            return bulk_review.stale_review(request)
+        posted = request.POST.copy()
+        posted.setdefault("note", suggestion.note)
+        form = forms.ReviewedIdentityMergeForm(
+            posted,
+            source=individual_from,
+            target=individual_to,
+            instance=copy(individual_to),
             initial={field: getattr(suggestion, f"{field}_id") for field in IndividualIdentity.PARENT_FIELDS},
             excluded_parent_ids=(individual_from.pk,),
         )
@@ -7749,7 +7925,14 @@ class MergeIdentitiesWithPreview(LoginRequiredMixin, View):
             individual_identity = form.save(commit=False)
             individual_identity.updated_by = request.user.caiduser
             try:
-                _finish_identity_merge(individual_from, individual_identity)
+                with transaction.atomic():
+                    cleaning.record_merge(
+                        request.user.caiduser,
+                        individual_from,
+                        individual_identity,
+                        review_queue["result"].pk if review_queue else None,
+                    )
+                    _finish_identity_merge(individual_from, individual_identity)
             except ValidationError as exc:
                 form.add_error(None, " ".join(exc.messages))
                 return self._render_preview(request, individual_from, individual_to, form)
@@ -7778,16 +7961,18 @@ class MergeIdentitiesNoPreview(LoginRequiredMixin, View):
         """Merge two individual identities after an explicit administrator action."""
         if not request.user.caiduser.workgroup_admin or request.user.caiduser.workgroup_id is None:
             raise PermissionDenied
-        individual_from, individual_to = get_individuals(
-            request, individual_identity_from_id, individual_identity_to_id
-        )
-
         try:
-            merge_identities_helper(request, individual_from, individual_to)
+            with transaction.atomic():
+                _lock_identity_pedigree(request.user.caiduser.workgroup_id)
+                individual_from, individual_to = get_individuals(
+                    request, individual_identity_from_id, individual_identity_to_id, lock=True
+                )
+                cleaning.record_merge(request.user.caiduser, individual_from, individual_to)
+                merge_identities_helper(request, individual_from, individual_to)
             messages.success(request, f"Merged {individual_from.name} into {individual_to.name}.")
         except ValidationError as exc:
-            messages.error(request, " ".join(exc.messages))
-            return redirect(MergeIdentitiesWithPreview._return_url(request))
+            messages.warning(request, " ".join(exc.messages))
+            return self.get(request, individual_identity_from_id, individual_identity_to_id)
         return redirect(
             MergeIdentitiesWithPreview._merge_success_url(
                 request, individual_identity_from_id, individual_identity_to_id
@@ -7805,26 +7990,21 @@ def merge_identities_helper(request, individual_from, individual_to):
     if individual_from.pk == individual_to.pk:
         raise ValidationError("Choose two different identities to merge.")
     _lock_identity_pedigree(individual_to.owner_workgroup_id)
+    if individual_from.owner_workgroup_id != individual_to.owner_workgroup_id:
+        raise ValidationError("Both identities must belong to the same workgroup.")
     for identity in (individual_from, individual_to):
-        identity.refresh_from_db(fields=IndividualIdentity.PARENT_FIELDS)
-
-    # # TODO check if it has been finished already and show here time of last update
-
-    suggestion, _ = _prepare_merged_individual_identity_object(
-        individual_from,
-        individual_to,
-        # individual_identity_from_id, individual_identity_to_id
-    )
-    # set individual_to to suggestion
-    # Convert the suggestion to a dict, excluding the primary key (and any other fields you want to skip)
-    suggestion_data = model_to_dict(
-        suggestion, exclude=["id", "updated_by", "id_worker", "owner", "owner_workgroup", "hash", "mother", "father"]
-    )
-    for field, value in suggestion_data.items():
-        logger.debug(f"{field=}, {value=}")
-        setattr(individual_to, field, value)
-    individual_to.mother_id = suggestion.mother_id
-    individual_to.father_id = suggestion.father_id
+        identity.refresh_from_db(from_queryset=IndividualIdentity.objects.select_for_update())
+    codes = identity_changes.automatic_codes(individual_from, individual_to)
+    suggestion, _ = _prepare_merged_individual_identity_object(individual_from, individual_to)
+    for field in IndividualIdentityForm.Meta.fields:
+        if field in codes:
+            setattr(individual_to, field, codes[field])
+        elif field in IndividualIdentity.PARENT_FIELDS:
+            setattr(individual_to, f"{field}_id", getattr(suggestion, f"{field}_id"))
+        else:
+            setattr(individual_to, field, getattr(suggestion, field))
+    if request is not None:
+        individual_to.updated_by = request.user.caiduser
     _finish_identity_merge(individual_from, individual_to)
 
 
@@ -7855,14 +8035,22 @@ def _finish_identity_merge(individual_from, individual_to):
     individual_from.delete()
 
 
-class UpdateUploadedArchiveBySpreadsheetFile(View):
+class UpdateUploadedArchiveBySpreadsheetFile(LoginRequiredMixin, View):
     def __init__(self):
         self.prev_url = None
+
+    def dispatch(self, request, *args, **kwargs):
+        """Allow only members who may edit every record type this spreadsheet can change."""
+        if request.user.is_authenticated:
+            caiduser = request.user.caiduser
+            if not all(caiduser.can_edit(area) for area in ("taxon", "identity", "other")):
+                raise PermissionDenied("Updating an upload from a spreadsheet requires full edit permissions.")
+        return super().dispatch(request, *args, **kwargs)
 
     @transaction.atomic
     def post(self, request, uploaded_archive_id):
         """Handle the form submission."""
-        uploaded_archive = get_object_or_404(UploadedArchive, pk=uploaded_archive_id)
+        uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploaded_archive_id)
         output_dir = Path(settings.MEDIA_ROOT) / uploaded_archive.outputdir
 
         form = forms.UploadedArchiveUpdateBySpreadsheetForm(request.POST, request.FILES)
@@ -7886,8 +8074,14 @@ class UpdateUploadedArchiveBySpreadsheetFile(View):
             elif file_path.suffix == ".xlsx":
                 df = pd.read_excel(file_path)
             else:
-                df = None
-                return messages.error(request, "Only CSV and XLSX files are supported.")
+                file_path.unlink()
+                return message_view(
+                    request,
+                    "Only CSV and XLSX files are supported.",
+                    headline="Update metadata",
+                    link=request.META.get("HTTP_REFERER", "/"),
+                    button_label="Ok",
+                )
 
             # load metadata
 
@@ -8134,7 +8328,7 @@ class UpdateUploadedArchiveBySpreadsheetFile(View):
 
     def get(self, request, uploaded_archive_id):
         """Render the form for updating the uploaded archive."""
-        uploaded_archive = get_object_or_404(UploadedArchive, pk=uploaded_archive_id)
+        uploaded_archive = _get_uploadedarchive_for_user_or_404(request, uploaded_archive_id)
         output_dir = Path(settings.MEDIA_ROOT) / uploaded_archive.outputdir
         assert output_dir.exists()
         form = forms.UploadedArchiveUpdateBySpreadsheetForm()
@@ -8165,7 +8359,24 @@ class SplitPart(Func):
     arity = 3  # Number of arguments the function takes
 
 
-class MyPygWalkerView(PygWalkerView):
+class _ScopedPygWalkerView(LoginRequiredMixin, PygWalkerView):
+    """Render only the queryset prepared by the subclass for the signed-in member.
+
+    The packaged view also filters by arbitrary lookups taken from the Referer
+    query string, so it is not used here.
+    """
+
+    def render_queryset(self, request, queryset):
+        """Render the explorer for an already access-scoped queryset."""
+        data = pd.DataFrame(list(queryset.values(*self.field_list)))
+        if data.empty:
+            context = {"no_data": f"no {queryset.model.__name__} data found", "title": self.title}
+        else:
+            context = {"pyg": pyg.to_html(data, appearance=self.theme), "title": self.title}
+        return render(request, self.template_name, context)
+
+
+class MyPygWalkerView(_ScopedPygWalkerView):
     template_name = "caidapp/custom_pygwalker.html"
 
     # mediafile_ids = request.session.get("mediafile_ids", [])
@@ -8192,21 +8403,24 @@ class MyPygWalkerView(PygWalkerView):
         # Access mediafile_ids from the session
         mediafile_ids = request.session.get("mediafile_ids", [])
         # Filter MediaFile objects based on the retrieved IDs
-        self.queryset = MediaFile.objects.filter(id__in=mediafile_ids).annotate(
-            latitude=Cast(
-                SplitPart(F("locality__location"), Value(","), 1),
-                output_field=django.db.models.FloatField(),
-            ),
-            longitude=Cast(
-                SplitPart(F("locality__location"), Value(","), 2),
-                output_field=django.db.models.FloatField(),
-            ),
+        queryset = (
+            MediaFile.objects.for_user(request.user.caiduser)
+            .filter(id__in=mediafile_ids)
+            .annotate(
+                latitude=Cast(
+                    SplitPart(F("locality__location"), Value(","), 1),
+                    output_field=django.db.models.FloatField(),
+                ),
+                longitude=Cast(
+                    SplitPart(F("locality__location"), Value(","), 2),
+                    output_field=django.db.models.FloatField(),
+                ),
+            )
         )
-        # Call the parent class's get method to maintain existing functionality
-        return super().get(request)
+        return self.render_queryset(request, queryset)
 
 
-class PygWalkerLocalitiesView(PygWalkerView):
+class PygWalkerLocalitiesView(_ScopedPygWalkerView):
     template_name = "caidapp/custom_pygwalker.html"
 
     # mediafile_ids = request.session.get("mediafile_ids", [])
@@ -8227,7 +8441,7 @@ class PygWalkerLocalitiesView(PygWalkerView):
         # logger.debug(f"{params=}")
         # localities = (
         #     Locality.objects.filter(**params)
-        self.queryset = Locality.objects.filter(
+        queryset = Locality.objects.filter(
             **params
             # owner__workgroup=request.user.caiduser.workgroup
         ).annotate(
@@ -8236,8 +8450,7 @@ class PygWalkerLocalitiesView(PygWalkerView):
             # there is locality
             mediafile_count=Count("mediafiles"),
         )
-        # Call the parent class's get method to maintain existing functionality
-        return super().get(request)
+        return self.render_queryset(request, queryset)
 
 
 @login_required
@@ -8280,6 +8493,7 @@ def select_second_id_for_identification_merge(request, individual_identity1_id: 
 
 
 @login_required
+@require_POST
 def refresh_identities_suggestions_view(request):
     """Refresh identity suggestions view."""
     if not request.user.caiduser.can_edit("identity") or not request.user.caiduser.workgroup_id:
@@ -8541,6 +8755,7 @@ def cancel_merge_identity_suggestions(request):
 
 @login_required
 @require_POST
+@transaction.atomic
 def exclude_merge_identity_suggestion(request):
     """Persistently suppress one identity pair from merge suggestions."""
     workgroup = request.user.caiduser.workgroup
@@ -8560,7 +8775,9 @@ def exclude_merge_identity_suggestion(request):
 
     identities = {
         identity.id: identity
-        for identity in IndividualIdentity.objects.filter(
+        for identity in IndividualIdentity.objects.select_for_update()
+        .order_by("pk")
+        .filter(
             id__in=[identity_id1, identity_id2],
             owner_workgroup=workgroup,
         )
@@ -8569,12 +8786,9 @@ def exclude_merge_identity_suggestion(request):
         messages.error(request, "The identities could not be excluded.")
         return redirect(return_url)
 
-    identity_a_id, identity_b_id = sorted((identity_id1, identity_id2))
-    models.MergeIdentitySuggestionExclusion.objects.get_or_create(
-        workgroup=workgroup,
-        identity_a_id=identity_a_id,
-        identity_b_id=identity_b_id,
-    )
+    left, right = identities[identity_id1], identities[identity_id2]
+    queue = MergeIdentitiesWithPreview._review_queue(request, left, right)
+    cleaning.exclude_pair(request.user.caiduser, left, right, queue["result"].pk if queue else None)
     messages.success(
         request,
         f"'{identities[identity_id1].name}' and '{identities[identity_id2].name}' "
@@ -8784,7 +8998,11 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
         result = queryset.first()
 
     if result is None:
-        return render(request, "caidapp/identification_outlier_suggestions.html")
+        return render(
+            request,
+            "caidapp/identification_outlier_suggestions.html",
+            {"can_start": request.user.caiduser.can_edit("other")},
+        )
 
     def _mediafile_card_data(mediafile: MediaFile | None, observation=None) -> dict | None:
         if mediafile is None:
@@ -8804,61 +9022,53 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
             "bbox": _identification_bbox(observation, mediafile) if observation else None,
         }
 
-    group_media = MediaFile.objects.filter(parent__owner__workgroup=workgroup)
-    group_observations = models.AnimalObservation.objects.filter(
-        mediafile__in=group_media, is_no_detection_placeholder=False
-    ).select_related("mediafile")
+    items = result.suggestions or []
+    candidates = [candidate for item in items for candidate in item.get("suggestions", [])]
+    media_ids = {item.get("suspicious_mediafile_id") for item in items}
+    media_ids.update(candidate.get("mediafile_id") for candidate in candidates)
+    mediafiles = (
+        MediaFile.objects.filter(parent__owner__workgroup=workgroup)
+        .select_related("locality", "sequence")
+        .prefetch_related("observations__taxon")
+        .in_bulk(media_ids - {None})
+    )
     group_identities = IndividualIdentity.objects.filter(owner_workgroup=workgroup)
+    identity_ids = {item.get("current_identity_id") for item in items}
+    identity_ids.update(candidate.get("identity_id") for candidate in candidates)
+    identities = group_identities.in_bulk(identity_ids - {None})
+    observations = {
+        row.pk: row
+        for media in mediafiles.values()
+        for row in media.observations.all()
+        if not row.is_no_detection_placeholder
+    }
+    reviewed = cleaning.reviewed_versions(workgroup.pk, observations.values())
     suggestion_cards = []
-    for raw_item in result.suggestions or []:
-        suspicious_mediafile = None
-        current_identity = None
-        candidate_cards = []
-
-        suspicious_mediafile_id = raw_item.get("suspicious_mediafile_id")
-        current_identity_id = raw_item.get("current_identity_id")
-
-        if suspicious_mediafile_id:
-            suspicious_mediafile = group_media.filter(pk=suspicious_mediafile_id).first()
-        observation = None
-        if suspicious_mediafile and raw_item.get("observation_id"):
-            observation = group_observations.filter(
-                pk=raw_item["observation_id"], mediafile=suspicious_mediafile
-            ).first()
-        if current_identity_id:
-            current_identity = group_identities.filter(pk=current_identity_id).first()
-        elif suspicious_mediafile:
-            current_identity = suspicious_mediafile.identity_from_observations
-
+    for raw_item in items:
+        suspicious_mediafile = mediafiles.get(raw_item.get("suspicious_mediafile_id"))
+        current_identity = identities.get(raw_item.get("current_identity_id"))
+        observation = observations.get(raw_item.get("observation_id"))
+        if observation and observation.mediafile_id != raw_item.get("suspicious_mediafile_id"):
+            observation = None
         if suspicious_mediafile and not raw_item.get("observation_id"):
-            observations = list(suspicious_mediafile.observations.order_by("pk")[:2])
-            if len(observations) == 1:
-                observation = observations[0]
-
-        is_current = (
-            observation is not None
-            and not observation.is_no_detection_placeholder
-            and observation.identity_id == current_identity_id
-            and (
-                not raw_item.get("observation_id")
-                or raw_item.get("input_version") == input_version(observation, suspicious_mediafile)
-            )
-        )
-
+            siblings = list(suspicious_mediafile.observations.all())
+            if len(siblings) == 1 and not siblings[0].is_no_detection_placeholder:
+                observation = siblings[0]
+        is_current = current_identity is not None and outlier_is_current(raw_item, observation)
+        if is_current and (observation.uuid, input_version(observation, suspicious_mediafile)) in reviewed:
+            continue
+        candidate_cards = []
         for raw_candidate in raw_item.get("suggestions", []):
-            candidate_mediafile = group_media.filter(pk=raw_candidate.get("mediafile_id")).first()
-            reference = (
-                group_observations.filter(
-                    pk=raw_candidate.get("observation_id"),
-                    mediafile=candidate_mediafile,
-                    identity_id=raw_candidate.get("identity_id"),
-                ).first()
-                if raw_candidate.get("observation_id")
-                else None
-            )
+            candidate_mediafile = mediafiles.get(raw_candidate.get("mediafile_id"))
+            reference = observations.get(raw_candidate.get("observation_id"))
+            if reference and (
+                reference.mediafile_id != raw_candidate.get("mediafile_id")
+                or reference.identity_id != raw_candidate.get("identity_id")
+            ):
+                reference = None
             candidate_cards.append(
                 {
-                    "identity": group_identities.filter(pk=raw_candidate.get("identity_id")).first(),
+                    "identity": identities.get(raw_candidate.get("identity_id")),
                     "mediafile": _mediafile_card_data(candidate_mediafile, reference),
                     "observation": reference,
                     "score": raw_candidate.get("score"),
@@ -8982,7 +9192,14 @@ def identification_outlier_suggestions_view(request, result_id: int = None):
         "caidapp/identification_outlier_suggestions.html",
         {
             "result": result,
+            "can_start": request.user.caiduser.can_edit("other"),
             "suggestion_cards": suggestion_cards,
+            "current_count": sum(card["is_current"] for card in suggestion_cards),
+            "correction_choices": (
+                group_identities.order_by("name", "pk").only("name", "code")
+                if request.user.caiduser.can_edit("identity") and result.status == "done"
+                else []
+            ),
             "csv_url": csv_url,
             "extended_csv_url": extended_csv_url,
             "similarity_plot_html": similarity_plot_html,
@@ -9001,8 +9218,9 @@ def accept_identification_outlier_suggestion_view(request):
         raise PermissionDenied
 
     workgroup_id = request.user.caiduser.workgroup_id
-    if not workgroup_id:
+    if not workgroup_id or not request.user.caiduser.can_edit("identity"):
         raise PermissionDenied
+    _lock_identity_pedigree(workgroup_id)
     result = get_object_or_404(
         models.IdentificationOutlierSuggestionResult.objects.select_for_update(),
         workgroup_id=workgroup_id,
@@ -9015,6 +9233,9 @@ def accept_identification_outlier_suggestion_view(request):
     observation_id = _parse_int_query_param_or_404(request.POST.get("observation_id"), "observation")
     mediafile_id = _parse_int_query_param_or_404(request.POST.get("suspicious_mediafile_id"), "media file")
     suggested_identity_id = _parse_int_query_param_or_404(request.POST.get("suggested_identity_id"), "identity")
+    action = request.POST.get("action", "accept")
+    if action not in {"accept", "keep", "correct"}:
+        raise Http404
     matching = [
         (index, item)
         for index, item in enumerate(result.suggestions or [])
@@ -9026,7 +9247,10 @@ def accept_identification_outlier_suggestion_view(request):
                 and item.get("suspicious_mediafile_id") == mediafile_id
             )
         )
-        and any(candidate.get("identity_id") == suggested_identity_id for candidate in item.get("suggestions", []))
+        and (
+            action != "accept"
+            or any(candidate.get("identity_id") == suggested_identity_id for candidate in item.get("suggestions", []))
+        )
     ]
     if len(matching) != 1:
         messages.warning(request, "This outlier suggestion is no longer available.")
@@ -9045,29 +9269,26 @@ def accept_identification_outlier_suggestion_view(request):
         messages.warning(request, "This suggestion no longer identifies a single observation.")
         return redirect(next_url)
     observation = matches[0]
-    expected_version = suggestion.get("input_version")
     if (
-        observation.is_no_detection_placeholder
-        or observation.identity_id != suggestion.get("current_identity_id")
-        or (observation_id and expected_version != input_version(observation, suspicious_mediafile))
+        not outlier_is_current(suggestion, observation)
+        or not IndividualIdentity.objects.filter(owner_workgroup_id=workgroup_id, pk=observation.identity_id).exists()
     ):
         messages.warning(request, "This observation changed. Run outlier detection again to get an updated suggestion.")
         return redirect(next_url)
-    suggested_identity = get_object_or_404(
-        IndividualIdentity, pk=suggested_identity_id, owner_workgroup_id=workgroup_id
-    )
-    observation.identity = suggested_identity
-    observation.identity_is_representative = False
-    observation.updated_by = request.user.caiduser
-    observation.updated_at = django.utils.timezone.now()
-    observation.save(update_fields=["identity", "identity_is_representative", "updated_by", "updated_at"])
-    result.suggestions.pop(index)
-    result.save(update_fields=["suggestions"])
-
-    messages.success(
-        request,
-        f"Identity for media file '{suspicious_mediafile}' was updated to '{suggested_identity}'.",
-    )
+    replacement = None
+    if action != "keep":
+        if not suggested_identity_id or suggested_identity_id == observation.identity_id:
+            messages.warning(request, "Select a different existing identity.")
+            return redirect(next_url)
+        replacement = get_object_or_404(IndividualIdentity, pk=suggested_identity_id, owner_workgroup_id=workgroup_id)
+    if not cleaning.decide_outlier(
+        request.user.caiduser, result, index, observation, suspicious_mediafile, replacement
+    ):
+        messages.warning(request, "This assignment has already been reviewed.")
+    elif replacement:
+        messages.success(request, f"Observation #{observation.pk} was reassigned to {replacement}.")
+    else:
+        messages.success(request, "Kept this identity. Unchanged assignments will stay out of future reviews.")
     return redirect(next_url)
 
 
@@ -9100,7 +9321,11 @@ def similar_identity_pairs_view(request, result_id: int = None):
     queryset = models.IdentificationSimilarPairResult.objects.filter(workgroup=workgroup)
     result = get_object_or_404(queryset, pk=result_id) if result_id is not None else queryset.first()
     if result is None:
-        return render(request, "caidapp/similar_identity_pairs.html", {"result": None})
+        return render(
+            request,
+            "caidapp/similar_identity_pairs.html",
+            {"result": None, "can_start": request.user.caiduser.can_edit("other")},
+        )
 
     show_resolved = request.GET.get("show_resolved") == "1"
     raw_pairs = result.ordered_pairs()
@@ -9123,10 +9348,14 @@ def similar_identity_pairs_view(request, result_id: int = None):
     identity_ids = {
         pair.get(f"class_id_{side}") for pair in raw_pairs for side in ("a", "b") if pair.get(f"class_id_{side}")
     }
-    mediafiles = MediaFile.objects.filter(
-        id__in=mediafile_ids,
-        parent__owner__workgroup=workgroup,
-    ).in_bulk()
+    mediafiles = (
+        MediaFile.objects.filter(
+            id__in=mediafile_ids,
+            parent__owner__workgroup=workgroup,
+        )
+        .select_related("locality", "sequence")
+        .in_bulk()
+    )
     identities = (
         IndividualIdentity.objects.filter(
             id__in=identity_ids,
@@ -9217,6 +9446,7 @@ def similar_identity_pairs_view(request, result_id: int = None):
         "caidapp/similar_identity_pairs.html",
         {
             "result": result,
+            "can_start": request.user.caiduser.can_edit("other"),
             "mega_cards": mega_cards,
             "local_cards": local_cards,
             "name_cards": name_cards,
@@ -9257,193 +9487,139 @@ def download_similar_identity_pairs_csv(request, result_id: int, kind: str):
 @login_required
 @require_POST
 def exclude_similar_identity_pairs_view(request, result_id):
-    """Exclude selected saved pairs symmetrically; only workgroup administrators may batch this action."""
-    caiduser = request.user.caiduser
-    if not caiduser.workgroup_admin or caiduser.workgroup_id is None:
-        raise PermissionDenied
-    result = get_object_or_404(
-        models.IdentificationSimilarPairResult, pk=result_id, workgroup=caiduser.workgroup, status__in=("done", "error")
-    )
-    fallback_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk])
-    return_url = request.POST.get("next") or fallback_url
-    if not url_has_allowed_host_and_scheme(
-        return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-    ):
-        return_url = fallback_url
-    pairs = result.ordered_pairs()
-    try:
-        indices = {int(value) for value in request.POST.getlist("pairs")}
-        if not indices or any(index < 0 or index >= len(pairs) for index in indices):
-            raise ValueError
-        selected = set()
-        for index in indices:
-            source, target = pairs[index].get("class_id_a"), pairs[index].get("class_id_b")
-            if source is None or target is None or source == target:
-                raise ValueError
-            selected.add(tuple(sorted((source, target))))
-    except (TypeError, ValueError):
-        messages.error(request, "Select valid unresolved suggestions. No exclusions were saved.")
-        return redirect(return_url)
-    identity_ids = {pk for pair in selected for pk in pair}
-    with transaction.atomic():
-        available_ids = set(
-            IndividualIdentity.objects.select_for_update()
-            .filter(pk__in=identity_ids, owner_workgroup=caiduser.workgroup)
-            .order_by("pk")
-            .values_list("pk", flat=True)
-        )
-        if available_ids != identity_ids:
-            messages.error(request, "Some selected identities are no longer available. No exclusions were saved.")
-            return redirect(return_url)
-        for source, target in sorted(selected):
-            models.MergeIdentitySuggestionExclusion.objects.get_or_create(
-                workgroup=caiduser.workgroup, identity_a_id=source, identity_b_id=target
-            )
-    messages.success(request, f"Marked {len(selected)} pairs Never suggest for all merge suggestion methods.")
-    return redirect(return_url)
+    """Exclude the selected similar identity pairs from merge suggestions."""
+    return _review_identity_batch(request, result_id, exclude=True)
 
 
 @login_required
 @require_POST
 def merge_similar_identity_pairs_view(request, result_id):
-    """Merge disjoint selected saved pairs atomically, restricted to workgroup administrators."""
-    caiduser = request.user.caiduser
-    if not caiduser.workgroup_admin or caiduser.workgroup_id is None:
-        raise PermissionDenied
-    result = get_object_or_404(
-        models.IdentificationSimilarPairResult, pk=result_id, workgroup=caiduser.workgroup, status__in=("done", "error")
-    )
-    fallback_url = reverse("caidapp:similar_identity_pairs_result", args=[result.pk])
-    return_url = request.POST.get("next") or fallback_url
-    if not url_has_allowed_host_and_scheme(
-        return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-    ):
-        return_url = fallback_url
-    pairs = result.ordered_pairs()
-    try:
-        indices = list(dict.fromkeys(int(value) for value in request.POST.getlist("pairs")))
-        if not indices or any(index < 0 or index >= len(pairs) for index in indices):
-            raise ValueError
-        reversed_indices = {int(value) for value in request.POST.getlist("reverse_pairs")}
-        if any(index < 0 or index >= len(pairs) for index in reversed_indices):
+    """Merge the selected similar identity pairs."""
+    return _review_identity_batch(request, result_id)
+
+
+@login_required
+@require_POST
+def merge_selected_identities_view(request):
+    """Merge the identity pairs selected in the suggestion list."""
+    return _review_identity_batch(request)
+
+
+def _selected_pairs(post, result, exclude):
+    if result is None:
+        selected = [tuple(map(int, value.split("|"))) for value in post.getlist("suggestions")]
+    else:
+        pairs = result.ordered_pairs()
+        indices = [int(value) for value in post.getlist("pairs")]
+        reversed_indices = {int(value) for value in post.getlist("reverse_pairs")}
+        if any(index < 0 or index >= len(pairs) for index in set(indices) | reversed_indices):
             raise ValueError
         selected = []
         for index in indices:
             pair = (pairs[index].get("class_id_a"), pairs[index].get("class_id_b"))
             selected.append(pair[::-1] if index in reversed_indices else pair)
-        selected = list(dict.fromkeys(selected))
-        identity_ids = [pk for pair in selected for pk in pair]
-        if None in identity_ids or any(source == target for source, target in selected):
-            raise ValueError
-    except (TypeError, ValueError):
-        messages.error(request, "Select valid unresolved suggestions. No identities were merged.")
-        return redirect(return_url)
-    excluded_pairs = models.MergeIdentitySuggestionExclusion.excluded_pair_ids(caiduser.workgroup)
-    if any(tuple(sorted(pair)) in excluded_pairs for pair in selected):
-        messages.error(request, "A selected pair was marked Never suggest. No identities were merged.")
-        return redirect(return_url)
-    if len(identity_ids) != len(set(identity_ids)):
-        messages.error(
-            request,
-            "An identity appears in more than one selected pair. "
-            "Select non-overlapping pairs. No identities were merged.",
-        )
-        return redirect(return_url)
-    with transaction.atomic():
-        _lock_identity_pedigree(caiduser.workgroup_id)
-        identities = {
-            identity.pk: identity
-            for identity in IndividualIdentity.objects.select_for_update()
-            .filter(pk__in=identity_ids, owner_workgroup=caiduser.workgroup)
-            .order_by("pk")
-        }
-        if len(identities) != len(identity_ids):
-            messages.error(
-                request,
-                "Some selected identities are no longer available. Refresh the list. No identities were merged.",
-            )
-            return redirect(return_url)
-        for source_id, target_id in selected:
-            identities[target_id].updated_by = caiduser
-            try:
-                merge_identities_helper(request, identities[source_id], identities[target_id])
-            except ValidationError as exc:
-                transaction.set_rollback(True)
-                messages.error(request, " ".join([*exc.messages, "No identities were merged."]))
-                return redirect(return_url)
-    messages.success(request, f"Merged {len(selected)} selected identity pairs.")
-    return redirect(return_url)
+    if not selected or any(len(pair) != 2 or not all(pair) or pair[0] == pair[1] for pair in selected):
+        raise ValueError
+    if exclude:
+        selected = [tuple(sorted(pair)) for pair in selected]
+    return list(dict.fromkeys(selected))
 
 
-@login_required
-def merge_selected_identities_view(request):
-    """Merge selected identities based on suggestions."""
-    if not request.user.caiduser.workgroup_admin or request.user.caiduser.workgroup_id is None:
+@transaction.atomic
+def _review_identity_batch(request, result_id=None, *, exclude=False):
+    """Sign the exact directed batch and recheck all inputs under lock on confirmation."""
+    member = request.user.caiduser
+    if not member.workgroup_admin or not member.workgroup_id or (result_id and not request.user.is_staff):
         raise PermissionDenied
-    if request.method == "POST":
-        selected_suggestions = request.POST.getlist("suggestions")
-        if not selected_suggestions:
-            messages.info(request, "No suggestions were selected for merging.")
-            return redirect("caidapp:suggest_merge_identities")
-
-        excluded_pairs = models.MergeIdentitySuggestionExclusion.excluded_pair_ids(request.user.caiduser.workgroup)
-        merged_count = 0
-        excluded_count = 0
-        skipped_count = 0
-        for suggestion in selected_suggestions:
+    result = None
+    fallback = reverse("caidapp:suggest_merge_identities")
+    if result_id:
+        result = get_object_or_404(
+            models.IdentificationSimilarPairResult.objects.select_for_update(),
+            pk=result_id,
+            workgroup_id=member.workgroup_id,
+            status__in=("done", "error"),
+        )
+        fallback = reverse("caidapp:similar_identity_pairs_result", args=[result.pk])
+    return_url = _review_return_url(request, request.POST.get("next")) or fallback
+    try:
+        selected = _selected_pairs(request.POST, result, exclude)
+    except (TypeError, ValueError):
+        messages.error(request, "Select valid unresolved suggestions. Nothing was changed.")
+        return redirect(return_url)
+    ids = {pk for pair in selected for pk in pair}
+    if not exclude and len(ids) != 2 * len(selected):
+        messages.error(request, "Select non-overlapping pairs. No identities were merged.")
+        return redirect(return_url)
+    _lock_identity_pedigree(member.workgroup_id)
+    identities = {
+        row.pk: row
+        for row in IndividualIdentity.objects.select_for_update()
+        .filter(pk__in=ids, owner_workgroup_id=member.workgroup_id)
+        .order_by("pk")
+    }
+    if ids != identities.keys():
+        messages.error(request, "Some identities are no longer available. Nothing was changed.")
+        return redirect(return_url)
+    excluded = models.MergeIdentitySuggestionExclusion.excluded_pair_ids(member.workgroup)
+    if any(tuple(sorted(pair)) in excluded for pair in selected):
+        messages.warning(request, "A selected pair was marked Never suggest. Nothing was changed.")
+        return redirect(return_url)
+    assignments = list(
+        AnimalObservation.objects.select_for_update()
+        .filter(identity_id__in=ids)
+        .order_by("pk")
+        .values_list("pk", "identity_id", "mediafile_id", "updated_at")
+    )
+    counts = Counter(row[1] for row in assignments)
+    rows = []
+    for source_id, target_id in selected:
+        source, target = identities[source_id], identities[target_id]
+        if not exclude:
             try:
-                id1, id2 = suggestion.split("|")
-                if tuple(sorted((int(id1), int(id2)))) in excluded_pairs:
-                    excluded_count += 1
-                    continue
-                # Retrieve the identities ensuring they belong to the user's workgroup
-                identity1 = get_object_or_404(
-                    IndividualIdentity, pk=id1, owner_workgroup=request.user.caiduser.workgroup
-                )
-                identity2 = get_object_or_404(
-                    IndividualIdentity, pk=id2, owner_workgroup=request.user.caiduser.workgroup
-                )
-                # Order the identities by media file count (if that’s how your merge logic expects it)
-                # identity_a, identity_b = order_identity_by_mediafile_count(identity1, identity2)
-
-                # Perform the merge.
-                # Replace the following call with your actual merge logic.
-                merge_identities_helper(request, identity1, identity2)
-                merged_count += 1
-                # For example, if you have a function that handles merging:
-                # merge_identities_no_preview(request, identity_a.id, identity_b.id)
-
+                identity_changes.automatic_codes(source, target)
             except ValidationError as exc:
-                skipped_count += 1
-                messages.warning(request, " ".join(exc.messages))
-            except Exception:
-                skipped_count += 1
-                logger.debug(f"{suggestion=}")
-                logger.debug(traceback.format_exc())
-                logger.warning("Skipping this suggestion. Probably the identities were already merged.")
-
-                messages.debug(
-                    request,
-                    "Skipping this suggestion. Probably the identities were already merged.",
-                )
-                # Skip this suggestion if it doesn't have the correct format
-                continue
-
-        if merged_count:
-            messages.success(request, f"Merged {merged_count} selected identity pairs.")
-        if excluded_count:
-            messages.info(request, f"Skipped {excluded_count} pairs marked Never suggest.")
-        if skipped_count:
-            messages.info(request, f"Skipped {skipped_count} pairs that could not be merged.")
-        return_url = request.POST.get("next")
-        if return_url and url_has_allowed_host_and_scheme(
-            return_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-        ):
-            return redirect(return_url)
-        return redirect("caidapp:suggest_merge_identities")
+                messages.error(request, " ".join(exc.messages))
+                return redirect(return_url)
+        rows.append((source, target, counts[source_id], counts[target_id]))
+    records = [tuple(getattr(row, field.attname) for field in row._meta.concrete_fields) for row in identities.values()]
+    scope = bulk_review.review_scope(request, "identity-batch", (exclude, result_id, selected, records), assignments)
+    if "batch_review" not in request.POST:
+        fields = [
+            (key, value) for key in ("pairs", "reverse_pairs", "suggestions") for value in request.POST.getlist(key)
+        ]
+        return render(
+            request,
+            "caidapp/cleaning_batch.html",
+            {
+                "rows": rows,
+                "exclude": exclude,
+                "fields": fields,
+                "return_url": return_url,
+                "batch_review": bulk_review.SIGNER.sign(scope),
+                "moving": sum(row[2] for row in rows),
+            },
+        )
+    if not bulk_review.confirmed(request, scope, "batch_review"):
+        messages.warning(request, "The preview expired or the selection changed. Nothing was changed. Review it again.")
+        return redirect(return_url)
+    batch = uuid.uuid4()
+    try:
+        for source, target, *_details in rows:
+            if exclude:
+                cleaning.exclude_pair(member, source, target, result_id, batch)
+            else:
+                cleaning.record_merge(member, source, target, result_id, batch)
+                merge_identities_helper(request, source, target)
+    except ValidationError as exc:
+        transaction.set_rollback(True)
+        messages.error(request, " ".join([*exc.messages, "No identities were merged."]))
+        return redirect(return_url)
+    if exclude:
+        messages.success(request, f"Marked {len(rows)} pairs as different individuals.")
     else:
-        messages.error(request, "Invalid request method.")
-        return redirect("caidapp:suggest_merge_identities")
+        messages.success(request, f"Merged {len(rows)} selected identity pairs.")
+    return redirect(return_url)
 
 
 def _identity_code_suggestion_context(request, suggestions, context):
@@ -9906,7 +10082,7 @@ def uploads_status_api(request, group: str):
                 elif state == "SUCCESS" and isinstance(info, dict) and info.get("status") == "PREPARED":
                     progress = {
                         "state": state,
-                        "percent": 44,
+                        "percent": max(0, min(99, int(info.get("percent", 44)))),
                         "stage": "register_media",
                         "message": "Registering prepared media",
                     }
@@ -9924,8 +10100,17 @@ def uploads_status_api(request, group: str):
                         "stage": "queued" if state == "PENDING" else "starting",
                         "message": "Queued for processing" if state == "PENDING" else "Starting processing",
                     }
+                if progress and isinstance(info, dict) and state in {"PROGRESS", "SUCCESS"}:
+                    stages = info.get("stages")
+                    if isinstance(stages, list) and all(isinstance(stage, str) for stage in stages):
+                        progress["stages"] = stages
+                    for key in ("detected", "classified", "stage_remaining"):
+                        if type(info.get(key)) is int and info[key] >= 0:
+                            progress[key] = info[key]
             except Exception:
                 logger.warning("Could not read taxon progress for archive %s", ua.id, exc_info=True)
+        if progress and ua.started_at:
+            progress["elapsed"] = max(0, int((timezone.now() - ua.started_at).total_seconds()))
         data.append({"id": ua.id, **st, "processing": ua.taxon_status == "TAIP", "progress": progress})
 
     return JsonResponse({"archives": data})
@@ -10427,6 +10612,8 @@ def _observation_bbox_from_row(row) -> Tuple[Optional[List[Optional[float]]], bo
     cx, cy, width, height = values
     if any(value is None or value < 0 or value > 1 for value in values):
         raise ValueError("bbox values must be between 0 and 1")
+    if width <= 0 or height <= 0:
+        raise ValueError("bbox width and height must be positive")
     if cx - width / 2 < 0 or cx + width / 2 > 1 or cy - height / 2 < 0 or cy + height / 2 > 1:
         raise ValueError("bbox must fit within the normalized image bounds")
     return values, True
@@ -10436,9 +10623,9 @@ def _read_uploaded_spreadsheet(file) -> pd.DataFrame:
     content = file.read()
     suffix = Path(file.name).suffix.lower()
     if suffix == ".csv":
-        return pd.read_csv(BytesIO(content))
+        return pd.read_csv(BytesIO(content), dtype=str, keep_default_na=False)
     if suffix == ".xlsx":
-        return pd.read_excel(BytesIO(content))
+        return pd.read_excel(BytesIO(content), dtype=str, keep_default_na=False)
     raise ValueError("Only .csv and .xlsx files are supported.")
 
 
@@ -10454,34 +10641,6 @@ def _observation_mediafile_note_from_row(row) -> Tuple[bool, str]:
     if len({value for _column, value in updates}) > 1:
         raise ValueError("mediafile_note and legacy note contain conflicting values")
     return True, updates[0][1]
-
-
-OBSERVATION_IMPORT_OBSERVATION_VALUE_COLUMNS = (
-    "taxon_id",
-    "name",
-    "predicted_category",
-    "predicted_taxon_id",
-    "predicted_taxon",
-    "predicted_taxon_confidence",
-    "identity_id",
-    "unique_name",
-    "code",
-    "juv_code",
-    "taxon_verified",
-    "identity_is_representative",
-    "orientation",
-    *OBSERVATION_BBOX_COLUMNS,
-)
-
-
-def _row_has_observation_values(row) -> bool:
-    """Return whether a blank-observation export row carries an animal update."""
-    return any(_spreadsheet_cell_has_value(row.get(column)) for column in OBSERVATION_IMPORT_OBSERVATION_VALUE_COLUMNS)
-
-
-def _row_includes_observation_columns(row) -> bool:
-    """Distinguish an exported blank observation row from a minimal legacy import."""
-    return any(column in row for column in OBSERVATION_IMPORT_OBSERVATION_VALUE_COLUMNS)
 
 
 def _import_observation_dataframe(
@@ -10501,10 +10660,12 @@ def _import_observation_dataframe(
     identity_queryset = IndividualIdentity.objects.filter(owner_workgroup=caiduser.workgroup)
     locality_queryset = Locality.objects.filter(**models.user_has_access_filter_params(caiduser, "owner"))
     seen_observation_ids = set()
+    changed_archives = set()
     mediafile_note_updates = {}
     created = updated = 0
 
     with transaction.atomic():
+        spreadsheet_review.validate_rows(df, accessible_mediafiles, _spreadsheet_strict_id, _spreadsheet_cell_has_value)
         total_rows = len(df.index)
         for row_number, series in enumerate(df.to_dict(orient="records"), start=2):
             try:
@@ -10521,11 +10682,6 @@ def _import_observation_dataframe(
                     mediafile_note_updates[mediafile_id] = mediafile_note
 
                 observation_id = _spreadsheet_strict_id(series.get("observation_id"), "observation_id")
-                skip_blank_observation = (
-                    observation_id is None
-                    and _row_includes_observation_columns(series)
-                    and not _row_has_observation_values(series)
-                )
                 if observation_id is not None:
                     if observation_id in seen_observation_ids:
                         raise ValueError(f"duplicate observation_id {observation_id}")
@@ -10538,13 +10694,15 @@ def _import_observation_dataframe(
                     updated += 1
                 else:
                     observation = AnimalObservation(mediafile=mediafile)
-                    if not skip_blank_observation:
-                        created += 1
 
+                previous_review = (observation.taxon_id, observation.taxon_verified)
                 taxon, supplied = _resolve_imported_related_object(
                     series, "taxon_id", ("name", "predicted_category"), Taxon.objects.all(), "taxon"
                 )
                 if supplied:
+                    if observation.taxon_id != (taxon.pk if taxon else None):
+                        observation.taxon_verified = False
+                        observation.taxon_verified_at = None
                     observation.taxon = taxon
                 predicted_taxon, supplied = _resolve_imported_related_object(
                     series, "predicted_taxon_id", ("predicted_taxon",), Taxon.objects.all(), "predicted taxon"
@@ -10558,12 +10716,29 @@ def _import_observation_dataframe(
                     create_missing=create_missing_identities,
                 )
                 if supplied:
+                    if observation.identity_id != (identity.pk if identity else None):
+                        observation.identity_is_representative = False
                     observation.identity = identity
 
-                for column in ("taxon_verified", "identity_is_representative"):
-                    parsed = _spreadsheet_optional_bool(series.get(column), column)
-                    if parsed is not None:
-                        setattr(observation, column, parsed)
+                verified = _spreadsheet_optional_bool(series.get("taxon_verified"), "taxon_verified")
+                if verified is not None:
+                    if verified and (
+                        not observation.taxon_id or observation.taxon.name in {models.TAXON_NOT_CLASSIFIED, "Nothing"}
+                    ):
+                        raise ValueError("taxon_verified requires a classified taxon")
+                    if not verified:
+                        observation.taxon_verified_at = None
+                    elif not observation.taxon_verified:
+                        observation.taxon_verified_at = timezone.now()
+                    observation.taxon_verified = verified
+
+                representative = _spreadsheet_optional_bool(
+                    series.get("identity_is_representative"), "identity_is_representative"
+                )
+                if representative is not None:
+                    if representative and not observation.identity_id:
+                        raise ValueError("identity_is_representative requires an identity")
+                    observation.identity_is_representative = representative
                 if _spreadsheet_cell_has_value(series.get("orientation")):
                     orientation = str(series["orientation"]).strip().upper()
                     if orientation not in dict(models.ORIENTATION_CHOICES):
@@ -10580,10 +10755,15 @@ def _import_observation_dataframe(
                 if supplied:
                     for model_field, value in zip(OBSERVATION_BBOX_MODEL_FIELDS, bbox):
                         setattr(observation, model_field, value)
-                if not skip_blank_observation:
+                # Metadata-only rows and empty review defaults must not create objects.
+                if observation_id is not None or observation.has_object_data:
+                    if observation_id is None:
+                        created += 1
                     observation.updated_by = caiduser
                     observation.updated_at = timezone.now()
                     observation.save()
+                    if observation_id is None or previous_review != (observation.taxon_id, observation.taxon_verified):
+                        changed_archives.add(mediafile.parent_id)
 
                 locality, supplied = _resolve_imported_locality(
                     series,
@@ -10620,6 +10800,8 @@ def _import_observation_dataframe(
                 raise ValueError(f"Row {row_number}: {exc}") from exc
             if progress_callback and (row_number == total_rows + 1 or row_number % 25 == 0):
                 progress_callback(row_number - 1, total_rows)
+        for archive in UploadedArchive.objects.filter(pk__in=changed_archives).order_by("pk"):
+            archive.update_status()
     return created, updated
 
 
@@ -10672,22 +10854,31 @@ def import_observations_view(request):
                     caiduser=request.user.caiduser,
                     source_filename=Path(uploaded_file.name).name[:255],
                     stored_file=str(stored_file),
+                    task_id=str(uuid.uuid4()),
                     create_missing_localities=form.cleaned_data["create_missing_localities"],
                     create_missing_identities=form.cleaned_data["create_missing_identities"],
                 )
             except Exception as exc:
-                if observation_import is not None:
-                    observation_import.status = models.ObservationImport.STATUS_FAILED
-                    observation_import.error_message = f"Could not queue import: {exc}"
-                    observation_import.finished_at = timezone.now()
-                    observation_import.save(update_fields=["status", "error_message", "finished_at"])
                 if stored_file is not None:
                     stored_file.unlink(missing_ok=True)
                 form.add_error("spreadsheet_file", f"Import cancelled — no rows were changed. {exc}")
             else:
-                task = tasks.import_observations_task.delay(observation_import.id)
-                observation_import.task_id = task.id
-                observation_import.save(update_fields=["task_id"])
+                try:
+                    tasks.import_observations_task.apply_async(
+                        args=[observation_import.pk], task_id=observation_import.task_id
+                    )
+                except Exception:
+                    logger.exception("Could not confirm submission of import %s", observation_import.pk)
+                    # A worker may already have claimed the job despite the broker error.
+                    cancelled = models.ObservationImport.objects.filter(
+                        pk=observation_import.pk, status=models.ObservationImport.STATUS_QUEUED
+                    ).update(
+                        status=models.ObservationImport.STATUS_FAILED,
+                        error_message="Could not queue the import. Please upload the spreadsheet again.",
+                        finished_at=timezone.now(),
+                    )
+                    if cancelled:
+                        stored_file.unlink(missing_ok=True)
                 return redirect("caidapp:observation_import_status", pk=observation_import.id)
     else:
         form = forms.ObservationSpreadsheetImportForm()
@@ -10721,11 +10912,25 @@ def pre_identify_view(request):
     """Show pre-identification confirmation page."""
     if not user_can_manage_identification(request.user):
         return HttpResponseNotAllowed("Identification is for workgroup admins only.")
+    from .observation_embeddings import backfill_observations
+    from .services.shared_identification import reference_observations
+
+    workgroup = request.user.caiduser.workgroup
+    comparison_inputs = backfill_observations(workgroup.pk)
+    counts = comparison_inputs.aggregate(
+        unidentified=Count("pk", filter=Q(identity__isnull=True)),
+        identified=Count("pk", filter=Q(identity__owner_workgroup=workgroup)),
+    )
     return render(
         request,
         "caidapp/pre_identify.html",
         {
-            "prev_page_url": request.META.get("HTTP_REFERER", "/"),
+            "workgroup": workgroup,
+            "comparison_counts": counts,
+            "reference_count": reference_observations(workgroup, restrict_taxon=False).count(),
+            "all_reference_count": reference_observations(
+                workgroup, include_non_representative=True, restrict_taxon=False
+            ).count(),
         },
     )
 
@@ -10764,7 +10969,13 @@ def toggle_identity_representative(request, mediafile_id: int):
     return JsonResponse({"ok": True, "representative": representative})
 
 
-class NotificationCreateView(CreateView):
+class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    def test_func(self):
+        """Require a staff account."""
+        return self.request.user.is_staff
+
+
+class NotificationCreateView(StaffRequiredMixin, CreateView):
     model = models.Notification
     fields = ["message", "level"]
     # could use a form class instead
@@ -10833,7 +11044,10 @@ class NotificationDetailView(LoginRequiredMixin, DetailView):
         """Mark the notification as read for the current recipient before rendering."""
         self.object = self.get_object()
         self.object.recipients.filter(user=request.user.caiduser, read=False).update(read=True, read_at=timezone.now())
-        return self.render_to_response(self.get_context_data(object=self.object))
+        context = self.get_context_data(object=self.object)
+        if request.GET.get("open") == "related" and context["link_url"]:
+            return redirect(context["link_url"])
+        return self.render_to_response(context)
 
     def get_context_data(self, **kwargs):
         """Expose the resolved internal link to the related record."""
@@ -10842,7 +11056,7 @@ class NotificationDetailView(LoginRequiredMixin, DetailView):
         return context
 
 
-class NotificationUpdateView(UpdateView):
+class NotificationUpdateView(StaffRequiredMixin, UpdateView):
     model = models.Notification
     fields = ["message", "level"]
     template_name = "caidapp/generic_form.html"
@@ -10850,11 +11064,30 @@ class NotificationUpdateView(UpdateView):
     title = "Update Notification"
 
 
-class NotificationDeleteView(DeleteView):
-    model = models.Notification
-    template_name = "caidapp/generic_form.html"
-    success_url = reverse_lazy("caidapp:notifications")
-    title = "Delete Notification"
+@login_required
+@record_review.reviewed_action
+def remove_notification(request, pk):
+    """Review and remove a notification from the member's inbox."""
+    recipients = models.NotificationRecipient.objects.filter(user=request.user.caiduser)
+    if request.method == "POST":
+        recipients = recipients.select_for_update()
+    recipient = get_object_or_404(recipients, notification_id=pk)
+    notification = recipient.notification
+    response = record_review.review(
+        request,
+        notification,
+        "Remove notification",
+        reverse("caidapp:notifications"),
+        (recipient.pk, notification.pk, notification.message),
+        [("Inbox entries", 1)],
+        name=notification.message,
+        detail="Only your inbox entry will be removed. Other recipients keep their copies.",
+    )
+    if response is not None:
+        return response
+    recipient.delete()
+    messages.success(request, "Notification removed from your inbox.")
+    return redirect("caidapp:notifications")
 
 
 class WorkGroupInvitationCreateView(WorkgroupAdminRequiredMixin, CreateView):

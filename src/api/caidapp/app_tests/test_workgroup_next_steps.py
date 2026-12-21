@@ -117,7 +117,8 @@ class DashIdentitiesNextStepViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["primary_next_step"].code, "manual_identification")
         self.assertEqual(response.context["manual_identification_count"], 1)
-        self.assertContains(response, reverse("caidapp:manual_identification"))
+        self.assertContains(response, reverse("caidapp:manual_identification"), count=1)
+        self.assertContains(response, "Up next")
         self.assertContains(response, "<strong>1</strong> media file awaiting assignment")
 
     def test_dashboard_contains_primary_next_step(self):
@@ -127,3 +128,4 @@ class DashIdentitiesNextStepViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["primary_next_step"].code, "no_uploads")
         self.assertContains(response, "Suggested next step")
+        self.assertContains(response, reverse("caidapp:new_upload") + "?upload_target=identification", count=1)

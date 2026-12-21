@@ -1,9 +1,12 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 
+{% block cleaning_section %} data-current-section="true"{% endblock %}
+
 {% block title %}Similar identity pairs · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/data_cleaning.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_review.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_merge.css' %}">
@@ -14,9 +17,7 @@
 
 {% block body %}
 <div class="identity-detail identity-review identity-merge similar-pairs">
-    <a class="identity-detail-back" href="{% url 'caidapp:dash_identities' %}">
-        <i class="bi bi-arrow-left" aria-hidden="true"></i> Individual identification
-    </a>
+    {% include "caidapp/includes/cleaning_navigation.html" %}
     <header class="dashboard-title">
         <div>
             <h1>Similar identity pairs</h1>
@@ -40,24 +41,12 @@
         <div class="identity-detail-panel review-notice" role="status">
             Identification reference preparation is {{ workgroup.identification_init_status|lower }} for this workgroup.
             Wait for it to finish before running a visual search.
-            <a href="{% url 'caidapp:dash_identities' %}">View preparation progress</a>
+            <a href="{% url 'caidapp:task_list' %}">View preparation progress</a>
         </div>
     {% elif not workgroup.identification_model_is_initialized or 'No reference embeddings' in result.message or "KeyError: 'embedding'" in result.message %}
         <div class="identity-detail-panel review-notice">
             <p class="mb-2">Visual merge suggestions need identification reference embeddings for this workgroup.
-                Prepare references for the whole workgroup, then run the search again.
-                Generating observation embeddings is a separate operation. Name-based suggestions do not need this preparation.</p>
-            {% if request.user.caiduser.workgroup_admin %}
-                <form method="post" action="{% url 'caidapp:init_identification' %}">
-                    {% csrf_token %}
-                    <button class="identity-detail-button" type="submit">Prepare identification references</button>
-                </form>
-            {% else %}
-                <span class="d-inline-block" tabindex="0" title="Only workgroup administrators can start reference preparation">
-                    <button class="btn btn-primary" type="button" disabled>Prepare identification references</button>
-                </span>
-                {% include 'caidapp/includes/workgroup_admin_badge.html' %}
-            {% endif %}
+                Name and exact-image checks can still run. Reference preparation is managed separately in Individual identification.</p>
         </div>
     {% endif %}
 {% endwith %}
@@ -68,6 +57,7 @@
         <h2>Search identity pairs</h2>
     </div>
     <div class="review-actions">
+        {% if can_start %}
         <form method="post" action="{% url 'caidapp:run_similar_identity_pairs' %}">
             {% csrf_token %}
             <button class="identity-detail-button is-primary" type="submit"{% if result.status == 'processing' %} disabled{% endif %}>
@@ -79,8 +69,8 @@
             <input type="hidden" name="method" value="pixel">
             <button class="identity-detail-button" type="submit"{% if result.pixel_status == 'processing' %} disabled{% endif %}>Find identical images</button>
         </form>
+        {% endif %}
         <a class="identity-detail-button" href="{% url 'caidapp:duplicates' %}">Fingerprint preparation</a>
-        <a class="identity-detail-button" href="{% url 'caidapp:identification_information' %}">Identification information</a>
     </div>
 </div>
 
@@ -114,6 +104,7 @@
 
     {% if result.status == 'done' or result.status == 'error' and name_cards or result.status == 'error' and pixel_cards %}
         {% if result.status == 'error' and name_cards %}<p class="text-body-secondary">The visual search did not finish. Name-based suggestions are available below.</p>{% endif %}
+        {% include "caidapp/includes/cleaning_nav.html" with tool="pairs" unit="pair" %}
         <div class="identity-detail-panel similar-review-toolbar">
             <div class="review-actions">
                 <div class="review-actions" role="group" aria-label="Suggestion layout">
@@ -133,19 +124,18 @@
                 </div>
                 <noscript><button class="btn btn-outline-secondary btn-sm mt-2" type="submit">Apply filter</button></noscript>
             </form>
-            <form id="bulk-similar-merge-form" method="post" action="{% url 'caidapp:merge_similar_identity_pairs' result.id %}" class="similar-bulk-form"
-                  onsubmit="return confirm(event.submitter && event.submitter.value === 'exclude' ? 'Never suggest the selected identity pairs again, in either direction?' : 'Merge the selected identity pairs directly, without a preview? The source identities will be deleted.');">
+            <form id="bulk-similar-merge-form" method="post" action="{% url 'caidapp:merge_similar_identity_pairs' result.id %}" class="similar-bulk-form">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.get_full_path }}" class="js-pairs-return-url">
                 <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <span{% if not request.user.caiduser.workgroup_admin %} tabindex="0" title="Only workgroup administrators can use this action" aria-label="Direct merge: only workgroup administrators can use this action"{% endif %}>
-                        <button type="submit" class="identity-detail-button review-danger"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>Merge selected directly</button>
-                        <button type="submit" class="identity-detail-button" name="action" value="exclude" formaction="{% url 'caidapp:exclude_similar_identity_pairs' result.id %}"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>Never suggest selected</button>
+                    <span{% if not request.user.caiduser.workgroup_admin %} tabindex="0" title="Only workgroup administrators can use this action" aria-label="Bulk review: only workgroup administrators can use this action"{% endif %}>
+                        <button type="submit" class="identity-detail-button review-danger"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>Preview merges</button>
+                        <button type="submit" class="identity-detail-button" name="action" value="exclude" formaction="{% url 'caidapp:exclude_similar_identity_pairs' result.id %}"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>Preview exclusions</button>
                     </span>
                     {% include 'caidapp/includes/workgroup_admin_badge.html' %}
                     <span class="small text-body-secondary" id="bulk-merge-selection-count" role="status" aria-live="polite"></span>
                 </div>
-                <p class="small text-body-secondary mt-2 mb-0">{% if not request.user.caiduser.workgroup_admin %}Only workgroup administrators can use bulk actions. {% endif %}Direct merges delete the source identity. Each identity can appear in only one selected merge.</p>
+                <p class="small text-body-secondary mt-2 mb-0">{% if not request.user.caiduser.workgroup_admin %}Only workgroup administrators can use bulk actions. {% endif %}Review each change before confirming. Each identity can appear in only one selected merge.</p>
             </form>
         </div>
         {% if result.status == 'done' and result.input_csv_filename or result.status == 'done' and not result.pixel_status %}
@@ -179,7 +169,7 @@
             {% endif %}
         </section>
         {% endif %}
-        {% if result.pixel_status == 'done' %}
+        {% if result.pixel_status == 'done' or pixel_cards %}
         <section class="review-results-section">
             <h2 class="h4">Identical image pixels <span class="text-body-secondary">({{ pixel_cards|length }})</span></h2>
             <p class="text-body-secondary">These identities label matching objects in exact image copies. Different bounding boxes in the same image and video reference frames do not establish identity. Review both identities before merging.</p>
@@ -196,6 +186,7 @@
 {% endblock %}
 
 {% block script %}
+    <script defer src="{% static 'caidapp/js/cleaning-review.js' %}"></script>
     {{ block.super }}
     <script src="{% static 'caidapp/js/similar_identity_pairs.js' %}"></script>
     <script src="{% static 'caidapp/js/bbox_preview.js' %}"></script>

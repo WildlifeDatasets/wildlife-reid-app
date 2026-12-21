@@ -149,3 +149,25 @@
     font-size: 1.15rem;
     font-weight: 650;
 }
+
+.workgroup-workspace [hidden] { display: none !important }
+.workgroup-search {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+    margin: 1rem 0;
+}
+.workgroup-search input { max-width: 24rem }
+.workgroup-options summary { cursor: pointer; font-weight: 650 }
+.workgroup-options summary span { font-weight: 400; margin-inline-start: .5rem; overflow-wrap: anywhere }
+.workgroup-options .workgroup-fields { margin-top: 1rem }
+
+@media (max-width: 575.98px) {
+    .workgroup-check { gap: .75rem }
+    .workgroup-check .form-check-input { width: 1.25rem; height: 1.25rem }
+    .workgroup-check label { padding-block: .4rem; margin-block: -.4rem; cursor: pointer }
+    .workgroup-options summary { padding-block: .35rem }
+    .workgroup-options summary span { display: block; margin-inline-start: 1rem; font-size: .9rem }
+    .workgroup-search input { max-width: none }
+}

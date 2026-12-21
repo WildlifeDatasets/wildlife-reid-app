@@ -1,11 +1,11 @@
 {% load custom_filters %}
 {% querystring request.GET page=None as filter_query %}
 <a class="check-back" href="{% url 'caidapp:taxon_processing' %}">
-    <i class="bi bi-arrow-left" aria-hidden="true"></i> Taxon Processing
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Taxon classification
 </a>
 <header class="dashboard-title">
     <div>
-        <h1>Camera Trap Checks</h1>
+        <h1>Camera trap checks</h1>
         {% if user.caiduser.workgroup %}
             <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
         {% endif %}

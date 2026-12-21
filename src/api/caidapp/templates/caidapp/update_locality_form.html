@@ -8,17 +8,6 @@
 {#        integrity="sha384-ka7Sk0Gln4gmtz2MlQnikT1wXgYsOg+OMhuP+IlRH9sENBO0LRn5q+8nbTov4+1p"#}
 {#        crossorigin="anonymous"></script>#}
     {{ form.media }}
-    <!-- Include jQuery -->
-        <script>
-        $(document).ready(function() {
-            console.log('document is ready');
-            $('#myForm').on('submit', function() {
-                console.log('form is submitted');
-                $('#loadingModal').modal('show');
-            });
-        });
-    </script>
-
 {% endblock %}
 
 {% block body %}
@@ -50,7 +39,7 @@
 {#                        <div class="card-body">#}
 
 
-                            <form id="myForm" method="post" enctype="multipart/form-data">
+                            <form id="myForm" method="post" data-pending="Saving locality…" enctype="multipart/form-data">
                                 {% csrf_token %}
 {#                                {{ form.as_p }}#}
                                 {% for field in form %}
@@ -81,7 +70,7 @@
                                 {% if delete_button_url %}
                                     <a class="btn btn-danger mt-2"
                                        href="{{ delete_button_url }}">
-                                        <i class="bi bi-trash"></i> Delete
+                                        <i class="bi bi-trash"></i> Delete locality…
                                     </a>
                                 {% endif %}
 

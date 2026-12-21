@@ -1,0 +1,7 @@
+{% if file.captured_at or file.locality or file.sequence_id %}
+<p class="identity-muted small">
+    {% if file.captured_at %}<time datetime="{{ file.captured_at|date:'c' }}">{{ file.captured_at|date:"j M Y, H:i" }}</time>{% endif %}
+    {% if file.locality %} · {{ file.locality }}{% endif %}
+    {% if file.sequence_id %} · Sequence #{{ file.sequence_id }}{% endif %}
+</p>
+{% endif %}

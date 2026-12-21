@@ -51,6 +51,7 @@
         {% if can_merge %}
             <form method="post" id="merge-identities-form" class="identity-detail-stack" data-merge-confirm="Merge {{ individual_from.name }} into {{ individual_to.name }}? This will remove {{ individual_from.name }}.">
                 {% csrf_token %}
+                <input type="hidden" name="merge_review" value="{{ merge_review }}">
                 <input type="hidden" name="next" value="{{ return_url }}">
                 {% if review_queue %}
                     <input type="hidden" name="review_result" value="{{ review_queue.result.id }}">
@@ -59,7 +60,10 @@
                 {% if form.non_field_errors %}<div class="identity-field-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
                 <section class="identity-detail-panel" aria-labelledby="merge-record-title">
                     <h2 id="merge-record-title">Merged identity details</h2>
-                    <p class="identity-muted mb-3">Review or edit the suggested values for the surviving identity.</p>
+                    <p class="identity-muted mb-3">Codes present on only one identity are kept automatically.</p>
+                    {% if form.conflicts %}
+                        <p class="alert alert-warning">The codes differ. Choose which value to keep for each conflict. The other value stays in the merged notes.</p>
+                    {% endif %}
                     <div class="identity-form-grid">
                         {% include 'caidapp/includes/identity_form_field.html' with field=form.name %}
                         {% include 'caidapp/includes/identity_form_field.html' with field=form.code %}

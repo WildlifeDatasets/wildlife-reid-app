@@ -43,7 +43,7 @@ class ImpersonationTest(TestCase):
         self.assertEqual(response.wsgi_request.user.pk, self.member.pk)
         self.assertContains(response, f'title="Return to {format_user_label(self.admin)}"')
 
-        response = self.client.get(reverse("caidapp:stop_impersonation"))
+        response = self.client.post(reverse("caidapp:stop_impersonation"))
         self.assertRedirects(response, reverse("caidapp:home"), fetch_redirect_response=False)
         self.assertNotIn("impersonate_user_id", self.client.session)
         self.assertNotIn("original_user_id", self.client.session)
@@ -58,7 +58,7 @@ class ImpersonationTest(TestCase):
         session.save()
         response = self.client.get(reverse("caidapp:notifications"))
         self.assertContains(response, f'title="Return to {format_user_label(self.admin)}"')
-        self.client.get(reverse("caidapp:stop_impersonation"))
+        self.client.post(reverse("caidapp:stop_impersonation"))
         self.assertEqual(self.client.session[SESSION_KEY], str(self.admin.pk))
 
     def test_switch_from_observer_preserves_original_account(self):
@@ -75,7 +75,7 @@ class ImpersonationTest(TestCase):
         self.assertRedirects(response, reverse("caidapp:home"), fetch_redirect_response=False)
         self.assertEqual(self.client.session["impersonate_user_id"], self.other_admin.pk)
         self.assertEqual(self.client.session[SESSION_KEY], str(self.admin.pk))
-        self.client.get(reverse("caidapp:stop_impersonation"))
+        self.client.post(reverse("caidapp:stop_impersonation"))
         self.assertNotIn("impersonate_user_id", self.client.session)
 
     def test_regular_user_cannot_impersonate_even_with_stale_session(self):
@@ -116,7 +116,6 @@ class ImpersonationTest(TestCase):
         self.assertContains(response, "No group administrator")
         self.assertContains(response, "Empty group")
         self.assertEqual(list(response.context["form"].fields["user"].queryset), [group_admin])
-        # A personal workgroup with the same name can still appear in the workgroup filter.
         self.assertNotIn(inactive.username, str(response.context["form"]["user"]))
         self.assertEqual({g.pk: g.admin_count for g in response.context["groups"]}[empty.pk], 0)
         self.assertContains(response, "Group admin")

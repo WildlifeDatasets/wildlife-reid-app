@@ -1,5 +1,5 @@
 {% if image %}
-  <img class="collection-preview" src="{{ image.url }}" alt="" loading="lazy">
+  <img class="collection-preview" src="{{ image.url }}" alt="" loading="lazy" decoding="async">
 {% else %}
   <span class="collection-preview collection-preview-empty" title="No preview available">
     <i class="bi {{ icon }}" aria-hidden="true"></i><span>No preview available</span>

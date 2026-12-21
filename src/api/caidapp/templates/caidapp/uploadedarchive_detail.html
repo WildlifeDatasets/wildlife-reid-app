@@ -19,7 +19,7 @@
     {% include "caidapp/includes/archive_detail_actions.html" %}
 </header>
 
-<nav class="archive-links" aria-label="Browse this archive">
+<nav class="archive-links" aria-label="Browse this upload">
     <a class="identity-detail-button{% if not taxon_actions.next_step %} is-primary{% endif %}"
        href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
         <i class="bi bi-images" aria-hidden="true"></i> Media files
@@ -45,7 +45,7 @@
             {% endif %}
         </div>
         <div data-archive-id="{{ uploadedarchive.pk }}">
-            {% include "caidapp/upload_live_status.html" with archive_status=processing_status %}
+            {% include "caidapp/upload_live_status.html" with archive_status=processing_status expanded=True %}
         </div>
         {% if uploadedarchive.taxon_status != "TAIP" and uploadedarchive.processing_status_message %}
             <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>
@@ -55,6 +55,9 @@
                 {% if not uploadedarchive.import_finished %}Media import incomplete{% else %}Media import complete{% endif %}
                 {% if uploadedarchive.is_for_identification %} · {{ uploadedarchive.get_taxon_status_display }}{% endif %}
             </p>
+        {% endif %}
+        {% if uploadedarchive.taxon_status == "TAIP" %}
+            <p class="identity-muted" role="status" data-upload-refresh>Progress updates automatically. You can leave this page.</p>
         {% endif %}
       {% if not uploadedarchive.source_archive_available and not uploadedarchive.email_import_month %}
         {% if uploadedarchive.import_finished %}
@@ -98,9 +101,9 @@
     </section>
 
     <section class="identity-detail-panel" aria-labelledby="archive-details-heading">
-        <h2 id="archive-details-heading">Archive details</h2>
+        <h2 id="archive-details-heading">Upload details</h2>
         {% if cover %}
-            <img class="archive-cover" src="{{ cover.url }}" alt="Preview from this archive" decoding="async"
+            <img class="archive-cover" src="{{ cover.url }}" alt="Preview from this upload" decoding="async"
                  {% if uploadedarchive.thumbnail and cover != uploadedarchive.thumbnail %}data-fallback-src="{{ uploadedarchive.thumbnail.url }}"{% endif %}>
         {% endif %}
         <dl class="identity-detail-values">

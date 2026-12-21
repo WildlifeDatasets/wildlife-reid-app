@@ -234,6 +234,7 @@ def comparison(request):
         {
             "can_exclude_pair": caiduser.workgroup_id is not None and caiduser.can_edit("identity"),
             "next_url": next_url,
+            "from_catalog": next_url.partition("?")[0] == reverse("caidapp:individual_identities"),
         },
     )
 

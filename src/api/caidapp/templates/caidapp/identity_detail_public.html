@@ -1,5 +1,6 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
+{% load custom_filters %}
 {% block title %}{% if user.is_authenticated %}{{ identity.name }} · {% endif %}Shared identity · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
@@ -29,7 +30,7 @@
                     {% for file in mediafiles %}
                         <div class="identity-gallery-item">
                             {% with preview=file.static_thumbnail|default:file.thumbnail %}
-                                {% if preview %}<img src="{{ preview.url }}" alt="Reference media {{ forloop.counter }}" loading="lazy" decoding="async">
+                                {% if preview %}<img src="{{ preview|public_media_url }}" alt="Reference media {{ forloop.counter }}" loading="lazy" decoding="async">
                                 {% else %}<span class="identity-image-empty"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>{% endif %}
                             {% endwith %}
                         </div>

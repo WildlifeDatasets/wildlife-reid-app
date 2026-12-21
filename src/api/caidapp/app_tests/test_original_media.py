@@ -115,7 +115,7 @@ class OriginalMediaTest(TestCase):
                     [SimpleUploadedFile("source.zip", source_path.read_bytes())],
                     spreadsheet_file=SimpleUploadedFile("metadata.csv", b"original_path\ncamera-a/IMG_0001.JPG\n"),
                 )
-                with ZipFile(repacked.file) as archive:
+                with repacked.file, ZipFile(repacked.file) as archive:
                     self.assertEqual(read_zip_file_times(repacked.file, archive.getinfo(entry.filename)), times)
 
                 with self.captureOnCommitCallbacks(execute=True):

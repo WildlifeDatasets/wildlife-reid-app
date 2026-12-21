@@ -556,10 +556,14 @@ class DuplicateReviewTest(TestCase):
         AnimalObservationFactory(mediafile=a, identity=identity, taxon=taxon, **box)
         AnimalObservationFactory(mediafile=b, identity=identity, taxon=taxon, identity_is_representative=True, **box)
         proposal = self.proposal([a, b])
+        model = models.IdentificationModel.objects.create(name="Reference model")
+        models.WorkGroup.objects.filter(pk=self.user.workgroup_id).update(identification_initialized_model=model)
         with patch("caidapp.tasks.schedule_init_identification_for_workgroup") as schedule:
             with self.captureOnCommitCallbacks(execute=True):
                 self.merge(proposal, a)
-        self.assertTrue(schedule.called)
+        schedule.assert_not_called()
+        self.user.workgroup.refresh_from_db()
+        self.assertIsNone(self.user.workgroup.identification_initialized_model_id)
 
     def test_swap_direction_changes_signed_survivor_and_deletes_previous_choice(self):
         """Swapping updates the actual signed action as well as the colored cards."""

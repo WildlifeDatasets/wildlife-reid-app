@@ -5,13 +5,20 @@
     </button>
 
     <ul class="dropdown-menu dropdown-menu-end">
+        {% if user.caiduser.workgroup_admin %}
+            <li><a class="dropdown-item" href="{% url 'caidapp:pre_identify' %}">
+                <i class="bi bi-layout-split" aria-hidden="true"></i> Compare observations
+            </a></li>
+        {% endif %}
         {% if user.caiduser.workgroup_admin or user.is_staff %}
+            {% if user.caiduser.workgroup_admin %}
             <li>
                 <details>
                     <summary class="dropdown-item">Run individual steps</summary>
                     {% include 'caidapp/includes/identification_step_actions.html' %}
                 </details>
             </li>
+            {% endif %}
             <li>
                 <a class="dropdown-item" href="{% url 'caidapp:identification_information' %}">
                     <i class="bi bi-info-circle" aria-hidden="true"></i>
@@ -19,29 +26,18 @@
                 </a>
             </li>
             <li>
-                <a class="dropdown-item {{ btn_styles.init_identification.class }}"
-                   href="{% url 'caidapp:train_identification' %}"
-                   onclick="return confirm('Start training of the identification model?')"
-                >
+                <form method="post" action="{% url 'caidapp:train_identification' %}"
+                      onsubmit="return confirm('Start training of the identification model?')">
+                {% csrf_token %}
+                <button class="dropdown-item {{ btn_styles.init_identification.class }}" type="submit">
                     <i class="bi bi-lightning"></i>
                     Train identification model
                     {% if user.caiduser.workgroup.identification_train_status == "Processing" %}
                         <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                     {% endif %}
-                </a>
+                </button>
+                </form>
 
-            </li>
-        {% endif %}
-        {% if user.is_staff %}
-            <li>
-                <a class="dropdown-item" href="{% url 'caidapp:identification_outlier_suggestions' %}">
-                    <i class="bi bi-grid"></i> Show ID outliers
-                </a>
-            </li>
-            <li>
-                <a class="dropdown-item" href="{% url 'caidapp:similar_identity_pairs' %}">
-                    <i class="bi bi-intersect"></i> Show similar identity pairs
-                </a>
             </li>
         {% endif %}
         {% if user.caiduser.workgroup_admin %}

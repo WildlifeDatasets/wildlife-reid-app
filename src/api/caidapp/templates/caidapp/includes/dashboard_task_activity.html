@@ -1,25 +1,27 @@
-<section id="dashboard-tasks" class="identity-detail task-workspace dashboard-task-activity" aria-labelledby="dashboard-tasks-heading"
+<section id="dashboard-tasks" class="identity-detail task-workspace dashboard-task-activity" {% if dashboard_active_tasks or dashboard_recent_exports or schedule.eta %}aria-labelledby="dashboard-tasks-heading"{% else %}hidden{% endif %}
          data-workspace-refresh="12000" data-refresh-url="{% url 'caidapp:home' %}?fragment=tasks" data-refresh-error="Task activity could not be refreshed. Retrying shortly.">
+    {% if dashboard_active_tasks or dashboard_recent_exports or schedule.eta %}
     <div class="workspace-list-heading">
-        <h2 id="dashboard-tasks-heading">Tasks</h2>
+        <h2 id="dashboard-tasks-heading">Task activity</h2>
         <a href="{% url 'caidapp:task_list' %}">Full task history <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </div>
     {% if schedule.eta %}
-        <p class="workspace-notice"><i class="bi bi-clock" aria-hidden="true"></i> Identification refresh is scheduled for {{ schedule.eta }}. Further changes may postpone it.</p>
+        <p class="workspace-notice"><i class="bi bi-clock" aria-hidden="true"></i> Identification refresh scheduled for {{ schedule.eta|date:"j M, H:i T" }}.</p>
     {% endif %}
     <div class="dashboard-task-grid">
+        {% if dashboard_active_tasks %}
         <section class="identity-detail-panel" aria-labelledby="dashboard-active-task-heading">
             <div class="identity-panel-heading">
-                <h3 id="dashboard-active-task-heading">Active work</h3>
-                {% if dashboard_active_task_count %}<span class="task-status">{{ dashboard_active_task_count }} active</span>{% endif %}
+                <h3 id="dashboard-active-task-heading">Active tasks ({{ dashboard_active_task_count }})</h3>
             </div>
-            {% if dashboard_active_tasks %}
                 <ul role="list">
                     {% for run in dashboard_active_tasks %}
                         <li>
                             <div>
                                 <a href="{{ run.detail_url }}">{{ run.operation_label }}</a>
                                 {% if run.scope_label %}<p class="identity-muted">{{ run.scope_label }}</p>{% endif %}
+                                {% if run.task_estimate %}<p class="identity-muted">{{ run.task_estimate }}</p>{% endif %}
+                                {% if run.estimate %}<p class="identity-muted">{{ run.estimate|capfirst }}</p>{% endif %}
                             </div>
                             <span class="task-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
                         </li>
@@ -28,32 +30,28 @@
                 {% if dashboard_active_task_count > dashboard_active_tasks|length %}
                     <a class="dashboard-task-more" href="{% url 'caidapp:task_list' %}?state=active">View all active tasks</a>
                 {% endif %}
-            {% else %}
-                <p class="identity-muted">No active tasks.</p>
-            {% endif %}
         </section>
+        {% endif %}
+        {% if dashboard_recent_exports %}
         <section class="identity-detail-panel" aria-labelledby="dashboard-export-heading">
             <div class="identity-panel-heading"><h3 id="dashboard-export-heading">Recent exports</h3></div>
-            {% if dashboard_recent_exports %}
                 <ul role="list">
                     {% for run in dashboard_recent_exports %}
                         <li>
                             <div>
                                 <a href="{{ run.detail_url }}">{{ run.filename|default:run.operation_label }}</a>
-                                {% if run.result_summary %}<p class="identity-muted">{{ run.result_summary }}</p>{% endif %}
+                                {% if not run.download_url and run.result_summary and run.result_summary != run.status_label %}<p class="identity-muted">{{ run.result_summary }}</p>{% endif %}
                             </div>
                             {% if run.download_url %}
                                 <a class="identity-detail-button" href="{{ run.download_url }}"><i class="bi bi-download" aria-hidden="true"></i> Download</a>
-                            {% else %}
+                            {% elif run.status != "succeeded" %}
                                 <span class="task-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
                             {% endif %}
                         </li>
                     {% endfor %}
                 </ul>
-                <a class="dashboard-task-more" href="{% url 'caidapp:task_list' %}?state=downloads">View export history</a>
-            {% else %}
-                <p class="identity-muted">No exports requested yet.</p>
-            {% endif %}
         </section>
+        {% endif %}
     </div>
+    {% endif %}
 </section>

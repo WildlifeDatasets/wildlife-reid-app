@@ -314,14 +314,9 @@
 
         /* Optional nicer scrollbars */
         .autocomplete-menu {
-            --scroller-color: 0, 0%;
-            --scroller-color-lightness: 80%;
-            --scroller-bg-lightness: 90%;
-            --scroller-hover-factor: 0.8;
-            --scroller-thumb: hsl(var(--scroller-color), var(--scroller-color-lightness));
-            /* Replicate hover for webkit */
-            --scroller-thumb-hover: hsl(var(--scroller-color), calc(var(--scroller-color-lightness) * var(--scroller-hover-factor)));
-            --scroller-background: hsl(var(--scroller-color), calc(var(--scroller-bg-lightness)));
+            --scroller-thumb: var(--muted);
+            --scroller-thumb-hover: var(--accent);
+            --scroller-background: var(--paper);
             scrollbar-color: var(--scroller-thumb) var(--scroller-background);
             scrollbar-width: thin;
         }

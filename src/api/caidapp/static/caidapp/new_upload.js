@@ -4,6 +4,8 @@
         return;
     }
 
+    const uploadGuide = document.getElementById("upload-guide");
+    uploadGuide.open = window.matchMedia("(min-width: 900px)").matches;
     const dropzone = document.getElementById("new-upload-dropzone");
     const fileInput = document.getElementById("id_upload_files");
     const relativePathsInput = document.getElementById("id_upload_relative_paths");
@@ -53,6 +55,7 @@
     const regexChatGptLink = document.getElementById("new-upload-regex-chatgpt-link");
     const columnMapper = document.getElementById("new-upload-column-mapper");
     const progress = document.getElementById("new-upload-progress");
+    const phase = document.getElementById("upload-phase");
     const progressBar = progress.querySelector(".progress-bar");
     const localityInput = document.getElementById("id_locality_at_upload");
     const localitySuggestions = document.getElementById("new-upload-locality-suggestions");
@@ -213,9 +216,9 @@
         const review = currentStep === wizardSteps.length - 1;
         const hasFiles = selectedEntries.length > 0;
         dropzone.classList.toggle("has-files", hasFiles);
-        document.getElementById("upload-guide").hidden = hasFiles;
+        uploadGuide.hidden = hasFiles;
         selection.hidden = !hasFiles;
-        editFiles.hidden = currentStep === 0;
+        editFiles.hidden = !review;
         clearFiles.hidden = currentStep !== 0;
         clearFiles.disabled = folderInput.disabled = fileInput.disabled = readingFiles;
         prevStepButton.hidden = currentStep === 0;
@@ -223,7 +226,7 @@
         nextStepButton.classList.toggle("d-none", review);
         const selectionBlocked = !hasFiles || readingFiles || readFailed || Boolean(selectionIssue());
         nextStepButton.disabled = selectionBlocked;
-        nextStepButton.querySelector("span").textContent = readingFiles ? "Reading files…" : "Continue";
+        nextStepButton.querySelector("span").textContent = readingFiles ? "Reading files…" : currentStep === 0 ? "Set up upload" : "Review upload";
         submitButton.classList.toggle("d-none", !review);
         submitButton.disabled = !review || isUploading || selectionBlocked;
         submitButton.querySelector("span").textContent = isUploading ? "Uploading…" : "Upload media";
@@ -233,8 +236,12 @@
             let target = identify ? "Individual identification" : "Taxon classification";
             if (identify && containsIdentitiesInput.checked) target += " · Representative media files";
             document.getElementById("review-target").textContent = target;
-            document.getElementById("review-locality").textContent = localityInput.value.trim() || "Not set";
-            document.getElementById("review-date").textContent = checkedAtInput.value || "Not set";
+            document.getElementById("review-ocr").textContent = form.elements.read_timestamp_ocr.checked ? "Yes" : "No";
+            for (const [id, value] of [["review-locality", localityInput.value.trim()], ["review-date", checkedAtInput.value]]) {
+                const field = document.getElementById(id);
+                field.parentElement.hidden = !value;
+                field.textContent = value;
+            }
         }
     }
 
@@ -1178,17 +1185,20 @@
     }
 
     function hideLocalitySuggestions() {
-        if (!localitySuggestions) {
-            return;
-        }
+        localityInput.setAttribute("aria-expanded", "false");
+        localityInput.removeAttribute("aria-activedescendant");
         localitySuggestions.replaceChildren();
         localitySuggestions.classList.add("d-none");
     }
 
+    function chooseLocality(option) {
+        localityInput.value = option.textContent;
+        updateLocalityWarning();
+        hideLocalitySuggestions();
+    }
+
     function renderLocalitySuggestions() {
-        if (!localitySuggestions || !localityInput) {
-            return;
-        }
+        hideLocalitySuggestions();
         const query = localityInput.value;
         const suggestions = localities
             .map((name) => ({name: name, score: scoreLocalitySuggestion(query, name)}))
@@ -1196,23 +1206,46 @@
             .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
             .slice(0, 8);
 
-        localitySuggestions.replaceChildren();
-        localitySuggestions.classList.toggle("d-none", suggestions.length === 0);
-
-        for (const suggestion of suggestions) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "list-group-item list-group-item-action py-2";
-            button.textContent = suggestion.name;
-            button.addEventListener("click", function () {
-                localityInput.value = suggestion.name;
-                updateLocalityWarning();
-                localityInput.focus();
-                hideLocalitySuggestions();
-            });
-            localitySuggestions.appendChild(button);
-        }
+        if (!suggestions.length) return;
+        localitySuggestions.classList.remove("d-none");
+        localityInput.setAttribute("aria-expanded", "true");
+        suggestions.forEach((suggestion, index) => {
+            const option = document.createElement("div");
+            option.id = "locality-option-" + index;
+            option.setAttribute("role", "option");
+            option.setAttribute("aria-selected", "false");
+            option.className = "list-group-item list-group-item-action py-2";
+            option.textContent = suggestion.name;
+            // Keep focus on the input until the option click is processed.
+            option.addEventListener("mousedown", event => event.preventDefault());
+            option.addEventListener("click", () => chooseLocality(option));
+            localitySuggestions.appendChild(option);
+        });
     }
+
+    localityInput.addEventListener("keydown", event => {
+        if (event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const active = localitySuggestions.querySelector('[aria-selected="true"]');
+        if (event.key === "Escape" && localitySuggestions.childElementCount) {
+            event.preventDefault();
+            hideLocalitySuggestions();
+        } else if (event.key === "Enter" && active) {
+            event.preventDefault();
+            chooseLocality(active);
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (!localitySuggestions.childElementCount) renderLocalitySuggestions();
+            const options = Array.from(localitySuggestions.children);
+            if (!options.length) return;
+            event.preventDefault();
+            const down = event.key === "ArrowDown";
+            const index = active ? options.indexOf(active) + (down ? 1 : -1) : (down ? 0 : options.length - 1);
+            const next = options[(index + options.length) % options.length];
+            active?.setAttribute("aria-selected", "false");
+            next.setAttribute("aria-selected", "true");
+            localityInput.setAttribute("aria-activedescendant", next.id);
+            next.scrollIntoView({block: "nearest"});
+        }
+    });
 
     function updateLocalityWarning() {
         const value = localityInput.value.trim();
@@ -1220,8 +1253,11 @@
     }
 
     function updateUploadTargetUi() {
+        const selectedTarget = getSelectedUploadTarget();
+        document.querySelectorAll("[data-history-target]").forEach((link) => {
+            link.hidden = link.dataset.historyTarget !== selectedTarget;
+        });
         if (identifiedDatasetOption) {
-            const selectedTarget = getSelectedUploadTarget();
             const identifyUpload = selectedTarget === "identification";
             identifiedDatasetOption.classList.toggle("d-none", !identifyUpload);
             if (!identifyUpload && containsIdentitiesInput) {
@@ -1399,6 +1435,9 @@
             showError("Could not read the file details. Check your selection and try again.");
         } finally {
             readingFiles = false;
+            for (const picker of [fileInput, folderInput]) {
+                picker.setAttribute("aria-invalid", String(Boolean(issue || readFailed)));
+            }
             renderSelectedFiles();
             updateWizardUi();
         }
@@ -1634,6 +1673,7 @@
 
     function uploadFailed(message) {
         isUploading = false;
+        phase.textContent = "";
         progress.classList.add("d-none");
         updateWizardUi();
         showError(message);
@@ -1653,10 +1693,42 @@
         const xhr = new XMLHttpRequest();
         xhr.open("POST", window.location.href);
         xhr.responseType = "json";
+        // A slow transfer is not a failure. Never cancel or repeat a POST on a timer.
+        let delay;
+        function watchProgress(message) {
+            clearTimeout(delay);
+            delay = setTimeout(() => { phase.textContent = message; }, 30000);
+        }
+        function transferring() {
+            const message = "Uploading files. Keep this page open.";
+            if (phase.textContent !== message) phase.textContent = message;
+            watchProgress("No transfer progress for 30 seconds. Check your connection and keep this page open.");
+        }
+        transferring();
         xhr.upload.addEventListener("progress", event => {
-            if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 99));
+            transferring();
+            if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 100));
+        });
+        xhr.upload.addEventListener("load", () => {
+            progress.classList.add("d-none");
+            watchProgress("Still waiting for upload confirmation. Keep this page open to avoid submitting twice.");
+            phase.textContent = "Files transferred. Checking the upload…";
+            submitButton.querySelector("span").textContent = "Checking…";
         });
         xhr.addEventListener("load", () => {
+            clearTimeout(delay);
+            if (xhr.status === 413) {
+                uploadFailed("This upload exceeds the server limit. Try a smaller batch of media files.");
+                return;
+            }
+            if ([401, 403].includes(xhr.status)) {
+                uploadFailed("Upload not authorized. Check your sign-in and workgroup access before trying again.");
+                return;
+            }
+            if (xhr.status >= 500) {
+                uploadFailed("The server could not confirm the upload. Check Uploads before trying again.");
+                return;
+            }
             const response = xhr.response;
             if (!response?.ok || !response.html) {
                 const errors = Object.values(response?.errors || {}).flat().map(error => error.message);
@@ -1677,7 +1749,13 @@
             form.replaceWith(result);
             result.focus();
         });
-        xhr.addEventListener("error", () => uploadFailed("Connection lost. Check your uploads before trying again."));
+        function interrupted() {
+            clearTimeout(delay);
+            uploadFailed("Upload interrupted. Check Uploads before trying again.");
+        }
+        xhr.addEventListener("error", interrupted);
+        xhr.addEventListener("abort", interrupted);
+        xhr.addEventListener("timeout", interrupted);
         xhr.send(formData);
     });
 

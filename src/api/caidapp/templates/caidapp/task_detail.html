@@ -12,19 +12,29 @@
   <div id="task-refresh-message" class="workspace-notice" role="status" hidden></div>
   <section class="identity-detail-panel task-overview" aria-labelledby="task-overview-heading">
     <div class="identity-panel-heading">
-      <h2 id="task-overview-heading">Progress</h2>
+      <h2 id="task-overview-heading"><span id="task-heading">{% if run.is_terminal %}Result{% else %}Progress{% endif %}</span></h2>
       <span class="task-status" id="task-status" data-status="{{ run.status }}" role="status">{{ run.status_label }}</span>
     </div>
-    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }}</p>
+    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }} <span id="task-live"{% if run.is_terminal %} hidden{% endif %}>· Updates automatically</span></p>
+    <p id="task-estimate"{% if not run.task_estimate %} hidden{% endif %}>{{ run.task_estimate|default:"" }}</p>
     <p id="task-message">{{ run.message }}</p>
-    <p id="task-result-summary">{{ run.result_summary }}</p>
+    <p id="task-result-summary">{% if run.result_summary != run.message %}{{ run.result_summary }}{% endif %}</p>
     {% if run.kind == 'embedding' %}
       {% include 'caidapp/includes/observation_task_progress.html' with progress=run.observation_progress only %}
     {% endif %}
   </section>
+  {% if run.kind == 'embedding' %}
+  <form id="embedding-retry" method="post" data-pending="Requesting retry…" action="{% url 'caidapp:retry_embedding_run' run.uuid %}"
+        class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="request_key" value="{{ retry_key }}">
+    <button type="submit" class="identity-detail-button">Retry unfinished observations in this run</button>
+  </form>
+  {% endif %}
   {% if run.diagnostics %}
   <details class="identity-detail-panel workspace-details"{% if run.diagnostics.failure or run.status == 'attention' %} open{% endif %}>
     <summary>Task diagnostics</summary>
+    <a href="{{ result_url }}?page={{ item_page.number }}">View result JSON</a>
     <p id="diagnostic-failure" class="mb-2">
       {% with failure=run.diagnostics.failure %}
         {% if failure %}
@@ -62,7 +72,7 @@
             {% elif run.kind == 'identification_refresh' %}
               {% with progress=step.analysis_progress %}
                 <div class="small mt-2" data-analysis-progress{% if not progress %} hidden{% endif %}>
-                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total }} {{ progress.unit }} completed{% endif %}</div>
+                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total }} {{ progress.unit }} completed{% endif %}{% if progress.estimate %} · {{ progress.estimate }}{% endif %}</div>
                   <progress class="w-100 d-block" aria-label="{{ step.label }} progress"{% if progress.total %} value="{{ progress.completed|unlocalize }}" max="{{ progress.total|unlocalize }}"{% endif %}></progress>
                 </div>
               {% endwith %}
@@ -75,7 +85,7 @@
     </ul>
   </section>
   {% elif run.kind == 'export' %}
-  <section class="identity-detail-panel task-step-panel" aria-labelledby="task-export-heading">
+  <section id="export-panel" class="identity-detail-panel task-step-panel" aria-labelledby="task-export-heading"{% if not run.download_url %} hidden{% endif %}>
     <h2 id="task-export-heading">Export file</h2>
     <p id="export-expiry"{% if not run.download_url or not run.expires_at %} hidden{% endif %}>Available until {{ run.expires_at_display|date:"j M Y, H:i" }}</p>
     <div class="workspace-actions">
@@ -84,10 +94,9 @@
     <p class="identity-muted">Only you can download this export. Its task history remains after the file expires.</p>
   </section>
   {% elif run.kind == 'embedding' %}
-  <section class="identity-detail-panel task-results" aria-labelledby="task-results-heading">
+  <section id="observation-results" class="identity-detail-panel task-results"{% if not run.items %} hidden{% endif %} aria-labelledby="task-results-heading">
   <div class="identity-panel-heading">
       <h2 id="task-results-heading">Observation results</h2>
-      <a href="{{ result_url }}?page={{ item_page.number }}" class="identity-detail-button">View result JSON</a>
   </div>
   <p class="identity-muted">These results describe the observations saved when the task was prepared.</p>
   <nav id="task-item-navigation" class="workspace-pagination" aria-label="Observation result pages"{% if not item_page.has_other_pages %} hidden{% endif %}>
@@ -98,18 +107,14 @@
       <a class="identity-detail-button" href="?page={{ item_page.paginator.num_pages }}" data-task-page="last"{% if not item_page.has_next %} hidden{% endif %}>Last</a>
   </nav>
   <div class="table-responsive" role="region" aria-label="Observation results" tabindex="0"><table class="table"><thead><tr><th>Observation</th><th>Media file</th><th>Result</th><th>Details</th></tr></thead>
-    <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% empty %}<tr><td colspan="4">{% if run.is_terminal %}No observation results.{% else %}Preparing task inputs.{% endif %}</td></tr>{% endfor %}</tbody>
+    <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  <form id="embedding-retry" method="post" action="{% url 'caidapp:retry_embedding_run' run.uuid %}"
-        class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
-    {% csrf_token %}
-    <input type="hidden" name="request_key" value="{{ retry_key }}">
-    <button type="submit" class="identity-detail-button">Retry unfinished observations in this run</button>
-  </form>
   </section>
   {% endif %}
   {% if run.kind != 'embedding' %}
-    <a href="{{ result_url }}" class="identity-detail-button">View result JSON</a>
+    <details class="workspace-details"><summary>Technical details</summary>
+      <a href="{{ result_url }}">View result JSON</a>
+    </details>
   {% endif %}
 </section>
 {% endblock %}

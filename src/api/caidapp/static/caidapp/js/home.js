@@ -1,3 +1,12 @@
+// Wait for Bootstrap to release focus and unlock scrolling before moving to the checklist.
+document.querySelector('[data-jump-to-checklist]')?.addEventListener('click', () => {
+    document.getElementById('page-help').addEventListener('hidden.bs.offcanvas', () => {
+        const checklist = document.getElementById('getting-started');
+        checklist.focus({preventScroll: true});
+        checklist.scrollIntoView({block: 'start'});
+    }, {once: true});
+});
+
 // The server-rendered tables remain available when Plotly cannot load.
 const dashboard = document.querySelector('.dashboard');
 const root = document.documentElement;

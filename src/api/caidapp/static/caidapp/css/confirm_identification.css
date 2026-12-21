@@ -153,3 +153,11 @@
     .confirmation-comparison { grid-template-columns: minmax(0, 1fr) }
     .confirmation-card-body { padding: .85rem }
 }
+
+.confirmation-reference { display: flex; align-items: flex-start; gap: .5rem; font-size: .88rem; cursor: pointer }
+.confirmation-reference input { flex-shrink: 0 }
+.confirmation-select { align-items: flex-start; flex-direction: column }
+.confirmation-candidates .confirmation-select button { width: 100%; justify-content: center }
+.confirmation-select .confirmation-reference { line-height: 1.4 }
+.confirmation-alternatives { font-size: .88rem }
+.confirmation-alternatives .confirmation-actions { padding: .5rem 0; border-top: 1px solid var(--rule) }

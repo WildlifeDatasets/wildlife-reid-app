@@ -12,7 +12,7 @@ from .model_cache import MEGADETECTOR_CONFIDENCE
 
 class Unpickler(pickle.Unpickler):
     def find_class(self, module, name):
-        """Resolve YOLOv9 checkpoint classes from their vendored module names."""
+        """Load checkpoint classes from the vendored yolov9 package."""
         if module.startswith(("models.", "utils.")):
             module = f"yolov9.{module}"
         return super().find_class(module, name)
@@ -30,7 +30,7 @@ class CedarDetector:
 
     @torch.inference_mode()
     def __call__(self, images, *, size):
-        """Run grouped image inference and scale predicted boxes to the source dimensions."""
+        """Detect objects in one image or a batch and return boxes in original image coordinates."""
         from yolov9.utils.augmentations import letterbox
         from yolov9.utils.general import non_max_suppression, scale_boxes
 

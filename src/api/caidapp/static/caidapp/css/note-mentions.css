@@ -34,7 +34,7 @@
 }
 
 .note-mention-overlay a {
-    color: var(--bs-link-color, #0d6efd);
+    color: var(--bs-link-color, #265b41);
     cursor: pointer;
 }
 

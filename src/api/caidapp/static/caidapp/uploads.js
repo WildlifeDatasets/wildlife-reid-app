@@ -5,15 +5,28 @@ function checkStatuses(fetchUrl, list = null) {
     const archiveIds = Array.from(progressElements).map(element => element.dataset.archiveId);
     if (!archiveIds.length) return;
 
+    const warning = list?.previousElementSibling?.matches('[data-upload-warning]') ? list.previousElementSibling : null;
     const requestUrl = new URL(fetchUrl, window.location.href);
     requestUrl.searchParams.set('ids', archiveIds.join(','));
     const rows = new Map(Array.from(progressElements, element => [Number(element.dataset.archiveId), element]));
-    fetch(requestUrl, {cache: 'no-store'})
+    fetch(requestUrl, {signal: AbortSignal.timeout?.(20000), cache: 'no-store'})
         .then(response => {
             if (!response.ok) throw new Error('Upload status request failed');
             return response.json();
         })
         .then(data => {
+            const notice = list?.querySelector('[data-upload-refresh]');
+            if (notice) {
+                const archive = data.archives.find(item => rows.has(item.id));
+                if (!archive) throw new Error('Upload status unavailable');
+                if (!archive.processing) {
+                    // Fetch the final counts and next action from the authorized archive view.
+                    window.location.reload();
+                    return;
+                }
+                const message = 'Progress updates automatically. You can leave this page.';
+                if (notice.textContent !== message) notice.textContent = message;
+            }
             data.archives.forEach(item => {
                 const statusElement = document.getElementById('status-' + item.id);
                 const statusText = statusElement?.querySelector('.badge-status-text');
@@ -62,39 +75,104 @@ function checkStatuses(fetchUrl, list = null) {
                 updateTooltip(progressElement, tooltip);
             });
 
+            if (warning) warning.hidden = true;
             if (!list?.hasAttribute('data-active-only') || data.archives.some(item => item.processing)) {
                 setTimeout(checkStatuses, 10000, fetchUrl, list);
             }
         })
-        .catch(error => {
-            console.error(error);
+        .catch(() => {
+            const notice = warning || list?.querySelector('[data-upload-refresh]');
+            const message = 'Upload progress may be out of date. Retrying automatically.';
+            if (notice && notice.textContent !== message) notice.textContent = message;
+            if (notice) notice.hidden = false;
             setTimeout(checkStatuses, 20000, fetchUrl, list);
         });
 }
 
+const processingSteps = [
+    ['Prepare media', ['prepare_metadata', 'read_exif', 'read_ocr', 'normalize_media', 'video_previews', 'load_metadata', 'register_media']],
+    ['Detect objects', ['detection']],
+    ['Classify objects', ['classification']],
+    ['Create previews', ['previews']],
+    ['Save results', ['finalize', 'import_results']],
+];
+
+function showTimeline(list, progress) {
+    const plan = progress.stages || [];
+    const steps = processingSteps.filter(([, keys]) =>
+        !plan.length || keys.includes('import_results') || keys.some(key => plan.includes(key)));
+    const current = steps.findIndex(([, keys]) => keys.includes(progress.stage));
+    list.hidden = current < 0;
+    if (list.hidden) return;
+    list.replaceChildren(...steps.map(([label], index) => {
+        const step = document.createElement('li');
+        if (index === current) step.setAttribute('aria-current', 'step');
+        step.textContent = (index < current ? '✓ ' : index === current ? '● ' : '○ ') + label;
+        return step;
+    }));
+}
+
+function uploadDuration(seconds) {
+    if (seconds < 60) return seconds + 's';
+    const minutes = Math.floor(seconds / 60);
+    return minutes < 60 ? minutes + 'm ' + seconds % 60 + 's' :
+        Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
+}
+
 function updateLiveUploadProgress(row, item) {
     const container = row.querySelector('[data-upload-progress]');
+    if (!container) return;
     container.classList.toggle('d-none', !item.processing);
-    if (!item.processing) return;
-
-    const {progress} = item;
-    const stage = container.querySelector('[data-upload-stage]');
-    const message = progress?.message || 'Processing upload';
-    if (stage.textContent !== message) stage.textContent = message;
-
-    const count = container.querySelector('[data-upload-count]');
-    const meter = container.querySelector('[data-upload-meter]');
-    meter.hidden = !progress?.total;
-    count.textContent = progress?.total ? `${progress.completed} / ${progress.total} files` : '';
-    if (progress?.total) {
-        meter.max = progress.total;
-        meter.value = progress.completed;
-        meter.setAttribute('aria-label', message);
+    if (!item.processing) {
+        delete container.dataset.lastPercent;
+        const timeline = container.querySelector('[data-upload-timeline]');
+        if (timeline) delete timeline.dataset.plan;
+        return;
     }
 
+    const progress = item.progress || {};
+    const stage = container.querySelector('[data-upload-stage]');
+    const message = progress.message || 'Waiting for processing updates';
+    if (stage.textContent !== message) stage.textContent = message;
+
+    // Keep the last known overall value during the preparation → inference handoff.
+    const meter = container.querySelector('[data-upload-meter]');
+    meter.hidden = progress.stage === 'failed';
+    if (Number.isFinite(progress.percent)) container.dataset.lastPercent = progress.percent;
+    const percent = container.dataset.lastPercent;
+    if (percent === undefined) meter.removeAttribute('value');
+    else meter.value = Number(percent);
+    container.querySelector('[data-upload-percent]').textContent =
+        meter.hidden || percent === undefined ? '' : 'Overall ' + percent + '%';
+
+    const counted = progress.total > 0 && progress.stage !== 'finalize';
+    container.querySelector('[data-upload-count]').textContent = counted
+        ? progress.completed + ' / ' + progress.total + (progress.stage === 'video_previews' ? ' videos' : ' media files in this stage') : '';
+    const stageMeter = container.querySelector('[data-stage-meter]');
+    if (stageMeter) {
+        stageMeter.hidden = !counted;
+        if (counted) {
+            stageMeter.max = progress.total;
+            stageMeter.value = progress.completed;
+            stageMeter.setAttribute('aria-label', message);
+        }
+        const timeline = container.querySelector('[data-upload-timeline]');
+        if (progress.stages) timeline.dataset.plan = progress.stages.join(',');
+        const stages = timeline.dataset.plan?.split(',');
+        showTimeline(timeline, {...progress, stages});
+    }
+
+    const objects = [];
+    if (progress.detected != null) objects.push(progress.detected + ' detected');
+    if (progress.classified != null) objects.push(progress.classified + ' classified');
+    container.querySelector('[data-upload-objects]').textContent = objects.length ? 'Objects · ' + objects.join(' · ') : '';
+    const timing = [];
+    if (progress.elapsed != null) timing.push('Elapsed ' + uploadDuration(progress.elapsed));
+    if (progress.stage_remaining) timing.push('About ' + uploadDuration(progress.stage_remaining) + ' left in this stage');
+    container.querySelector('[data-upload-time]').textContent = timing.join(' · ');
     const file = container.querySelector('[data-upload-file]');
-    file.hidden = !progress?.current_file;
-    file.textContent = progress?.current_file || '';
+    file.hidden = !progress.current_file;
+    file.textContent = progress.current_file || '';
 }
 
 document.querySelectorAll('[data-upload-status-url]').forEach(list => {

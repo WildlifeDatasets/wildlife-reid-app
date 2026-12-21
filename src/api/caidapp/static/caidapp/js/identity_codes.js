@@ -72,6 +72,7 @@ if (progress) {
     const pollStatus = async () => {
         try {
             const response = await fetch(progress.dataset.statusUrl, {
+                signal: AbortSignal.timeout?.(20000), cache: "no-store",
                 headers: {"X-Requested-With": "XMLHttpRequest"}, credentials: "same-origin"
             });
             if (!response.ok) throw new Error("Status unavailable");

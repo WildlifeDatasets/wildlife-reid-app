@@ -2,17 +2,6 @@
     container-type: inline-size;
 }
 
-.camera-checks .check-back {
-    display: inline-flex;
-    align-items: center;
-    gap: .45rem;
-    margin-bottom: .65rem;
-    color: var(--accent);
-    font-size: .9rem;
-    font-weight: 650;
-    text-decoration: none;
-}
-
 .camera-checks :is(.check-back, .check-actions a:not(.check-button), .check-locality a, .check-media):hover {
     text-decoration: underline;
 }
@@ -29,29 +18,6 @@
 .camera-checks .check-filters {
     padding-block: .35rem 1rem;
     border-bottom: 1px solid var(--rule);
-}
-
-.camera-checks .check-button {
-    display: inline-flex;
-    min-height: 2.6rem;
-    align-items: center;
-    justify-content: center;
-    gap: .45rem;
-    padding: .42rem .8rem;
-    border: 1px solid var(--rule);
-    border-radius: .55rem;
-    color: var(--ink);
-    background: var(--surface);
-    font: inherit;
-    font-size: .88rem;
-    font-weight: 650;
-    line-height: 1.35;
-    text-align: left;
-    text-decoration: none;
-}
-
-.camera-checks .check-filters .check-button {
-    border-radius: 2rem;
 }
 
 .camera-checks .check-button:is(:hover, [aria-expanded="true"], .check-filter-selected, [aria-current]) {
@@ -207,43 +173,6 @@
 .camera-checks .check-date { font-size: .93rem; font-weight: 650 }
 .camera-checks .check-detail { margin-top: .24rem !important }
 
-.camera-checks .check-status {
-    --status-ink: var(--muted);
-    --status-fill: var(--paper);
-    display: inline-flex;
-    align-items: center;
-    max-width: 100%;
-    padding: .22rem .55rem;
-    border-radius: 2rem;
-    color: var(--status-ink);
-    background: var(--status-fill) !important;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    text-align: left;
-    font-size: .79rem;
-    font-weight: 700;
-    line-height: 1.3;
-}
-
-.camera-checks .check-status.bg-success {
-    --status-ink: var(--accent);
-    --status-fill: var(--tint);
-}
-
-.camera-checks .check-status.bg-primary {
-    --status-ink: var(--bs-info-text-emphasis);
-    --status-fill: var(--bs-info-bg-subtle);
-}
-
-.camera-checks .check-status.bg-danger {
-    --status-ink: var(--bs-danger-text-emphasis);
-    --status-fill: var(--bs-danger-bg-subtle);
-}
-
-.camera-checks .check-status:is(.bg-secondary, .bg-warning) {
-    --status-ink: var(--bs-warning-text-emphasis);
-    --status-fill: var(--bs-warning-bg-subtle);
-}
 
 .camera-checks .check-menu-button {
     min-width: 2.6rem;
@@ -303,7 +232,7 @@
     padding: 1rem 1.25rem;
 }
 
-.camera-checks :is(.check-month, .check-empty) h3 { font-size: 1.11rem }
+.camera-checks .check-month h3, .camera-checks .check-empty :is(h2, h3) { font-size: 1.11rem }
 
 .camera-checks .check-empty {
     display: grid;

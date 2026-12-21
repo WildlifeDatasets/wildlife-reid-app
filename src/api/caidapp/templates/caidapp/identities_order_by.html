@@ -1,31 +1,21 @@
 <div class="identity-controls">
     <div role="group" aria-label="Identity view" class="identity-controls">
-        <a class="identity-control" href="{% querystring request.GET view='cards' page=1 %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
-        <a class="identity-control" href="{% querystring request.GET view='list' page=1 %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list" aria-hidden="true"></i> List</a>
+        <a class="identity-control" data-browse-view href="{% querystring request.GET view='cards' sort=sort_key dir=sort_direction per_page=records_per_page %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
+        <a class="identity-control" data-browse-view href="{% querystring request.GET view='list' sort=sort_key dir=sort_direction per_page=records_per_page %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list" aria-hidden="true"></i> List</a>
     </div>
     <div class="dropdown">
         <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Sort by {{ sort_label }}</button>
         <ul class="dropdown-menu">
-            <li><a class="dropdown-item{% if sort_key == 'name' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='name' dir='desc' page=1 %}">Name · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'name' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='name' dir='asc' page=1 %}">Name · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'sex' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='sex' dir='desc' page=1 %}">Sex · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'sex' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='sex' dir='asc' page=1 %}">Sex · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'birth_date' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='birth_date' dir='desc' page=1 %}">Birth date · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'birth_date' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='birth_date' dir='asc' page=1 %}">Birth date · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'death_date' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='death_date' dir='desc' page=1 %}">Death date · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'death_date' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='death_date' dir='asc' page=1 %}">Death date · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'coat_type' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='coat_type' dir='desc' page=1 %}">Coat type · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'coat_type' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='coat_type' dir='asc' page=1 %}">Coat type · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'mediafile_count' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='mediafile_count' dir='desc' page=1 %}">Count of media files · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'mediafile_count' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='mediafile_count' dir='asc' page=1 %}">Count of media files · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'representative_mediafile_count' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='representative_mediafile_count' dir='desc' page=1 %}">Count of representative media files · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'representative_mediafile_count' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='representative_mediafile_count' dir='asc' page=1 %}">Count of representative media files · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'locality_count' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='locality_count' dir='desc' page=1 %}">Count of localities · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'locality_count' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='locality_count' dir='asc' page=1 %}">Count of localities · ascending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'last_seen' and sort_direction == 'desc' %} active{% endif %}" href="{% querystring request.GET sort='last_seen' dir='desc' page=1 %}">Last seen · descending</a></li>
-            <li><a class="dropdown-item{% if sort_key == 'last_seen' and sort_direction == 'asc' %} active{% endif %}" href="{% querystring request.GET sort='last_seen' dir='asc' page=1 %}">Last seen · ascending</a></li>
+            {% for key, label in sort_options.items %}
+                <li><a class="dropdown-item{% if sort_key == key %} active{% endif %}" href="{% querystring request.GET sort=key dir=sort_direction page=1 %}">{{ label }}</a></li>
+            {% endfor %}
         </ul>
     </div>
+    {% if sort_direction == "asc" %}
+        <a class="identity-control" href="{% querystring request.GET dir='desc' sort=sort_key page=1 %}" aria-label="Ascending. Sort descending" title="Sort descending"><i class="bi bi-sort-up" aria-hidden="true"></i></a>
+    {% else %}
+        <a class="identity-control" href="{% querystring request.GET dir='asc' sort=sort_key page=1 %}" aria-label="Descending. Sort ascending" title="Sort ascending"><i class="bi bi-sort-down" aria-hidden="true"></i></a>
+    {% endif %}
     <div class="dropdown">
         <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{{ records_per_page }} / page</button>
         <ul class="dropdown-menu">

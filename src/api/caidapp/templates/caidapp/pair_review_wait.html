@@ -1,0 +1,41 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block title %}β-Stability review · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    {% if busy %}<noscript><meta http-equiv="refresh" content="5;url={{ review_url }}"></noscript>{% endif %}
+{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{{ return_url }}">← Observations</a>
+<header class="dashboard-title">
+    <div><h1>β-Stability review</h1><p>{{ count }} observations</p></div>
+    <a class="identity-detail-button" href="{% url 'caidapp:pair_review' %}?history=1">My reviews</a>
+</header>
+<section class="identity-detail-panel">
+    {% if busy %}
+        <h2 role="status" data-review-status="{{ review_url }}&amp;status=1" data-retryable="{{ retryable|yesno:'yes,no' }}"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            {% if job.status == "queued" %}Waiting for the review worker{% else %}Updating proposed groups{% endif %}
+        </h2>
+        <p>This page refreshes automatically. You can close it and resume from Observations → My β-Stability reviews.</p>
+    {% elif missing %}
+        <h2>Generate embeddings to start guided review</h2>
+        <p>These observations need current embeddings from one shared model. Return here when the task finishes and check again.</p>
+        <button type="button" class="identity-detail-button is-primary" data-embedding-start="{% url 'caidapp:embedding_run_start' %}?selection={{ request.GET.selection }}" data-scope="pair_review" data-empty-scope="pair_review">Generate embeddings</button>
+        <p role="status" id="embedding-start-message" hidden></p>
+    {% else %}
+        <h2>Review needs an update</h2>
+        <p>{{ job.error|default:"The observations, embeddings or saved answers have changed. Refresh the groups before continuing." }}</p>
+    {% endif %}
+    {% if not busy or retryable %}
+        <form method="post" action="{{ review_url }}" class="mt-3">
+            {% csrf_token %}
+            <button type="submit" class="identity-detail-button" name="retry" value="{{ job.token }}">{% if missing %}Check again{% elif busy %}Restart stalled review{% else %}Retry review{% endif %}</button>
+        </form>
+    {% endif %}
+    {% if reviewed %}<a class="identity-detail-button mt-3" href="{{ review_url }}&amp;download=1">Annotations CSV</a>{% endif %}
+</section>
+{% endblock %}
+{% block script %}
+    {% if busy %}<script src="{% static 'caidapp/js/pair_review_wait.js' %}"></script>{% endif %}
+    {% if missing %}<script src="{% static 'caidapp/embedding_runs.js' %}"></script>{% endif %}
+{% endblock %}

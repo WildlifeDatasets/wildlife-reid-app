@@ -1,7 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block head %}
-{% endblock %}
+{% block title %}Sample data · Wildlife ReID{% endblock %}
 {% block body %}
 <div class="container">
     <h1 class="center">Sample data</h1>
@@ -11,7 +10,10 @@
             {% else %}
                 <p>{{ archive }} (sample ZIP unavailable)</p>
             {% endif %}
+        {% empty %}
+            <p>No sample files are available in this installation. Return to Home to explore your available workflows.</p>
         {% endfor %}
+        <a href="{% url 'caidapp:home' %}">Back to Home</a>
 </div>
 
 {% endblock %}

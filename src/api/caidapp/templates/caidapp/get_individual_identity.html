@@ -1,7 +1,7 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
 
-{% block title %}Confirm identification · Wildlife ReID{% endblock %}
+{% block title %}Review suggestions · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/confirm_identification.css' %}">
@@ -15,7 +15,7 @@
     </a>
     <header class="dashboard-title">
         <div>
-            <h1>Confirm identification</h1>
+            <h1>Review suggestions</h1>
             {% if foridentification_count %}
                 <p>{{ foridentification_count }} observation{{ foridentification_count|pluralize }} left in the queue</p>
             {% endif %}
@@ -24,12 +24,12 @@
             <div class="confirmation-actions">
                 {% if can_confirm %}
                     <a class="confirmation-button" href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}">
-                        <i class="bi bi-plus-lg" aria-hidden="true"></i> Create identity
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i> Add identity
                     </a>
                 {% endif %}
                 {% if next_foridentification %}
                     <a class="confirmation-button" href="{% url 'caidapp:get_individual_identity' next_foridentification.id %}{% querystring request.GET review=None %}">
-                        Next observation <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                        Skip observation <i class="bi bi-arrow-right" aria-hidden="true"></i>
                     </a>
                 {% endif %}
             </div>
@@ -49,9 +49,8 @@
                 {% with mediafile=foridentification.mediafile observation=target_observation %}
                     {% include 'caidapp/includes/confirmation_preview.html' with preview=mediafile.card_image preview_label='Media file containing the observation under review' %}
                     <div class="confirmation-card-body">
-                        <p class="confirmation-muted">Observation under review</p>
                         <h2 id="confirmation-target-title">Observation #{{ observation.pk }}</h2>
-                        <p>{{ observation.taxon|default:"No taxon recorded" }}</p>
+                        {% if observation.taxon %}<p>{{ observation.taxon }}</p>{% endif %}
                         {% if mediafile.captured_at %}
                             <p class="confirmation-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>
                         {% endif %}
@@ -88,7 +87,7 @@
                 <div class="confirmation-section-heading">
                     <div>
                         <h2 id="confirmation-suggestions-title">Suggested identities</h2>
-                        <p>Compare the marked observation with the reference before confirming a match.</p>
+                        {% if reid_suggestions %}<p>Check the marked observation against the reference before confirming.</p>{% endif %}
                     </div>
                 </div>
                 {% if reid_suggestions %}
@@ -99,17 +98,17 @@
                             </article>
                         {% endfor %}
                     </div>
-                {% else %}
-                    <p class="confirmation-panel confirmation-empty">No saved matches are available for this observation.</p>
+                {% elif review_is_current %}
+                    <p class="confirmation-muted">No saved matches for this observation.</p>
                 {% endif %}
                 {% if review_is_current and remaining_identities %}
-                    <details class="confirmation-panel confirmation-manual">
+                    <details class="confirmation-panel confirmation-manual"{% if not reid_suggestions %} open{% endif %}>
                         <summary>Find another identity</summary>
                         <div class="confirmation-search">
-                            <label for="confirmation-search">Filter by identity name</label>
+                            <label for="confirmation-search" class="visually-hidden">Search identities</label>
                             <input id="confirmation-search" class="form-control" type="search" autocomplete="off" placeholder="Search identities">
-                            <label for="confirmation-identity">Identity</label>
-                            <select class="form-select" id="confirmation-identity">
+                            <label for="confirmation-identity" class="visually-hidden">Identity</label>
+                            <select class="form-select" id="confirmation-identity" size="5">
                                 <option value="">Choose an identity</option>
                                 {% for identity in remaining_identities %}
                                     <option value="{% url 'caidapp:ajax_identity_card' foridentification.pk identity.pk %}{{ review_query }}">{{ identity.name }}</option>

@@ -26,6 +26,18 @@ class TaxonCatalogTest(TestCase):
         """Sign in to the test collection."""
         self.client.force_login(self.profile.user)
 
+    def test_taxon_save_and_cancel_keep_catalog_context(self):
+        """Return to the filtered taxon page after editing."""
+        taxon = TaxonFactory()
+        edit = reverse("caidapp:update_taxon", args=[taxon.pk])
+        target = self.url + "?view=list&search=lynx&page=2"
+        response = self.client.get(edit, {"next": target})
+        self.assertEqual(response.context["cancel_button_url"], target)
+        response = self.client.post(edit, {"name": "Lynx", "next": target})
+        self.assertRedirects(response, target, fetch_redirect_response=False)
+        response = self.client.post(reverse("caidapp:add_taxon"), {"name": "Lynx lynx", "next": target})
+        self.assertRedirects(response, target, fetch_redirect_response=False)
+
     def test_orders_unique_media_counts_within_the_active_workgroup(self):
         """Count a file once per taxon even if it contains multiple matching observations."""
         badger = TaxonFactory(name="badger")
@@ -102,7 +114,15 @@ class TaxonCatalogTest(TestCase):
         response = self.client.get(self.url, {"view": "list", "sort": "name_desc"})
         self.assertContains(response, 'href="?view=list&amp;sort=name_desc&amp;page=2"')
         response = self.client.get(self.url, {"view": "list", "sort": "name_desc", "page": "2"})
+        self.assertContains(response, 'href="?view=cards&amp;sort=name_desc&amp;page=2"')
         self.assertEqual([taxon.name for taxon in response.context["page_obj"]], ["Taxon 00"])
+
+    def test_clear_search_retains_view_and_sort(self):
+        """Clear a search from the empty state without resetting display preferences."""
+        url = reverse("caidapp:show_taxons")
+        response = self.client.get(url, {"search": "missing", "view": "list", "sort": "name_desc", "page": 2})
+        self.assertContains(response, f'href="{url}?view=list&amp;sort=name_desc">Clear search')
+        self.assertContains(response, "No taxa match your search")
 
     def test_observer_can_browse_without_edit_actions(self):
         """Keep the existing read-only behavior for taxon actions."""
@@ -114,5 +134,9 @@ class TaxonCatalogTest(TestCase):
         response = self.client.get(self.url, {"view": "list"})
 
         self.assertContains(response, f"?taxon={observation.taxon_id}")
+        self.assertContains(response, 'aria-controls="view-options"')
+        cards = self.client.get(self.url, {"view": "cards"})
+        self.assertContains(cards, 'aria-label="View media files for ')
+        self.assertNotContains(cards, reverse("caidapp:update_taxon", args=[observation.taxon_id]))
         self.assertNotContains(response, reverse("caidapp:add_taxon"))
         self.assertNotContains(response, reverse("caidapp:update_taxon", args=[observation.taxon_id]))

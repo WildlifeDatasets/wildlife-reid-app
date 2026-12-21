@@ -8,6 +8,7 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from ..models import ArchiveCollection
 from .factories import CaidUserFactory, MediaFileFactory, UploadedArchiveFactory
 
 
@@ -40,12 +41,19 @@ class SignedInLayoutTest(TestCase):
         user = CaidUserFactory(user__is_staff=True)
         self.client.force_login(user.user)
 
-        response = self.client.get(reverse("caidapp:identification_information"))
+        ArchiveCollection.objects.create(name="sample_data")
+        response = self.client.get(reverse("caidapp:sample_data"))
 
         self.assertTemplateUsed(response, "base.html")
         self.assertContains(response, 'class="dashboard ')
         self.assertContains(response, "caidapp/css/app-shell.css", count=1)
         self.assertContains(response, "caidapp/public/dm-sans.woff2", count=1)
+        self.assertContains(response, "caidapp/css/color_scheme.css", count=1)
+        self.assertContains(response, "caidapp/vendor/bootstrap/bootstrap.bundle.min.js", count=1)
+        self.assertContains(response, "caidapp/vendor/bootstrap-icons/bootstrap-icons.css", count=1)
+        self.assertNotContains(response, "cdn.jsdelivr.net/npm/bootstrap")
+        self.assertNotContains(response, "bootstrap.min.css")
+        self.assertNotContains(response, "fonts.googleapis.com")
         self.assertContains(response, "jquery.min.js")
         self.assertContains(response, "annotorious.js")
         self.assertNotContains(response, "caidapp/css/home.css")
@@ -63,6 +71,14 @@ class SignedInLayoutTest(TestCase):
         self.assertContains(response, "jquery.min.js")
         self.assertNotContains(response, "annotorious.js")
 
+    def test_identity_catalog_uses_shared_workspace_controls(self):
+        """Keep the identity catalog on the dashboard layout without legacy libraries."""
+        self.client.force_login(CaidUserFactory().user)
+        response = self.client.get(reverse("caidapp:individual_identities"))
+        self.assertTemplateUsed(response, "caidapp/dashboard_base.html")
+        self.assertContains(response, "caidapp/css/app-shell.css", count=1)
+        self.assertNotContains(response, "annotorious.js")
+
     def test_redesigned_page_inherits_shared_shell_once(self):
         """Keep redesigned pages on their lean dependency set and shared shell."""
         self.client.force_login(CaidUserFactory().user)
@@ -70,6 +86,9 @@ class SignedInLayoutTest(TestCase):
         response = self.client.get(reverse("caidapp:home"))
 
         self.assertContains(response, 'class="dashboard dashboard-page"')
+        self.assertContains(response, 'href="#main-content"', count=1)
+        self.assertContains(response, '<main id="main-content" tabindex="-1"', count=1)
+        self.assertContains(response, 'aria-label="Main navigation"', count=1)
         self.assertContains(response, "caidapp/css/app-shell.css", count=1)
         self.assertContains(response, "caidapp/css/home.css", count=1)
         self.assertNotContains(response, "annotorious.js")

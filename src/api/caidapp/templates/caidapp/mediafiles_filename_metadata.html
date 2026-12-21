@@ -1,7 +1,7 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static widget_tweaks %}
 
-{% block title %}Extract metadata from filenames · Wildlife ReID{% endblock %}
+{% block title %}{% if first_file_id %}Media file #{{ first_file_id }} · {% endif %}Extract metadata from filenames · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
@@ -16,13 +16,14 @@
     <header class="dashboard-title">
         <div>
             <h1>Extract metadata from filenames</h1>
-            {% if mediafile_count %}<p>{{ mediafile_count }} media file{{ mediafile_count|pluralize }} selected</p>{% endif %}
+            {% if mediafile_count %}<p>{{ mediafile_count }} media file{{ mediafile_count|pluralize }} selected · Selection expires {{ expires_at|date:"M j, H:i T" }}</p>{% endif %}
         </div>
     </header>
 
     {% if mediafile_count %}
     <form method="post" id="filename-metadata-form">
         {% csrf_token %}
+        {% if preview_token %}<input type="hidden" name="preview_token" value="{{ preview_token }}">{% endif %}
         {{ form.directory_mapping }}
         {{ directory_mapping|json_script:"filename-directory-roles" }}
         <div class="filename-workspace">
@@ -47,6 +48,8 @@
                                     <option value="locality">Locality</option>
                                     <option value="taxon">Taxon</option>
                                     <option value="unique_name">Identity name</option>
+                                    <option value="code">Identity code</option>
+                                    <option value="juv_code">Juvenile code</option>
                                     <option value="check_date">Capture date</option>
                                 </select>
                             </div>
@@ -91,12 +94,19 @@
             <section class="identity-detail-panel" aria-labelledby="metadata-preview">
                 {% if preview %}
                     <h2 id="metadata-preview" tabindex="-1" data-filename-preview>Sample results</h2>
+                    {% if identity_plan %}
+                        <p>Identity assignments to change: {{ identity_plan.change_count }}. New identities: {{ identity_plan.create_count }}. Existing names and codes stay unchanged.</p>
+                        {% if identity_plan.skipped %}
+                            <p role="status">Skipping identity assignment for {{ identity_plan.skipped|length }} media file{{ identity_plan.skipped|pluralize }} with unclear matches (IDs {{ identity_plan.skipped|slice:":20"|join:", " }}{% if identity_plan.skipped|length > 20 %}…{% endif %}). Other metadata can still be applied.</p>
+                        {% endif %}
+                    {% endif %}
                     <p class="identity-muted">Showing {{ preview|length }} of {{ mediafile_count }} selected media files. Captures are pattern matches. Apply options and observation counts determine which fields are saved.</p>
                     <ul class="filename-sample" role="list">
                         {% for row in preview %}
                             <li>
                                 <code>{{ row.path }}</code>
                                 <p class="filename-result-status">{{ row.status }}</p>
+                                {% if row.identity_action %}<p>{{ row.identity_action }}</p>{% endif %}
                                 {% if row.captures %}
                                     <dl>
                                         {% for label, value in row.captures %}
@@ -131,7 +141,7 @@
         {% endif %}
 
         <div class="identity-detail-save">
-            {% if preview %}<p class="identity-muted filename-preview-notice" data-filename-preview-notice aria-live="polite"></p>{% endif %}
+            {% if preview %}<p class="identity-muted filename-preview-notice" data-filename-preview-notice aria-live="polite">Apply within 10 minutes of previewing.</p>{% endif %}
             <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
             <button type="submit" name="action" value="preview" class="identity-detail-button{% if not preview %} is-primary{% endif %}">Preview sample</button>
             {% if preview %}
@@ -143,7 +153,10 @@
     </form>
     {% else %}
         <section class="identity-detail-panel">
-            <h2>No media files were selected</h2>
+            {% if unavailable %}
+                <h2>Selection unavailable</h2>
+                <p>This extraction was completed, expired or changed. No further changes were made.</p>
+            {% else %}<h2>No media files were selected</h2>{% endif %}
             <p class="identity-muted">Return to the collection to choose media files for extraction.</p>
         </section>
     {% endif %}

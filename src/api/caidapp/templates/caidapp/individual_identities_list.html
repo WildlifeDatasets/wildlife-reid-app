@@ -10,7 +10,7 @@
         </tr></thead>
         <tbody>
         {% for individual_identity in page_obj %}
-            <tr>
+            <tr data-browse-item="i{{ individual_identity.pk }}">
                 {% if can_select_identities %}<td><input class="form-check-input js-identity-checkbox" type="checkbox" name="selected_identity_ids" value="{{ individual_identity.pk }}" aria-label="Select identity {{ individual_identity }}"></td>{% endif %}
                 <th scope="row"><a class="identity-name" href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a>{% if individual_identity.code %}<small>{{ individual_identity.code }}</small>{% endif %}</th>
                 <td>{{ individual_identity.get_sex_display }}</td>
@@ -22,10 +22,8 @@
                     <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}">Observations</a>
                     {% if can_edit_identities %}
                         <a href="{% url 'caidapp:individual_identity_update' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
-                        <a href="{% url 'caidapp:merge_identities' individual_identity.pk %}">Merge</a>
                     {% endif %}
-                    {% if individual_identity.hash %}<a href="{% url 'caidapp:shared_individual_identity' individual_identity.hash %}">Share</a>{% endif %}
-                    <button class="identity-control js-comparison-add" type="button" data-comparison-kind="identity" data-comparison-id="{{ individual_identity.pk }}" data-comparison-label="{{ individual_identity.name }}" aria-label="Compare {{ individual_identity }}"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare</button>
+                    {% include 'caidapp/includes/identity_catalog_actions.html' %}
                 </div></td>
             </tr>
         {% endfor %}

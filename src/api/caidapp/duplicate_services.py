@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from . import models
 from .duplicate_metadata import comparable_metadata
+from .services import cleaning
 from .services.media_deletion import delete_user_mediafiles, lock_media_uploads
 from .services.note_mentions import preserve_combined_mentions
 
@@ -652,8 +653,9 @@ def apply_bulk(user, token, allowed_proposal_ids, *, preview_max_age=1800):
     lock_media_uploads(models.MediaFile.objects.filter(pk__in=ids))
     # A single global lock order avoids deadlocks with overlapping individual reviews.
     list(models.MediaFile.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
+    batch = uuid.uuid4()
     for plan in plans:
-        apply_merge(plan["id"], user, plan["token"], preview_max_age=preview_max_age)
+        apply_merge(plan["id"], user, plan["token"], preview_max_age=preview_max_age, batch=batch)
     return sum(len(plan["members"]) - 1 for plan in plans)
 
 
@@ -867,11 +869,20 @@ def preview_token(proposal, user, plan):
     )
 
 
+def dismissal_version(proposal, members):
+    """Bind reopening to the same duplicate evidence and media source generations."""
+    sources = [
+        (row.pk, row.hash_revision, row.hash_version, row.file_sha256, row.pixel_sha256, row.reference_sha256)
+        for row in members
+    ]
+    return digest([proposal.kind, proposal.fingerprint, proposal.evidence, sources])
+
+
 @transaction.atomic
 def dismiss_proposal(proposal_id, user):
     """Dismiss a remaining suggestion without overwriting previous partial-merge audit."""
     proposal = models.DuplicateProposal.objects.get(pk=proposal_id)
-    proposal_media(proposal, user, lock=True)
+    members = proposal_media(proposal, user, lock=True)
     proposal = models.DuplicateProposal.objects.select_for_update().get(pk=proposal_id)
     if proposal.status != "pending":
         raise ValueError("This proposal is no longer pending")
@@ -881,10 +892,20 @@ def dismiss_proposal(proposal_id, user):
     proposal.status = "dismissed"
     proposal.reviewed_at = timezone.now()
     proposal.save(update_fields=["decision", "status", "reviewed_at"])
+    if proposal.scan.workgroup_id:
+        ids = [row.pk for row in members]
+        cleaning.record(
+            user,
+            cleaning.Action.DISMISS,
+            "Media files " + ", ".join(f"#{pk}" for pk in ids),
+            run_id=proposal.scan_id,
+            version=dismissal_version(proposal, members),
+            details={"proposal": str(proposal.uuid), "members": ids, "reviewed_at": proposal.reviewed_at.isoformat()},
+        )
 
 
 @transaction.atomic
-def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
+def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800, batch=None):
     """Apply opt-in edits and delete the reviewed counterparts atomically, preserving survivor geometry."""
     signed = signing.loads(token, salt="duplicate-delete-v2", max_age=preview_max_age)
     proposal = models.DuplicateProposal.objects.get(pk=proposal_id)
@@ -934,12 +955,8 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
     if observation_changes:
         observation = kept.observations.get(is_no_detection_placeholder=False)
         if kept.used_for_init_identification or observation.identity_is_representative:
-            from .tasks import schedule_init_identification_for_workgroup
-
-            group = kept.parent.owner.workgroup
-            models.WorkGroup.objects.filter(pk=group.pk).update(identification_initialized_model=None)
-            transaction.on_commit(
-                partial(schedule_init_identification_for_workgroup, group, delay_minutes=10), robust=True
+            models.WorkGroup.objects.filter(pk=kept.parent.owner.workgroup_id).update(
+                identification_initialized_model=None
             )
         for field, value in observation_changes.items():
             setattr(observation, field, value)
@@ -952,7 +969,7 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
             observation.taxon_verified_at = timezone.now()
             fields += ["taxon_verified", "taxon_verified_at"]
         observation.updated_by, observation.updated_at = user, timezone.now()
-        observation.save(update_fields=fields)
+        observation.save(update_fields=fields, schedule_identification=False)
         models.MediafileIdentificationSuggestion.objects.filter(mediafile=kept).delete()
     if changed_fields:
         if "note" in changed_fields:
@@ -962,7 +979,7 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
 
     # Never move observations, replace survivor previews, or invalidate its geometry embeddings.
     for media in removed:
-        _invalidate_reid(media, list(media.observations.all()))
+        _invalidate_reid(media, list(media.observations.all()), schedule_identification=False)
     decision = dict(proposal.decision)
     decision.setdefault("merges", []).append(
         serializable(
@@ -984,6 +1001,15 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800):
     remaining = len(plan["members"]) - len(removed)
     proposal.status = "resolved" if remaining < 2 else "pending"
     proposal.save()
+    if proposal.scan.workgroup_id:
+        cleaning.record(
+            user,
+            cleaning.Action.REMOVE,
+            f"Kept #{kept.pk} · Removed " + ", ".join(f"#{pk}" for pk in plan["remove_ids"]),
+            run_id=proposal.scan_id,
+            batch=batch,
+            details={"proposal": str(proposal.uuid), "kept": kept.pk, "removed": plan["remove_ids"]},
+        )
     names = set().union(*(owned_file_names(media) for media in removed))
     cleanup_ids = [models.DuplicateFileCleanup.objects.create(storage_name=name).pk for name in sorted(names)]
     delete_user_mediafiles(models.MediaFile.objects.filter(pk__in=plan["remove_ids"]))

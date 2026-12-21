@@ -1,68 +1,82 @@
-{% extends 'base.html' %}
-{% load static %}
-{% block head %}
+{% extends "caidapp/observation_comparison_base.html" %}
+{% block title %}Compare observations · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:dash_identities' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Individual identification</a>
+<header class="dashboard-title">
+    <div><h1>Compare observations</h1><p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p></div>
+    <a class="identity-detail-button" href="{% url 'caidapp:task_list' %}"><i class="bi bi-clock-history" aria-hidden="true"></i> Task history</a>
+</header>
+{% if workgroup.identification_model %}
+<p class="identity-muted">Model · {{ workgroup.identification_model }} · <a href="{% url 'caidapp:identification_information' %}">Identification information</a></p>
+{% else %}
+<p class="workspace-notice">Select an identification model in <a href="{% url 'caidapp:workgroup-update' workgroup.pk %}">Workgroup settings</a> to start comparisons.</p>
+{% endif %}
+<form method="post" action="{% url 'caidapp:run_identification_on_unidentified' %}" class="comparison-setup-grid" id="comparison-setup">
+    {% csrf_token %}
+    <section class="identity-detail-panel comparison-method">
+        <h2>Choose a task</h2>
+        <fieldset class="comparison-gallery-options">
+            <legend class="visually-hidden">Comparison task</legend>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="task" value="suggest" class="form-check-input" {% if workgroup.identification_model_is_initialized %}checked{% else %}disabled{% endif %}>
+                <span><strong>Suggest identities</strong><small>Match unidentified observations to known individuals.{% if not workgroup.identification_model_is_initialized %} Initialize the model first.{% endif %}</small></span>
+            </label>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="task" value="compare_unknown" class="form-check-input" {% if not workgroup.identification_model_is_initialized %}checked{% endif %}>
+                <span><strong>Group unidentified observations</strong><small>Compare observations with each other and confirm pairs to build temporary identities.</small></span>
+            </label>
+        </fieldset>
+    </section>
+    <section class="identity-detail-panel comparison-method">
+        <h2>Comparison settings</h2>
+        <p class="identity-muted">Eligible image observations · {{ comparison_counts.unidentified }} unidentified · {{ comparison_counts.identified }} assigned</p>
+        <fieldset class="comparison-gallery-options" id="comparison-references">
+            <legend class="fs-6 fw-semibold">Reference observations</legend>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="gallery" value="representatives" checked class="form-check-input">
+                <span>Representative observations ({{ reference_count }})</span>
+            </label>
+            <label class="comparison-gallery-choice">
+                <input type="radio" name="gallery" value="all_identified" class="form-check-input">
+                <span>All identified observations ({{ all_reference_count }})</span>
+            </label>
+        </fieldset>
+        <p id="comparison-no-references" hidden>This task compares unidentified observations without a reference set.</p>
+        <button class="identity-detail-button is-primary" type="submit" data-task="suggest"{% if not workgroup.identification_model_is_initialized %} disabled{% endif %}>Suggest identities</button>
+        <button class="identity-detail-button is-primary" type="submit" name="mode" value="compare_unknown" data-task="compare_unknown"
+                formaction="{% url 'caidapp:start_observation_comparison' %}"{% if not workgroup.identification_model %} disabled{% endif %}>Group unidentified observations</button>
+    </section>
+</form>
+<details class="identity-detail-panel workspace-details comparison-coverage">
+    <summary>Identification collection overview</summary>
+    {% if workgroup.identification_init_message %}<p>{{ workgroup.identification_init_message }}</p>{% endif %}
+    <dl class="identity-detail-values">
+        {% if workgroup.identification_init_at %}<div><dt>Last initialization</dt><dd>{{ workgroup.identification_init_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
+        <div><dt>Media files in ready archives</dt><dd>{{ workgroup.number_of_media_files_in_uploaded_archives_ready_for_identification }}</dd></div>
+        <div><dt>Ready archives</dt><dd>{{ workgroup.number_of_uploaded_archives_ready_for_identification }}</dd></div>
+        <div><dt>Media files for identification</dt><dd>{{ workgroup.number_of_media_files_with_taxon_for_identification }}</dd></div>
+        <div><dt>Representative media files</dt><dd>{{ workgroup.number_of_representative_media_files }}</dd></div>
+        <div><dt>Media files with missing identity</dt><dd>{{ workgroup.number_of_media_files_with_missing_identity }}</dd></div>
+    </dl>
+</details>
 {% endblock %}
-{% block body %}
-    <div class="container">
-        <h2 class="pagetitle">Compare observations</h2>
-        <nav>
-            <ol class="breadcrumb">
-                {#                icon for goibg bac#}
-                <a href="{{ prev_page_url }}">
-
-                    <i class="bi bi-arrow-left"></i>
-                </a>
-
-                {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-            </ol>
-        </nav>
-
-        <div class="card">
-            <div class="card-body">
-
-                <h3 class="card-title">Ready for identification</h3>
-                {{ user.caiduser.workgroup.number_of_media_files_in_uploaded_archives_ready_for_identification }}
-                media files ready for identification in
-                {{ user.caiduser.workgroup.number_of_uploaded_archives_ready_for_identification }} uploaded archives<br>
-
-
-                <form method="post" action="{% url 'caidapp:run_identification_on_unidentified' %}" class="mt-3">
-                    {% csrf_token %}
-                    <label for="identification-gallery" class="form-label">Reference observations</label>
-                    <select id="identification-gallery" name="gallery" class="form-select w-auto mb-3">
-                        <option value="representatives">Representative observations</option>
-                        <option value="all_identified">All identified observations</option>
-                    </select>
-                    <button class="btn btn-primary" type="submit">Suggest identities for unidentified observations</button>
-                    <button class="btn btn-outline-primary" type="submit" name="mode" value="compare_unknown"
-                            formaction="{% url 'caidapp:start_observation_comparison' %}">
-                        Group unidentified observations
-                    </button>
-                    <button class="btn btn-outline-primary" type="submit" name="mode" value="review_known"
-                            formaction="{% url 'caidapp:start_observation_comparison' %}">
-                        Review assigned identities
-                    </button>
-                </form>
-            </div>
-        </div>
-        <div class="card">
-
-            <div class="card-body">
-                <h3 class="card-title">Base dataset init</h3>
-
-                {{ user.caiduser.workgroup.identification_init_message }}<br>
-                Initiated at: {{ user.caiduser.workgroup.identification_init_at }}<br>
-
-
-                <h3 class="card-title">Data in identity processing</h3>
-                Number of media files for individuality
-                processing: {{ user.caiduser.workgroup.number_of_media_files_with_taxon_for_identification }}<br>
-                Number of representative media files: {{ user.caiduser.workgroup.number_of_representative_media_files }}<br>
-                Number of media files with missing
-                identity: {{ user.caiduser.workgroup.number_of_media_files_with_missing_identity }}<br>
-
-            </div>
-        </div>
-    </div>
-
+{% block script %}
+<script>
+    const setup = document.getElementById("comparison-setup");
+    const references = document.getElementById("comparison-references");
+    const actions = setup.querySelectorAll("[data-task]");
+    for (const action of actions) action.dataset.unavailable = String(action.disabled);
+    function showComparisonSettings() {
+        const task = setup.elements.task.value;
+        references.hidden = references.disabled = task === "compare_unknown";
+        document.getElementById("comparison-no-references").hidden = !references.hidden;
+        for (const action of actions) {
+            action.hidden = action.dataset.task !== task;
+            action.disabled = action.hidden || action.dataset.unavailable === "true";
+        }
+    }
+    setup.addEventListener("change", showComparisonSettings);
+    window.addEventListener("pageshow", showComparisonSettings);
+    showComparisonSettings();
+</script>
 {% endblock %}

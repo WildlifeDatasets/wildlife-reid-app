@@ -6,7 +6,7 @@
   if (detail.dataset.page) pageUrl.searchParams.set("page", detail.dataset.page);
   const summaryUrl = new URL(pageUrl);
   if (detail.dataset.page) summaryUrl.searchParams.set("summary", "1");
-  const options = {headers: {Accept: "application/json"}, credentials: "same-origin"};
+  const options = () => ({signal: AbortSignal.timeout?.(20000), cache: "no-store", headers: {Accept: "application/json"}, credentials: "same-origin"});
   let itemCounts = document.getElementById("task-item-counts").textContent;
   itemCounts = JSON.stringify(JSON.parse(itemCounts));
   function updateProgress(container, progress) {
@@ -21,7 +21,8 @@
       (progress.skipped ? " · " + progress.skipped + " skipped" : "");
     const phase = progress.phase;
     container.querySelector("[data-progress-phase]").textContent = phase
-      ? phase.label + (phase.total ? " · " + phase.completed + " / " + phase.total : "")
+      ? phase.label + (phase.total ? " · " + phase.completed + " / " + phase.total : "") +
+        (phase.estimate ? " · " + phase.estimate : "")
       : "";
   }
   function updateAnalysisProgress(container, progress) {
@@ -30,7 +31,8 @@
     if (!progress) return;
     const bar = container.querySelector("progress");
     container.querySelector("[data-analysis-phase]").textContent = progress.label + (progress.total
-      ? " · " + progress.completed + " / " + progress.total + " " + progress.unit + " completed" : "");
+      ? " · " + progress.completed + " / " + progress.total + " " + progress.unit + " completed" : "") +
+      (progress.estimate ? " · " + progress.estimate : "");
     if (progress.total) {
       bar.max = progress.total;
       bar.value = progress.completed;
@@ -61,14 +63,19 @@
 
   async function refresh() {
     try {
-      const response = await fetch(summaryUrl, options);
+      const response = await fetch(summaryUrl, options());
       if (!response.ok || response.redirected) throw new Error("Refresh failed");
       const data = await response.json();
       const status = document.getElementById("task-status");
-      status.textContent = data.status_label;
+      document.getElementById("task-heading").textContent = data.is_terminal ? "Result" : "Progress";
+      document.getElementById("task-live").hidden = data.is_terminal;
+      if (status.textContent !== data.status_label) status.textContent = data.status_label;
       status.dataset.status = data.status;
+      const estimate = document.getElementById("task-estimate");
+      estimate.hidden = !data.task_estimate;
+      estimate.textContent = data.task_estimate || "";
       document.getElementById("task-message").textContent = data.message || "";
-      document.getElementById("task-result-summary").textContent = data.result_summary || "";
+      document.getElementById("task-result-summary").textContent = data.result_summary === data.message ? "" : data.result_summary || "";
       updateProgress(detail.querySelector(".task-overview [data-observation-progress]"), data.observation_progress);
       const diagnostic = document.getElementById("diagnostic-failure");
       if (diagnostic && data.diagnostics) {
@@ -109,6 +116,7 @@
       if (retry) retry.hidden = !data.retry_available;
       const download = document.getElementById("export-download");
       if (download) {
+        document.getElementById("export-panel").hidden = !data.download_url;
         download.hidden = !data.download_url;
         if (data.download_url) download.href = data.download_url;
         const expiry = document.getElementById("export-expiry");
@@ -121,18 +129,13 @@
       const body = document.getElementById("task-items");
       const newCounts = JSON.stringify(data.counts);
       if (body && detail.dataset.page && (newCounts !== itemCounts || data.is_terminal)) {
-        const pageResponse = await fetch(pageUrl, options);
+        const pageResponse = await fetch(pageUrl, options());
         if (!pageResponse.ok || pageResponse.redirected) throw new Error("Page refresh failed");
         const page = await pageResponse.json();
         updatePagination(page.pagination);
         if (!body.contains(document.activeElement)) {
           body.replaceChildren();
-          if (!page.items.length) {
-            const row = body.insertRow();
-            const cell = row.insertCell();
-            cell.colSpan = 4;
-            cell.textContent = data.is_terminal ? "No observation results." : "Preparing task inputs.";
-          }
+          document.getElementById("observation-results").hidden = !page.items.length;
           page.items.forEach(function (item) {
             const row = document.createElement("tr");
             [item.observation_id || "—", item.mediafile_label || item.mediafile_id || "—", item.status_label || item.status, item.message || ""].forEach(function (value, index) {
@@ -153,7 +156,7 @@
       warning.hidden = true;
       if (data.is_terminal) return;
     } catch (error) {
-      warning.textContent = "The task status could not be refreshed. Retrying shortly.";
+      if (warning.hidden) warning.textContent = "The task status could not be refreshed. Retrying shortly.";
       warning.hidden = false;
     }
     window.setTimeout(refresh, 4000);

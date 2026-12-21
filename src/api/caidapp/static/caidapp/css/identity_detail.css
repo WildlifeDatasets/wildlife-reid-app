@@ -1,17 +1,10 @@
 .identity-detail { min-width: 0 }
-.identity-detail .identity-detail-back { display: inline-flex; gap: .45rem; color: var(--accent); margin-bottom: .65rem }
 .identity-detail .identity-detail-actions, .identity-detail .identity-detail-save, .identity-detail .identity-panel-heading {
     display: flex; flex-wrap: wrap; align-items: center; gap: .65rem;
 }
 .identity-detail .identity-detail-actions { margin-block: 0 1rem }
-.identity-detail .identity-edit-heading-actions { margin: 0 }
-.identity-detail .identity-detail-button {
-    display: inline-flex; align-items: center; gap: .45rem; min-height: 2.65rem; padding: .5rem .85rem;
-    color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: .65rem;
-    font-size: .9rem; font-weight: 650; text-decoration: none;
-}
-.identity-detail .identity-detail-button:hover { color: var(--accent); background: var(--tint) }
-.identity-detail .identity-detail-button.is-primary { background: var(--ink); border-color: var(--ink); color: var(--surface) }
+#identity-edit-form .identity-detail-save { position: sticky; bottom: .6rem; z-index: 3 }
+#identity-edit-form :is(input, select, textarea) { scroll-margin-bottom: 6rem }
 .identity-detail .identity-delete-button { color: var(--bs-danger-text-emphasis); margin-top: .8rem }
 .identity-detail .identity-detail-metrics {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .7rem; margin-block: 1rem;
