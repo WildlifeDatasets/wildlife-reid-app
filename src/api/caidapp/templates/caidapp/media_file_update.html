@@ -116,9 +116,9 @@
         </header>
         <div class="media-scope">
             {% if mediafile.parent.contains_single_taxon %}
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads_identities' %}">Identification uploads</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}?type=identification">Uploads</a>
             {% else %}
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Camera trap checks</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Uploads</a>
             {% endif %}
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.id %}">
                 <i class="bi bi-file-zip" aria-hidden="true"></i> {{ mediafile.parent }}

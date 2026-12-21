@@ -795,64 +795,71 @@ def get_filtered_mediafiles(
     return UploadedArchive.objects.filter(**user_has_access_filter_params(user.caiduser, "owner"), **filter_params)
 
 
+UPLOAD_LIST_TYPES = {
+    "all": "All uploads",
+    "checks": "Camera trap checks",
+    "identification": "Identification",
+    "references": "References",
+}
+
+
+def _annotate_identification_reviews(workgroup, archives):
+    """Attach each identification upload's pending review count and first review."""
+    identification_archives = [archive for archive in archives if archive.is_for_identification]
+    if not workgroup or not identification_archives:
+        return
+    reviews = (
+        models.get_pending_identification_reviews(workgroup)
+        .filter(observation__mediafile__parent_id__in=[archive.pk for archive in identification_archives])
+        .order_by()
+        .values("observation__mediafile__parent_id")
+        .annotate(count=Count("pk"), first_review=Min("pk"))
+    )
+    reviews_by_archive = {row["observation__mediafile__parent_id"]: row for row in reviews}
+    for archive in identification_archives:
+        archive.pending_reviews = reviews_by_archive.get(archive.pk)
+
+
 @login_required
 def uploads_species(request) -> HttpResponse:
-    """Show every accessible check, regardless of its processing workflow."""
-    queryset = get_filtered_mediafiles(request.user)
+    """List every upload the member can access, optionally narrowed to one workflow."""
+    member = request.user.caiduser
+    workgroup = member.workgroup
+    upload_type = request.GET.get("type", "all")
+    if upload_type not in UPLOAD_LIST_TYPES:
+        upload_type = "all"
+    show_references = upload_type == "references" or bool(
+        member.workgroup_id and member.workgroup_admin and member.show_base_dataset
+    )
+    filters = {}
+    if upload_type == "checks":
+        filters["is_for_identification"] = False
+    elif upload_type == "identification":
+        filters["is_for_identification"] = True
+        if not member.show_base_between_regular_uploads:
+            filters["contains_identities"] = False
+    elif upload_type == "references":
+        filters.update(is_for_identification=True, contains_identities=True)
+    queryset = get_filtered_mediafiles(request.user, **filters)
     page_context = views_uploads.paginate_upload_archive_previews(queryset, request)
+    if page_context["page_obj"]:
+        _annotate_identification_reviews(workgroup, page_context["page_obj"])
     dates = views_uploads._get_check_dates(request)
-    sorted_grouped_dates = views_uploads._get_grouped_dates(dates)
-    # get list of years
-    years = list(sorted_grouped_dates.keys())
-
+    years = list(views_uploads._get_grouped_dates(dates).keys())
+    controls = views_uploads.camera_check_controls(request)
+    can_edit_identities = bool(workgroup and member.show_reid and member.can_edit("identity"))
+    upload_types = [(key, label) for key, label in UPLOAD_LIST_TYPES.items() if key != "references" or show_references]
+    upload_target = "identification" if upload_type in {"identification", "references"} else "taxon_processing"
     return render(
         request,
         "caidapp/uploads_species.html",
         {
             **page_context,
-            **views_uploads.camera_check_controls(request),
-            "years": years,
-        },
-    )
-
-
-def _render_identification_uploads(request, *, base_dataset):
-    """Render the identification archive browser using the shared upload summaries."""
-    member = request.user.caiduser
-    workgroup = member.workgroup
-    filters = {"is_for_identification": True}
-    if base_dataset or not member.show_base_between_regular_uploads:
-        filters["contains_identities"] = base_dataset
-    archives = get_filtered_mediafiles(request.user, **filters)
-    page_context = views_uploads.paginate_upload_archive_previews(archives, request)
-    page = page_context["page_obj"]
-    if workgroup and page:
-        reviews = (
-            models.get_pending_identification_reviews(workgroup)
-            .filter(observation__mediafile__parent_id__in=[archive.pk for archive in page])
-            .order_by()
-            .values("observation__mediafile__parent_id")
-            .annotate(count=Count("pk"), first_review=Min("pk"))
-        )
-        reviews_by_archive = {row["observation__mediafile__parent_id"]: row for row in reviews}
-        for archive in page:
-            archive.pending_reviews = reviews_by_archive.get(archive.pk)
-
-    controls = views_uploads.camera_check_controls(request)
-    can_upload_references = forms.NewUploadForm.user_can_choose_identified_dataset(request.user)
-    can_edit_identities = bool(workgroup and member.show_reid and member.can_edit("identity"))
-    return render(
-        request,
-        "caidapp/uploads_identities.html",
-        {
-            **page_context,
             **controls,
-            "base_dataset": base_dataset,
-            "upload_list_title": "Reference uploads" if base_dataset else "Identification uploads",
-            "upload_list_route": "caidapp:uploads_known_identities" if base_dataset else "caidapp:uploads_identities",
-            "can_upload": controls["can_upload"] and member.show_reid and (not base_dataset or can_upload_references),
-            "show_base_dataset": base_dataset
-            or (member.workgroup_id and member.workgroup_admin and member.show_base_dataset),
+            "years": years,
+            "upload_type": upload_type,
+            "upload_types": upload_types,
+            "upload_target": upload_target,
             "can_manage_archives": member.can_edit("other"),
             "can_edit_identities": can_edit_identities,
             "identification_model_ready": can_edit_identities and workgroup.identification_model_is_initialized(),
@@ -862,14 +869,14 @@ def _render_identification_uploads(request, *, base_dataset):
 
 @login_required
 def uploads_known_identities(request) -> HttpResponse:
-    """List identification archives uploaded as reference data."""
-    return _render_identification_uploads(request, base_dataset=True)
+    """Old link: reference uploads are a filter on the Uploads page."""
+    return redirect(f"{reverse('caidapp:uploads')}?type=references")
 
 
 @login_required
 def uploads_identities(request) -> HttpResponse:
-    """List archives in the identification workflow."""
-    return _render_identification_uploads(request, base_dataset=False)
+    """Old link: identification uploads are a filter on the Uploads page."""
+    return redirect(f"{reverse('caidapp:uploads')}?type=identification")
 
 
 @login_required
@@ -3389,11 +3396,11 @@ def upload_archive(
     if contains_single_taxon:
         text_note = "The archive contains images of a single taxon."
         next = "caidapp:upload_archive_contains_single_taxon"
-        next_url = reverse_lazy("caidapp:uploads_identities")
+        next_url = f"{reverse('caidapp:uploads')}?type=identification"
     if contains_identities:
         text_note = "The archive contains identities (of single taxon). " + "Each identity is in individual folder"
         next = "caidapp:upload_archive_contains_identities"
-        next_url = reverse_lazy("caidapp:uploads_known_identities")
+        next_url = f"{reverse('caidapp:uploads')}?type=references"
 
     if request.method == "POST":
         if contains_single_taxon:
@@ -4320,6 +4327,69 @@ def prepare_observation_download(request: HttpRequest) -> HttpResponse:
     )
 
 
+def _format_time_offset(seconds: float, signed: bool = True) -> str:
+    """Format a time span within a sequence, such as ``+1 min 04 s``."""
+    seconds = int(round(seconds))
+    prefix = "+" if signed and seconds > 0 else ""
+    if seconds < 60:
+        return f"{prefix}{seconds} s"
+    if seconds < 3600:
+        return f"{prefix}{seconds // 60} min {seconds % 60:02d} s"
+    return f"{prefix}{seconds // 3600} h {seconds % 3600 // 60:02d} min"
+
+
+def _sequence_frames(observations, captured_at_start) -> list[dict]:
+    """Arrange a sequence's observations as media-file frames in capture order.
+
+    Every media file appears once, with its detections numbered so the numbers on the
+    preview match the selectable rows below it. No-detection placeholders get no number.
+    """
+    frames = {}
+    for observation in observations:
+        frames.setdefault(observation.mediafile_id, []).append(observation)
+    ordered = sorted(
+        frames.values(),
+        key=lambda members: (
+            members[0].mediafile.captured_at is None,
+            members[0].mediafile.captured_at or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc),
+            members[0].mediafile_id,
+        ),
+    )
+    result = []
+    for members in ordered:
+        members = sorted(members, key=lambda observation: (observation.is_no_detection_placeholder, observation.id))
+        number = 0
+        for observation in members:
+            observation.sequence_box_number = None
+            observation.sequence_box_style = None
+            if observation.is_no_detection_placeholder:
+                continue
+            number += 1
+            observation.sequence_box_number = number
+            if observation.bbox_x_center is not None:
+                left = (observation.bbox_x_center - observation.bbox_width / 2) * 100
+                top = (observation.bbox_y_center - observation.bbox_height / 2) * 100
+                observation.sequence_box_style = (
+                    f"left:{left:.2f}%;top:{top:.2f}%;"
+                    f"width:{observation.bbox_width * 100:.2f}%;height:{observation.bbox_height * 100:.2f}%"
+                )
+        mediafile = members[0].mediafile
+        if mediafile.captured_at and captured_at_start:
+            offset_label = _format_time_offset((mediafile.captured_at - captured_at_start).total_seconds())
+        else:
+            offset_label = "Time unknown"
+        result.append(
+            {
+                "mediafile": mediafile,
+                "observations": members,
+                "boxes": [observation for observation in members if observation.sequence_box_style],
+                "offset_label": offset_label,
+                "detection_count": number,
+            }
+        )
+    return result
+
+
 @login_required
 def observations(request: HttpRequest) -> HttpResponse:
     """Review observations, shown by default as sequences that contain their detections."""
@@ -4816,6 +4886,13 @@ def observations(request: HttpRequest) -> HttpResponse:
         # Long sequences are summarized in full but render only their first members.
         group["visible_observations"] = group_observations[:OBSERVATION_GROUP_RENDER_LIMIT]
         group["hidden_observation_count"] = len(group_observations) - len(group["visible_observations"])
+        if group["kind"] == "sequence":
+            group["frames"] = _sequence_frames(group["visible_observations"], group["captured_at_start"])
+            group["sequence_mediafile_count"] = group_observations[0].containing_sequence_mediafile_count
+            if group["captured_at_start"] and group["captured_at_end"]:
+                group["duration_label"] = _format_time_offset(
+                    (group["captured_at_end"] - group["captured_at_start"]).total_seconds(), signed=False
+                )
 
     filter_chips = []
 

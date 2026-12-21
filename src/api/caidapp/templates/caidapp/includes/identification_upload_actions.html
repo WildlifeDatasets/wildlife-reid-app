@@ -69,7 +69,7 @@
     {% endif %}
     {% if can_manage_archives and archive.taxon_status != "TAIP" %}
         <li><hr class="dropdown-divider"></li>
-        <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' archive.pk upload_list_route %}?next={{ request.get_full_path|urlencode }}">
+        <li><a class="dropdown-item text-danger" href="{% url 'caidapp:delete_upload' archive.pk 'caidapp:uploads' %}?next={{ request.get_full_path|urlencode }}">
             <i class="bi bi-trash" aria-hidden="true"></i> Delete upload…</a></li>
     {% endif %}
 </ul>

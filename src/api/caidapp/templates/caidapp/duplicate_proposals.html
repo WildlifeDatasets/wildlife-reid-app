@@ -1,4 +1,3 @@
-{% load mediafile_info %}
 <section aria-labelledby="duplicate-proposals-heading">
     <div class="workspace-list-heading">
         <div>
@@ -19,7 +18,8 @@
     </div>
 
     {% if bulk_allowed %}
-        <div class="identity-detail-panel duplicate-toolbar" id="duplicate-list-toolbar">
+        <details class="duplicate-toolbar mb-2">
+            <summary>Bulk actions</summary>
             <form method="post" action="{% url 'caidapp:duplicate_bulk_review' %}" id="duplicate-bulk-form" class="workspace-actions">
                 {% csrf_token %}
                 {% if page_obj %}
@@ -30,7 +30,7 @@
                 <button class="identity-detail-button" type="submit" name="action" value="perfect">Preview perfect matches</button>
             </form>
             <p class="identity-muted">Perfect matches require identical metadata, observations and album memberships. This action checks the whole workgroup.</p>
-        </div>
+        </details>
     {% endif %}
 
     {% if page_obj %}
@@ -49,18 +49,9 @@
                     </div>
                     <ul class="duplicate-members" role="list">
                         {% for member in proposal.summary.members %}
-                            <li>
+                            <li{% if member.media %} data-file="{{ member.media.pk }}" data-role="{{ member.role }}"{% endif %}>
                                 {% if member.media %}
-                                    {% include "caidapp/includes/duplicate_member_label.html" with role=member.role only %}
-                                    <div class="duplicate-member-file">
-                                        {% if member.media.card_image %}
-                                            <img class="duplicate-member-thumb" src="{{ member.media.card_image.url }}" alt="" loading="lazy">
-                                        {% else %}
-                                            <span class="duplicate-member-thumb duplicate-member-placeholder" aria-hidden="true"><i class="bi bi-file-earmark-image"></i></span>
-                                        {% endif %}
-                                        <div><strong>{{ member.name }}</strong><p class="identity-muted">Upload: {{ member.media.parent.name|default:'—' }}</p></div>
-                                        {% mediafile_info member.media request %}
-                                    </div>
+                                    {% include "caidapp/includes/duplicate_catalogue_card.html" with media=member.media %}
                                 {% else %}
                                     <span class="duplicate-role-label">Removed</span>
                                     <del>{{ member.name }}</del>
@@ -69,24 +60,29 @@
                         {% endfor %}
                     </ul>
                     <div class="duplicate-proposal-footer">
-                        <div>
-                            {% if proposal.summary.perfect %}
-                                <p class="duplicate-role-label text-success is-keep">Perfect metadata match</p>
-                            {% elif proposal.summary.total_difference_count %}
-                                <details>
-                                    <summary>{{ proposal.summary.total_difference_count }} metadata difference{{ proposal.summary.total_difference_count|pluralize }}</summary>
-                                    {% include "caidapp/includes/duplicate_difference_details.html" with differences=proposal.summary.warnings only %}
-                                    {% include "caidapp/includes/duplicate_difference_details.html" with differences=proposal.summary.extra_differences only %}
-                                </details>
+                        <div class="identity-muted">
+                            {% if proposal.summary.total_difference_count %}
+                                {% if proposal.identity_merges %}Different identities · {% endif %}Metadata differs
                             {% elif proposal.summary.total_difference_count != None %}
-                                <p class="identity-muted">No metadata differences</p>
+                                Matching metadata
                             {% endif %}
                         </div>
-                        <a class="identity-detail-button{% if proposal.status == 'pending' %} is-primary{% endif %}" href="{% url 'caidapp:duplicate_review' proposal.uuid %}">
-                            {% if proposal.status == 'pending' %}Review group{% else %}View decision{% endif %}<i class="bi bi-arrow-right" aria-hidden="true"></i>
-                        </a>
+                        <div class="workspace-actions">
+                            <a class="identity-detail-button" data-review href="{% url 'caidapp:duplicate_review' proposal.uuid %}">
+                                {% if proposal.status == 'pending' %}Review group{% else %}View decision{% endif %}
+                            </a>
+                            {% if bulk_allowed and proposal.summary.eligible and proposal.scan.workgroup_id %}
+                                <button type="button" class="identity-detail-button is-primary" data-accept-group hidden>
+                                    Keep 1, remove {{ proposal.summary.remove_count }}
+                                </button>
+                            {% endif %}
+                        </div>
                     </div>
-                    {% include "caidapp/includes/duplicate_identity_merges.html" with identity_merges=proposal.identity_merges %}
+                    {% if proposal.identity_merges %}
+                        <details><summary>Identity conflicts</summary>
+                            {% include "caidapp/includes/duplicate_identity_merges.html" with identity_merges=proposal.identity_merges %}
+                        </details>
+                    {% endif %}
                 </article>
             {% endfor %}
         </div>
@@ -98,3 +94,16 @@
         {% include "caidapp/includes/workspace_pagination.html" with pagination_label="Duplicate suggestion pages" %}
     {% endif %}
 </section>
+{% if bulk_allowed %}
+<dialog class="duplicate-confirm-dialog" aria-labelledby="duplicate-confirm-title">
+    <h2 id="duplicate-confirm-title" class="h5">Confirm removal</h2>
+    <p data-confirm-keep></p>
+    <p data-confirm-impact></p>
+    <p data-confirm-error role="alert" hidden></p>
+    <div class="workspace-actions">
+        <button type="button" class="identity-detail-button" data-cancel>Cancel</button>
+        <a class="identity-detail-button" data-open-review>Review group</a>
+        <button type="button" class="identity-detail-button is-destructive" data-confirm-remove disabled>Remove copies</button>
+    </div>
+</dialog>
+{% endif %}

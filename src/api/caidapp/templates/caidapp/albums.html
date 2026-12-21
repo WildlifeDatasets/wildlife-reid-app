@@ -7,7 +7,7 @@
 {% endblock %}
 {% block body %}
   <header class="dashboard-title">
-    <h1>Albums</h1><a class="workspace-button" href="{% url 'caidapp:new_album' %}">Create album</a><a class="workspace-button" href="{% url 'caidapp:uploads' %}"><i class="bi bi-archive" aria-hidden="true"></i> Camera trap checks</a>
+    <h1>Albums</h1><a class="workspace-button" href="{% url 'caidapp:new_album' %}">Create album</a><a class="workspace-button" href="{% url 'caidapp:uploads' %}"><i class="bi bi-archive" aria-hidden="true"></i> Uploads</a>
   </header>
   <div class="collection-grid" id="row-of-cards">
     {% for album in albums %}

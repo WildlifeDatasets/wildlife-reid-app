@@ -30,7 +30,7 @@
     {% endif %}
     {% if user.caiduser.show_taxon_classification %}
       <a class="observation-checks" href="{% url 'caidapp:uploads' %}">
-        <i class="bi bi-archive" aria-hidden="true"></i> Camera trap checks
+        <i class="bi bi-archive" aria-hidden="true"></i> Uploads
       </a>
     {% endif %}
     {% if can_use_observation_bulk_actions %}
@@ -286,12 +286,12 @@
   {% else %}
     <div class="observation-groups{% if view_mode == 'large_cards' %} observation-groups-large{% endif %}">
       {% for group in observation_groups %}
-        <section id="observation-group-{{ group.id }}" class="observation-group {% if group.observations|length > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
+        <section id="observation-group-{{ group.id }}" class="observation-group{% if group.kind == 'sequence' and group.observations|length > 1 and group.is_collapsible %} observation-group-sequence{% endif %} {% if group.observations|length > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
           {% if group.observations|length > 1 and group.is_collapsible %}
             <div class="observation-group-controls">
               <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
                       title="{{ group.observations|length }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}">
-                <span class="observation-group-show">Show {{ group.observations|length }} observations{% if groups_may_be_partial %} on this page{% endif %}</span>
+                <span class="observation-group-show">{% if group.kind == 'sequence' %}{{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} · {{ group.object_count }} detection{{ group.object_count|pluralize }}{% else %}Show {{ group.observations|length }} observations{% endif %}{% if groups_may_be_partial %} on this page{% endif %}</span>
                 <span class="observation-group-hide">Collapse</span>
                 <span class="visually-hidden"> grouped by {{ group.label }}</span>
                 <i class="bi bi-chevron-down" aria-hidden="true"></i>
@@ -303,12 +303,19 @@
             </div>
             {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
           {% endif %}
+          {% if group.kind == 'sequence' and group.observations|length > 1 and group.is_collapsible %}
+            <div class="observation-group-member observation-group-lead observation-group-collapsed-card sequence-cover" data-group-id="{{ group.id }}">
+              {% include 'caidapp/includes/observation_card.html' with observation=group.observations.0 request=request group_id=group.id preview_mode=preview_mode group=group group_lead=True sort_by=sort_by group_by=group_by cover_only=True only %}
+            </div>
+            {% include 'caidapp/includes/observation_sequence_strip.html' with group=group request=request only %}
+          {% else %}
           {% for observation in group.visible_observations %}
             <div class="observation-group-member {% if forloop.first %}observation-group-lead{% if group.observations|length > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% endif %}" data-group-id="{{ group.id }}">
               {% include 'caidapp/includes/observation_card.html' with observation=observation request=request group_id=group.id preview_mode=preview_mode group=group group_lead=forloop.first sort_by=sort_by group_by=group_by only %}
             </div>
           {% endfor %}
           {% if group.hidden_observation_count %}<div class="observation-group-member observation-group-extra observation-group-more" data-group-id="{{ group.id }}">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
+          {% endif %}
         </section>
 
       {% endfor %}
@@ -656,6 +663,22 @@ document.addEventListener("DOMContentLoaded", function() {
       card.addEventListener("mouseleave", () => highlight(false));
     });
   });
+  // Link each detection row in a sequence to its numbered box on the media file preview.
+  observationWorkbenchForm.querySelectorAll(".sequence-frame").forEach(frame => {
+    const boxFor = row => frame.querySelector(`.sequence-bbox[data-observation-id="${row.dataset.observationId}"]`);
+    frame.querySelectorAll(".sequence-detection").forEach(row => {
+      const box = boxFor(row);
+      if (!box) return;
+      const checkbox = row.querySelector(".js-observation-checkbox");
+      const syncSelected = () => box.classList.toggle("is-selected", Boolean(checkbox?.checked));
+      row.addEventListener("mouseenter", () => box.classList.add("is-active"));
+      row.addEventListener("mouseleave", () => box.classList.remove("is-active"));
+      row.addEventListener("focusin", () => box.classList.add("is-active"));
+      row.addEventListener("focusout", () => box.classList.remove("is-active"));
+      checkbox?.addEventListener("change", syncSelected);
+      document.addEventListener("observation-selection-sync", syncSelected);
+    });
+  });
   function groupObservationCheckboxes(groupId) {
     return (memberControls.get(groupId) || []).filter(checkbox => !checkbox.disabled);
   }
@@ -705,6 +728,7 @@ document.addEventListener("DOMContentLoaded", function() {
     };
   }
   function updateObservationSelectedCount() {
+    document.dispatchEvent(new Event("observation-selection-sync"));
     const selectAll = document.getElementById("observation-select-all-filtered");
     const explicitCounts = observationActionScopeCounts(false);
     const hasExplicitSelection = selectAll.checked || explicitCounts.observationCount > 0;

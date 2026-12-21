@@ -161,14 +161,13 @@ class NewUploadViewTest(TestCase):
             self.user.is_staff = is_staff
             self.user.save()
 
-    def test_history_follows_upload_target(self):
-        """Show the matching history when both workflows are enabled."""
+    def test_history_links_to_uploads_for_every_target(self):
+        """Both upload workflows link to the one Uploads page."""
         self._set_capabilities()
-        for target, route in (("identification", "uploads_identities"), ("taxon_processing", "uploads")):
+        for target in ("identification", "taxon_processing"):
             with self.subTest(target=target):
                 response = self.client.get(reverse("caidapp:new_upload"), {"upload_target": target})
-                url = reverse(f"caidapp:{route}")
-                self.assertContains(response, f'data-history-target="{target}" href="{url}">')
+                self.assertContains(response, f'class="upload-history" href="{reverse("caidapp:uploads")}">')
 
     def _post_upload(self, extra_data=None, files=None):
         data = {
@@ -344,13 +343,11 @@ class NewUploadViewTest(TestCase):
         self.assertContains(response, "Review and consent")
         self.assertContains(response, 'name="ml_consent"')
 
-    def test_identification_only_history_links_to_identification_uploads(self):
-        """Keep the upload history shortcut in the member's enabled workflow."""
+    def test_identification_only_history_links_to_uploads(self):
+        """Members with only identification enabled also reach the Uploads page."""
         self._set_capabilities(show_taxon_classification=False, show_reid=True, workgroup_admin=False)
         response = self.client.get(reverse("caidapp:new_upload"))
-        history = reverse("caidapp:uploads_identities")
-        self.assertContains(response, f'data-history-target="identification" href="{history}">')
-        self.assertNotContains(response, 'data-history-target="taxon_processing"')
+        self.assertContains(response, f'class="upload-history" href="{reverse("caidapp:uploads")}">')
 
     @patch("caidapp.views.run_species_prediction_async")
     def test_multiple_media_files_are_packed_into_zip(self, run_processing):

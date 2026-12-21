@@ -584,12 +584,12 @@ class DuplicateReviewTest(TestCase):
         self.assertFalse(models.MediaFile.objects.filter(pk=first.pk).exists())
         self.assertEqual(models.MediaFile.objects.filter(pk=second.pk).values().get(), before)
 
-    def test_triplicate_ui_keeps_selected_survivor_for_next_pair(self):
-        """A three-file group advances one deletion at a time, retaining the selected direction."""
+    def test_explicit_subset_keeps_selected_survivor_for_next_pair(self):
+        """A previously opened subset link still authorizes only the selected deletion."""
         a, b, c = [self.media() for _ in range(3)]
         proposal = self.proposal([a, b, c])
         url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
-        preview = self.client.get(url, {"keep": c.pk})
+        preview = self.client.get(url, {"keep": c.pk, "subset": "1", "remove": a.pk})
         self.assertEqual(preview.context["plan"]["remove_ids"], [a.pk])
         with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
             response = self.client.post(url, {"token": preview.context["token"]})

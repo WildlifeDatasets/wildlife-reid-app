@@ -61,7 +61,7 @@
         <section class="identity-section" aria-labelledby="identity-queues-title">
             <div class="identity-section-heading">
                 <h2 id="identity-queues-title">Identification queues</h2>
-                <a href="{% url 'caidapp:uploads_identities' %}">View identification uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <a href="{% url 'caidapp:uploads' %}?type=identification">Identification uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
             <div class="identity-queues">
                 {% if btn_styles.n_for_confirmation %}
@@ -94,7 +94,7 @@
             </div>
         </section>
         {% else %}
-            <a class="identity-button" href="{% url 'caidapp:uploads_identities' %}">View identification uploads</a>
+            <a class="identity-button" href="{% url 'caidapp:uploads' %}?type=identification">Identification uploads</a>
         {% endif %}
 
         <section class="identity-section" aria-labelledby="identity-reference-title">

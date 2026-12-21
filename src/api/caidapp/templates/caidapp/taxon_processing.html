@@ -32,7 +32,7 @@
         {% else %}
         <p>{% if can_upload %}Upload media files to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
         {% endif %}
-        <a href="{% url 'caidapp:uploads' %}">Camera trap checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <a href="{% url 'caidapp:uploads' %}">Uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </section>
 
     {% if total_files or archive_count %}

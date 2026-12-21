@@ -346,12 +346,7 @@ def uploadedarchive_detail(request, uploadedarchive_id: int) -> HttpResponse:
     status = archive.get_identification_status() if identification_upload else archive.get_status()
     processing_active, status = upload_processing_status(archive, status, capture)
     final_progress = None if processing_active else combined_upload_progress(archive, None, capture)
-    if identification_upload and archive.contains_identities:
-        collection_route, collection_title = "caidapp:uploads_known_identities", "Reference uploads"
-    elif identification_upload:
-        collection_route, collection_title = "caidapp:uploads_identities", "Identification uploads"
-    else:
-        collection_route, collection_title = "caidapp:uploads", "Camera trap checks"
+    collection_route, collection_title = "caidapp:uploads", "Uploads"
 
     preview = (
         archive.mediafile_set.filter(static_card_preview_filter())

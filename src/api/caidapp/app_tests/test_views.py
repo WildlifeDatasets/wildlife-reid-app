@@ -4932,7 +4932,7 @@ class IdentificationUploadsViewTest(TestCase):
         self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
         MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False))
         response = self.client.get(reverse("caidapp:taxon_processing"))
-        self.assertContains(response, "Camera trap checks")
+        self.assertContains(response, f'href="{reverse("caidapp:uploads")}">Uploads')
         self.assertNotContains(response, "Up next")
         self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
         self.assertNotContains(response, reverse("caidapp:new_upload"))
@@ -5127,13 +5127,13 @@ class IdentificationUploadsViewTest(TestCase):
         )
         self.assertContains(response, "Extract metadata from filenames")
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
         self.assertContains(
             response,
             reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[identity_archive.id]),
         )
 
-        response = self.client.get(reverse("caidapp:uploads_known_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "references"})
         self.assertContains(
             response,
             reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[known_identity_archive.id]),
@@ -5163,10 +5163,10 @@ class IdentificationUploadsViewTest(TestCase):
         details = reverse("caidapp:uploadedarchive_detail", args=[species_archive.pk])
         self.assertContains(response, f'href="{details}"', count=1)
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
         self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={identity_archive.id}')
 
-        response = self.client.get(reverse("caidapp:uploads_known_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "references"})
         self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={known_identity_archive.id}')
 
     def test_taxonomy_uploads_keep_archives_sent_to_identification(self):
@@ -5306,7 +5306,7 @@ class IdentificationUploadsViewTest(TestCase):
 
         response = self.client.get(
             reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[archive.id]),
-            {"next": reverse("caidapp:uploads_identities")},
+            {"next": reverse("caidapp:uploads")},
         )
 
         self.assertTrue(
@@ -5320,7 +5320,7 @@ class IdentificationUploadsViewTest(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse("caidapp:uploads_identities"))
+        self.assertRedirects(response, reverse("caidapp:uploads"))
         mediafile.refresh_from_db()
         other_mediafile.refresh_from_db()
         self.assertEqual(mediafile.locality.name, "Brdy")
@@ -5345,7 +5345,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, visible_archive.name)
@@ -5362,7 +5362,7 @@ class IdentificationUploadsViewTest(TestCase):
             for archive in (first, first, second, other)
         ]
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertContains(response, "2 observations to review")
         self.assertContains(response, "1 observation to review")
@@ -5382,7 +5382,7 @@ class IdentificationUploadsViewTest(TestCase):
         session.save()
 
         for url in (
-            reverse("caidapp:uploads_identities"),
+            reverse("caidapp:uploads") + "?type=identification",
             reverse("caidapp:uploadedarchive_detail", args=[own_archive.pk]),
         ):
             response = self.client.get(url)
@@ -5399,8 +5399,8 @@ class IdentificationUploadsViewTest(TestCase):
         regular = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=False)
         references = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=True)
 
-        self.assertContains(self.client.get(reverse("caidapp:uploads_identities")), regular.name)
-        self.assertContains(self.client.get(reverse("caidapp:uploads_known_identities")), references.name)
+        self.assertContains(self.client.get(reverse("caidapp:uploads"), {"type": "identification"}), regular.name)
+        self.assertContains(self.client.get(reverse("caidapp:uploads"), {"type": "references"}), references.name)
 
     @patch("caidapp.views.run_identification")
     def test_archive_identification_requires_post_and_identity_permission(self, run_identification_mock):
@@ -5429,7 +5429,7 @@ class IdentificationUploadsViewTest(TestCase):
         MediaFileFactory(parent=archive, identity=first_identity)
         MediaFileFactory(parent=archive, identity=second_identity)
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Identities:")
@@ -5454,7 +5454,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Visible base dataset upload")
@@ -5480,7 +5480,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Hidden base dataset upload")
@@ -5503,7 +5503,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_known_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "references"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, visible_archive.name)

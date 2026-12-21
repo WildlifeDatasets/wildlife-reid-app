@@ -80,10 +80,68 @@ def _visible_proposals(request, scan, status):
     )
 
 
+def _observation_boxes(observations):
+    return [
+        box
+        for observation in observations
+        if (box := [getattr(observation, field) for field in service.BBOX_FIELDS])
+        and all(value is not None and math.isfinite(value) for value in box)
+        and box[2] > 0
+        and box[3] > 0
+    ]
+
+
+def _comparison_value(field, value, predicted_taxa):
+    """Format the catalogue without changing the strict comparisons used for deletion."""
+    if value is None or value == []:
+        return "—"
+    if isinstance(value, list):
+        return ", ".join(_comparison_value(field, item, predicted_taxa) for item in value)
+    if field in {"taxon_confidence", "predicted_taxon_confidence"}:
+        return f"{value:.2%}"
+    if field == "orientation":
+        return dict(models.ORIENTATION_CHOICES).get(value, value)
+    if field == "predicted_taxon_id":
+        return predicted_taxa.get(value, f"#{value}")
+    return str(value)
+
+
+def _review_details(plan, display_members):
+    """Align technical differences with the displayed files, even when the keeper changes."""
+    predicted_ids = {
+        obs.predicted_taxon_id
+        for media in plan["members"]
+        for obs in media.observations.all()
+        if obs.predicted_taxon_id
+    }
+    predicted_taxa = dict(models.Taxon.objects.filter(pk__in=predicted_ids).values_list("pk", "name"))
+    details = []
+    for difference in plan["extra_differences"]:
+        field = difference["field"]
+        label = {
+            "taxon_confidence": "Assigned taxon confidence",
+            "predicted_taxon_confidence": "Prediction confidence",
+            "predicted_taxon_id": "Predicted taxon",
+            "bounding_boxes": "Detection boxes differ. Compare the outlines on the previews.",
+        }.get(field, difference["label"].removesuffix(" differs"))
+        cells = {
+            item["id"]: _comparison_value(field, item["value"], predicted_taxa)
+            for item in difference["values"]
+            if field != "bounding_boxes"
+        }
+        details.append({"label": label, "cells": [cells.get(m.pk, "—") for m in display_members] if cells else []})
+    return details
+
+
 def _describe_proposals(page):
     for proposal in page:
         proposal.kind_label = KIND_LABELS.get(proposal.kind, proposal.kind)
-        proposal.summary = service.proposal_summary(proposal)
+        summary = proposal.summary = service.proposal_summary(proposal)
+        live = [member for member in summary["members"] if member["media"]]
+        summary["remove_count"] = len(live) - 1
+        for member in live:
+            real = [obs for obs in member["media"].observations.all() if not obs.is_no_detection_placeholder]
+            member["boxes"] = json.dumps(_observation_boxes(real))
         proposal.identity_merges = service.identity_merge_candidates(proposal)
 
 
@@ -478,7 +536,7 @@ def review(request, proposal_uuid):
                 (
                     "Proposal dismissed."
                     if kept_id is None
-                    else "Marked media files removed. Your selected edits to the retained media file were saved."
+                    else "Duplicates removed. The selected media file was kept."
                 ),
             )
             return _next_proposal(request, proposal.scan, kept_id)
@@ -494,36 +552,60 @@ def review(request, proposal_uuid):
         if proposal.status == "pending" and len(members) >= 2:
             preferred = service.preferred_media(members)
             keep_id = int(request.GET.get("keep", preferred.pk))
-            remove_ids = (
-                [int(key) for key in request.GET.getlist("remove")]
-                if "subset" in request.GET
-                else [next(media.pk for media in members if media.pk != keep_id)]
-            )
+            # Explicit subset links and legacy API clients retain their original scope.
+            if "subset" in request.GET:
+                remove_ids = [int(key) for key in request.GET.getlist("remove")]
+            elif proposal.kind in {"byte_exact", "pixel_exact"} and (
+                request.GET.get("format") != "json" or request.GET.get("group") == "1"
+            ):
+                remove_ids = [media.pk for media in members if media.pk != keep_id]
+            else:
+                remove_ids = [next(media.pk for media in members if media.pk != keep_id)]
             plan = service.build_plan(proposal, request.user.caiduser, keep_id, remove_ids)
             token = service.preview_token(proposal, request.user.caiduser, plan)
     except (ValueError, KeyError, OSError, StopIteration) as exc:
         error = str(exc)
-    by_id = {media.pk: media for media in members}
-    chosen = (
-        ([by_id[key] for key in remove_ids if key in by_id] + [by_id[keep_id]]) if keep_id in by_id else members[:2]
-    )
-    cards = []
-    for media in chosen:
-        real = (
-            media.observations.filter(is_no_detection_placeholder=False)
-            .select_related("identity", "taxon")
-            .order_by("pk")
+    if request.GET.get("format") == "json":
+        fields = ("keep_id", "remove_ids", "total_difference_count")
+        if request.GET.get("group") != "1":
+            fields += ("warnings", "transfer_options")
+        return JsonResponse(
+            {
+                "uuid": str(proposal.uuid),
+                "status": proposal.status,
+                "kind": proposal.kind,
+                "error": error,
+                "token": token,
+                "plan": {key: plan[key] for key in fields} if plan else None,
+            }
         )
+    by_id = {media.pk: media for media in members}
+    # Match the catalogue order even when the user changes which file to keep.
+    chosen = [by_id[key] for key in [*plan["remove_ids"], keep_id]] if plan else []
+    selected_ids = {media.pk for media in chosen}
+    cards = []
+    positions = {key: index for index, key in enumerate(proposal.members.values_list("mediafile_id", flat=True))}
+    display_members = sorted(members, key=lambda media: positions.get(media.pk, len(positions)))
+    private = request.session.get("private_mode", False)
+    file_numbers = {media.pk: index for index, media in enumerate(display_members, 1)}
+    if plan:
+        for option in plan["transfer_options"]:
+            option["file_number"] = file_numbers[option["source_id"]]
+    for media in display_members:
+        role = "candidate"
+        if media.pk in selected_ids:
+            role = "keep" if media.pk == keep_id else "delete"
+        real = [obs for obs in media.observations.all() if not obs.is_no_detection_placeholder]
         identities = ", ".join(sorted({str(obs.identity) for obs in real if obs.identity_id}))
         taxa = ", ".join(sorted({str(obs.taxon) for obs in real if obs.taxon_id}))
-        differences = {warning["field"] for warning in plan["warnings"]} if plan else set()
+        differences = {warning["field"] for warning in plan["warnings"]} if media.pk in selected_ids else set()
         facts = []
         for field, label, value in [
             ("identities", "Identities", identities or "No assigned identity"),
             ("taxa", "Taxa", taxa or "No taxon"),
             ("captured_at", "Captured", media.captured_at),
-            ("locality", "Locality", media.locality),
-            ("location", "Location", media.location),
+            ("locality", "Locality", media.locality.visible_name if private and media.locality else media.locality),
+            ("location", "Location", "Hidden" if private else media.location),
             ("sequence", "Sequence", media.sequence),
             ("note", "Note", media.note),
         ]:
@@ -537,7 +619,9 @@ def review(request, proposal_uuid):
                         [
                             option
                             for option in plan["transfer_options"]
-                            if media.pk == keep_id and option["field"] == field
+                            if media.pk == keep_id
+                            and option["field"] == field
+                            and not (private and field in {"location", "locality"})
                         ]
                         if plan
                         else []
@@ -548,38 +632,22 @@ def review(request, proposal_uuid):
         cards.append(
             {
                 "media": media,
-                "role": ("keep" if media.pk == keep_id else "delete") if plan else "candidate",
+                "role": role,
                 "facts": facts,
-                "boxes": [
-                    box
-                    for observation in real
-                    if (box := [getattr(observation, field) for field in service.BBOX_FIELDS])
-                    and all(value is not None and math.isfinite(value) for value in box)
-                    and box[2] > 0
-                    and box[3] > 0
-                ],
+                "boxes": _observation_boxes(real),
             }
         )
+    if len(cards) > 2:
+        for column in zip(*(card["facts"] for card in cards)):
+            if len({fact["value"] for fact in column}) > 1:
+                for fact in column:
+                    fact["different"] = True
+
     swap_url = ""
     if plan and len(remove_ids) == 1:
         swap_url = (
             reverse("caidapp:duplicate_review", args=[proposal.uuid])
             + f"?keep={remove_ids[0]}&subset=1&remove={keep_id}"
-        )
-    if request.GET.get("format") == "json":
-        return JsonResponse(
-            {
-                "uuid": str(proposal.uuid),
-                "status": proposal.status,
-                "kind": proposal.kind,
-                "error": error,
-                "token": token,
-                "plan": (
-                    {key: plan[key] for key in ("keep_id", "remove_ids", "warnings", "transfer_options")}
-                    if plan
-                    else None
-                ),
-            }
         )
     return render(
         request,
@@ -590,14 +658,14 @@ def review(request, proposal_uuid):
             "can_review": request.user.caiduser.can_edit("other"),
             "members": cards,
             "all_members": members,
+            "review_details": _review_details(plan, display_members) if plan else [],
+            "keep_number": file_numbers.get(keep_id),
             "identity_merges": service.identity_merge_candidates(proposal, chosen),
             "plan": plan,
             "token": token,
             "error": error,
             "swap_url": swap_url,
             "selected_keep": keep_id,
-            "retained": by_id.get(keep_id),
-            "selected_remove": remove_ids[0] if len(remove_ids) == 1 else None,
             "evidence_json": proposal.evidence,
             "bbox_data": {card["media"].pk: card["boxes"] for card in cards},
             "kind_label": KIND_LABELS.get(proposal.kind, proposal.kind),

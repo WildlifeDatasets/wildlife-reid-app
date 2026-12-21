@@ -1,0 +1,21 @@
+{% load mediafile_info %}
+<div class="d-flex align-items-center justify-content-between">
+    <strong>File {{ forloop.counter }}</strong>
+    {% if member.role == "keep" %}<span class="duplicate-role-label text-success is-keep">{% if proposal.status == "resolved" %}Retained{% else %}Keep{% endif %}</span>{% endif %}
+    {% mediafile_info media request %}
+</div>
+<a class="position-relative d-block" href="{% url 'caidapp:duplicate_review' proposal.uuid %}#member-{{ media.pk }}">
+    {% with image=media.card_image %}
+        {% if image or media.media_type == 'image' and media.mediafile %}
+            <img class="duplicate-image" loading="lazy" decoding="async" alt="{{ member.name|default:'Review media file' }}"
+                 src="{% if image %}{{ image.url }}{% else %}{{ media.mediafile.url }}{% endif %}" data-boxes="{{ member.boxes }}">
+            <canvas class="duplicate-canvas" aria-hidden="true"></canvas>
+        {% else %}
+            <span class="duplicate-image-empty">Preview unavailable</span>
+        {% endif %}
+    {% endwith %}
+</a>
+<div class="duplicate-file-name" title="{{ member.name }}">
+    <strong data-filename>{{ member.name }}</strong>
+    <div class="identity-muted">Upload: {{ media.parent.name|default:'—' }}</div>
+</div>
