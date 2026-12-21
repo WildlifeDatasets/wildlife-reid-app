@@ -24,18 +24,26 @@
     {% endif %}
 </header>
 
-{% if home_next_step and not first_upload %}
-    <div class="next-step">
+{% if home_next_steps %}
+    <section class="next-step" aria-label="Suggested next steps" data-next-steps>
         <i class="bi bi-compass" aria-hidden="true"></i>
-        <span>Suggested next step:</span>
-        <a href="{{ home_next_step.url }}">
-            {{ home_next_step.label }}
-            {% if home_next_step.count %}
-                <span class="queue-size">{{ home_next_step.count }} {{ home_next_step.unit }}{{ home_next_step.count|pluralize }}</span>
-            {% endif %}
-            <i class="bi bi-arrow-right" aria-hidden="true"></i>
-        </a>
-    </div>
+        <span>Suggested next steps</span>
+        {% for step in home_next_steps %}
+            <a href="{{ step.url }}" data-step>
+                {{ step.label }}
+                <span class="queue-size">{{ step.count }} {{ step.unit }}{{ step.count|pluralize }}</span>
+                <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        {% endfor %}
+        {% if home_next_steps|length > 1 %}
+            <div data-controls hidden>
+                <button type="button" data-prev aria-label="Previous suggestion">&#8249;</button>
+                <span data-position></span>
+                <button type="button" data-next aria-label="Next suggestion">&#8250;</button>
+                <button type="button" data-pause>Pause</button>
+            </div>
+        {% endif %}
+    </section>
 {% elif can_upload and first_upload %}
     <div class="next-step">
         <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
@@ -167,7 +175,7 @@
     {% if monthly_uploads or top_taxa %}
         <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     {% endif %}
-    <script defer src="{% static 'caidapp/js/home.js' %}?v=checklist"></script>
+    <script defer src="{% static 'caidapp/js/home.js' %}?v=next-steps"></script>
     <script defer src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>
     {% if processing_uploads %}
         <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-feedback"></script>

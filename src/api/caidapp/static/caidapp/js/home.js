@@ -92,3 +92,32 @@ if (window.Plotly) {
         }
     }).observe(root, {attributes: true, attributeFilter: ['data-bs-theme']});
 }
+
+const carousel = document.querySelector('[data-next-steps]');
+const controls = carousel?.querySelector('[data-controls]');
+if (controls) {
+    const cards = [...carousel.querySelectorAll('[data-step]')];
+    const pause = controls.querySelector('[data-pause]');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let paused = motion.matches;
+    let index = 0;
+    function show(offset) {
+        index = (index + offset + cards.length) % cards.length;
+        cards.forEach((card, i) => { card.hidden = i !== index; });
+        controls.querySelector('[data-position]').textContent = (index + 1) + ' / ' + cards.length;
+        pause.textContent = paused ? 'Play' : 'Pause';
+    }
+    function navigate(offset) {
+        paused = true;
+        show(offset);
+    }
+    controls.querySelector('[data-prev]').addEventListener('click', () => navigate(-1));
+    controls.querySelector('[data-next]').addEventListener('click', () => navigate(1));
+    pause.addEventListener('click', () => { paused = !paused; show(0); });
+    motion.addEventListener('change', () => { paused = motion.matches; show(0); });
+    show(0);
+    controls.hidden = false;
+    window.setInterval(() => {
+        if (!paused && !document.hidden && !carousel.matches(':hover, :focus-within')) show(1);
+    }, 8000);
+}

@@ -9,10 +9,9 @@ from caidapp.services.home_dashboard import (
 )
 from caidapp.services.workgroup_next_steps import build_next_steps
 from django.db import connection
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
 
 
 class HomeDashboardQueriesTest(TestCase):
@@ -47,6 +46,15 @@ class HomeDashboardQueriesTest(TestCase):
         fields = {"taxon": self.taxon, "taxon_verified": True, **observation_fields}
         return models.AnimalObservation.objects.create(mediafile=mediafile, **fields)
 
+    def setUp(self):
+        self.request = RequestFactory().get("/")
+        self.request.user = self.member.user
+        self.request.user.caiduser = self.member
+        self.request.session = {}
+
+    def recommendations(self):
+        return views._home_next_steps(self.request)
+
     def test_pending_archives_and_home_recommendation_scale_at_constant_query_count(self):
         """Keep archive and dashboard recommendation queries constant as the collection grows."""
         pending = set()
@@ -67,8 +75,8 @@ class HomeDashboardQueriesTest(TestCase):
                     )
                 self.assertEqual(ids, pending)
                 with CaptureQueriesContext(connection) as queries:
-                    recommendation = views._home_next_step(self.member)
-                self.assertEqual(recommendation["url"], reverse("caidapp:pre_identify"))
+                    recommendation = self.recommendations()
+                self.assertEqual(recommendation, [])
                 if baseline is None:
                     baseline = len(queries)
                 self.assertLessEqual(len(queries), baseline)
@@ -124,9 +132,9 @@ class HomeDashboardQueriesTest(TestCase):
         self.identity.delete()
         with patch.object(models.WorkGroup, "mediafiles_for_train_or_init_identification") as references:
             with CaptureQueriesContext(connection) as queries:
-                self.assertIsNone(views._home_next_step(self.member))
+                self.assertEqual(self.recommendations(), [])
             references.assert_not_called()
-        self.assertLessEqual(len(queries), 2)
+        self.assertLessEqual(len(queries), 3)
 
         with patch("caidapp.models.filter_mediafiles_with_missing_identity") as eligible:
             steps = build_next_steps(self.group)
@@ -139,22 +147,6 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertEqual(context["media_totals"]["total_mediafiles"], 0)
         self.assertEqual(context["monthly_uploads"], [])
 
-    def test_selected_model_controls_run_recommendation(self):
-        """Recommend an identification run only when the selected model is ready."""
-        mediafile = self.make_mediafile(self.make_archive())
-        self.observe(mediafile, identity=self.identity, identity_is_representative=True)
-        self.observe(mediafile)
-        self.assertIsNone(self.group.identification_init_at)
-        self.assertEqual(views._home_next_step(self.member)["label"], "Run identification")
-
-        self.group.identification_init_at = timezone.now()
-        self.group.identification_model = models.IdentificationModel.objects.create(name="Uninitialized model")
-        self.group.save(update_fields=["identification_init_at", "identification_model"])
-        self.assertEqual(views._home_next_step(self.member)["label"], "Init identification")
-        self.assertIsNone(views._home_next_step(self.member, refresh_scheduled=True))
-        models.IdentificationRunStatistic.objects.create(workgroup=self.group, operation="init")
-        self.assertIsNone(views._home_next_step(self.member))
-
     def test_confirmation_count_matches_pending_observations(self):
         """Use the number of pending observations for the confirmation recommendation."""
         mediafile = self.make_mediafile(self.make_archive())
@@ -162,13 +154,18 @@ class HomeDashboardQueriesTest(TestCase):
         actionable = [self.observe(mediafile), self.observe(mediafile)]
         placeholder = self.make_mediafile(self.make_archive()).observations.get()
         foreign = self.observe(self.make_mediafile(self.make_archive(owner=CaidUserFactory())))
+        empty = self.observe(mediafile)
+        models.MediafilesForIdentification.objects.create(observation=empty)
         for observation in [identified, placeholder, foreign, *actionable]:
-            models.MediafilesForIdentification.objects.create(observation=observation)
+            item = models.MediafilesForIdentification.objects.create(observation=observation)
+            models.MediafileIdentificationSuggestion.objects.create(
+                for_identification=item, identity=self.identity, mediafile=mediafile
+            )
 
-        recommendation = views._home_next_step(self.member)
-        self.assertEqual(recommendation["url"], reverse("caidapp:get_individual_identity"))
+        recommendation, = self.recommendations()
+        first = models.MediafilesForIdentification.objects.get(observation=actionable[0])
+        self.assertEqual(recommendation["url"], reverse("caidapp:get_individual_identity", args=[first.pk]))
         self.assertEqual(recommendation["count"], 2)
-        self.assertEqual(recommendation["count"], views._identification_queue(self.group).count())
 
     def test_observer_has_no_workflow_queries_or_recommendation(self):
         """Skip edit recommendations and related workflow queries for observers."""
@@ -177,7 +174,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.member.is_observer = True
         self.member.show_taxon_classification = True
         with self.assertNumQueries(0):
-            self.assertIsNone(views._home_next_step(self.member))
+            self.assertEqual(self.recommendations(), [])
 
         self.member.save(update_fields=["workgroup_admin", "is_observer", "show_taxon_classification"])
         self.client.force_login(self.member.user)
@@ -199,30 +196,35 @@ class HomeDashboardQueriesTest(TestCase):
         self.assertIsNone(response.context["primary_next_step"])
         self.assertEqual(response.context["next_step_candidates"], [])
 
-    def test_automatic_work_is_not_recommended_for_video_only_or_non_admin(self):
-        """Filter automatic identification prompts by media type and workgroup role."""
-        video = self.make_mediafile(self.make_archive(), media_type="video")
-        self.observe(video, identity=self.identity, identity_is_representative=True)
-        self.observe(video)
-        self.assertEqual(views._home_next_step(self.member)["label"], "Manual identification")
-
-        self.observe(self.make_mediafile(self.make_archive()))
+    def test_cleanup_recommendations_require_live_results_and_edit_rights(self):
+        peer = IndividualIdentityFactory(owner_workgroup=self.group)
+        models.MergeIdentitySuggestionResult.objects.create(
+            workgroup=self.group, suggestions=[[self.identity.pk, peer.pk, 0.1]]
+        )
+        scan = models.DuplicateScan.objects.create(workgroup=self.group)
+        duplicate = models.DuplicateProposal.objects.create(scan=scan, kind="exact")
+        self.assertEqual([step["label"] for step in self.recommendations()],
+                         ["Review possible identity merges", "Review possible duplicates"])
         self.member.workgroup_admin = False
-        self.assertEqual(views._home_next_step(self.member)["label"], "Manual identification")
+        self.member.can_edit_identity_data = False
+        self.member.can_edit_other_records = True
+        self.assertEqual([step["label"] for step in self.recommendations()], ["Review possible duplicates"])
+        peer.delete()
+        duplicate.status = "resolved"
+        duplicate.save()
+        self.member.workgroup_admin = True
+        self.assertEqual(self.recommendations(), [])
 
-    def test_taxon_recommendation_counts_only_queries_it_reaches(self):
-        """Stop querying lower-priority taxon queues once a recommendation is found."""
+    def test_taxon_queues_are_independently_actionable(self):
         self.member.show_taxon_classification = True
         archive = self.make_archive(is_for_identification=False)
-        mediafile = self.make_mediafile(archive)
-        with self.assertNumQueries(1):
-            recommendation = views._home_next_step(self.member)
-        self.assertEqual((recommendation["label"], recommendation["count"]), ("Annotate missing taxa", 1))
-
-        self.observe(mediafile, taxon_verified=False)
-        with self.assertNumQueries(2):
-            recommendation = views._home_next_step(self.member)
-        self.assertEqual((recommendation["label"], recommendation["count"]), ("Verify taxa", 1))
+        self.make_mediafile(archive)
+        self.observe(self.make_mediafile(archive), taxon_verified=False)
+        steps = self.recommendations()
+        self.assertEqual([(step["label"], step["count"]) for step in steps],
+                         [("Annotate missing taxa", 1), ("Verify taxa", 2)])
+        self.member.show_taxon_classification = False
+        self.assertEqual(self.recommendations(), [])
 
     def test_snapshot_payload_reuses_the_chart_aggregates_for_summary(self):
         """Reuse the chart queries to build summary counts."""

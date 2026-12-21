@@ -379,3 +379,8 @@
     #getting-started .scope { width: 100% }
     #getting-started .scope a { flex: 1 1 auto; padding-inline: .35rem }
 }
+
+.next-step [hidden] { display: none }
+.next-step [data-controls] { grid-column: 2; display: flex; align-items: center; gap: .4rem }
+.next-step [data-controls][hidden] { display: none }
+.next-step [data-controls] button { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: .35rem; padding: .2rem .55rem }

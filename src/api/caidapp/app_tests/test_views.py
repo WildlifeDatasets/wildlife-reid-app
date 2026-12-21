@@ -153,7 +153,7 @@ class HomeDashboardSnapshotTest(TestCase):
         self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
         MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser))
         response = self.client.get(reverse("caidapp:home"))
-        self.assertIsNone(response.context["home_next_step"])
+        self.assertEqual(response.context["home_next_steps"], [])
         self.assertNotContains(response, reverse("caidapp:new_upload"))
         self.assertContains(response, "Collection overview")
 
@@ -183,12 +183,12 @@ class HomeDashboardSnapshotTest(TestCase):
         response = self.client.get(reverse("caidapp:home"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Suggested next step:")
+        self.assertContains(response, "Suggested next steps")
         self.assertContains(response, "Send to identification")
         self.assertContains(response, reverse("caidapp:uploads_ready_for_identification"))
 
-    def test_home_suggests_manual_identification_for_unidentified_identification_upload(self):
-        """Suggest manual identification for an identification upload with missing identities."""
+    def test_home_skips_identification_without_suggestions(self):
+        """Hide the carousel when an unidentified observation has no suggestions."""
         self.caiduser.workgroup.check_taxon_before_identification = False
         self.caiduser.workgroup.save(update_fields=["check_taxon_before_identification"])
         archive = UploadedArchiveFactory(
@@ -201,8 +201,8 @@ class HomeDashboardSnapshotTest(TestCase):
         response = self.client.get(reverse("caidapp:home"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["home_next_step"]["label"], "Manual identification")
-        self.assertContains(response, reverse("caidapp:manual_identification"))
+        self.assertEqual(response.context["home_next_steps"], [])
+        self.assertNotContains(response, "data-next-steps")
 
     def test_user_menu_uses_personal_settings_label(self):
         """Use the Personal settings label in the user menu."""
