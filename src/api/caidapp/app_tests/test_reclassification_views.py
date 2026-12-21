@@ -67,17 +67,16 @@ class ReclassificationViewsTest(TestCase):
 
     @patch("caidapp.services.reclassification.start_reclassification")
     def test_bulk_selection_respects_sequence_deselection(self, start):
-        """Send only the selected files while keeping all observations in those files in scope."""
+        """Send only the media files that contain the selected observations."""
         sequence = SequenceFactory(uploaded_archive=self.archive)
         selected, excluded = MediaFileFactory.create_batch(2, parent=self.archive, sequence=sequence)
-        url = reverse("caidapp:sequences")
+        url = reverse("caidapp:observations")
         self.assertContains(self.client.get(url), 'name="btnReclassifyTaxa"')
         response = self.client.post(
             url,
             {
                 "btnReclassifyTaxa": "1",
-                "selected_sequence_ids": [sequence.pk],
-                "deselected_mediafile_ids": [excluded.pk],
+                "selected_observation_ids": list(selected.observations.values_list("pk", flat=True)),
             },
         )
         self.assertRedirects(response, self.detail, fetch_redirect_response=False)

@@ -52,7 +52,7 @@
                                     <h3 id="archive-title-{{ archive.pk }}">
                                         <a href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">{{ archive }}</a>
                                     </h3>
-                                    <a class="queue-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}">
+                                    <a class="queue-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}">
                                         {{ archive.identification_media_count }} media file{{ archive.identification_media_count|pluralize }}
                                     </a>
                                 </div>
@@ -99,7 +99,7 @@
             <div class="queue-empty">
                 <i class="bi bi-inboxes queue-mark" aria-hidden="true"></i>
                 <h2>No uploads ready for identification</h2>
-                <a class="queue-button" href="{% url 'caidapp:uploads' %}">Browse camera trap checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <a class="queue-button" href="{% url 'caidapp:uploads' %}">Browse uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
         {% endif %}
     </section>

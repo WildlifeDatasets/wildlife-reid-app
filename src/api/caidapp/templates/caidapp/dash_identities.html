@@ -61,7 +61,7 @@
         <section class="identity-section" aria-labelledby="identity-queues-title">
             <div class="identity-section-heading">
                 <h2 id="identity-queues-title">Identification queues</h2>
-                <a href="{% url 'caidapp:uploads_identities' %}">View identification uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                <a href="{% url 'caidapp:uploads' %}?type=identification">Identification uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
             <div class="identity-queues">
                 {% if btn_styles.n_for_confirmation %}
@@ -94,7 +94,7 @@
             </div>
         </section>
         {% else %}
-            <a class="identity-button" href="{% url 'caidapp:uploads_identities' %}">View identification uploads</a>
+            <a class="identity-button" href="{% url 'caidapp:uploads' %}?type=identification">Identification uploads</a>
         {% endif %}
 
         <section class="identity-section" aria-labelledby="identity-reference-title">
@@ -126,12 +126,12 @@
                     <p>Only finished uploads with an assigned identity qualify.{% if workgroup.check_taxon_before_identification and workgroup.default_taxon_for_identification %} The observation taxon must match {{ workgroup.default_taxon_for_identification }} exactly.{% endif %}</p>
                     {% with candidate=identities_by_representative_mediafiles.0 %}
                         {% if candidate and candidate.representative_mediafile_count == 0 and can_edit_identities %}
-                            <a href="{% url 'caidapp:individual_identity_mediafiles' candidate.id %}">Select references for {{ candidate.name }}</a>
+                            <a href="{% url 'caidapp:observations' %}?identity={{ candidate.id }}">Select references for {{ candidate.name }}</a>
                         {% endif %}
                     {% endwith %}
                     <div class="identity-inline-actions">
                         <a class="identity-button" href="{% url 'caidapp:observations' %}?identity_is_representative=true">View all references</a>
-                        <a class="identity-button" href="{% url 'caidapp:media_files' %}?init_identification_candidates=true">
+                        <a class="identity-button" href="{% url 'caidapp:observations' %}?init_identification_candidates=true">
                             <i class="bi bi-star" aria-hidden="true"></i> View eligible references
                         </a>
                         {% if can_upload_references %}

@@ -280,7 +280,7 @@ class MediaFileUpdateView(
         ):
             return next_url
 
-        return resolve_url("caidapp:media_files")
+        return resolve_url("caidapp:observations")
 
     def _get_next_url_for_form(self):
         """Return a safe URL to store in the form, preserving the original source page."""

@@ -16,16 +16,9 @@
                 <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
             {% endif %}
         </div>
-        {% if form.can_use_taxon_classification %}
-            <a class="upload-history" data-history-target="taxon_processing" href="{% url 'caidapp:uploads' %}"{% if form.upload_target.value == 'identification' %} hidden{% endif %}>
-                <i class="bi bi-clock-history" aria-hidden="true"></i> Camera trap checks
-            </a>
-        {% endif %}
-        {% if form.can_use_reid %}
-            <a class="upload-history" data-history-target="identification" href="{% url 'caidapp:uploads_identities' %}"{% if form.upload_target.value != 'identification' %} hidden{% endif %}>
-                <i class="bi bi-clock-history" aria-hidden="true"></i> Identification uploads
-            </a>
-        {% endif %}
+        <a class="upload-history" href="{% url 'caidapp:uploads' %}">
+            <i class="bi bi-clock-history" aria-hidden="true"></i> Uploads
+        </a>
     </header>
     <noscript>Enable JavaScript to select files and upload them.</noscript>
     <form method="post" enctype="multipart/form-data" id="new-upload-form" data-localities='[

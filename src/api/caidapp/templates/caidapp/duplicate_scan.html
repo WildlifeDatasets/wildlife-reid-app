@@ -35,6 +35,7 @@
 {% endblock %}
 
 {% block script %}
+<script src="{% static 'caidapp/js/duplicate-previews.js' %}"></script>
 <script src="{% static 'caidapp/js/duplicate-selection.js' %}"></script>
 {% if scan.status == 'queued' %}<script src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>{% endif %}
 {% endblock %}

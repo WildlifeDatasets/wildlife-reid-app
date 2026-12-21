@@ -65,16 +65,11 @@
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
             {% else %}
-                <a class="check-media" href="{% if check_locality %}{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}{% else %}{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.id }}{% endif %}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
+                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
                     <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
                 </a>
             {% endif %}
         </div>
-        {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
-            <div class="check-detail">
-                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.id }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
-            </div>
-        {% endif %}
     </div>
 
     <div class="dropdown check-menu">

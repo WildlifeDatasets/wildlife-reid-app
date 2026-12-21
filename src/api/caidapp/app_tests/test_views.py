@@ -335,48 +335,6 @@ class MediafileListViewTest(TestCase):
         self.assertEqual(mediafile.thumbnail_url, mediafile.thumbnail.url)
         self.assertEqual(mediafile.preview_url, mediafile.preview.url)
 
-    def test_media_files_view_shows_each_file_separately(self):
-        """Render each media file independently without sequence-group controls."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
-        first_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=sequence,
-            original_filename="first.jpg",
-        )
-        second_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=sequence,
-            original_filename="second.jpg",
-        )
-
-        response = self.client.get(reverse("caidapp:media_files"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, first_mediafile.original_filename)
-        self.assertContains(response, second_mediafile.original_filename)
-        self.assertNotContains(response, "toggle-sequence")
-        self.assertNotContains(response, "data-sequence=")
-
-    def test_media_files_video_card_uses_static_image_and_lazy_motion_preview(self):
-        """Show a static video thumbnail with a lazily loaded motion preview and video badge."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        mediafile = MediaFileFactory(
-            parent=archive,
-            media_type="video",
-            original_filename="clip.mp4",
-            static_thumbnail=SimpleUploadedFile("clip-static.webp", b"static", content_type="image/webp"),
-            thumbnail=SimpleUploadedFile("clip-motion.webp", b"motion", content_type="image/webp"),
-        )
-
-        response = self.client.get(reverse("caidapp:media_files"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f'src="{mediafile.static_thumbnail.url}"')
-        self.assertContains(response, f'data-motion-src="{mediafile.thumbnail.url}"')
-        self.assertContains(response, "js-motion-preview")
-        self.assertContains(response, "media-type-video-badge")
-
     def test_bulk_identity_select_is_limited_to_workgroup_and_searchable(self):
         """Limit searchable bulk identity choices to the user's workgroup and sort their labels."""
         UploadedArchiveFactory(owner=self.caiduser)
@@ -384,7 +342,7 @@ class MediafileListViewTest(TestCase):
         alpha = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha", code="A-001")
         IndividualIdentityFactory(name="Other Workgroup")
 
-        response = self.client.get(reverse("caidapp:media_files"))
+        response = self.client.get(reverse("caidapp:observations"))
 
         form = response.context["form_bulk_processing"]
         identities = list(form.fields["identity"].queryset)
@@ -434,13 +392,20 @@ class MediafileListViewTest(TestCase):
             identity_is_representative=False,
         )
 
-        response = self.client.get(reverse("caidapp:media_files"), {"init_identification_candidates": "true"})
+        response = self.client.get(reverse("caidapp:observations"), {"init_identification_candidates": "true"})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["number_of_mediafiles"], 1)
-        self.assertContains(response, "init-candidate.jpg")
-        self.assertNotContains(response, "other-taxon.jpg")
-        self.assertNotContains(response, "representative-without-identity.jpg")
+        shown = [obs for group in response.context["observation_groups"] for obs in group["observations"]]
+        self.assertEqual([obs.mediafile_id for obs in shown], [init_mediafile.pk])
+        self.assertContains(response, "Eligible identification reference")
+
+        legacy = self.client.get(reverse("caidapp:media_files"), {"init_identification_candidates": "true"})
+        self.assertRedirects(
+            legacy,
+            f"{reverse('caidapp:observations')}?init_identification_candidates=true",
+            fetch_redirect_response=False,
+        )
 
 
 class IdentityObservationAggregationTest(TestCase):
@@ -572,33 +537,14 @@ class IdentityObservationAggregationTest(TestCase):
         AnimalObservationFactory(mediafile=matching_mediafile, identity=identity)
         AnimalObservationFactory(mediafile=other_mediafile, identity=other_identity)
 
-        response = self.client.get(reverse("caidapp:individual_identity_mediafiles", args=[identity.id]))
+        legacy = self.client.get(reverse("caidapp:individual_identity_mediafiles", args=[identity.id]))
+        url = f"{reverse('caidapp:observations')}?identity={identity.id}"
+        self.assertRedirects(legacy, url, fetch_redirect_response=False)
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "alpha.jpg")
-        self.assertNotContains(response, "beta.jpg")
-
-    def test_sequence_view_filters_by_observation_identity(self):
-        """Apply observation identity filters to sequence listings."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        other_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
-        matching_sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        matching_mediafile = MediaFileFactory(
-            parent=archive, sequence=matching_sequence, original_filename="alpha-seq.jpg"
-        )
-        other_mediafile = MediaFileFactory(parent=archive, sequence=other_sequence, original_filename="beta-seq.jpg")
-
-        AnimalObservationFactory(mediafile=matching_mediafile, identity=identity)
-        AnimalObservationFactory(mediafile=other_mediafile, identity=other_identity)
-
-        response = self.client.get(reverse("caidapp:sequences"), {"individual_identity_id": identity.id})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Identity: Alpha")
-        self.assertContains(response, "alpha-seq.jpg")
-        self.assertNotContains(response, "beta-seq.jpg")
+        response = self.client.get(url)
+        shown = [obs for group in response.context["observation_groups"] for obs in group["observations"]]
+        self.assertEqual([obs.mediafile_id for obs in shown], [matching_mediafile.pk])
+        self.assertNotIn(other_mediafile.pk, [obs.mediafile_id for obs in shown])
 
 
 class ImageUploadGraphViewTest(TestCase):
@@ -995,9 +941,11 @@ class MediaFileListSearchTest(TestCase):
             locality=locality_non_matching,
             original_filename="non-matching.jpg",
         )
+        AnimalObservationFactory(mediafile=matching_mediafile)
+        AnimalObservationFactory(mediafile=non_matching_mediafile)
 
         response = self.client.get(
-            reverse("caidapp:media_files"),
+            reverse("caidapp:observations"),
             {
                 "search": r"^\D*\d\D*\d\D*\d\D*\d\D*$",
                 "search_regex": "true",
@@ -1005,8 +953,9 @@ class MediaFileListSearchTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, matching_mediafile.original_filename)
-        self.assertNotContains(response, non_matching_mediafile.original_filename)
+        shown = [obs.mediafile_id for group in response.context["observation_groups"] for obs in group["observations"]]
+        self.assertEqual(shown, [matching_mediafile.pk])
+        self.assertNotIn(non_matching_mediafile.pk, shown)
 
 
 class MediaFileUpdateEmptyObservationTest(TestCase):
@@ -1871,9 +1820,9 @@ class IdentityListBulkActionsTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("caidapp:sequences"), response["Location"])
-        self.assertIn(f"individual_identity_ids={first.id}", response["Location"])
-        self.assertIn(f"individual_identity_ids={second.id}", response["Location"])
+        self.assertIn(reverse("caidapp:observations"), response["Location"])
+        self.assertIn(f"identities={first.id}", response["Location"])
+        self.assertIn(f"identities={second.id}", response["Location"])
 
     def test_list_view_edit_links_preserve_tabular_layout_in_next(self):
         """Preserve tabular layout in identity edit links' return destinations."""
@@ -1900,7 +1849,7 @@ class IdentityListBulkActionsTest(TestCase):
         self.assertContains(response, f'{reverse("caidapp:observations")}?identity={identity.id}')
         self.assertContains(response, "Sequences")
         self.assertContains(response, "Save changes", count=1)
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?individual_identity_id={identity.id}')
+        self.assertContains(response, f'{reverse("caidapp:observations")}?identity={identity.id}')
 
     def test_identity_detail_is_workgroup_scoped_and_observation_based(self):
         """Show the identity's own reference media while excluding foreign identities."""
@@ -2016,7 +1965,7 @@ class IdentityListBulkActionsTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["mediafiles_count"], 2)
-        self.assertContains(response, reverse("caidapp:individual_identity_mediafiles", args=[identity.id]))
+        self.assertContains(response, f"{reverse('caidapp:observations')}?identity={identity.id}")
 
     def test_identity_update_nav_shows_mediafile_and_sequence_counts(self):
         """Show distinct media-file and sequence totals in identity edit navigation."""
@@ -2053,147 +2002,6 @@ class SequenceViewTest(TestCase):
         self.user = self.caiduser.user
         self.client.login(username=self.user.username, password="test123")
 
-    def test_sequence_view_groups_mediafiles_by_sequence(self):
-        """Display temporally grouped media files together under their sequence."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        locality = LocalityFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
-        first_mediafile = MediaFileFactory(
-            parent=archive,
-            locality=locality,
-            sequence=sequence,
-            original_filename="first.jpg",
-            captured_at=pd.Timestamp("2024-01-01T10:00:00Z").to_pydatetime(),
-        )
-        second_mediafile = MediaFileFactory(
-            parent=archive,
-            locality=locality,
-            sequence=sequence,
-            original_filename="second.jpg",
-            captured_at=pd.Timestamp("2024-01-01T10:01:00Z").to_pydatetime(),
-        )
-        AnimalObservationFactory(mediafile=first_mediafile)
-        AnimalObservationFactory(mediafile=second_mediafile)
-
-        response = self.client.get(reverse("caidapp:sequences"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Sequence")
-        self.assertContains(response, "first.jpg")
-        self.assertContains(response, "second.jpg")
-
-    def test_sequence_view_paginates_an_upload_without_sequences(self):
-        """List unsequenced files from the selected upload in both layouts."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        mediafiles = [
-            MediaFileFactory(parent=archive, sequence=None, original_filename=f"email-{index}.jpg")
-            for index in range(13)
-        ]
-        other_archive = UploadedArchiveFactory(owner=self.caiduser)
-        MediaFileFactory(parent=other_archive, sequence=None, original_filename="outside-upload.jpg")
-        url = reverse("caidapp:sequences")
-        filters = {"uploadedarchive_id": archive.id, "per_page": 12}
-
-        response = self.client.get(url, filters)
-
-        self.assertContains(response, "13 matching media files · 0 sequences")
-        self.assertContains(response, "Page 1 of 2")
-        self.assertContains(response, f'id="mediafile-checkbox-{mediafiles[-1].id}"')
-        self.assertNotContains(response, "email-0.jpg")
-        self.assertNotContains(response, "outside-upload.jpg")
-        self.assertEqual(self.client.session["mediafile_ids_page"], [item.id for item in reversed(mediafiles[1:])])
-
-        response = self.client.get(url, {**filters, "page": 2, "view": "list"})
-
-        self.assertContains(response, f'id="mediafile-checkbox-list-{mediafiles[0].id}"')
-        self.assertContains(
-            response, f'href="?uploadedarchive_id={archive.id}&amp;per_page=12&amp;page=2&amp;view=cards"'
-        )
-        self.assertContains(response, "email-0.jpg")
-        self.assertNotContains(response, "email-12.jpg")
-        self.assertEqual(self.client.session["mediafile_ids_page"], [mediafiles[0].id])
-
-        response = self.client.post(
-            url + f"?uploadedarchive_id={archive.id}",
-            {"btnDownloadSequences": "1", "selected_mediafile_ids": [str(mediafiles[0].id)]},
-        )
-
-        self.assertTrue(response.url.startswith(reverse("caidapp:download_sequences") + "?selection="))
-        self.assertEqual(selection_payload(response)["files"], [mediafiles[0].id])
-
-    def test_sequence_view_sorts_and_filters_standalone_files_alongside_sequences(self):
-        """Apply shared ordering and keep complete sequences visible under a filename filter."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
-        matching = MediaFileFactory(parent=archive, sequence=sequence, original_filename="target-sequence.jpg")
-        sibling = MediaFileFactory(parent=archive, sequence=sequence, original_filename="sibling.jpg")
-        standalone = MediaFileFactory(parent=archive, sequence=None, original_filename="target-standalone.jpg")
-        MediaFileFactory(parent=archive, sequence=None, original_filename="unrelated.jpg")
-        url = reverse("caidapp:sequences")
-        filters = {"uploadedarchive_id": archive.id, "search": "target"}
-
-        for sort, expected_ids in {
-            "captured_desc": [standalone.id, matching.id, sibling.id],
-            "captured_asc": [matching.id, sibling.id, standalone.id],
-            "count_desc": [matching.id, sibling.id, standalone.id],
-            "count_asc": [standalone.id, matching.id, sibling.id],
-            "sequence_asc": [matching.id, sibling.id, standalone.id],
-            "sequence_desc": [matching.id, sibling.id, standalone.id],
-        }.items():
-            with self.subTest(sort=sort):
-                response = self.client.get(url, {**filters, "sort": sort})
-
-                self.assertContains(response, "2 matching media files · 1 sequence")
-                self.assertContains(response, standalone.original_filename)
-                self.assertContains(response, sibling.original_filename)
-                self.assertNotContains(response, "unrelated.jpg")
-                self.assertEqual(self.client.session["mediafile_ids_page"], expected_ids)
-
-        standalone.refresh_from_db()
-        self.assertIsNone(standalone.sequence_id)
-
-    def test_sequence_bbox_preview_uses_image_area_wrapper(self):
-        """Provide an image-area wrapper and synchronization hook for sequence bbox overlays."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(parent=archive, sequence=sequence, original_filename="bbox.jpg")
-        AnimalObservationFactory(
-            mediafile=mediafile,
-            bbox_x_center=0.5,
-            bbox_y_center=0.5,
-            bbox_width=0.2,
-            bbox_height=0.3,
-        )
-
-        response = self.client.get(reverse("caidapp:sequences"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "bbox-preview-frame")
-        self.assertContains(response, "bbox-image-area")
-        self.assertContains(response, "caidapp/js/layout.js", count=1)
-        self.assertNotContains(response, "function syncBboxPreviewFrame")
-
-    def test_video_cards_use_static_image_and_lazy_motion_preview(self):
-        """Use a static video card image and load its motion preview lazily in sequences."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=sequence,
-            media_type="video",
-            original_filename="clip.mp4",
-            static_thumbnail=SimpleUploadedFile("clip-static.webp", b"static", content_type="image/webp"),
-            thumbnail=SimpleUploadedFile("clip-motion.webp", b"motion", content_type="image/webp"),
-        )
-        AnimalObservationFactory(mediafile=mediafile, bbox_x_center=0.5, bbox_y_center=0.5)
-
-        response = self.client.get(reverse("caidapp:sequences"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f'src="{mediafile.static_thumbnail.url}"')
-        self.assertContains(response, f'data-motion-src="{mediafile.thumbnail.url}"')
-        self.assertContains(response, "media-type-video-badge")
-
     def test_bulk_identity_post_rejects_identity_from_other_workgroup(self):
         """Reject another workgroup's identity in a bulk post and retain the placeholder."""
         archive = UploadedArchiveFactory(owner=self.caiduser)
@@ -2212,222 +2020,6 @@ class SequenceViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         mediafile.refresh_from_db()
         self.assertTrue(mediafile.observations.get().is_no_detection_placeholder)
-
-    def test_mediafiles_bbox_preview_uses_image_area_wrapper(self):
-        """Provide the bbox image-area wrapper on media-file cards as well as sequence cards."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        mediafile = MediaFileFactory(parent=archive, original_filename="bbox.jpg")
-        AnimalObservationFactory(
-            mediafile=mediafile,
-            bbox_x_center=0.5,
-            bbox_y_center=0.5,
-            bbox_width=0.2,
-            bbox_height=0.3,
-        )
-
-        response = self.client.get(reverse("caidapp:media_files"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "bbox-preview-frame")
-        self.assertContains(response, "bbox-image-area")
-        self.assertContains(response, "caidapp/js/layout.js", count=1)
-        self.assertNotContains(response, "function syncBboxPreviewFrame")
-
-    def test_mediafiles_star_uses_first_observation_representative_flag(self):
-        """Show a representative star and label from the media file's single observation."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        mediafile = MediaFileFactory(parent=archive)
-        AnimalObservationFactory(mediafile=mediafile, identity=identity, identity_is_representative=True)
-
-        response = self.client.get(reverse("caidapp:media_files"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f'data-mediafile-id="{mediafile.id}"')
-        self.assertContains(response, "bi-star-fill")
-        self.assertContains(response, "Alpha")
-
-    def test_mediafiles_card_shows_observation_identities_with_expand_badge(self):
-        """Summarize multiple observation identities on a card with expandable additional labels."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        first_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        second_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
-        third_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Gamma")
-        mediafile = MediaFileFactory(parent=archive, identity=None, original_filename="multi-identity.jpg")
-        AnimalObservationFactory(mediafile=mediafile, identity=first_identity)
-        AnimalObservationFactory(mediafile=mediafile, identity=second_identity)
-        AnimalObservationFactory(mediafile=mediafile, identity=third_identity)
-
-        response = self.client.get(reverse("caidapp:media_files"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "multi-identity.jpg")
-        self.assertContains(response, "Alpha")
-        self.assertContains(response, "Beta")
-        self.assertContains(response, "+1")
-        self.assertContains(response, f'id="mediafile-identities-{mediafile.id}"')
-        self.assertContains(response, "Gamma")
-
-    def test_mediafiles_star_is_informational_for_multiple_observations(self):
-        """Make the representative star informational when a media file has multiple observations."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        first_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        second_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
-        mediafile = MediaFileFactory(parent=archive, identity=None, identity_is_representative=False)
-        AnimalObservationFactory(mediafile=mediafile, identity=first_identity, identity_is_representative=True)
-        AnimalObservationFactory(mediafile=mediafile, identity=second_identity, identity_is_representative=False)
-
-        response = self.client.get(reverse("caidapp:media_files"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, f'data-mediafile-id="{mediafile.id}"')
-        self.assertContains(response, "multiple observations")
-        self.assertContains(response, "Edit representative flags in the media file detail.")
-
-    def test_representative_mediafiles_star_is_informational_for_multiple_observations(self):
-        """Disable ambiguous star toggling for multiple observations in the representative listing."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        taxon = TaxonFactory(name="Lynx")
-        archive.taxon_for_identification = taxon
-        archive.save(update_fields=["taxon_for_identification"])
-        first_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        second_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
-        mediafile = MediaFileFactory(parent=archive, identity=None, identity_is_representative=False)
-        AnimalObservationFactory(
-            mediafile=mediafile, taxon=taxon, identity=first_identity, identity_is_representative=True
-        )
-        AnimalObservationFactory(
-            mediafile=mediafile, taxon=taxon, identity=second_identity, identity_is_representative=False
-        )
-
-        response = self.client.get(reverse("caidapp:media_files"), {"identity_is_representative": "true"})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, f'data-mediafile-id="{mediafile.id}"')
-        self.assertContains(response, "multiple observations")
-        self.assertContains(response, "Edit representative flags in the media file detail.")
-
-    def test_sequence_view_search_matches_mediafile_filename_and_keeps_full_sequence(self):
-        """Keep all sequence siblings visible while marking which filenames match the search."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        matching_sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        matching_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=matching_sequence,
-            original_filename="Brdy/alpha_1234.jpg",
-        )
-        sibling_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=matching_sequence,
-            original_filename="Brdy/not-matching.jpg",
-        )
-        MediaFileFactory(
-            parent=archive,
-            sequence=other_sequence,
-            original_filename="Brdy/unrelated.jpg",
-        )
-
-        response = self.client.get(reverse("caidapp:sequences"), {"search": "1234"})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, matching_mediafile.original_filename)
-        self.assertContains(response, sibling_mediafile.original_filename)
-        self.assertContains(response, "sequence-nonmatching-mediafile")
-        self.assertContains(response, "1 outside the filter")
-        self.assertContains(response, "Select matching media files on this page")
-        self.assertContains(response, "Select whole sequences on this page")
-        self.assertNotContains(response, "Brdy/unrelated.jpg")
-
-    def test_sequence_view_shows_primary_locality_and_expandable_extra_count(self):
-        """Show the primary sequence locality and an expandable count of additional localities."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        locality_primary = LocalityFactory(owner=self.caiduser, name="Xandovice")
-        locality_secondary = LocalityFactory(owner=self.caiduser, name="Ypovice")
-        sequence = SequenceFactory(uploaded_archive=archive)
-        MediaFileFactory(parent=archive, locality=locality_primary, sequence=sequence, original_filename="first.jpg")
-        MediaFileFactory(parent=archive, locality=locality_primary, sequence=sequence, original_filename="second.jpg")
-        MediaFileFactory(parent=archive, locality=locality_secondary, sequence=sequence, original_filename="third.jpg")
-
-        response = self.client.get(reverse("caidapp:sequences"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Xandovice")
-        self.assertContains(response, "+1")
-        self.assertContains(response, "Ypovice")
-
-    def test_sequence_view_has_collapsed_bulk_controls_and_expand_all_actions(self):
-        """Render collapsed bulk controls and sequence selection consistently across grid and list layouts."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        one_file_sequence = SequenceFactory(uploaded_archive=archive)
-        two_file_sequence = SequenceFactory(uploaded_archive=archive)
-        three_file_sequence = SequenceFactory(uploaded_archive=archive)
-        one_mediafile = MediaFileFactory(parent=archive, sequence=one_file_sequence, original_filename="one.jpg")
-        MediaFileFactory(parent=archive, sequence=two_file_sequence, original_filename="two-a.jpg")
-        MediaFileFactory(parent=archive, sequence=two_file_sequence, original_filename="two-b.jpg")
-        MediaFileFactory(parent=archive, sequence=three_file_sequence, original_filename="three-a.jpg")
-        MediaFileFactory(parent=archive, sequence=three_file_sequence, original_filename="three-b.jpg")
-        MediaFileFactory(parent=archive, sequence=three_file_sequence, original_filename="three-c.jpg")
-
-        response = self.client.get(reverse("caidapp:sequences"))
-        content = response.content.decode()
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'id="sequence-bulk-processing"')
-        self.assertContains(response, "js-expand-all-sequences")
-        self.assertContains(response, "js-collapse-all-sequences")
-        self.assertContains(response, 'name="btnDownloadSequences"')
-        self.assertContains(response, "Change date and time")
-        self.assertContains(response, "Dissolve to single-media sequences")
-        self.assertContains(response, "js-requires-selection")
-        self.assertNotContains(response, "Select all media files on this page and continue?")
-        self.assertContains(response, 'name="btnDownloadSequences" value="matching"')
-        self.assertContains(response, "Select whole sequence")
-        self.assertNotContains(response, "Select all media files in sequence")
-        self.assertContains(response, "No media files selected")
-        self.assertLess(content.index("js-select-matching-mediafiles"), content.index('name="btnDownloadSequences"'))
-        self.assertContains(response, 'aria-label="Filter media files"')
-        self.assertContains(response, "Apply filters")
-        self.assertContains(response, "caidapp/css/sequences.css")
-        self.assertContains(response, "js-sequence-checkbox sequence-checkbox-prominent")
-        self.assertContains(response, "sequence-mediafile-checkbox-overlay")
-        self.assertContains(response, 'js-sequence-checkbox[data-has-matching-mediafile="true"]')
-        self.assertContains(response, "if(!hasIndividualMediafileCheckbox){ setCheckboxState(checkbox, true); }")
-        self.assertContains(response, 'class="media-card-actions"')
-        self.assertContains(response, "Show 2 media files")
-        self.assertContains(response, "Show 3 media files")
-        self.assertNotContains(response, "First media file details")
-        self.assertNotContains(response, 'class="metadata-disclosure sequence-disclosure" open')
-        self.assertNotIn(f'data-sequence-id="{one_file_sequence.id}" class="sequence-extra-card', content)
-        self.assertContains(response, f'id="sequence-checkbox-{one_file_sequence.id}"')
-        self.assertNotContains(response, f'id="mediafile-checkbox-{one_mediafile.id}"')
-        self.assertContains(response, f'data-sequence-id="{two_file_sequence.id}"')
-        self.assertContains(response, "sequence-lead-card")
-        self.assertContains(response, "sequence-extra-card")
-        self.assertContains(response, f'data-sequence-id="{three_file_sequence.id}"')
-
-        list_response = self.client.get(reverse("caidapp:sequences"), {"view": "list"})
-        self.assertContains(list_response, "<table ", count=1)
-        self.assertContains(list_response, 'class="sequence-list-row"', count=2)
-        self.assertContains(list_response, f'id="sequence-checkbox-list-{one_file_sequence.id}"')
-        self.assertContains(list_response, 'data-mediafile-count="1"')
-        self.assertContains(list_response, 'data-has-matching-mediafile="true"')
-        self.assertNotContains(list_response, f'id="mediafile-checkbox-list-{one_mediafile.id}"')
-
-    def test_observer_can_browse_without_media_bulk_controls(self):
-        """Keep sequence previews and comparison available to a read-only observer."""
-        self.caiduser.is_observer = True
-        self.caiduser.workgroup_admin = False
-        self.caiduser.save(update_fields=["is_observer", "workgroup_admin"])
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        MediaFileFactory(parent=archive, original_filename="forest.jpg")
-
-        response = self.client.get(reverse("caidapp:sequences"))
-
-        self.assertContains(response, "forest.jpg")
-        self.assertContains(response, reverse("caidapp:comparison"))
-        self.assertNotContains(response, 'name="btnDownloadSequences"')
-        self.assertNotContains(response, 'name="selected_mediafile_ids"')
 
     def test_sequence_bulk_verify_taxon_skips_no_detection_placeholder_without_taxon(self):
         """Leave an empty no-detection placeholder unverified during bulk taxon verification."""
@@ -2649,7 +2241,7 @@ class SequenceViewTest(TestCase):
         )
         response = self.client.get(reverse("caidapp:download_sequences") + "?" + start.url.split("?")[1])
 
-        self.assertContains(response, "Download sequences")
+        self.assertContains(response, "Download sequence export")
         self.assertContains(response, reverse("caidapp:download_zip_for_sequences"))
         self.assertEqual(
             {column for _, group in response.context["export_column_groups"] for column, _ in group},
@@ -2721,39 +2313,6 @@ class SequenceViewTest(TestCase):
         self.assertTrue(models.Sequence.objects.filter(id=remaining_sequence.id).exists())
         self.assertEqual(sibling_mediafile.sequence_id, remaining_sequence.id)
         self.assertEqual(second_mediafile.sequence_id, second_sequence.id)
-        self.assertEqual(models.MediaFile.objects.filter(sequence_id=first_mediafile.sequence_id).count(), 2)
-
-    def test_mediafiles_view_create_sequence_uses_form_selection(self):
-        """Use submitted media-file selection to combine sequences from the media-file listing."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        first_sequence = SequenceFactory(uploaded_archive=archive, local_id=10)
-        second_sequence = SequenceFactory(uploaded_archive=archive, local_id=20)
-        first_mediafile = MediaFileFactory(parent=archive, sequence=first_sequence, original_filename="first.jpg")
-        second_mediafile = MediaFileFactory(parent=archive, sequence=second_sequence, original_filename="second.jpg")
-
-        response = self.client.post(
-            reverse("caidapp:media_files"),
-            {
-                "form-TOTAL_FORMS": "2",
-                "form-INITIAL_FORMS": "2",
-                "form-MIN_NUM_FORMS": "0",
-                "form-MAX_NUM_FORMS": "1000",
-                "form-0-id": str(first_mediafile.id),
-                "form-0-selected": "on",
-                "form-1-id": str(second_mediafile.id),
-                "form-1-selected": "on",
-                "btnCreateSequence": "1",
-            },
-        )
-
-        self.assertEqual(response.status_code, 302)
-        first_mediafile.refresh_from_db()
-        second_mediafile.refresh_from_db()
-
-        self.assertEqual(first_mediafile.sequence_id, second_mediafile.sequence_id)
-        self.assertNotEqual(first_mediafile.sequence_id, first_sequence.id)
-        self.assertFalse(models.Sequence.objects.filter(id=first_sequence.id).exists())
-        self.assertFalse(models.Sequence.objects.filter(id=second_sequence.id).exists())
         self.assertEqual(models.MediaFile.objects.filter(sequence_id=first_mediafile.sequence_id).count(), 2)
 
     def test_time_change_is_bound_to_reviewed_files_and_timestamps(self):
@@ -2828,220 +2387,6 @@ class SequenceViewTest(TestCase):
         archive.refresh_from_db()
         self.assertIsNone(archive.output_updated_at)
         self.assertIn(selected.original_filename, archive.import_mapping["source_archive_deleted_paths"])
-
-    def test_bulk_delete_all_filtered_keeps_read_only_and_nonmatching_mediafiles(self):
-        """Keep media files outside the filter and files only accessible through a shared album."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        nonmatching = MediaFileFactory(parent=archive, media_type="video")
-        other_owner = CaidUserFactory()
-        other_archive = UploadedArchiveFactory(owner=other_owner, output_updated_at=timezone.now())
-        shared = MediaFileFactory(parent=other_archive)
-        album = AlbumFactory(owner=other_owner)
-        album.mediafiles.add(shared)
-        models.AlbumShareRole.objects.create(album=album, user=self.caiduser)
-
-        for view_name, select_all_field in (("sequences", "select_all_filtered"), ("media_files", "select_all")):
-            with self.subTest(view=view_name):
-                selected = MediaFileFactory(parent=archive)
-                url = reverse(f"caidapp:{view_name}") + "?media_type=image"
-                self.assertContains(self.client.get(url), 'name="btnDeleteMediafiles"')
-
-                response = confirm_bulk_delete(self, url, {"btnDeleteMediafiles": "1", select_all_field: "on"})
-
-                self.assertRedirects(response, url, fetch_redirect_response=False)
-                self.assertFalse(models.MediaFile.objects.filter(pk=selected.pk).exists())
-                self.assertTrue(models.MediaFile.objects.filter(pk=shared.pk).exists())
-                self.assertTrue(models.MediaFile.objects.filter(pk=nonmatching.pk).exists())
-                other_archive.refresh_from_db()
-                self.assertIsNotNone(other_archive.output_updated_at)
-
-    def test_legacy_mediafiles_bulk_delete_requires_a_checked_form(self):
-        """Delete only checked media files in the legacy formset."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        selected, unselected = MediaFileFactory.create_batch(2, parent=archive)
-        url = reverse("caidapp:media_files")
-        form_data = {
-            "btnDeleteMediafiles": "1",
-            "form-TOTAL_FORMS": "2",
-            "form-INITIAL_FORMS": "2",
-            "form-0-id": str(selected.pk),
-            "form-1-id": str(unselected.pk),
-        }
-
-        self.assertRedirects(self.client.post(url, form_data), url, fetch_redirect_response=False)
-        self.assertEqual(models.MediaFile.objects.filter(parent=archive).count(), 2)
-
-        response = confirm_bulk_delete(self, url, {**form_data, "form-0-selected": "on"})
-
-        self.assertRedirects(response, url, fetch_redirect_response=False)
-        self.assertFalse(models.MediaFile.objects.filter(pk=selected.pk).exists())
-        self.assertTrue(models.MediaFile.objects.filter(pk=unselected.pk).exists())
-
-    def test_mediafiles_bulk_identity_update_updates_all_selected_observations(self):
-        """Assign the target identity to each selected media file's single observation."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        target_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        first_mediafile = MediaFileFactory(parent=archive, original_filename="first.jpg")
-        second_mediafile = MediaFileFactory(parent=archive, original_filename="second.jpg")
-        first_observation = AnimalObservationFactory(mediafile=first_mediafile)
-        second_observation = AnimalObservationFactory(mediafile=second_mediafile)
-
-        response = self.client.post(
-            reverse("caidapp:media_files"),
-            {
-                "form-TOTAL_FORMS": "2",
-                "form-INITIAL_FORMS": "2",
-                "form-MIN_NUM_FORMS": "0",
-                "form-MAX_NUM_FORMS": "1000",
-                "form-0-id": str(first_mediafile.id),
-                "form-0-selected": "on",
-                "form-1-id": str(second_mediafile.id),
-                "form-1-selected": "on",
-                "identity": str(target_identity.id),
-                "btnBulkProcessing_id_identity": "Apply to selection",
-            },
-            follow=True,
-        )
-
-        self.assertRedirects(response, reverse("caidapp:media_files"))
-        first_mediafile.refresh_from_db()
-        second_mediafile.refresh_from_db()
-        first_observation.refresh_from_db()
-        second_observation.refresh_from_db()
-
-        self.assertEqual(first_observation.identity, target_identity)
-        self.assertEqual(second_observation.identity, target_identity)
-
-    def test_mediafiles_bulk_identity_update_skips_multiple_observations(self):
-        """Skip ambiguous identity edits when a selected media file contains multiple observations."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        target_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        mediafile = MediaFileFactory(parent=archive, original_filename="multiple.jpg")
-        first_observation = AnimalObservationFactory(mediafile=mediafile)
-        second_observation = AnimalObservationFactory(mediafile=mediafile)
-
-        response = self.client.post(
-            reverse("caidapp:media_files"),
-            {
-                "form-TOTAL_FORMS": "1",
-                "form-INITIAL_FORMS": "1",
-                "form-MIN_NUM_FORMS": "0",
-                "form-MAX_NUM_FORMS": "1000",
-                "form-0-id": str(mediafile.id),
-                "form-0-selected": "on",
-                "identity": str(target_identity.id),
-                "btnBulkProcessing_id_identity": "Apply to selection",
-            },
-            follow=True,
-        )
-
-        self.assertRedirects(response, reverse("caidapp:media_files"))
-        first_observation.refresh_from_db()
-        second_observation.refresh_from_db()
-        self.assertIsNone(first_observation.identity)
-        self.assertIsNone(second_observation.identity)
-        self.assertContains(response, "Identity was not changed")
-        self.assertContains(response, "multiple observations")
-
-    def test_mediafiles_bulk_representative_false_updates_single_observation(self):
-        """Allow a bulk update to clear the representative flag on a single observation."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        mediafile = MediaFileFactory(parent=archive, original_filename="selected.jpg")
-        observation = AnimalObservationFactory(mediafile=mediafile, identity_is_representative=True)
-
-        response = self.client.post(
-            reverse("caidapp:media_files"),
-            {
-                "form-TOTAL_FORMS": "1",
-                "form-INITIAL_FORMS": "1",
-                "form-MIN_NUM_FORMS": "0",
-                "form-MAX_NUM_FORMS": "1000",
-                "form-0-id": str(mediafile.id),
-                "form-0-selected": "on",
-                "btnBulkProcessing_id_identity_is_representative": "Apply to selection",
-            },
-            follow=True,
-        )
-
-        self.assertRedirects(response, reverse("caidapp:media_files"))
-        mediafile.refresh_from_db()
-        observation.refresh_from_db()
-        self.assertFalse(observation.identity_is_representative)
-
-    def test_mediafiles_bulk_representative_skips_multiple_observations(self):
-        """Preserve representative flags when a media file has multiple observations and report the ambiguity."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        mediafile = MediaFileFactory(parent=archive, original_filename="multi.jpg")
-        first_observation = AnimalObservationFactory(mediafile=mediafile, identity_is_representative=True)
-        second_observation = AnimalObservationFactory(mediafile=mediafile, identity_is_representative=True)
-
-        response = self.client.post(
-            reverse("caidapp:media_files"),
-            {
-                "form-TOTAL_FORMS": "1",
-                "form-INITIAL_FORMS": "1",
-                "form-MIN_NUM_FORMS": "0",
-                "form-MAX_NUM_FORMS": "1000",
-                "form-0-id": str(mediafile.id),
-                "form-0-selected": "on",
-                "btnBulkProcessing_id_identity_is_representative": "Apply to selection",
-            },
-            follow=True,
-        )
-
-        self.assertRedirects(response, reverse("caidapp:media_files"))
-        mediafile.refresh_from_db()
-        first_observation.refresh_from_db()
-        second_observation.refresh_from_db()
-        self.assertTrue(first_observation.identity_is_representative)
-        self.assertTrue(second_observation.identity_is_representative)
-        self.assertContains(response, "Representative identity was not changed")
-        self.assertContains(response, "multiple observations")
-
-    def test_mediafiles_bulk_set_full_image_bbox_updates_selected_mediafiles(self):
-        """Set full-image bboxes for selected media-file cards without changing unselected rows."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        selected_mediafile = MediaFileFactory(parent=archive, original_filename="selected.jpg")
-        second_selected_mediafile = MediaFileFactory(parent=archive, original_filename="selected-no-obs.jpg")
-        untouched_mediafile = MediaFileFactory(parent=archive, original_filename="untouched.jpg")
-        selected_observation = AnimalObservationFactory(mediafile=selected_mediafile)
-        AnimalObservationFactory(mediafile=untouched_mediafile)
-
-        response = self.client.post(
-            reverse("caidapp:media_files"),
-            {
-                "form-TOTAL_FORMS": "3",
-                "form-INITIAL_FORMS": "3",
-                "form-MIN_NUM_FORMS": "0",
-                "form-MAX_NUM_FORMS": "1000",
-                "form-0-id": str(selected_mediafile.id),
-                "form-0-selected": "on",
-                "form-1-id": str(second_selected_mediafile.id),
-                "form-1-selected": "on",
-                "form-2-id": str(untouched_mediafile.id),
-                "btnBulkProcessing_set_full_image_bbox": "1",
-            },
-            follow=True,
-        )
-
-        self.assertRedirects(response, reverse("caidapp:media_files"))
-        selected_observation.refresh_from_db()
-        self.assertEqual(selected_observation.bbox_x_center, 0.5)
-        self.assertEqual(selected_observation.bbox_y_center, 0.5)
-        self.assertEqual(selected_observation.bbox_width, 1.0)
-        self.assertEqual(selected_observation.bbox_height, 1.0)
-
-        created_observation = second_selected_mediafile.observations.get()
-        self.assertEqual(created_observation.bbox_x_center, 0.5)
-        self.assertEqual(created_observation.bbox_y_center, 0.5)
-        self.assertEqual(created_observation.bbox_width, 1.0)
-        self.assertEqual(created_observation.bbox_height, 1.0)
-
-        untouched_observation = untouched_mediafile.observations.get()
-        self.assertIsNone(untouched_observation.bbox_x_center)
-        self.assertIsNone(untouched_observation.bbox_y_center)
-        self.assertIsNone(untouched_observation.bbox_width)
-        self.assertIsNone(untouched_observation.bbox_height)
 
     def test_sequence_csv_export_uses_one_row_per_observation(self):
         """Export one row per real observation and one empty row for a media file without detections."""
@@ -3445,251 +2790,6 @@ class SequenceViewTest(TestCase):
         self.assertEqual(set(selection_payload(response)["files"]), set(selected_ids))
         self.assertNotIn(excluded.id, selection_payload(response)["files"])
 
-    def test_sequence_view_accepts_uploadedarchive_filter_alias(self):
-        """Accept the alternate uploadedarchive query parameter for sequence filtering."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(parent=archive, sequence=sequence, original_filename="first.jpg")
-        other_archive = UploadedArchiveFactory(owner=self.caiduser)
-        other_sequence = SequenceFactory(uploaded_archive=other_archive)
-        MediaFileFactory(parent=other_archive, sequence=other_sequence, original_filename="second.jpg")
-
-        response = self.client.get(
-            reverse("caidapp:sequences"),
-            {
-                "search": "",
-                "media_type": "",
-                "orientation": "",
-                "identity_is_representative": "unknown",
-                "taxon": "",
-                "uploadedarchive": str(archive.id),
-                "captured_at_min": "",
-                "captured_at_max": "",
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, mediafile.original_filename)
-        self.assertNotContains(response, "second.jpg")
-
-    def test_sequence_view_shows_active_uploadedarchive_link(self):
-        """Show the active upload filter as a link to the upload detail page."""
-        archive = UploadedArchiveFactory(owner=self.caiduser, name="Visible upload")
-        sequence = SequenceFactory(uploaded_archive=archive)
-        MediaFileFactory(parent=archive, sequence=sequence, original_filename="first.jpg")
-
-        response = self.client.get(reverse("caidapp:sequences"), {"uploadedarchive_id": archive.id})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Filtered by:")
-        self.assertContains(response, "Upload: Visible upload")
-        self.assertContains(response, reverse("caidapp:uploadedarchive_detail", args=[archive.id]))
-
-    def test_sequence_filter_removal_preserves_layout_and_other_filters(self):
-        """Remove one applied criterion or clear the search without losing list settings."""
-        url = reverse("caidapp:sequences")
-        response = self.client.get(
-            url, {"view": "list", "per_page": 12, "search": "lynx", "sequence_files_min": 2, "page": 1}
-        )
-        self.assertContains(
-            response, f'href="{url}?view=list&amp;per_page=12&amp;search=lynx" aria-label="Remove filter'
-        )
-        self.assertContains(response, f'class="media-clear-filters" href="{url}?view=list&amp;per_page=12"')
-        self.assertContains(response, 'class="media-advanced-filters" open')
-
-    def test_sequence_view_rejects_uploadedarchive_outside_user_workgroup(self):
-        """Return not found for another workgroup's upload without disclosing its name."""
-        other_caiduser = CaidUserFactory()
-        other_archive = UploadedArchiveFactory(owner=other_caiduser, name="Private outside upload")
-        sequence = SequenceFactory(uploaded_archive=other_archive)
-        MediaFileFactory(parent=other_archive, sequence=sequence, original_filename="private.jpg")
-
-        response = self.client.get(reverse("caidapp:sequences"), {"uploadedarchive_id": other_archive.id})
-
-        self.assertEqual(response.status_code, 404)
-        self.assertNotContains(response, "Private outside upload", status_code=404)
-
-    def test_sequence_view_shows_active_taxon_link_and_filters_accessible_mediafiles(self):
-        """Show the taxon filter link and omit accessible media files belonging only to other taxa."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        wolf = TaxonFactory(name="Wolf")
-        lynx = TaxonFactory(name="Lynx")
-        wolf_sequence = SequenceFactory(uploaded_archive=archive)
-        lynx_sequence = SequenceFactory(uploaded_archive=archive)
-        wolf_mediafile = MediaFileFactory(parent=archive, sequence=wolf_sequence, original_filename="wolf.jpg")
-        lynx_mediafile = MediaFileFactory(parent=archive, sequence=lynx_sequence, original_filename="lynx.jpg")
-        AnimalObservationFactory(mediafile=wolf_mediafile, taxon=wolf)
-        AnimalObservationFactory(mediafile=lynx_mediafile, taxon=lynx)
-
-        response = self.client.get(reverse("caidapp:sequences"), {"taxon": wolf.id})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Taxon: Wolf")
-        self.assertContains(response, f'{reverse("caidapp:media_files")}?taxon={wolf.id}')
-        self.assertContains(response, "wolf.jpg")
-        self.assertNotContains(response, "lynx.jpg")
-
-    def test_sequence_view_shows_active_identity_link(self):
-        """Show the active identity detail link and exclude other identities' media files."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        other_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
-        sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(parent=archive, sequence=sequence, original_filename="alpha.jpg")
-        other_mediafile = MediaFileFactory(parent=archive, sequence=other_sequence, original_filename="beta.jpg")
-        AnimalObservationFactory(mediafile=mediafile, identity=identity)
-        AnimalObservationFactory(mediafile=other_mediafile, identity=other_identity)
-
-        response = self.client.get(reverse("caidapp:sequences"), {"individual_identity_id": identity.id})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Identity: Alpha")
-        self.assertContains(response, reverse("caidapp:individual_identity_update", args=[identity.id]))
-        self.assertContains(response, mediafile.original_filename)
-        self.assertNotContains(response, other_mediafile.original_filename)
-
-    def test_sequence_view_shows_active_locality_detail_link(self):
-        """Link the active locality filter to locality details and restrict displayed media files."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        locality = LocalityFactory(owner=self.caiduser, name="Forest Camp")
-        other_locality = LocalityFactory(owner=self.caiduser, name="River Bank")
-        sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(
-            parent=archive, sequence=sequence, locality=locality, original_filename="forest.jpg"
-        )
-        other_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=other_sequence,
-            locality=other_locality,
-            original_filename="river.jpg",
-        )
-
-        response = self.client.get(reverse("caidapp:sequences"), {"locality_hash": locality.hash})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Locality: Forest Camp")
-        self.assertContains(response, reverse("caidapp:update_locality", args=[locality.id]))
-        self.assertContains(response, mediafile.original_filename)
-        self.assertNotContains(response, other_mediafile.original_filename)
-
-    def test_media_files_view_shows_active_filter_detail_links(self):
-        """Render upload, identity, and locality detail links for active media-file filters."""
-        archive = UploadedArchiveFactory(owner=self.caiduser, name="Visible upload")
-        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        locality = LocalityFactory(owner=self.caiduser, name="Forest Camp")
-        MediaFileFactory(parent=archive, identity=identity, locality=locality, original_filename="alpha.jpg")
-
-        response = self.client.get(
-            reverse("caidapp:media_files"),
-            {
-                "uploadedarchive_id": archive.id,
-                "individual_identity_id": identity.id,
-                "locality_hash": locality.hash,
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Filtered by:")
-        self.assertContains(response, "Upload: Visible upload")
-        self.assertContains(response, "Identity: Alpha")
-        self.assertContains(response, "Locality: Forest Camp")
-        self.assertContains(response, reverse("caidapp:uploadedarchive_detail", args=[archive.id]))
-        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={archive.id}')
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={archive.id}')
-        self.assertContains(response, reverse("caidapp:individual_identity_update", args=[identity.id]))
-        self.assertContains(response, reverse("caidapp:update_locality", args=[locality.id]))
-
-    def test_sequence_view_rejects_identity_outside_user_workgroup(self):
-        """Hide identities outside the current workgroup when filtering sequences."""
-        other_caiduser = CaidUserFactory()
-        identity = IndividualIdentityFactory(owner_workgroup=other_caiduser.workgroup, name="Private identity")
-
-        response = self.client.get(reverse("caidapp:sequences"), {"individual_identity_id": identity.id})
-
-        self.assertEqual(response.status_code, 404)
-        self.assertNotContains(response, "Private identity", status_code=404)
-
-    def test_sequence_view_filters_by_multiple_identities(self):
-        """Combine two selected identities in sequence filtering and display their filter count."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        first_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Alpha")
-        second_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Beta")
-        other_identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Gamma")
-        first_sequence = SequenceFactory(uploaded_archive=archive)
-        second_sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        first_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=first_sequence,
-            original_filename="alpha.jpg",
-        )
-        second_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=second_sequence,
-            original_filename="beta.jpg",
-        )
-        other_mediafile = MediaFileFactory(
-            parent=archive,
-            sequence=other_sequence,
-            original_filename="gamma.jpg",
-        )
-        AnimalObservationFactory(mediafile=first_mediafile, identity=first_identity)
-        AnimalObservationFactory(mediafile=second_mediafile, identity=second_identity)
-        AnimalObservationFactory(mediafile=other_mediafile, identity=other_identity)
-
-        response = self.client.get(
-            reverse("caidapp:sequences"),
-            {
-                "individual_identity_ids": [str(first_identity.id), str(second_identity.id)],
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Identities: 2")
-        self.assertContains(response, first_mediafile.original_filename)
-        self.assertContains(response, second_mediafile.original_filename)
-        self.assertNotContains(response, other_mediafile.original_filename)
-
-    def test_sequence_view_rejects_multiple_identity_filter_outside_user_workgroup(self):
-        """Reject multi-identity filters containing an identity from another workgroup."""
-        identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name="Visible identity")
-        other_caiduser = CaidUserFactory()
-        private_identity = IndividualIdentityFactory(owner_workgroup=other_caiduser.workgroup, name="Private identity")
-
-        response = self.client.get(
-            reverse("caidapp:sequences"),
-            {
-                "individual_identity_ids": [str(identity.id), str(private_identity.id)],
-            },
-        )
-
-        self.assertEqual(response.status_code, 404)
-        self.assertNotContains(response, "Private identity", status_code=404)
-
-    def test_sequence_view_shows_active_locality_link(self):
-        """Support locality-hash filtering with a link to the locality's media-file listing."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        locality = LocalityFactory(owner=self.caiduser, name="Visible locality")
-        other_locality = LocalityFactory(owner=self.caiduser, name="Other locality")
-        sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(
-            parent=archive, sequence=sequence, locality=locality, original_filename="locality.jpg"
-        )
-        other_mediafile = MediaFileFactory(
-            parent=archive, sequence=other_sequence, locality=other_locality, original_filename="other-locality.jpg"
-        )
-
-        response = self.client.get(reverse("caidapp:sequences"), {"locality_hash": locality.hash})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Locality: Visible locality")
-        self.assertContains(response, reverse("caidapp:media_files_locality", args=[locality.hash]))
-        self.assertContains(response, mediafile.original_filename)
-        self.assertNotContains(response, other_mediafile.original_filename)
-
     def test_sequence_view_rejects_locality_outside_user_workgroup(self):
         """Hide private localities from sequence filters and error-page content."""
         other_caiduser = CaidUserFactory()
@@ -3699,36 +2799,6 @@ class SequenceViewTest(TestCase):
 
         self.assertEqual(response.status_code, 404)
         self.assertNotContains(response, "Private locality", status_code=404)
-
-    def test_sequence_view_shows_active_album_link(self):
-        """Filter sequences by a visible album and link back to that album."""
-        archive = UploadedArchiveFactory(owner=self.caiduser)
-        album = AlbumFactory(owner=self.caiduser, name="Visible album")
-        other_album = AlbumFactory(owner=self.caiduser, name="Other album")
-        sequence = SequenceFactory(uploaded_archive=archive)
-        other_sequence = SequenceFactory(uploaded_archive=archive)
-        mediafile = MediaFileFactory(parent=archive, sequence=sequence, original_filename="album.jpg")
-        other_mediafile = MediaFileFactory(parent=archive, sequence=other_sequence, original_filename="other-album.jpg")
-        album.mediafiles.add(mediafile)
-        other_album.mediafiles.add(other_mediafile)
-
-        response = self.client.get(reverse("caidapp:sequences"), {"album_hash": album.hash})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Album: Visible album")
-        self.assertContains(response, reverse("caidapp:album", args=[album.hash]))
-        self.assertContains(response, mediafile.original_filename)
-        self.assertNotContains(response, other_mediafile.original_filename)
-
-    def test_sequence_view_rejects_album_outside_user_access(self):
-        """Reject sequence filtering by an album the user cannot access."""
-        other_caiduser = CaidUserFactory()
-        album = AlbumFactory(owner=other_caiduser, name="Private album")
-
-        response = self.client.get(reverse("caidapp:sequences"), {"album_hash": album.hash})
-
-        self.assertEqual(response.status_code, 404)
-        self.assertNotContains(response, "Private album", status_code=404)
 
     def test_taxon_list_links_to_sequences_for_taxon(self):
         """Provide observation and sequence drill-down links from taxon listings."""
@@ -3742,7 +2812,6 @@ class SequenceViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'{reverse("caidapp:observations")}?taxon={wolf.id}')
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?taxon={wolf.id}')
 
     def test_identity_locality_and_album_lists_link_to_sequences(self):
         """Provide identity, locality, and album sequence links with the appropriate filter parameters."""
@@ -3756,16 +2825,15 @@ class SequenceViewTest(TestCase):
 
         response = self.client.get(reverse("caidapp:individual_identities"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?individual_identity_id={identity.id}')
+        self.assertContains(response, f'{reverse("caidapp:observations")}?identity={identity.id}')
 
         response = self.client.get(reverse("caidapp:localities"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'{reverse("caidapp:observations")}?locality={locality.id}')
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?locality_hash={locality.hash}')
 
         response = self.client.get(reverse("caidapp:albums"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?album_hash={album.hash}')
+        self.assertContains(response, f'{reverse("caidapp:observations")}?album={album.hash}')
 
     def test_sequence_filename_metadata_uses_selected_mediafiles(self):
         """Extract filename metadata only for media files selected through the sequence action."""
@@ -3871,7 +2939,11 @@ class SequenceViewTest(TestCase):
         response = self.client.post(
             url, {"directory_mapping": mapping, "action": "apply", "preview_token": response.context["preview_token"]}
         )
-        self.assertRedirects(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.pk]))
+        self.assertRedirects(
+            response,
+            f"{reverse('caidapp:observations')}?uploadedarchive={archive.pk}",
+            fetch_redirect_response=False,
+        )
         matching.refresh_from_db()
         self.assertEqual(matching.locality.name, "Brdy")
         self.assertEqual(matching.observations.get().identity.name, "Charles")
@@ -4097,7 +3169,7 @@ class SequenceViewTest(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse("caidapp:sequences"))
+        self.assertRedirects(response, reverse("caidapp:sequences"), fetch_redirect_response=False)
         mediafile.refresh_from_db()
         self.assertEqual(mediafile.locality.name, "Brdy")
         first_observation.refresh_from_db()
@@ -4121,7 +3193,9 @@ class AlbumCreationTest(TestCase):
         self.assertFalse(models.Album.objects.filter(owner=member).exists())
         response = self.client.post(url, {"name": "Field review"})
         album = models.Album.objects.get(owner=member)
-        self.assertRedirects(response, reverse("caidapp:album", args=[album.hash]))
+        self.assertRedirects(
+            response, f"{reverse('caidapp:observations')}?album={album.hash}", fetch_redirect_response=False
+        )
 
 
 class ObservationViewTest(TestCase):
@@ -4179,7 +3253,9 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, "groupCheckbox.indeterminate")
         self.assertContains(response, 'id="observation-action-toolbar"')
         self.assertContains(response, "Sort by")
-        self.assertContains(response, ">Media file</a>", html=False)
+        self.assertContains(response, 'aria-label="View as"')
+        self.assertContains(response, 'aria-current="page"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>')
+        self.assertNotContains(response, 'id="observation-group-label"')
         self.assertContains(response, "Select all matching (2)")
         self.assertContains(response, "Containing media files")
         self.assertContains(response, "All observations in selected media files")
@@ -4218,9 +3294,139 @@ class ObservationViewTest(TestCase):
         self.assertNotContains(response, "Observation fields")
         self.assertContains(response, 'title="2 observations grouped by Sequence 22 · 1 media file"')
         self.assertContains(response, 'class="observation-group-controls"', count=1)
-        self.assertContains(response, 'class="observation-group-show">Show 2 observations')
+        self.assertContains(response, 'class="observation-group-show">1 media file · 2 detections')
         self.assertContains(response, 'class="observation-group-hide">Collapse')
         self.assertContains(response, "caidapp/css/observations.css")
+
+    def test_view_switch_detections_and_media_files(self):
+        """Detections zoom to boxes and hide placeholders; Media files show one numbered tile per file."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        crowded = MediaFileFactory(parent=archive, original_filename="two-deer.jpg")
+        left = AnimalObservationFactory(
+            mediafile=crowded, bbox_x_center=0.3, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2
+        )
+        right = AnimalObservationFactory(
+            mediafile=crowded, bbox_x_center=0.7, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2
+        )
+        empty = MediaFileFactory(parent=archive, original_filename="empty.jpg")
+        placeholder = models.AnimalObservation.objects.get(mediafile=empty, is_no_detection_placeholder=True)
+        placeholders = set(
+            models.AnimalObservation.objects.filter(
+                mediafile__in=[crowded, empty], is_no_detection_placeholder=True
+            ).values_list("pk", flat=True)
+        )
+        url = reverse("caidapp:observations")
+
+        detections = self.client.get(url, {"group": "none"})
+        shown = {obs.pk for group in detections.context["observation_groups"] for obs in group["observations"]}
+        self.assertEqual(shown, {left.pk, right.pk})
+        self.assertEqual(detections.context["preview_mode"], "bbox")
+        self.assertContains(detections, "observation-preview-crop")
+        self.assertEqual(detections.context["hidden_placeholder_count"], len(placeholders))
+        self.assertContains(detections, "no-detection record")
+        self.assertContains(detections, "2 detections")
+
+        with_placeholders = self.client.get(url, {"group": "none", "placeholders": "show"})
+        shown = {obs.pk for group in with_placeholders.context["observation_groups"] for obs in group["observations"]}
+        self.assertEqual(shown, {left.pk, right.pk} | placeholders)
+        self.assertContains(with_placeholders, "Hide them")
+
+        files = self.client.get(url, {"group": "mediafile"})
+        self.assertEqual(files.context["preview_mode"], "full")
+        self.assertContains(files, 'class="observation-group observation-group-frame"', count=2)
+        self.assertContains(files, 'class="sequence-bbox"', count=2)
+        self.assertContains(files, "No detection")
+        self.assertContains(files, f'data-group-id="mediafile-{crowded.pk}" title="Select all observations')
+        for observation_id in {left.pk, right.pk, placeholder.pk}:
+            self.assertContains(files, f'name="selected_observation_ids" value="{observation_id}"', count=1)
+
+    def test_observations_add_containing_media_files_to_album(self):
+        """Add each media file holding a selected observation to an existing or new album once."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        mediafile = MediaFileFactory(parent=archive)
+        first = AnimalObservationFactory(mediafile=mediafile)
+        second = AnimalObservationFactory(mediafile=mediafile)
+        untouched = AnimalObservationFactory(mediafile=MediaFileFactory(parent=archive))
+        album = AlbumFactory(owner=self.caiduser, name="Field picks")
+        url = reverse("caidapp:observations")
+
+        page = self.client.get(url)
+        self.assertContains(page, "Add containing media files to album")
+        self.assertContains(page, f'<option value="{album.hash}"')
+
+        data = {"btnAddToAlbum": "", "selectAlbum": album.hash, "selected_observation_ids": [first.pk, second.pk]}
+        response = self.client.post(url, data, follow=True)
+        self.assertEqual(list(album.mediafiles.all()), [mediafile])
+        self.assertContains(response, "Added 1 media file to")
+        self.assertNotIn(untouched.mediafile, album.mediafiles.all())
+
+        again = self.client.post(url, data, follow=True)
+        self.assertContains(again, "Added 0 media files to")
+        self.assertContains(again, "1 were already in it.")
+
+        self.client.post(url, {**data, "selectAlbum": "new"})
+        new_album = models.Album.objects.exclude(pk=album.pk).get(owner=self.caiduser)
+        self.assertEqual(list(new_album.mediafiles.all()), [mediafile])
+        self.assertEqual(new_album.cover, mediafile)
+
+    def test_album_scope_shows_header_and_counts_only_album_media_files(self):
+        """Open an album in Observations with its name, edit link and album-only media file counts."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        in_album = MediaFileFactory(parent=archive)
+        AnimalObservationFactory(mediafile=in_album)
+        AnimalObservationFactory(mediafile=MediaFileFactory(parent=archive))
+        album = AlbumFactory(owner=self.caiduser, name="Lynx picks")
+        album.mediafiles.add(in_album)
+
+        legacy = self.client.get(reverse("caidapp:album", args=[album.hash]))
+        url = f"{reverse('caidapp:observations')}?album={album.hash}"
+        self.assertRedirects(legacy, url, fetch_redirect_response=False)
+
+        response = self.client.get(url)
+        self.assertContains(response, "Lynx picks")
+        self.assertContains(response, reverse("caidapp:album_update", args=[album.hash]))
+        self.assertEqual(response.context["number_of_mediafiles"], 1)
+        self.assertEqual(response.context["number_of_observations"], 1)
+
+    def test_expanded_sequence_shows_numbered_media_files_in_capture_order(self):
+        """Show each media file once, in time order, with numbered boxes matching selectable detections."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        sequence = SequenceFactory(uploaded_archive=archive, local_id=7)
+        start = timezone.now().replace(microsecond=0)
+        later = MediaFileFactory(
+            parent=archive, sequence=sequence, original_filename="later.jpg", captured_at=start + datetime.timedelta(seconds=64)
+        )
+        first = MediaFileFactory(parent=archive, sequence=sequence, original_filename="first.jpg", captured_at=start)
+        left = AnimalObservationFactory(
+            mediafile=later, bbox_x_center=0.25, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.4
+        )
+        right = AnimalObservationFactory(
+            mediafile=later, bbox_x_center=0.75, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.4
+        )
+        lone = AnimalObservationFactory(mediafile=first, bbox_x_center=None, bbox_y_center=None)
+
+        response = self.client.get(reverse("caidapp:observations"), {"group": "sequence"})
+
+        self.assertEqual(response.status_code, 200)
+        group = response.context["observation_groups"][0]
+        self.assertEqual([frame["mediafile"].id for frame in group["frames"]], [first.id, later.id])
+        self.assertEqual([frame["offset_label"] for frame in group["frames"]], ["0 s", "+1 min 04 s"])
+        self.assertEqual([obs.sequence_box_number for obs in group["frames"][1]["observations"]], [1, 2])
+        self.assertEqual(group["frames"][0]["boxes"], [])
+        self.assertEqual(
+            group["frames"][1]["observations"][0].sequence_box_style,
+            "left:15.00%;top:30.00%;width:20.00%;height:40.00%",
+        )
+        self.assertContains(response, "observation-group-sequence")
+        self.assertContains(response, 'class="sequence-strip"')
+        self.assertContains(response, "2 media files · 3 detections")
+        self.assertContains(response, "lasts 1 min 04 s")
+        # The collapsed cover must not duplicate the first detection's checkbox or anchor.
+        for observation in (left, right, lone):
+            self.assertContains(response, f'id="observation-{observation.id}"', count=1)
+            self.assertContains(response, f'name="selected_observation_ids" value="{observation.id}"', count=1)
+        self.assertContains(response, 'class="sequence-bbox"', count=2)
+        self.assertContains(response, "no bounding box")
 
     def test_layout_and_preview_keep_filtered_page(self):
         """Switch display options without changing the observation scope."""
@@ -5468,7 +4674,7 @@ class IdentificationUploadsViewTest(TestCase):
         self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
         MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False))
         response = self.client.get(reverse("caidapp:taxon_processing"))
-        self.assertContains(response, "Camera trap checks")
+        self.assertContains(response, f'href="{reverse("caidapp:uploads")}">Uploads')
         self.assertNotContains(response, "Up next")
         self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
         self.assertNotContains(response, reverse("caidapp:new_upload"))
@@ -5663,13 +4869,13 @@ class IdentificationUploadsViewTest(TestCase):
         )
         self.assertContains(response, "Extract metadata from filenames")
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
         self.assertContains(
             response,
             reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[identity_archive.id]),
         )
 
-        response = self.client.get(reverse("caidapp:uploads_known_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "references"})
         self.assertContains(
             response,
             reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[known_identity_archive.id]),
@@ -5694,18 +4900,16 @@ class IdentificationUploadsViewTest(TestCase):
         )
 
         response = self.client.get(reverse("caidapp:uploads"))
-        self.assertContains(
-            response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={species_archive.id}', count=1
-        )
+        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={species_archive.id}"')
 
         details = reverse("caidapp:uploadedarchive_detail", args=[species_archive.pk])
         self.assertContains(response, f'href="{details}"', count=1)
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={identity_archive.id}')
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
+        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={identity_archive.id}')
 
-        response = self.client.get(reverse("caidapp:uploads_known_identities"))
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={known_identity_archive.id}')
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "references"})
+        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={known_identity_archive.id}')
 
     def test_taxonomy_uploads_keep_archives_sent_to_identification(self):
         """Keep taxon-origin uploads visible after sending them to identification, alongside direct ReID uploads."""
@@ -5756,8 +4960,8 @@ class IdentificationUploadsViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, archive.name)
         self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={archive.id}')
-        self.assertContains(response, f'{reverse("caidapp:sequences")}?uploadedarchive_id={archive.id}')
-        self.assertContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.id]))
+        self.assertNotContains(response, reverse("caidapp:uploadedarchive_mediafiles", args=[archive.id]))
+        self.assertContains(response, "Open media and observations")
         self.assertContains(response, "bi-three-dots")
 
     def test_archive_edit_updates_metadata_and_returns_to_details(self):
@@ -5845,7 +5049,7 @@ class IdentificationUploadsViewTest(TestCase):
 
         response = self.client.get(
             reverse("caidapp:apply_filename_metadata_to_uploadedarchive", args=[archive.id]),
-            {"next": reverse("caidapp:uploads_identities")},
+            {"next": reverse("caidapp:uploads")},
         )
 
         self.assertTrue(
@@ -5859,7 +5063,7 @@ class IdentificationUploadsViewTest(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse("caidapp:uploads_identities"))
+        self.assertRedirects(response, reverse("caidapp:uploads"))
         mediafile.refresh_from_db()
         other_mediafile.refresh_from_db()
         self.assertEqual(mediafile.locality.name, "Brdy")
@@ -5884,7 +5088,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, visible_archive.name)
@@ -5901,7 +5105,7 @@ class IdentificationUploadsViewTest(TestCase):
             for archive in (first, first, second, other)
         ]
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertContains(response, "2 observations to review")
         self.assertContains(response, "1 observation to review")
@@ -5921,7 +5125,7 @@ class IdentificationUploadsViewTest(TestCase):
         session.save()
 
         for url in (
-            reverse("caidapp:uploads_identities"),
+            reverse("caidapp:uploads") + "?type=identification",
             reverse("caidapp:uploadedarchive_detail", args=[own_archive.pk]),
         ):
             response = self.client.get(url)
@@ -5938,8 +5142,8 @@ class IdentificationUploadsViewTest(TestCase):
         regular = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=False)
         references = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True, contains_identities=True)
 
-        self.assertContains(self.client.get(reverse("caidapp:uploads_identities")), regular.name)
-        self.assertContains(self.client.get(reverse("caidapp:uploads_known_identities")), references.name)
+        self.assertContains(self.client.get(reverse("caidapp:uploads"), {"type": "identification"}), regular.name)
+        self.assertContains(self.client.get(reverse("caidapp:uploads"), {"type": "references"}), references.name)
 
     @patch("caidapp.views.run_identification")
     def test_archive_identification_requires_post_and_identity_permission(self, run_identification_mock):
@@ -5968,7 +5172,7 @@ class IdentificationUploadsViewTest(TestCase):
         MediaFileFactory(parent=archive, identity=first_identity)
         MediaFileFactory(parent=archive, identity=second_identity)
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Identities:")
@@ -5993,7 +5197,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Visible base dataset upload")
@@ -6019,7 +5223,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "identification"})
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Hidden base dataset upload")
@@ -6042,7 +5246,7 @@ class IdentificationUploadsViewTest(TestCase):
             taxon_for_identification=None,
         )
 
-        response = self.client.get(reverse("caidapp:uploads_known_identities"))
+        response = self.client.get(reverse("caidapp:uploads"), {"type": "references"})
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, visible_archive.name)
@@ -6540,51 +5744,13 @@ class IdentificationRerunTest(TestCase):
         self.assertNotIn("source_path", payload)
         signature_result.apply_async.assert_called_once()
 
-    def test_mediafiles_representative_filter_uses_workgroup_default_taxon(self):
-        """Apply the workgroup's default taxon to the representative media-file filter."""
-        self.workgroup.check_taxon_before_identification = True
-        self.workgroup.default_taxon_for_identification = TaxonFactory(name="Lynx lynx")
-        self.workgroup.save(update_fields=["check_taxon_before_identification", "default_taxon_for_identification"])
-
-        representative_archive = UploadedArchiveFactory(
-            owner=self.caiduser,
-            is_for_identification=True,
-            import_finished=True,
-            taxon_for_identification=None,
-        )
-        representative_mediafile = MediaFileFactory(
-            parent=representative_archive,
-            with_identity=True,
-            identity_is_representative=False,
-            original_filename="representative.jpg",
-        )
-        AnimalObservationFactory(
-            mediafile=representative_mediafile,
-            identity=representative_mediafile.identity_from_observations,
-            taxon=self.workgroup.default_taxon_for_identification,
-            identity_is_representative=True,
-        )
-        mixed = MediaFileFactory(parent=representative_archive, original_filename="mixed-taxa.jpg")
-        AnimalObservationFactory(
-            mediafile=mixed,
-            identity=representative_mediafile.identity_from_observations,
-            identity_is_representative=True,
-        )
-        AnimalObservationFactory(mediafile=mixed, taxon=self.workgroup.default_taxon_for_identification)
-
-        response = self.client.get(reverse("caidapp:media_files"), {"identity_is_representative": "true"})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "representative.jpg")
-        self.assertNotContains(response, "mixed-taxa.jpg")
-
     def test_representative_mediafiles_url_redirects_to_mediafiles_filter(self):
         """Redirect the legacy representative URL to the equivalent media-file filter."""
         response = self.client.get(reverse("caidapp:representative_mediafiles"))
 
         self.assertRedirects(
             response,
-            f"{reverse('caidapp:media_files')}?identity_is_representative=true",
+            f"{reverse('caidapp:observations')}?identity_is_representative=true",
             fetch_redirect_response=False,
         )
 

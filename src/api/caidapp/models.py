@@ -1088,7 +1088,8 @@ class UploadedArchive(models.Model):
         choices=UA_STATUS_CHOICES,
         default="C",
     )
-    is_for_identification = models.BooleanField(default=False)  # never used, remove? it is duplicit with condains_...
+    # Sends the upload's media files to the individual identification queue.
+    is_for_identification = models.BooleanField(default=False)
     identification_started_at = models.DateTimeField("Started at", blank=True, null=True)
     identification_finished_at = models.DateTimeField("Finished at", blank=True, null=True)
     locality_at_upload = models.CharField(max_length=255, blank=True, default="")

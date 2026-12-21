@@ -32,14 +32,14 @@
         {% else %}
         <p>{% if can_upload %}Upload media files to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
         {% endif %}
-        <a href="{% url 'caidapp:uploads' %}">Camera trap checks <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <a href="{% url 'caidapp:uploads' %}">Uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
     </section>
 
     {% if total_files or archive_count %}
     <section aria-labelledby="queue-title">
         <div class="queue-heading">
             <h2 id="queue-title">Processing queues</h2>
-            <a href="{% url 'caidapp:sequences' %}">Media files and sequences <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            <a href="{% url 'caidapp:observations' %}">Observations <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
         {% if queues.0.count or queues.1.count or queues.2.count %}
         <ul class="taxon-queues">

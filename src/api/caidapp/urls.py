@@ -153,7 +153,7 @@ urlpatterns = [
     path(
         "uploadedarchive_mediafiles/<int:uploadedarchive_id>",
         # views.uploadedarchive_mediafiles,
-        views.media_files_update,
+        views.legacy_media_files_redirect,
         name="uploadedarchive_mediafiles",
     ),
     path(
@@ -225,9 +225,9 @@ urlpatterns = [
         views_locality.update_locality,
         name="update_locality",  # TODO rename to locality_create
     ),
-    # path("taxon/<int:taxon_id>", views.media_files_update, name="taxon"),
+    # path("taxon/<int:taxon_id>", views.legacy_media_files_redirect, name="taxon"),
     # Media Files
-    path("media_files/", views.media_files_update, name="media_files"),
+    path("media_files/", views.legacy_media_files_redirect, name="media_files"),
     path("sequences/", views.sequences, name="sequences"),
     path("observations/", views.observations, name="observations"),
     path("observations/annotate-pairs/", views_pair_review.review, name="pair_review"),
@@ -268,7 +268,7 @@ urlpatterns = [
     # ),
     path(
         "media_files/locality/<str:locality_hash>",
-        views.media_files_update,
+        views.legacy_media_files_redirect,
         name="media_files_locality",
     ),
     path(
@@ -278,7 +278,7 @@ urlpatterns = [
     ),
     path(
         "individual_identity_mediafiles/<int:individual_identity_id>",
-        views.media_files_update,
+        views.legacy_media_files_redirect,
         name="individual_identity_mediafiles",
     ),
     path(
@@ -293,7 +293,7 @@ urlpatterns = [
     ),
     # Albums
     path("albums/", views.albums, name="albums"),
-    path("album/<str:album_hash>", views.media_files_update, name="album"),
+    path("album/<str:album_hash>", views.legacy_media_files_redirect, name="album"),
     path("album_update/<str:album_hash>/", views.album_update, name="album_update"),
     path("delete_album/<str:album_hash>/", views.delete_album, name="delete_album"),
     path("new_album/", views.new_album, name="new_album"),

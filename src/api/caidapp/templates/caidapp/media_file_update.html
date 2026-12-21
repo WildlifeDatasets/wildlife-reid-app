@@ -29,7 +29,7 @@
     <div class="media-workspace media-editor">
         <header class="dashboard-title media-workspace-heading">
             <div>
-                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:media_files' %}{% endif %}">
+                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:observations' %}{% endif %}">
                     <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to results
                 </a>
                 <h1>{{ headline|default:"Edit media file" }}</h1>
@@ -116,9 +116,9 @@
         </header>
         <div class="media-scope">
             {% if mediafile.parent.contains_single_taxon %}
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads_identities' %}">Identification uploads</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}?type=identification">Uploads</a>
             {% else %}
-                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Camera trap checks</a>
+                <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploads' %}">Uploads</a>
             {% endif %}
             <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.id %}">
                 <i class="bi bi-file-zip" aria-hidden="true"></i> {{ mediafile.parent }}
@@ -216,7 +216,7 @@
                 <p class="form-text" id="box-help" role="status" hidden></p>
             {% if mediafile.sequence.mediafile_set.all|length > 1 and mediafile.media_type == 'image' %}
                 <div class="media-editor-sequence">
-                    <a href="{% url 'caidapp:sequences' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
+                    <a href="{% url 'caidapp:observations' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
                     <div id="mediafileCarousel" class="carousel slide">
                     <div class="carousel-inner">
                         {% for chunk in mediafile.sequence.mediafile_set.all|chunk:5 %}

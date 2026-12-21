@@ -2,7 +2,7 @@
 {% load static %}
 {% load custom_filters %}
 
-{% block title %}Camera trap checks · Wildlife ReID{% endblock %}
+{% block title %}Uploads · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/camera_checks.css' %}?v=compact-progress">
@@ -16,22 +16,22 @@
         {% include "caidapp/includes/camera_checks_header.html" %}
     {% endif %}
 
-    <section aria-label="Check results">
+    <section aria-label="Upload results">
         {% if page_obj %}
             <div class="check-results-heading">
                 {% with count=page_obj.paginator.count %}
-                    <h2>{% if page_obj.has_other_pages %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ count }} check{{ count|pluralize }}</h2>
+                    <h2>{% if page_obj.has_other_pages %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ count }} upload{{ count|pluralize }}</h2>
                 {% endwith %}
                 {% include "caidapp/includes/upload_archive_sort.html" %}
             </div>
             <p class="small text-warning-emphasis" role="status" data-upload-warning hidden></p>
             <ul class="check-list" role="list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'mixed' %}">
                 {% for uploadedarchive in page_obj %}
-                    <li>{% include "caidapp/includes/camera_check_row.html" %}</li>
+                    <li>{% if uploadedarchive.is_for_identification and not check_locality %}{% include "caidapp/includes/identification_upload_row.html" %}{% else %}{% include "caidapp/includes/camera_check_row.html" %}{% endif %}</li>
                 {% endfor %}
             </ul>
             {% if page_obj.has_other_pages %}
-                {% include "caidapp/includes/upload_archive_pagination.html" with pagination_label="Check pages" %}
+                {% include "caidapp/includes/upload_archive_pagination.html" with pagination_label="Upload pages" %}
             {% endif %}
         {% else %}
             <div class="check-empty">
@@ -42,8 +42,16 @@
                 {% elif date %}
                     <h2>No matching checks</h2>
                     <p>Choose another check date or select All checks.</p>
+                {% elif upload_type == 'identification' %}
+                    <h2>No identification uploads yet</h2>
+                    <p>Uploads sent to individual identification will appear here.</p>
+                {% elif upload_type == 'references' %}
+                    <h2>No reference uploads yet</h2>
+                    <p>Reference uploads contain media files with known individual identities.</p>
+                {% elif upload_type == 'checks' %}
+                    <h2>No camera trap checks yet</h2>
                 {% else %}
-                    <h2>No checks in this collection yet</h2>
+                    <h2>No uploads in this collection yet</h2>
                     {% if can_upload %}<p>Upload camera trap media to add your first check.</p>{% endif %}
                     <a class="check-button" href="{% url 'caidapp:sample_data' %}"><i class="bi bi-folder2-open" aria-hidden="true"></i> Browse sample data</a>
                 {% endif %}

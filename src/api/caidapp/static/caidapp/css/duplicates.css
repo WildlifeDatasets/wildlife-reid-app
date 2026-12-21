@@ -85,7 +85,7 @@
 .duplicate-members {
     list-style: none;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
     gap: .55rem;
     margin: 0;
     padding: 0;
@@ -101,36 +101,88 @@
     overflow-wrap: anywhere;
 }
 
-.duplicate-member-file {
-    display: flex;
-    align-items: center;
-    gap: .5rem;
-    margin-top: .4rem;
+.duplicate-members > li {
+    display: grid;
+    gap: .45rem;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    font-size: .86rem;
 }
 
-.duplicate-member-file > div {
-    flex: 1;
+.duplicate-members :is(.duplicate-image, .duplicate-image-empty) {
+    height: clamp(8rem, 12vw, 13rem);
+}
+
+.duplicate-file-name > * {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.duplicate-members > li[data-role="keep"] {
+    border-color: var(--accent);
+    background: var(--tint);
+}
+
+.duplicate-confirm-dialog {
+    width: min(28rem, 94vw);
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+    border-radius: 1rem;
+    padding: 1.25rem;
+    overflow-wrap: anywhere;
+}
+
+.duplicate-confirm-dialog::backdrop {
+    background: rgb(0 0 0 / 45%);
+}
+
+.duplicate-toolbar:not([open]) + .duplicate-proposal-list .duplicate-select-label {
+    display: none;
+}
+
+.duplicate-toolbar[open] + .duplicate-proposal-list [data-accept-group] {
+    display: none;
+}
+
+.duplicate-viewport {
+    overflow: hidden;
+    border-radius: .5rem;
+    background: #10251c;
+}
+
+.duplicate-zoom-layer {
+    position: relative;
+}
+
+.duplicate-viewport.is-zoomed {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.duplicate-viewport.is-zoomed:active {
+    cursor: grabbing;
+}
+
+.duplicate-proposal-footer > div {
     min-width: 0;
+    max-width: 100%;
 }
 
-.duplicate-member-file strong,
+.duplicate-comparison table {
+    font-size: .85rem;
+    margin: .55rem 0 0;
+}
+
+.duplicate-comparison th {
+    min-width: 7rem;
+}
+
 .duplicate-confirm-file strong {
     font-size: .89rem;
-}
-
-.duplicate-member-thumb {
-    flex: 0 0 2.8rem;
-    width: 2.8rem;
-    aspect-ratio: 1;
-    object-fit: cover;
-    border-radius: .35rem;
-}
-
-.duplicate-member-placeholder {
-    display: grid;
-    place-items: center;
-    background: var(--tint);
-    color: var(--accent);
 }
 
 .duplicate-role-label {
@@ -217,23 +269,6 @@
     margin-bottom: .75rem;
 }
 
-.duplicate-pair-form {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .65rem;
-    align-items: flex-end;
-    margin-bottom: .75rem;
-}
-
-.duplicate-choice {
-    flex: 1 1 14rem;
-    min-width: 0;
-}
-
-.duplicate-choice select {
-    max-width: 100%;
-}
-
 .duplicate-review-layout {
     display: grid;
     gap: .8rem;
@@ -248,6 +283,7 @@
 }
 
 .duplicate-card {
+    scroll-margin-top: 6rem;
     position: relative;
 }
 
@@ -368,12 +404,77 @@
     margin-top: .65rem !important;
 }
 
+.duplicate-review-layout.duplicate-review-group {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.duplicate-review-group .duplicate-review-pair {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+    align-items: stretch;
+}
+
+.duplicate-review-group .duplicate-card {
+    padding: .7rem;
+    min-width: 0;
+}
+
+.duplicate-review-group .duplicate-card h2 {
+    font-size: .95rem;
+    margin-bottom: .35rem !important;
+}
+
+.duplicate-review-group :is(.duplicate-image, .duplicate-image-empty) {
+    height: clamp(8rem, 13vw, 14rem);
+}
+
+.duplicate-file-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .75rem;
+    margin-top: .55rem;
+    font-size: .85rem;
+    font-weight: 600;
+}
+
+.duplicate-review-group .duplicate-fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .1rem;
+    align-content: start;
+}
+
+.duplicate-review-group .duplicate-fact dd {
+    margin: 0;
+}
+
+.duplicate-review-group .duplicate-fact-different {
+    background: var(--bs-warning-bg-subtle);
+    padding-inline: .35rem;
+}
+
+/* Align the label, filename, upload, preview, choices and seven metadata rows. */
+@supports (grid-template-rows: subgrid) {
+    .duplicate-review-group .duplicate-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-row: span 12;
+        grid-template-rows: subgrid;
+        row-gap: 0;
+        align-items: start;
+    }
+
+    .duplicate-review-group .duplicate-facts {
+        display: grid;
+        grid-row: 6 / span 7;
+        grid-template-rows: subgrid;
+    }
+}
+
 @media (min-width: 1350px) {
     .duplicate-review-layout {
         grid-template-columns: minmax(0, 1fr) minmax(13rem, .32fr);
     }
 
-    .duplicate-review-actions {
+    .duplicate-review-layout:not(.duplicate-review-group) .duplicate-review-actions {
         position: sticky;
         top: 5rem;
     }

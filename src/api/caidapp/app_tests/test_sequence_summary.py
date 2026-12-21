@@ -80,36 +80,19 @@ class SequenceSizeViewTest(TestCase):
     def test_filter_uses_full_size_despite_filename_and_observation_joins(self):
         """A filename match and multiple observations must not change sequence sizes."""
         response = self.client.get(
-            reverse("caidapp:sequences"),
+            reverse("caidapp:observations"),
             {"sequence_files_min": 2, "sequence_files_max": 2, "search": "match"},
         )
-        self.assertEqual([seq.pk for seq in response.context["sequence_objects"]], [self.large.pk])
-        self.assertEqual(response.context["number_of_mediafiles"], 1)
-        self.assertContains(response, "2 media files")
-        self.assertContains(response, "at least 2 individuals")
+        groups = response.context["observation_groups"]
+        self.assertEqual([group["id"] for group in groups], [f"sequence-{self.large.pk}"])
+        self.assertEqual(groups[0]["mediafile_count"], 1)
 
-    def test_file_count_sort_differs_from_local_sequence_id(self):
-        """Both sort choices must remain explicit and behave independently."""
-        for sort, expected in (
-            ("count_asc", [self.small.pk, self.large.pk]),
-            ("count_desc", [self.large.pk, self.small.pk]),
-            ("sequence_asc", [self.large.pk, self.small.pk]),
-            ("sequence_desc", [self.small.pk, self.large.pk]),
-        ):
-            with self.subTest(sort=sort):
-                response = self.client.get(reverse("caidapp:sequences"), {"sort": sort})
-                self.assertEqual([seq.pk for seq in response.context["sequence_objects"]], expected)
-
-    def test_list_displays_complete_sequence_summary(self):
-        """Show the same summary in tabular and card views."""
-        response = self.client.get(reverse("caidapp:sequences"), {"view": "list"})
+    def test_list_displays_sequences_with_size_filter(self):
+        """The list view names each sequence and offers the sequence size filter."""
+        response = self.client.get(reverse("caidapp:observations"), {"view": "list"})
         self.assertContains(response, "<strong>Sequence 10</strong>", html=True)
         self.assertContains(response, "<strong>Sequence 20</strong>", html=True)
-        self.assertContains(response, "2 media files")
-        self.assertContains(response, "at least 2 individuals")
-        self.assertNotContains(response, "ID within upload: 10")
         self.assertContains(response, "Media files in sequence: minimum")
-        self.assertContains(response, "<h1>Media files and sequences</h1>")
 
 
 class SequenceSizeRangeTest(TestCase):
@@ -188,18 +171,23 @@ class ObservationGroupSummaryTest(TestCase):
                     response = self.client.get(reverse("caidapp:observations"), {"view": view, "group": grouping})
                     groups = response.context["observation_groups"]
                     self.assertEqual(sorted(group["mediafile_count"] for group in groups), sizes)
+                    self.assertNotContains(response, "First observation details")
+                    self.assertEqual(sum(len(group["observations"]) for group in groups), 3)
+                    if view != "list" and grouping == "mediafile":
+                        # Each media file is one tile that already lists its observations.
+                        self.assertContains(response, 'class="observation-group observation-group-frame"', count=2)
+                        self.assertNotContains(response, title)
+                        continue
                     self.assertContains(response, title)
                     self.assertNotContains(response, 'class="metadata-disclosure js-observation-group-summary" open')
-                    self.assertNotContains(response, "First observation details")
                     if view != "list" and grouping == "sequence":
                         self.assertContains(response, "1 unassigned")
-                        self.assertContains(response, "Show 3 observations")
+                        self.assertContains(response, "2 media files · 3 detections")
                     self.assertContains(response, "Displayed observations · current filter and page")
                     self.assertContains(response, f'href="{reverse("caidapp:observations")}?taxon={self.taxon.pk}"')
                     self.assertContains(
                         response, f'href="{reverse("caidapp:observations")}?locality={self.locality.pk}"'
                     )
-                    self.assertEqual(sum(len(group["observations"]) for group in groups), 3)
 
     def test_summary_excludes_sibling_observations_filtered_by_identity(self):
         """A known-identity filter must not count unidentified siblings in the same file."""

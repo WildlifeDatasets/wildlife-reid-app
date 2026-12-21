@@ -1,14 +1,14 @@
 <ul class="dropdown-menu">
     {% if uploadedarchive.taxon_status == "C" or uploadedarchive.taxon_status == "TAIP" %}
         {% if check_locality %}
-            <li><a class="dropdown-item" href="{% url 'caidapp:uploadedarchive_mediafiles' uploadedarchive.pk %}">
+            <li><a class="dropdown-item" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.pk }}">
                 <i class="bi bi-images" aria-hidden="true"></i> Media files
             </a></li>
         {% endif %}
     {% endif %}
     {% if check_locality or uploadedarchive.taxon_status == "C" or uploadedarchive.taxon_status == "TAIP" %}
-        <li><a class="dropdown-item" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ uploadedarchive.id }}">
-            <i class="bi bi-collection" aria-hidden="true"></i> Sequences
+        <li><a class="dropdown-item" href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.id }}">
+            <i class="bi bi-bounding-box" aria-hidden="true"></i> Observations
         </a></li>
     {% endif %}
     {% if taxon_actions.manage %}

@@ -56,7 +56,7 @@
                         {% endif %}
                         {% if mediafile.parent %}
                             <p class="confirmation-muted"><i class="bi bi-archive" aria-hidden="true"></i>
-                                <a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}">{{ mediafile.parent }}</a>
+                                <a href="{% url 'caidapp:observations' %}?uploadedarchive={{ mediafile.parent.id }}">{{ mediafile.parent }}</a>
                             </p>
                         {% endif %}
                         <div class="confirmation-actions confirmation-card-actions">

@@ -36,7 +36,7 @@
             </dl>
             <div class="workspace-actions mt-3">
                 <a class="identity-detail-button is-primary" href="{% url 'caidapp:observations' %}">View observations</a>
-                <a class="identity-detail-button" href="{% url 'caidapp:media_files' %}">View media files</a>
+                <a class="identity-detail-button" href="{% url 'caidapp:observations' %}">View media files</a>
             </div>
         {% else %}
             <p class="workspace-notice is-danger">Import cancelled — no rows were changed.</p>

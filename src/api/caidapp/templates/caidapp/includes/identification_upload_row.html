@@ -52,7 +52,7 @@
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
                 {{ count }} media file{{ count|pluralize }}
             {% else %}
-                <a class="check-media" href="{% url 'caidapp:uploadedarchive_mediafiles' archive.pk %}">
+                <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}">
                     <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}
                 </a>
             {% endif %}
@@ -60,9 +60,6 @@
         {% if archive.taxon_status != "C" and archive.taxon_status != "TAIP" %}
             <p class="check-detail">
                 <a class="check-media" href="{% url 'caidapp:observations' %}?uploadedarchive={{ archive.pk }}"><i class="bi bi-bounding-box" aria-hidden="true"></i> Observations</a>
-            </p>
-            <p class="check-detail">
-                <a class="check-media" href="{% url 'caidapp:sequences' %}?uploadedarchive_id={{ archive.pk }}"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>
             </p>
         {% endif %}
         {% if identities or archive.contains_identities %}

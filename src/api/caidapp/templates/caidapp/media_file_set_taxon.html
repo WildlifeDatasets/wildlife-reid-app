@@ -46,14 +46,13 @@
                     <nav>
                         <ol class="breadcrumb">
                             {% if mediafile.parent.contains_single_taxon %}
-                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities
-                                    Uploads </a></li>
+                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}?type=identification">Uploads</a></li>
                             {% else %}
-                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}"> Taxon Uploads</a>
+                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a>
                                 </li>
                             {% endif %}
                             <li class="breadcrumb-item"><a
-                                    href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded
+                                    href="{% url 'caidapp:observations' %}?uploadedarchive={{ mediafile.parent.id }}"> Uploaded
                                 Archive: {{ mediafile.parent }}</a></li>
                         </ol>
                     </nav>

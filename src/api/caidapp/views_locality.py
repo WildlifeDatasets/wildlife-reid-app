@@ -123,11 +123,6 @@ def update_locality(request, locality_id=None):
             "observations_url": (
                 f"{reverse_lazy('caidapp:observations')}?locality={locality.id}" if locality_id is not None else None
             ),
-            "sequences_url": (
-                f"{reverse_lazy('caidapp:sequences')}?locality_hash={locality.hash}"
-                if locality_id is not None
-                else None
-            ),
         },
     )
 

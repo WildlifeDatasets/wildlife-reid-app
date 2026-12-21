@@ -1,0 +1,17 @@
+<div class="sequence-strip" data-group-id="{{ group.id }}">
+  <ul class="sequence-strip-facts" aria-label="{{ group.label }} overview">
+    {% if group.captured_at_start %}<li><i class="bi bi-clock" aria-hidden="true"></i> <time datetime="{{ group.captured_at_start|date:'c' }}">{{ group.captured_at_start|date:'Y-m-d H:i:s' }}</time>{% if group.duration_label %} · lasts {{ group.duration_label }}{% endif %}</li>{% endif %}
+    {% if group.additional_localities %}<li><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ group.localities|length }} localities</li>{% elif group.primary_locality %}<li><i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ group.primary_locality.visible_name }}{% else %}{{ group.primary_locality.name }}{% endif %}</li>{% endif %}
+    <li><i class="bi bi-images" aria-hidden="true"></i> {{ group.frames|length }} media file{{ group.frames|length|pluralize }}{% if group.sequence_mediafile_count > group.frames|length %} shown of {{ group.sequence_mediafile_count }} in the sequence{% endif %}</li>
+    <li><i class="bi bi-bounding-box" aria-hidden="true"></i> {{ group.object_count }} detection{{ group.object_count|pluralize }}{% if group.placeholder_count %} · {{ group.placeholder_count }} without detection{% endif %}</li>
+    {% if group.taxons %}<li><i class="bi bi-tags" aria-hidden="true"></i> {% for taxon in group.taxons %}{{ taxon }}{% if not forloop.last %}, {% endif %}{% endfor %}</li>{% endif %}
+    {% if group.identities %}<li><i class="bi bi-person-badge" aria-hidden="true"></i> {% for identity in group.identities %}{{ identity }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if group.individuals_summary.unidentified_observations %} · {{ group.individuals_summary.unidentified_observations }} unassigned{% endif %}</li>{% endif %}
+  </ul>
+  <p class="sequence-strip-hint">Media files in capture order. Numbers on each preview match the detections listed under it; each detection is selected separately.</p>
+  <ol class="sequence-frames">
+    {% for frame in group.frames %}
+      {% include 'caidapp/includes/observation_media_frame.html' with frame=frame group_id=group.id request=request position=forloop.counter total=group.frames|length only %}
+    {% endfor %}
+  </ol>
+  {% if group.hidden_observation_count %}<div class="sequence-strip-more">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
+</div>

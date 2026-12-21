@@ -178,16 +178,21 @@
                     </a>
                 </li>
                 {% endif %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'caidapp:uploads' %}"{% if request.resolver_match.url_name == 'check_dates' or request.resolver_match.url_name == 'check_dates_with_year' or request.resolver_match.url_name == 'check_date' or request.resolver_match.url_name == 'check_date_empty' or request.resolver_match.url_name == 'uploadedarchive_detail' or request.resolver_match.url_name == 'uploadedarchive_mediafiles' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-archive" aria-hidden="true"></i> <span>Uploads</span>
+                    </a>
+                </li>
                 {% if user.caiduser.show_taxon_classification %}
                 <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:taxon_processing' %}"{% if request.resolver_match.url_name == 'uploads' or request.resolver_match.url_name == 'check_dates' or request.resolver_match.url_name == 'check_dates_with_year' or request.resolver_match.url_name == 'check_date' or request.resolver_match.url_name == 'check_date_empty' or request.resolver_match.url_name == 'uploads_ready_for_identification' %} data-current-section="true"{% endif %}>
+                    <a class="nav-link" href="{% url 'caidapp:taxon_processing' %}"{% if request.resolver_match.url_name == 'uploads_ready_for_identification' %} data-current-section="true"{% endif %}>
                         <i class="bi bi-diagram-3" aria-hidden="true"></i> <span>Taxon classification</span>
                     </a>
                 </li>
                 {% endif %}
                 {% if user.caiduser.workgroup %}
                 <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:dash_identities' %}"{% if request.resolver_match.url_name == 'uploads_identities' or request.resolver_match.url_name == 'uploads_known_identities' or request.resolver_match.url_name == 'manual_identification' or request.resolver_match.url_name == 'manual_identification_mediafile' or request.resolver_match.url_name == 'not_identified_mediafiles' or request.resolver_match.url_name == 'get_individual_identity' %} data-current-section="true"{% endif %}>
+                    <a class="nav-link" href="{% url 'caidapp:dash_identities' %}"{% if request.resolver_match.url_name == 'manual_identification' or request.resolver_match.url_name == 'manual_identification_mediafile' or request.resolver_match.url_name == 'not_identified_mediafiles' or request.resolver_match.url_name == 'get_individual_identity' %} data-current-section="true"{% endif %}>
                         <i class="bi bi-fingerprint" aria-hidden="true"></i> <span>Individual identification</span>
                     </a>
                 </li>
@@ -201,11 +206,6 @@
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:observations' %}">
                         <i class="bi bi-bounding-box" aria-hidden="true"></i> <span>Observations</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:sequences' %}">
-                        <i class="bi bi-collection" aria-hidden="true"></i> <span>Media files and sequences</span>
                     </a>
                 </li>
                 {% if user.caiduser.workgroup %}
@@ -242,13 +242,6 @@
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.id %}"{% if request.resolver_match.url_name == "workgroup_members" or request.resolver_match.url_name == "workgroup_member_update" or request.resolver_match.url_name == "workgroup_invitations" or request.resolver_match.url_name == "workgroup_invitation" or request.resolver_match.url_name == "email_import_settings" or request.resolver_match.url_name == "automation_rules" or request.resolver_match.url_name == "automation_rule_create" or request.resolver_match.url_name == "automation_rule_edit" or request.resolver_match.url_name == "automation_rule_test" %} data-current-section="true"{% endif %}>
                         <i class="bi bi-gear" aria-hidden="true"></i> <span>Workgroup settings</span>
-                    </a>
-                </li>
-                {% endif %}
-                {% if user.is_staff or user.is_superuser or user.caiduser.workgroup_admin %}
-                <li class="nav-item">
-                    <a class="nav-link d-flex align-items-center" href="{% url 'caidapp:media_files' %}"{% if request.resolver_match.url_name == 'media_file_update' %} data-current-section="true"{% endif %}>
-                        <i class="bi bi-lock" aria-hidden="true"></i> <span>Manage media files</span>
                     </a>
                 </li>
                 {% endif %}
