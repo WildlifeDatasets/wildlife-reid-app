@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from caidapp import models
 from caidapp.app_tests.factories import (
-    AlbumFactory,
+    TagFactory,
     CaidUserFactory,
     IndividualIdentityFactory,
     LocalityFactory,
@@ -32,7 +32,7 @@ class WorkgroupMigrationTest(TestCase):
         self.identity = IndividualIdentityFactory(owner_workgroup=self.source)
         self.mediafile = MediaFileFactory(parent=self.archive, identity=self.identity)
         self.locality = LocalityFactory(owner=self.user)
-        self.album = AlbumFactory(owner=self.user)
+        self.tag = TagFactory(owner=self.user)
         self.identification = models.MediafilesForIdentification.objects.create(
             observation=self.mediafile.observations.first()
         )
@@ -55,7 +55,7 @@ class WorkgroupMigrationTest(TestCase):
         self.assertFalse(models.MediafilesForIdentification.objects.filter(pk=self.identification.pk).exists())
         self.assertEqual(self.archive.identification_status, "C")
         self.assertTrue(models.Locality.objects.filter(pk=self.locality.pk, owner=self.user).exists())
-        self.assertTrue(models.Album.objects.filter(pk=self.album.pk, owner=self.user).exists())
+        self.assertTrue(models.Tag.objects.filter(pk=self.tag.pk, owner=self.user).exists())
 
     @patch("caidapp.observation_embeddings._publish_preparation")
     def test_rejects_migration_from_multi_user_workgroup(self, dispatch):

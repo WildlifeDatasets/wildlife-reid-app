@@ -80,7 +80,7 @@ class SequenceSizeViewTest(TestCase):
     def test_filter_uses_full_size_despite_filename_and_observation_joins(self):
         """A filename match and multiple observations must not change sequence sizes."""
         response = self.client.get(
-            reverse("caidapp:observations"),
+            reverse("caidapp:library"),
             {"sequence_files_min": 2, "sequence_files_max": 2, "search": "match"},
         )
         groups = response.context["observation_groups"]
@@ -89,7 +89,7 @@ class SequenceSizeViewTest(TestCase):
 
     def test_list_displays_sequences_with_size_filter(self):
         """The list view names each sequence and offers the sequence size filter."""
-        response = self.client.get(reverse("caidapp:observations"), {"view": "list"})
+        response = self.client.get(reverse("caidapp:library"), {"view": "list"})
         self.assertContains(response, "<strong>Sequence 10</strong>", html=True)
         self.assertContains(response, "<strong>Sequence 20</strong>", html=True)
         self.assertContains(response, "Media files in sequence: minimum")
@@ -168,7 +168,7 @@ class ObservationGroupSummaryTest(TestCase):
                 ("identity", "Identity summary", [1, 2]),
             ):
                 with self.subTest(view=view, grouping=grouping):
-                    response = self.client.get(reverse("caidapp:observations"), {"view": view, "group": grouping})
+                    response = self.client.get(reverse("caidapp:library"), {"view": view, "group": grouping})
                     groups = response.context["observation_groups"]
                     self.assertEqual(sorted(group["mediafile_count"] for group in groups), sizes)
                     self.assertNotContains(response, "First observation details")
@@ -184,14 +184,14 @@ class ObservationGroupSummaryTest(TestCase):
                         self.assertContains(response, "1 unassigned")
                         self.assertContains(response, "2 media files · 3 detections")
                     self.assertContains(response, "Displayed observations · current filter and page")
-                    self.assertContains(response, f'href="{reverse("caidapp:observations")}?taxon={self.taxon.pk}"')
+                    self.assertContains(response, f'href="{reverse("caidapp:library")}?taxon={self.taxon.pk}"')
                     self.assertContains(
-                        response, f'href="{reverse("caidapp:observations")}?locality={self.locality.pk}"'
+                        response, f'href="{reverse("caidapp:library")}?locality={self.locality.pk}"'
                     )
 
     def test_summary_excludes_sibling_observations_filtered_by_identity(self):
         """A known-identity filter must not count unidentified siblings in the same file."""
-        response = self.client.get(reverse("caidapp:observations"), {"group": "sequence", "identity": self.identity.pk})
+        response = self.client.get(reverse("caidapp:library"), {"group": "sequence", "identity": self.identity.pk})
         summary = response.context["observation_groups"][0]["individuals_summary"]
         self.assertEqual(summary["minimum"], 1)
         self.assertTrue(summary["is_exact"])
@@ -201,7 +201,7 @@ class ObservationGroupSummaryTest(TestCase):
         """A sequence with more observations than the page size stays together on one page."""
         for _ in range(23):
             AnimalObservationFactory(mediafile=self.first, identity=None, taxon=self.taxon)
-        response = self.client.get(reverse("caidapp:observations"), {"group": "sequence", "per_page": 24})
+        response = self.client.get(reverse("caidapp:library"), {"group": "sequence", "per_page": 24})
         group = response.context["observation_groups"][0]
         self.assertNotContains(response, "Groups may continue on another page")
         self.assertEqual(len(group["observations"]), 26)
@@ -216,7 +216,7 @@ class ObservationGroupSummaryTest(TestCase):
             mediafile = MediaFileFactory(parent=archive, sequence=SequenceFactory(uploaded_archive=archive))
             AnimalObservationFactory(mediafile=mediafile)
             AnimalObservationFactory(mediafile=mediafile)
-        url = reverse("caidapp:observations")
+        url = reverse("caidapp:library")
         first_page = self.client.get(url, {"group": "sequence", "per_page": 24})
         second_page = self.client.get(url, {"group": "sequence", "per_page": 24, "page": 2})
         self.assertEqual(first_page.context["number_of_groups"], 25)
@@ -238,7 +238,7 @@ class ObservationGroupSummaryTest(TestCase):
             mediafile = MediaFileFactory(parent=archive, sequence=None, original_filename=f"loose-{index}.jpg")
             AnimalObservationFactory(mediafile=mediafile)
             AnimalObservationFactory(mediafile=mediafile)
-        response = self.client.get(reverse("caidapp:observations"))
+        response = self.client.get(reverse("caidapp:library"))
         self.assertEqual(response.context["group_by"], "sequence")
         loose_groups = [group for group in response.context["observation_groups"] if group["kind"] == "mediafile"]
         self.assertEqual(sorted(group["label"] for group in loose_groups), ["loose-0.jpg", "loose-1.jpg"])

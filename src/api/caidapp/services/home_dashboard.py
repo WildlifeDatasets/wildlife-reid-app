@@ -168,7 +168,7 @@ def getting_started(profile: models.CaIDUser, *, personal: bool, path: str | Non
     if can_identify:
         identified = observations.filter(is_no_detection_placeholder=False, identity__owner_workgroup=profile.workgroup)
         step("Identify an individual", "dash_identities", identified.exists())
-    step("Export observations as CSV or XLSX", "observations", profile.exported_observation_metadata)
+    step("Export observations as CSV or XLSX", "library", profile.exported_observation_metadata)
     return {
         "steps": steps,
         "completed": sum(step["done"] for step in steps),

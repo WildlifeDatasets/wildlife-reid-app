@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .factories import (
-    AlbumFactory,
+    TagFactory,
     AnimalObservationFactory,
     CaidUserFactory,
     IndividualIdentityFactory,
@@ -110,7 +110,7 @@ class ComparisonEndpointsTest(TestCase):
         self.assertEqual((first_page["count"], first_page["num_pages"], len(first_page["items"])), (25, 2, 24))
         self.assertEqual((second_page["page"], len(second_page["items"])), (2, 1))
 
-    def test_non_album_sources_accept_the_ui_mode_parameter(self):
+    def test_non_tag_sources_accept_the_ui_mode_parameter(self):
         """Accept the UI mode parameter without changing observation-source selection."""
         observation = AnimalObservationFactory(mediafile=MediaFileFactory(parent=self.archive))
 
@@ -119,17 +119,17 @@ class ComparisonEndpointsTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["items"][0]["observation_id"], observation.id)
 
-    def test_album_modes_distinguish_mediafiles_and_observations(self):
-        """Keep album media-file mode distinct from observation mode and exclude placeholders from the latter."""
-        album = AlbumFactory(owner=self.caiduser)
+    def test_tag_modes_distinguish_mediafiles_and_observations(self):
+        """Keep tag media-file mode distinct from observation mode and exclude placeholders from the latter."""
+        tag = TagFactory(owner=self.caiduser)
         mediafile = MediaFileFactory(parent=self.archive)
         first = AnimalObservationFactory(mediafile=mediafile)
         second = AnimalObservationFactory(mediafile=mediafile)
         placeholder_mediafile = MediaFileFactory(parent=self.archive)
-        album.mediafiles.add(mediafile, placeholder_mediafile)
+        tag.mediafiles.add(mediafile, placeholder_mediafile)
 
-        mediafile_payload = self.source(kind="album", id=album.hash).json()
-        observation_payload = self.source(kind="album", id=album.hash, mode="observations").json()
+        mediafile_payload = self.source(kind="tag", id=tag.hash).json()
+        observation_payload = self.source(kind="tag", id=tag.hash, mode="observations").json()
 
         self.assertEqual(mediafile_payload["count"], 2)
         self.assertEqual(observation_payload["count"], 2)
@@ -200,16 +200,16 @@ class ComparisonEndpointsTest(TestCase):
         )
         self.assertEqual(item["locality_url"], reverse("caidapp:update_locality", args=[locality.id]))
 
-    def test_shared_album_includes_only_mediafiles_explicitly_shared_with_user(self):
-        """Expose only explicitly shared album media files and withhold edit-only links."""
+    def test_shared_tag_includes_only_mediafiles_explicitly_shared_with_user(self):
+        """Expose only explicitly shared tag media files and withhold edit-only links."""
         other = CaidUserFactory(admin=True)
-        shared_album = AlbumFactory(owner=other)
+        shared_tag = TagFactory(owner=other)
         shared_mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=other))
         unrelated_mediafile = MediaFileFactory(parent=UploadedArchiveFactory(owner=other))
-        shared_album.mediafiles.add(shared_mediafile)
-        models.AlbumShareRole.objects.create(album=shared_album, user=self.caiduser)
+        shared_tag.mediafiles.add(shared_mediafile)
+        models.TagShareRole.objects.create(tag=shared_tag, user=self.caiduser)
 
-        response = self.source(kind="album", id=shared_album.hash)
+        response = self.source(kind="tag", id=shared_tag.hash)
 
         self.assertEqual(response.status_code, 200)
         item = response.json()["items"][0]
@@ -242,10 +242,10 @@ class ComparisonEndpointsTest(TestCase):
         )
 
     def test_invalid_source_input_is_rejected(self):
-        """Return bad-request responses for unknown kinds, nonnumeric IDs, and invalid album modes."""
+        """Return bad-request responses for unknown kinds, nonnumeric IDs, and invalid tag modes."""
         self.assertEqual(self.source(kind="unknown", id="1").status_code, 400)
         self.assertEqual(self.source(kind="identity", id="not-a-number").status_code, 400)
-        self.assertEqual(self.source(kind="album", id="missing", mode="bad").status_code, 400)
+        self.assertEqual(self.source(kind="tag", id="missing", mode="bad").status_code, 400)
 
     def test_mediafile_source_has_union_bbox_while_observation_keeps_its_own_box(self):
         """Enable whole-media zoom without replacing the bbox of individual observations."""
@@ -294,7 +294,7 @@ class ComparisonEndpointsTest(TestCase):
         self.assertEqual(denied.status_code, 403)
 
     def test_related_sources_are_unique_visible_and_exclude_placeholder_identities(self):
-        """Offer all visible identities and albums without duplicating siblings or exposing private sources."""
+        """Offer all visible identities and tags without duplicating siblings or exposing private sources."""
         mediafile = MediaFileFactory(parent=self.archive)
         identities = [IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup) for _ in range(2)]
         for identity in [*identities, identities[0]]:
@@ -310,34 +310,34 @@ class ComparisonEndpointsTest(TestCase):
         other = CaidUserFactory(admin=True)
         hidden_identity = IndividualIdentityFactory(owner_workgroup=other.workgroup)
         AnimalObservationFactory(mediafile=mediafile, identity=hidden_identity)
-        visible_album = AlbumFactory(owner=self.caiduser)
-        shared_album = AlbumFactory(owner=other)
-        private_album = AlbumFactory(owner=other)
-        models.AlbumShareRole.objects.create(album=shared_album, user=self.caiduser)
-        for album in [visible_album, shared_album, private_album]:
-            album.mediafiles.add(mediafile)
+        visible_tag = TagFactory(owner=self.caiduser)
+        shared_tag = TagFactory(owner=other)
+        private_tag = TagFactory(owner=other)
+        models.TagShareRole.objects.create(tag=shared_tag, user=self.caiduser)
+        for tag in [visible_tag, shared_tag, private_tag]:
+            tag.mediafiles.add(mediafile)
 
         related = self.source(kind="mediafile", id=mediafile.id).json()["items"][0]["related_sources"]
 
         self.assertCountEqual([item["id"] for item in related["identities"]], [identity.id for identity in identities])
-        self.assertCountEqual([item["id"] for item in related["albums"]], [visible_album.hash, shared_album.hash])
+        self.assertCountEqual([item["id"] for item in related["tags"]], [visible_tag.hash, shared_tag.hash])
         self.assertTrue(all(item["detail_url"] for items in related.values() for item in items))
 
     def test_source_information_counts_mediafiles_separately_from_observations(self):
-        """Describe a selected identity or album and distinguish media-file totals from observation totals."""
+        """Describe a selected identity or tag and distinguish media-file totals from observation totals."""
         identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, code="LYNX-42")
         mediafile = MediaFileFactory(parent=self.archive)
         AnimalObservationFactory(mediafile=mediafile, identity=identity)
         AnimalObservationFactory(mediafile=mediafile, identity=identity)
-        album = AlbumFactory(owner=self.caiduser, description="Field survey")
-        album.mediafiles.add(mediafile)
+        tag = TagFactory(owner=self.caiduser, description="Field survey")
+        tag.mediafiles.add(mediafile)
 
         payload = self.source(kind="identity", id=identity.id).json()
-        album_payload = self.source(kind="album", id=album.hash, mode="observations").json()
+        tag_payload = self.source(kind="tag", id=tag.hash, mode="observations").json()
 
         self.assertEqual(payload["count"], 2)
         self.assertEqual(payload["source"]["mediafile_count"], 1)
         self.assertEqual(payload["source"]["description"], "LYNX-42")
-        self.assertEqual(album_payload["source"]["mediafile_count"], 1)
-        self.assertEqual(album_payload["source"]["description"], "Field survey")
-        self.assertEqual(len(payload["items"][0]["related_sources"]["albums"]), 1)
+        self.assertEqual(tag_payload["source"]["mediafile_count"], 1)
+        self.assertEqual(tag_payload["source"]["description"], "Field survey")
+        self.assertEqual(len(payload["items"][0]["related_sources"]["tags"]), 1)

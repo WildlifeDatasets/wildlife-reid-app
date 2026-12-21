@@ -48,7 +48,8 @@ document.addEventListener("DOMContentLoaded", async function pollIdentificationR
             indicator.firstElementChild.textContent = refresh.active
                 ? `${step}/${refresh.total_steps}`
                 : ({succeeded: "✓", cancelled: "■"}[refresh.status] || "!");
-            if (summary && summary.textContent !== description) summary.textContent = description;
+            const summaryText = `Suggestions ${refresh.active ? "updating" : "last updated"} · ${description}`;
+            if (summary && summary.textContent !== summaryText) summary.textContent = summaryText;
             if (indicator.title !== description) {
                 indicator.title = description;
             }

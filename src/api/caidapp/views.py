@@ -507,8 +507,8 @@ def home_view(request):
         context["checklist"] = getting_started(
             profile, personal=context["personal_scope"], path=request.GET.get("guide")
         )
-    context["home_next_steps"] = _home_next_steps(request)
-    context["first_upload"] = not (context["personal_scope"] or context["archive_count"] or context["home_next_steps"])
+    context["home_next_step"] = _home_next_step(profile, refresh_scheduled=bool(task_context["schedule"]))
+    context["first_upload"] = not (context["personal_scope"] or context["archive_count"] or context["home_next_step"])
     context["processing_uploads"] = (
         get_filtered_mediafiles(request.user)
         .filter(Q(taxon_status="TAIP") | Q(pk__in=active_capture_upload_ids()))
@@ -1326,87 +1326,87 @@ def _taxon_workflow_state(caiduser) -> dict:
     }
 
 
-def _valid_merge_suggestions(workgroup, suggestions):
-    """Keep live, unexcluded pairs in the supplied workgroup."""
-    if not suggestions:
-        return []
-    ids = {pk for a, b, _ in suggestions for pk in (a, b)}
-    current = set(IndividualIdentity.objects.filter(owner_workgroup=workgroup, pk__in=ids).values_list("pk", flat=True))
-    excluded = models.MergeIdentitySuggestionExclusion.excluded_pair_ids(workgroup.pk)
-    return [
-        row for row in suggestions
-        if row[0] != row[1] and row[0] in current and row[1] in current and tuple(sorted(row[:2])) not in excluded
-    ]
-
-
-def _home_next_steps(request):
-    """List nonempty queues the member may review."""
-    from .views_data_cleaning import _outlier_count, _pair_count
-    from .views_duplicates import _visible_proposals
-
-    caiduser = request.user.caiduser
-    steps = []
-
-    def add(label, route, count, unit, args=None):
-        if count:
-            url = reverse(f"caidapp:{route}", args=args)
-            steps.append({"label": label, "url": url, "count": count, "unit": unit})
-
+def _home_next_step(caiduser, *, refresh_scheduled=False) -> dict | None:
+    """Suggest a task only when the corresponding workflow and edit rights are enabled."""
     can_identify = caiduser.workgroup_id and caiduser.show_reid and caiduser.can_edit("identity")
     if caiduser.show_taxon_classification and caiduser.can_edit("taxon"):
         actions = {
-            "annotate_missing_taxa": ("Annotate missing taxa", "missing_taxon_annotation", "media file"),
+            "annotate_missing_taxa": ("Annotate missing taxa", "missing_taxon_annotation", "", "media file"),
             "verify_taxa": (
                 "Verify taxa",
                 "verify_taxa",
+                "",
                 "media file",
             ),
-            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "upload"),
+            "send_to_identification": ("Send to identification", "uploads_ready_for_identification", "", "upload"),
         }
         for action, queue in _taxon_workflow_queues(
             caiduser, include_send_to_identification=can_identify and caiduser.can_edit("other")
         ):
-            label, route, unit = actions[action]
-            add(label, route, queue.count(), unit)
+            count = queue.count()
+            if count:
+                label, route, query, unit = actions[action]
+                return {"label": label, "url": reverse(f"caidapp:{route}") + query, "count": count, "unit": unit}
 
-    if can_identify:
-        group = caiduser.workgroup
-        suggestions = _live_review_suggestions(group.pk).filter(for_identification_id=OuterRef("pk"))
-        queue = models.get_pending_identification_reviews(group).filter(Exists(suggestions))
-        queue = queue.select_related("observation__mediafile").defer(
-            "paired_points", "observation__metadata_json", "observation__mediafile__metadata_json",
-            "observation__mediafile__hash_details",
-        ).order_by("pk")
-        count = 0
-        first = None
-        for item in queue.iterator():
-            if _review_is_current(item, item.observation, group):
-                count += 1
-                if first is None:
-                    first = item.pk
-        add("Review identification suggestions", "get_individual_identity", count, "observation", args=[first])
+    if not can_identify:
+        return None
 
-        results = models.MergeIdentitySuggestionResult.objects.filter(workgroup=group)
-        if request.session.get("refresh_result_id"):
-            results = results.filter(pk=request.session["refresh_result_id"])
-        latest = results.order_by("pk").last()
-        merges = _valid_merge_suggestions(group, latest.suggestions) if latest else []
-        add("Review possible identity merges", "suggest_merge_identities", len(merges), "pair")
-        if request.user.is_staff:
-            if not merges:
-                pairs = models.IdentificationSimilarPairResult.objects.filter(workgroup=group).first()
-                if pairs:
-                    add("Review possible identity merges", "similar_identity_pairs_result", _pair_count(pairs),
-                        "pair", args=[pairs.pk])
-            outliers = models.IdentificationOutlierSuggestionResult.objects.filter(workgroup=group).last()
-            if outliers and outliers.status == "done":
-                count, _ = _outlier_count(outliers)
-                add("Review suspicious observations", "identification_outlier_suggestions_result", count,
-                    "observation", args=[outliers.pk])
-    if caiduser.workgroup_id and caiduser.can_edit("other"):
-        duplicates = _visible_proposals(request, None, "pending")
-        add("Review possible duplicates", "duplicates", duplicates.count(), "group")
-    return steps
+    workgroup = caiduser.workgroup
+    pending_mediafiles = models.get_mediafiles_with_missing_identity(caiduser)
+    pending = pending_mediafiles.aggregate(total=Count("pk"), images=Count("pk", filter=Q(media_type="image")))
+    pending_count = pending["total"]
+    manual_identification = {
+        "label": "Manual identification",
+        "url": reverse("caidapp:manual_identification"),
+        "count": pending_count,
+        "unit": "media file",
+    }
+    if pending_count:
+        identified = models.filter_observations_for_identification(
+            AnimalObservation.objects.filter(
+                mediafile__parent__owner__workgroup=workgroup,
+                mediafile__parent__is_for_identification=True,
+                mediafile__parent__import_finished=True,
+            ),
+            workgroup=workgroup,
+            require_identity=True,
+        )
+        if not identified.exists():
+            return manual_identification
+
+    confirmation_count = models.get_pending_identification_reviews(workgroup).count()
+    if confirmation_count:
+        return {
+            "label": "Confirm identification",
+            "count": confirmation_count,
+            "unit": "observation",
+            "url": reverse("caidapp:get_individual_identity"),
+        }
+
+    if not pending_count:
+        return None
+    if not user_can_manage_identification(caiduser.user) or not pending["images"]:
+        return manual_identification
+
+    from . import embedding_runs, identification_refresh
+
+    runs = models.IdentificationRunStatistic.objects.filter(workgroup=workgroup, finished_at__isnull=True)
+    refreshes = models.TaskRun.objects.filter(workgroup=workgroup, kind=identification_refresh.KIND).exclude(
+        status__in=embedding_runs.TERMINAL
+    )
+    if refresh_scheduled or runs.order_by().values("pk").union(refreshes.order_by().values("pk"), all=True).exists():
+        return None
+
+    if workgroup.identification_model_is_initialized():
+        return {"label": "Run identification", "url": reverse("caidapp:pre_identify")}
+    can_initialize = (
+        workgroup.identification_model_id
+        and workgroup.mediafiles_for_train_or_init_identification().filter(media_type="image").exists()
+    )
+    return {
+        "label": "Init identification" if can_initialize else "Set up identification",
+        "url": reverse("caidapp:dash_identities"),
+    }
 
 
 def sample_data(request):
@@ -2002,12 +2002,8 @@ def _review_items(request):
 
 def _review_suggestions(request, item):
     """Use only live suggestions and references in the review workgroup."""
-    return _live_review_suggestions(request.user.caiduser.workgroup_id).filter(for_identification=item)
-
-
-def _live_review_suggestions(group_id):
-    """Return suggestions with live identities and references within the workgroup."""
-    return models.MediafileIdentificationSuggestion.objects.filter(
+    group_id = request.user.caiduser.workgroup_id
+    return item.top_mediafiles.filter(
         Q(reference_observation__isnull=True)
         | Q(
             reference_observation__identity_id=F("identity_id"),
@@ -3463,10 +3459,7 @@ def upload_archive(
                 uploaded_archive = form.save(commit=False)
                 uploaded_archive.archivefile.save(zip_result.filename, zip_result.file, save=False)
             uploaded_archive.import_log = zip_result.import_log
-            uploaded_archive.import_mapping = {
-                **zip_result.import_mapping,
-                "read_timestamp_ocr": False,
-            }
+            uploaded_archive.import_mapping = zip_result.import_mapping
             uploaded_archive.owner = caiduser
             uploaded_archive.contains_identities = contains_identities
             uploaded_archive.contains_single_taxon = contains_single_taxon
@@ -8900,7 +8893,30 @@ def suggest_merge_identities_view(request, limit: int = 100):
 
             logger.debug(f"{len(suggestions_ids)=}")
 
-            valid_suggestions_ids = _valid_merge_suggestions(member.workgroup, suggestions_ids)
+            all_identity_ids = {
+                identity_id
+                for identity_a_id, identity_b_id, _distance in suggestions_ids
+                for identity_id in (identity_a_id, identity_b_id)
+            }
+            valid_identity_ids = set(
+                IndividualIdentity.objects.filter(
+                    id__in=all_identity_ids,
+                    owner_workgroup=request.user.caiduser.workgroup,
+                ).values_list("id", flat=True)
+            )
+            excluded_pairs = {
+                tuple(sorted((identity_a_id, identity_b_id)))
+                for identity_a_id, identity_b_id in models.MergeIdentitySuggestionExclusion.objects.filter(
+                    workgroup=request.user.caiduser.workgroup
+                ).values_list("identity_a_id", "identity_b_id")
+            }
+            valid_suggestions_ids = [
+                suggestion
+                for suggestion in suggestions_ids
+                if suggestion[0] in valid_identity_ids
+                and suggestion[1] in valid_identity_ids
+                and tuple(sorted((suggestion[0], suggestion[1]))) not in excluded_pairs
+            ]
             paginator = Paginator(valid_suggestions_ids, limit)
             page_obj = paginator.get_page(request.GET.get("page"))
             identity_ids = {

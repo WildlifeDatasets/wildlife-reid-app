@@ -72,16 +72,15 @@ def delete_media(request, target, *, upload):
     placeholders = sum(row[-1] for row in observations)
     sequences = rows(request, models.Sequence.objects.filter(uploaded_archive=target)) if upload else []
     memberships = rows(
-        request, models.Album.mediafiles.through.objects.filter(mediafile__in=files), "album_id", "mediafile_id"
+        request, models.Tag.mediafiles.through.objects.filter(mediafile__in=files), "tag_id", "mediafile_id"
     )
-    covers = rows(request, models.Album.objects.filter(cover__in=files), "cover_id")
     effects = [("Media files", len(media)), ("Observations", len(observations) - placeholders)]
     if placeholders:
         effects.append(("No-detection placeholders", placeholders))
     if upload:
         effects.append(("Sequences", len(sequences)))
-    if memberships or covers:
-        effects.extend([("Album entries", len(memberships)), ("Album covers", len(covers))])
+    if memberships:
+        effects.append(("Tag entries", len(memberships)))
     kind = "upload" if upload else "media file"
     cancel = reverse("caidapp:uploads") if upload else reverse("caidapp:media_file_update", args=[target.pk])
     response = review(
@@ -89,17 +88,17 @@ def delete_media(request, target, *, upload):
         target,
         "Delete " + kind,
         cancel,
-        (archive_id, archive.name, media, observations, sequences, memberships, covers),
+        (archive_id, archive.name, media, observations, sequences, memberships),
         effects,
         name=target.name if upload else target.original_filename,
         files=media if upload else [],
         observation_ids=[] if upload else [row[0] for row in observations if not row[-1]],
         detail=(
-            "All media files in this upload and their observations will be deleted. Albums and identities remain."
+            "All media files in this upload and their observations will be deleted. Tags and identities remain."
             if upload
             else (
                 "All observations in this media file will be deleted. "
-                "The upload, other media files, albums and identities remain."
+                "The upload, other media files, tags and identities remain."
             )
         ),
     )

@@ -6,6 +6,33 @@
 
     <ul class="dropdown-menu dropdown-menu-end">
         {% if user.caiduser.workgroup_admin %}
+            <li class="identity-menu-settings">
+                <dl>
+                    <div><dt>Model</dt><dd>{{ workgroup.identification_model|default:"Not set" }}</dd></div>
+                    <div><dt>Identification taxon</dt><dd>{{ workgroup.default_taxon_for_identification|default:"Not set" }}</dd></div>
+                </dl>
+                <a href="{% url 'caidapp:workgroup-update' workgroup.id %}"><i class="bi bi-gear" aria-hidden="true"></i> Workgroup settings</a>
+                {% if not workgroup.default_taxon_for_identification %}
+                    · <a href="{% url 'caidapp:add_taxon' %}">Add taxon</a>
+                {% endif %}
+            </li>
+            <li>
+                <form id="identification-refresh-controls" method="post"
+                      action="{% url 'caidapp:manage_workgroup_embeddings' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="dashboard" value="yes">
+                    <input type="hidden" name="run_uuid" value="{{ refresh_progress.uuid|default:'' }}">
+                    <button class="dropdown-item {% if refresh_progress.active %}d-none{% endif %}" type="submit"
+                            name="action" value="refresh" data-pending="Requesting refresh…" title="Refresh identification suggestions">
+                        <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Refresh suggestions
+                    </button>
+                    <button class="dropdown-item text-danger {% if not refresh_progress.active %}d-none{% endif %}" type="submit"
+                            name="action" value="stop_refresh" data-pending="Requesting stop…">
+                        <i class="bi bi-stop-fill" aria-hidden="true"></i> Stop refreshing suggestions
+                    </button>
+                </form>
+            </li>
+            <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item" href="{% url 'caidapp:pre_identify' %}">
                 <i class="bi bi-layout-split" aria-hidden="true"></i> Compare observations
             </a></li>

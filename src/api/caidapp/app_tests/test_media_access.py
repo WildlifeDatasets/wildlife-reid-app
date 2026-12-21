@@ -2,14 +2,14 @@ from urllib.parse import urlsplit
 
 from caidapp import media_access
 from caidapp.app_tests.factories import (
-    AlbumFactory,
+    TagFactory,
     IndividualIdentityFactory,
     MediaFileFactory,
     UploadedArchiveFactory,
     UserFactory,
     WorkGroupFactory,
 )
-from caidapp.models import AlbumShareRole, ArchiveCollection
+from caidapp.models import TagShareRole, ArchiveCollection
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.test import TestCase
@@ -86,11 +86,11 @@ class ProtectedMediaTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(b"".join(response.streaming_content), b"image-bytes")
 
-    def test_album_share_covers_only_the_shared_media_file(self):
-        """Give album recipients the shared file without the rest of the upload."""
-        album = AlbumFactory(owner=self.owner)
-        album.mediafiles.add(self.mediafile)
-        AlbumShareRole.objects.create(album=album, user=self.outsider)
+    def test_tag_share_covers_only_the_shared_media_file(self):
+        """Give tag recipients the shared file without the rest of the upload."""
+        tag = TagFactory(owner=self.owner)
+        tag.mediafiles.add(self.mediafile)
+        TagShareRole.objects.create(tag=tag, user=self.outsider)
         other = MediaFileFactory(parent=self.archive)
         other_image = self.store("image_file", "images/two.jpg", other)
 

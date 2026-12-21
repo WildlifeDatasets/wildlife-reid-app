@@ -21,7 +21,7 @@
 
 <nav class="archive-links" aria-label="Browse this upload">
     <a class="identity-detail-button{% if not taxon_actions.next_step %} is-primary{% endif %}"
-       href="{% url 'caidapp:observations' %}?uploadedarchive={{ uploadedarchive.pk }}">
+       href="{% url 'caidapp:library' %}?uploadedarchive={{ uploadedarchive.pk }}">
         <i class="bi bi-images" aria-hidden="true"></i> Open media and observations
     </a>
 </nav>

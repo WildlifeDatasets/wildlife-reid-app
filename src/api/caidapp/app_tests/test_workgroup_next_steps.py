@@ -115,17 +115,31 @@ class DashIdentitiesNextStepViewTest(TestCase):
         response = self.client.get(reverse("caidapp:dash_identities"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["primary_next_step"].code, "manual_identification")
-        self.assertEqual(response.context["manual_identification_count"], 1)
+        self.assertEqual(response.context["next_action"], "assign_identities")
         self.assertContains(response, reverse("caidapp:manual_identification"), count=1)
         self.assertContains(response, "Up next")
-        self.assertContains(response, "<strong>1</strong> media file awaiting assignment")
+        self.assertContains(response, "<strong>1</strong> observation")
 
-    def test_dashboard_contains_primary_next_step(self):
-        """Show the no-uploads recommendation as the primary dashboard next step for an empty workgroup."""
+    def test_dashboard_puts_suggestion_review_first_and_notes_overlap(self):
+        """Mark suggestion review as next and explain that suggested observations are also unidentified."""
+        archive = UploadedArchiveFactory(owner=self.caiduser, is_for_identification=True)
+        observation = AnimalObservationFactory(mediafile__parent=archive)
+        models.MediafilesForIdentification.objects.create(observation=observation)
+
+        response = self.client.get(reverse("caidapp:dash_identities"))
+
+        self.assertEqual(response.context["next_action"], "review_suggestions")
+        counts = {queue["action"]: queue["count"] for queue in response.context["queues"]}
+        self.assertEqual(counts["review_suggestions"], 1)
+        self.assertEqual(counts["assign_identities"], 1)
+        self.assertContains(response, "also counted as unidentified")
+
+    def test_empty_dashboard_has_no_next_action_or_banner(self):
+        """Show an empty collection without a separate recommendation banner."""
         response = self.client.get(reverse("caidapp:dash_identities"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["primary_next_step"].code, "no_uploads")
-        self.assertContains(response, "Suggested next step")
+        self.assertIsNone(response.context["next_action"])
+        self.assertNotContains(response, "Suggested next step")
+        self.assertContains(response, "No identities yet")
         self.assertContains(response, reverse("caidapp:new_upload") + "?upload_target=identification", count=1)

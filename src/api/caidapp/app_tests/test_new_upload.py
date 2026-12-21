@@ -229,7 +229,7 @@ class NewUploadViewTest(TestCase):
                     self.assertEqual(self.client.get(url).status_code, 403, url)
                     self.assertEqual(self.client.post(url).status_code, 403, url)
                 upload_href = f'href="{reverse("caidapp:new_upload")}'
-                for route in ("home", "taxon_processing", "observations", "dash_identities"):
+                for route in ("home", "taxon_processing", "library", "dash_identities"):
                     response = self.client.get(reverse(f"caidapp:{route}"))
                     self.assertNotContains(response, upload_href)
         self.assertFalse(models.UploadedArchive.objects.exists())
@@ -246,7 +246,7 @@ class NewUploadViewTest(TestCase):
                     workgroup_admin=group_admin,
                     is_staff=not group_admin,
                 )
-                self.assertContains(self.client.get(reverse("caidapp:observations")), 'class="bi bi-cloud-arrow-up"')
+                self.assertContains(self.client.get(reverse("caidapp:library")), 'class="bi bi-cloud-arrow-up"')
                 self.assertEqual(self.client.get(reverse("caidapp:new_upload")).status_code, 200)
                 self.assertEqual(self._post_upload().status_code, 200)
         self.assertEqual(run_processing.call_count, 2)

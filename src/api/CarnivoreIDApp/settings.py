@@ -99,8 +99,9 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
-    "django.contrib.staticfiles",
+    # Give our migration-aware runserver precedence over the staticfiles command.
     "caidapp.apps.CaidappConfig",
+    "django.contrib.staticfiles",
     "allauth",  # <--
     "allauth.account",  # <--
     "allauth.socialaccount",  # <--

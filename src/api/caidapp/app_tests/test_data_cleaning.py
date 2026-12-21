@@ -19,11 +19,16 @@ class DataCleaningTest(TestCase):
         self.url = reverse("caidapp:data_cleaning")
 
     def test_empty_tools_and_run_actions(self):
-        """Show empty run histories and a start action for every cleaning tool."""
+        """Keep scan controls inside Duplicates and require a dialog for each launch."""
         response = self.client.get(self.url)
-        self.assertContains(response, "No runs yet", count=3)
-        for name in ("duplicate_scan_start", "run_similar_identity_pairs", "run_identification_outlier_detection"):
-            self.assertContains(response, f'action="{reverse("caidapp:" + name)}"')
+        self.assertNotContains(response, "Refresh status")
+        self.assertNotContains(response, reverse("caidapp:duplicate_scan_start"))
+        for tool, name in (("pairs", "run_similar_identity_pairs"), ("outliers", "run_identification_outlier_detection")):
+            self.assertContains(response, f'aria-controls="launch-{tool}"')
+            dialog = response.content.decode().split(f'<dialog id="launch-{tool}"')[1].split("</dialog>")[0]
+            self.assertIn(f'action="{reverse("caidapp:" + name)}"', dialog)
+            self.assertIn("Cancel", dialog)
+            self.assertIn("Start check", dialog)
         self.assertContains(response, f'href="{self.url}"')
 
     def test_observer_only_sees_duplicate_review(self):
@@ -172,7 +177,8 @@ class DataCleaningTest(TestCase):
         for _ in range(2):
             scan.proposals.create(kind="byte_exact")
         page = self.client.get(self.url)
-        self.assertContains(page, "Needs review")
+        self.assertContains(page, "<strong>2</strong> groups to review")
         self.assertNotContains(page, ">Complete<")
-        self.assertContains(page, "Recent checks")
+        self.assertNotContains(page, "Recent checks")
+        self.assertContains(self.client.get(reverse("caidapp:cleaning_history")), "Recent checks")
         self.assertNotContains(page, reverse("caidapp:run_identification_on_unidentified"))

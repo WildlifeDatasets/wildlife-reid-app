@@ -2646,35 +2646,38 @@ class MediafileIdentificationSuggestion(models.Model):
         ordering = ["-score"]  # Order by score descending by default
 
 
-class Album(models.Model):
+TAG_COLOR_CHOICES = [
+    ("slate", "Slate"),
+    ("blue", "Blue"),
+    ("teal", "Teal"),
+    ("green", "Green"),
+    ("amber", "Amber"),
+    ("orange", "Orange"),
+    ("red", "Red"),
+    ("purple", "Purple"),
+]
+
+
+class Tag(models.Model):
+    """A member's named label for media files, shown and filtered in the Library."""
+
     name = models.CharField(max_length=50)
     description = models.CharField(max_length=255, blank=True, default="")
+    color = models.CharField(max_length=16, choices=TAG_COLOR_CHOICES, default="slate")
     owner = models.ForeignKey(CaIDUser, on_delete=models.CASCADE, null=True, blank=True)
     mediafiles = models.ManyToManyField(MediaFile, blank=True)
     created_at = models.DateTimeField("Created at", default=datetime.now)
     hash = models.CharField(max_length=255, blank=True, default=get_hash)
-    public_hash = models.CharField(max_length=255, blank=True, default=get_hash)
-    cover = models.ForeignKey(
-        MediaFile,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="cover",
-    )
+
+    class Meta:
+        ordering = ["name", "id"]
 
     def __str__(self):
         return str(self.name)
 
-    @property
-    def cover_image(self):
-        """Prefer the selected album cover when it has a usable image."""
-        if self.cover_id and (image := self.cover.card_image):
-            return image
-        return self.mediafiles.first_card_image()
-
     def get_absolute_url(self):
-        """Return absolute url."""
-        return f"/album/{str(self.hash)}/"
+        """Return the Library filtered to this tag."""
+        return f"/library/?tag={self.hash}"
 
 
 class ArchiveCollection(models.Model):
@@ -2690,20 +2693,20 @@ class ArchiveCollection(models.Model):
         return str(self.name)
 
 
-class AlbumShareRoleType(models.Model):
+class TagShareRoleType(models.Model):
     name = models.CharField(max_length=50)
 
     def __str__(self):
         return str(self.name)
 
 
-class AlbumShareRole(models.Model):
-    album = models.ForeignKey(Album, on_delete=models.CASCADE, null=True, blank=True)
+class TagShareRole(models.Model):
+    tag = models.ForeignKey(Tag, on_delete=models.CASCADE, null=True, blank=True)
     user = models.ForeignKey(CaIDUser, on_delete=models.CASCADE, null=True, blank=True)
-    role = models.ForeignKey(AlbumShareRoleType, on_delete=models.CASCADE, null=True, blank=True)
+    role = models.ForeignKey(TagShareRoleType, on_delete=models.CASCADE, null=True, blank=True)
 
     def __str__(self):
-        return str(self.album.name) + " " + str(self.user.user.username)
+        return str(self.tag.name) + " " + str(self.user.user.username)
 
 
 class CaptureDevice(models.Model):

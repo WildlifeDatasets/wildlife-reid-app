@@ -2,7 +2,7 @@
 
 from caidapp import models
 from caidapp.app_tests.factories import (
-    AlbumFactory,
+    TagFactory,
     AnimalObservationFactory,
     CaidUserFactory,
     IndividualIdentityFactory,
@@ -56,11 +56,11 @@ class ObservationReviewTest(TestCase):
         self.assertTrue(added.taxon_verified)
         self.assertFalse(self.first.is_no_detection_placeholder)
 
-    def test_stale_save_cannot_erase_another_tab_note_or_album(self):
-        """Reject a stale editor save so a note and album membership set in another tab survive."""
+    def test_stale_save_cannot_erase_another_tab_note_or_tag(self):
+        """Reject a stale editor save so a note and tag membership set in another tab survive."""
         page = self.client.get(self.editor)
-        album = AlbumFactory(owner=self.member)
-        album.mediafiles.add(self.media)
+        tag = TagFactory(owner=self.member)
+        tag.mediafiles.add(self.media)
         models.MediaFile.objects.filter(pk=self.media.pk).update(note="New note")
         response = self.client.post(
             self.editor,
@@ -74,7 +74,7 @@ class ObservationReviewTest(TestCase):
         self.assertEqual(response.status_code, 409)
         self.media.refresh_from_db()
         self.assertEqual(self.media.note, "New note")
-        self.assertTrue(album.mediafiles.filter(pk=self.media.pk).exists())
+        self.assertTrue(tag.mediafiles.filter(pk=self.media.pk).exists())
 
     def test_focused_review_cannot_verify_a_replaced_taxon(self):
         """Reject verifying an observation whose taxon was replaced after the focused review page loaded."""

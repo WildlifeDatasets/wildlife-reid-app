@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly CAID backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=15min
+# Run a missed backup after the server was off at 03:00.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

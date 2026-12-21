@@ -161,7 +161,7 @@ class FillMissingBboxTest(TestCase):
 
     def confirmation(self, **post):
         """Prepare an observation-scoped fill confirmation."""
-        return self.client.post(reverse("caidapp:observations"), {"btnFillMissingBboxes": "", **post})
+        return self.client.post(reverse("caidapp:library"), {"btnFillMissingBboxes": "", **post})
 
     def start(self, confirmation):
         """Submit the signed scope without exposing reconciliation policies."""
@@ -179,7 +179,7 @@ class FillMissingBboxTest(TestCase):
         targets = [self.target(), self.target()]
         boxed = self.target(bbox_x_center=0.5, bbox_y_center=0.5, bbox_width=0.2, bbox_height=0.2)
         confirmation = self.client.post(
-            reverse("caidapp:observations") + "?has_bbox=false",
+            reverse("caidapp:library") + "?has_bbox=false",
             {
                 "select_all_filtered": "on",
                 "btnFillMissingBboxes": "",

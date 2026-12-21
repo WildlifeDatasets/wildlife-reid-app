@@ -3,7 +3,7 @@
 
 {% block cleaning_section %} data-current-section="true"{% endblock %}
 
-{% block title %}Identification outlier suggestions · Wildlife ReID{% endblock %}
+{% block title %}Identity outliers · Wildlife ReID{% endblock %}
 {% block head %}
     {% if result.status == "processing" or result.status == "pending" %}<meta http-equiv="refresh" content="10">{% endif %}
     {{ block.super }}
@@ -17,16 +17,11 @@
     {% include "caidapp/includes/cleaning_navigation.html" %}
     <header class="dashboard-title">
         <div>
-            <h1>Identification outlier suggestions</h1>
+            <h1>Identity outliers</h1>
             <p>Review observations whose saved identity may be incorrect.</p>
         </div>
         {% if can_start and result.status != "processing" and result.status != "pending" %}
-            <form method="post" action="{% url 'caidapp:run_identification_outlier_detection' %}">
-                {% csrf_token %}
-                <button class="identity-detail-button is-primary" type="submit">
-                    <i class="bi bi-search" aria-hidden="true"></i> {% if result %}Run again{% else %}Run outlier detection{% endif %}
-                </button>
-            </form>
+            {% include "caidapp/includes/cleaning_launch.html" with tool="outliers" action="Find outliers" title="Identity outliers" start="caidapp:run_identification_outlier_detection" primary=True %}
         {% endif %}
     </header>
 
@@ -47,7 +42,7 @@
 
         {% if similarity_plot_html or tsne_plot_html or umap_plot_html %}
             <details class="identity-detail-panel review-graphs" id="outlier-graphs">
-                <summary>Diagnostic graphs</summary>
+                <summary>Identity average diagnostics</summary>
                 <div class="review-graph-grid">
                     {% if similarity_plot_html %}<div>{{ similarity_plot_html|safe }}</div>{% endif %}
                     {% if tsne_plot_html %}<div>{{ tsne_plot_html|safe }}</div>{% endif %}
@@ -71,6 +66,7 @@
                             <h3 id="outlier-heading-{{ forloop.counter }}">
                                 {% if card.observation %}Observation #{{ card.observation.pk }}{% elif card.suspicious_mediafile %}{{ card.suspicious_mediafile.display_name }}{% else %}Unavailable observation{% endif %}
                             </h3>
+                            {% if card.both_methods %}<span class="cleaning-state">Flagged by both methods</span>{% endif %}
                             {% if result.status == "done" and not card.is_current %}<span class="review-status is-error">Review needs refresh</span>{% endif %}
                         </div>
                         {% if card.reason %}<p class="identity-muted review-evidence">{{ card.reason }}</p>{% endif %}
@@ -109,6 +105,9 @@
                                                         <h4><a href="{% url 'caidapp:individual_identity_detail' candidate.identity.pk %}">{{ candidate.identity }}</a></h4>
                                                     {% else %}<h4>Identity unavailable</h4>{% endif %}
                                                     {% if candidate.mediafile %}<p class="identity-muted" title="{{ candidate.mediafile.full_name }}">{{ candidate.mediafile.display_name }}</p>{% endif %}
+                                                    {% for evidence in candidate.evidence %}
+                                                        <p class="outlier-score">{{ evidence.method }} · similarity difference <strong>+{{ evidence.margin|floatformat:3 }}</strong></p>
+                                                    {% endfor %}
                                                     {% if candidate.score != None %}<p class="outlier-score">Match score <strong>{{ candidate.score|floatformat:3 }}</strong></p>{% endif %}
                                                     {% if candidate.reason %}<p class="identity-muted">{{ candidate.reason }}</p>{% endif %}
                                                     <div class="review-actions">

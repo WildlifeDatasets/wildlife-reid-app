@@ -30,7 +30,7 @@ class ReferenceFeaturesTest(unittest.TestCase):
                 "mediafile_id": 8,
                 "review_version": f"version-{pk}",
                 "class_id": label,
-                "label": str(label),
+                "label": f"{label:03d}",
                 "embedding": [vector, {}],
             }
             for pk, label, vector in ((1, 1, [1, 0]), (2, 1, [0, 1]), (3, 2, [1, 0]))
@@ -46,6 +46,7 @@ class ReferenceFeaturesTest(unittest.TestCase):
         self.assertEqual(
             task.update_state.call_args.kwargs["meta"]["work"], {"completed": 1, "total": 1, "unit": "batches"}
         )
+        self.assertEqual(json.loads(json.dumps(known))[0]["identity"], "001")
         self.assertEqual([candidate["id"] for candidate in unknown], [3, 2])
         self.assertEqual([(candidate["role"], candidate["id"]) for candidate in known], [("own", 2), ("other", 3)])
 

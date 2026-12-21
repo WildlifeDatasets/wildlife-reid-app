@@ -15,7 +15,7 @@ from caidapp.app_tests.factories import (
     TaxonFactory,
     UploadedArchiveFactory,
 )
-from caidapp.models import Album, MediafileIdentificationSuggestion
+from caidapp.models import Tag, MediafileIdentificationSuggestion
 from django.conf import settings
 from django.db import connection
 from django.test import TestCase, override_settings
@@ -379,8 +379,8 @@ class LocalityCoverTest(TestCase):
         def add_collection():
             locality = LocalityFactory(owner=self.caiduser)
             archive = UploadedArchiveFactory(owner=self.caiduser, locality_at_upload_object=locality)
-            album = Album.objects.create(owner=self.caiduser, name=locality.name)
-            album.mediafiles.add(MediaFileFactory(parent=archive, locality=locality, static_thumbnail="cover.webp"))
+            tag = Tag.objects.create(owner=self.caiduser, name=locality.name)
+            tag.mediafiles.add(MediaFileFactory(parent=archive, locality=locality, static_thumbnail="cover.webp"))
 
         def query_count(url):
             with CaptureQueriesContext(connection) as queries:
@@ -389,7 +389,7 @@ class LocalityCoverTest(TestCase):
             return len(queries)
 
         add_collection()
-        pages = [reverse("caidapp:localities"), reverse("caidapp:albums")]
+        pages = [reverse("caidapp:localities"), reverse("caidapp:tags")]
         for url in pages:
             self.client.get(url)
         baseline = [query_count(url) for url in pages]
@@ -412,27 +412,21 @@ class LocalityCoverTest(TestCase):
         """Skip files without previews and show a placeholder until a preview exists."""
         self.client.force_login(self.caiduser.user)
         locality = LocalityFactory(owner=self.caiduser)
-        album = Album.objects.create(owner=self.caiduser, name="Meadow", created_at=timezone.now())
+        tag = Tag.objects.create(owner=self.caiduser, name="Meadow", created_at=timezone.now())
         locality_url = reverse("caidapp:localities")
-        pages = [locality_url, locality_url + "?view=list", reverse("caidapp:albums")]
+        pages = [locality_url, locality_url + "?view=list"]
         for page in pages:
             response = self.client.get(page)
             self.assertContains(response, "No preview available")
             self.assertNotContains(response, 'src=""')
 
         unavailable = MediaFileFactory(locality=locality, parent__owner=self.caiduser, image_file="", preview="")
-        album.mediafiles.add(unavailable)
+        tag.mediafiles.add(unavailable)
         self.assertIsNone(locality.mediafiles.first_card_image())
         available = MediaFileFactory(locality=locality, parent=unavailable.parent, static_thumbnail="cover.webp")
-        album.mediafiles.add(available)
+        tag.mediafiles.add(available)
         for page in pages:
             self.assertContains(self.client.get(page), available.static_thumbnail.url, count=1)
-
-        selected = MediaFileFactory(parent=unavailable.parent, static_thumbnail="selected.webp")
-        album.mediafiles.add(selected)
-        album.cover = selected
-        album.save(update_fields=["cover"])
-        self.assertContains(self.client.get(reverse("caidapp:albums")), selected.static_thumbnail.url, count=1)
 
 
 class SpreadsheetMetadataImportTest(TestCase):

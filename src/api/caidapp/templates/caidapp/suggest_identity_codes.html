@@ -88,7 +88,7 @@
                             <span class="code-value-label">Current identity</span>
                             <h3><a href="{% url 'caidapp:individual_identity_detail' identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h3>
                             <p class="code-card-code"><span>Code</span> <strong>{{ identity.code|default:"Not assigned" }}</strong></p>
-                            <a class="code-media-link" href="{% url 'caidapp:observations' %}?identity={{ identity.pk }}">{{ identity.mediafile_count }} media file{{ identity.mediafile_count|pluralize }}</a>
+                            <a class="code-media-link" href="{% url 'caidapp:library' %}?identity={{ identity.pk }}">{{ identity.mediafile_count }} media file{{ identity.mediafile_count|pluralize }}</a>
                         </div>
                         <i class="bi bi-arrow-right code-arrow" aria-hidden="true"></i>
                         <div class="code-proposed">

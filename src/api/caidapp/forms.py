@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from . import models, upload_services
 from .models import (
-    Album,
+    Tag,
     AnimalObservation,
     CaIDUser,
     IndividualIdentity,
@@ -253,10 +253,18 @@ class WorkgroupMemberWorkflowForm(forms.ModelForm):
         return cleaned_data
 
 
-class AlbumForm(forms.ModelForm):
+class TagForm(forms.ModelForm):
     class Meta:
-        model = Album
-        fields = ("name", "description")
+        model = Tag
+        fields = ("name", "color", "description")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["color"].required = False
+
+    def clean_color(self):
+        """Keep the default colour when a client sends none."""
+        return self.cleaned_data.get("color") or "slate"
 
 
 class LocalityForm(forms.ModelForm):

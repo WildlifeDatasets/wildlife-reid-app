@@ -2,7 +2,7 @@
 {% load static l10n %}
 {% block title %}Bounding box detection · Wildlife ReID{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% url 'caidapp:observations' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Observations</a>
+<a class="identity-detail-back" href="{% url 'caidapp:library' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Library</a>
 <header class="dashboard-title">
     <div><h1>Bounding box detection</h1><p>{% if purpose == "fill" %}Fill missing bounding boxes{% elif purpose == "replace" %}Detect bounding boxes again{% endif %}</p></div>
     {% if pending %}

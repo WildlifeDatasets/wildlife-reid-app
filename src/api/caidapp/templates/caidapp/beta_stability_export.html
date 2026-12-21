@@ -7,7 +7,7 @@
 {% endblock %}
 {% block workspace_class %}export-workspace{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Observations</a>
+<a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Library</a>
 <header class="dashboard-title">
     <div><h1>Beta-stability export</h1><p>{{ observation_count }} selected observation{{ observation_count|pluralize }}</p></div>
     <a class="identity-detail-button" href="{% url 'caidapp:download_observations' %}?selection={{ selection }}">Standard export</a>

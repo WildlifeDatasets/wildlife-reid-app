@@ -49,6 +49,26 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(proposal.status, "pending")
         self.assertEqual(proposal.decision, {"previous": "retained"})
 
+    def test_dismiss_from_list_keeps_all_files_and_is_undoable(self):
+        """Dismiss only the suggestion and stay in the catalogue."""
+        rows = [self.media() for _ in range(5)]
+        proposal = self.group_proposal(rows)
+        catalogue = reverse("caidapp:duplicates")
+        with patch("caidapp.duplicate_hashes.recover_group"):
+            self.assertContains(self.client.get(catalogue), "Dismiss group")
+        response = self.client.post(
+            reverse("caidapp:duplicate_review", args=[proposal.uuid]),
+            {"action": "dismiss", "return_list": catalogue, "page": "2", "status": "pending"},
+        )
+        self.assertEqual(response.url, catalogue + "?page=2&status=pending")
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, "dismissed")
+        self.assertEqual(proposal.members.filter(mediafile__isnull=False).count(), 5)
+        entry = models.CleaningDecision.objects.get(action="dismiss")
+        self.client.post(reverse("caidapp:undo_duplicate_decision", args=[entry.pk]))
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, "pending")
+
     def test_changed_media_cannot_reopen_old_duplicate_evidence(self):
         """Refuse to undo a dismissal after one of the media files has had its hashes invalidated."""
         first, second = self.media(), self.media()
@@ -61,6 +81,35 @@ class DuplicateInterfaceTest(TestCase):
         proposal.refresh_from_db()
         self.assertEqual(proposal.status, "dismissed")
 
+    def test_review_returns_to_filtered_group_after_changing_keeper(self):
+        proposal = self.group_proposal([self.media(), self.media()])
+        url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
+        catalogue = reverse("caidapp:duplicates")
+        with patch("caidapp.duplicate_hashes.recover_group"):
+            listing = self.client.get(catalogue, {"status": "all"})
+        self.assertContains(listing, f'{url}?status=all&amp;page=1')
+        self.assertNotContains(listing, "data-resume")
+        self.assertNotContains(listing, "#dashboard-tasks")
+        review = self.client.get(url, {"status": "all", "page": 1})
+        expected = f"{catalogue}?status=all&page=1#group-{proposal.uuid}"
+        self.assertEqual(review.context["back_url"], expected)
+        self.assertEqual(self.client.get(review.context["swap_url"]).context["back_url"], expected)
+        self.assertNotContains(review, "Matching metadata")
+        self.assertNotContains(review, "Technical differences")
+        self.assertLess(review.content.index(b'id="duplicate-delete-form"'), review.content.index(b'class="duplicate-review-pair"'))
+        self.assertContains(review, '<label for="retained-note">')
+        self.assertContains(review, "No assigned identity", count=2)
+
+    def test_dismissed_review_keeps_scan_and_status_without_deletion_controls(self):
+        proposal = self.group_proposal([self.media(), self.media()])
+        duplicate_services.dismiss_proposal(proposal.pk, self.user)
+        url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
+        review = self.client.get(url, {"scan": proposal.scan.uuid, "status": "dismissed"})
+        scan = reverse("caidapp:duplicate_scan", args=[proposal.scan.uuid])
+        self.assertEqual(review.context["back_url"], f"{scan}?status=dismissed&page=1#group-{proposal.uuid}")
+        self.assertNotContains(review, "Keep this one")
+        self.assertNotContains(review, 'id="duplicate-delete-form"')
+
     def test_skip_navigates_without_changing_review_state(self):
         """Navigate between pending duplicate groups without changing any proposal status."""
         first = self.group_proposal([self.media(), self.media()])
@@ -71,7 +120,9 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(page.context["queue"]["following"], second.uuid)
         following = self.client.get(reverse("caidapp:duplicate_review", args=[second.uuid]))
         self.assertEqual(following.context["queue"]["previous"], first.uuid)
-        self.assertContains(following, "Skip for now")
+        self.assertContains(page, "data-next")
+        self.assertNotContains(following, "data-next")
+        self.assertIsNone(following.context["queue"]["following"])
         self.assertContains(following, "Zoom all")
         self.assertEqual(models.DuplicateProposal.objects.filter(status="pending").count(), 2)
 
@@ -80,6 +131,7 @@ class DuplicateInterfaceTest(TestCase):
         for total, ready, failed, label, pending in [
             (8969, 8969, 0, "100%", 0),
             (10, 8, 1, "80%", 1),
+            (1000, 999, 1, "99%", 0),
             (10, 0, 10, "0%", 0),
             (0, 0, 0, "—", 0),
         ]:
@@ -111,10 +163,28 @@ class DuplicateInterfaceTest(TestCase):
         self.assertContains(response, 'aria-labelledby="fingerprint-heading"')
         self.assertContains(response, "media files in completed imports")
         self.assertContains(response, "with current fingerprints")
-        self.assertContains(response, "failed inputs")
+        self.assertContains(response, "1 failed")
+        self.assertContains(response, "1 pending")
+        self.assertContains(response, "View 1 file issue")
+        self.assertContains(response, "Some media files could not be fully checked.")
+        self.assertLess(response.content.index(b'1 failed'), response.content.index(b'<details'))
         self.assertNotContains(response, 'aria-label="Suggestion category"')
         self.assertNotContains(response, "Identities sharing an image")
         self.assertNotContains(response, ">Media file duplicates</a>")
+
+    def test_visual_failure_is_visible_even_with_complete_fingerprints(self):
+        media = self.media()
+        models.MediaFile.objects.filter(pk=media.pk).update(
+            hash_status="ready", hash_version=duplicate_hashes.HASH_VERSION, hash_message="Preview unavailable"
+        )
+        with patch("caidapp.duplicate_hashes.recover_group"):
+            response = self.client.get(reverse("caidapp:duplicates"))
+        self.assertContains(response, "100%")
+        self.assertContains(response, "Needs attention")
+        self.assertContains(response, "1 without visual comparison")
+        self.assertContains(response, "Preview unavailable")
+        self.assertNotContains(response, "Up to date")
+
 
     def test_catalogue_compares_files_and_formats_observation_differences(self):
         """Show all valid boxes and readable differences even without a generated preview."""
@@ -131,10 +201,30 @@ class DuplicateInterfaceTest(TestCase):
         self.assertContains(page, 'class="duplicate-image"', count=2)
         self.assertContains(page, f'src="{a.mediafile.url}"')
         self.assertContains(page, 'data-boxes="[[0.3, 0.5, 0.2, 0.2], [0.3, 0.5, 0.2, 0.2]]"')
-        self.assertContains(page, "Metadata differs")
-        self.assertNotContains(page, "85.00%")
+        self.assertContains(page, 'class="duplicate-list-differences"', count=2)
+        self.assertContains(page, 'data-field="note"', count=2)
+        self.assertContains(page, 'data-field="observation_count"', count=2)
+        self.assertNotContains(page, 'data-field="captured_at"')
+        self.assertNotContains(page, "Additional differences")
+        self.assertContains(page, "85.00%")
+        self.assertContains(page, "65.00%")
+        self.assertContains(page, "Lynx")
+        self.assertContains(page, "Detection boxes differ", count=1)
+        self.assertNotContains(page, 'data-pick="predicted_taxon_confidence"')
+        self.assertNotContains(page, "<strong>File 1</strong>")
+        self.assertContains(page, 'data-pick="note"', count=2)
+        self.assertNotContains(page, 'data-pick="observation_count"')
         review = self.client.get(reverse("caidapp:duplicate_review", args=[proposal.uuid]))
+        cards = page.context["page_obj"][0].summary["members"]
+        for card, reviewed in zip(cards, review.context["members"], strict=True):
+            self.assertEqual(card["media"].pk, reviewed["media"].pk)
+            self.assertEqual(
+                {fact["field"]: fact["value"] for fact in card["differences"]},
+                {fact["field"]: fact["value"] for fact in reviewed["facts"] if fact["different"]},
+            )
         self.assertContains(review, "Field note")
+        self.assertContains(page, 'title="Counted from detections"', count=2)
+        self.assertContains(review, 'title="Counted from detections"', count=2)
         self.assertContains(review, "Detection boxes differ")
         self.assertContains(review, "85.00%")
         self.assertContains(review, "Lynx")
@@ -154,8 +244,8 @@ class DuplicateInterfaceTest(TestCase):
         self.assertContains(review, "Hidden valley")
         self.assertNotContains(review, "Secret valley")
 
-    def test_identity_offer_is_in_list_and_review_without_merging(self):
-        """Show the suggested identity merge in both views before the user acts."""
+    def test_identity_offer_available_from_list(self):
+        """Keep identity conflict resolution available from the list."""
         a, b, obs_a, obs_b = self.copies()
         proposal = self.group_proposal([a, b])
         before = models.IndividualIdentity.objects.count()
@@ -165,6 +255,7 @@ class DuplicateInterfaceTest(TestCase):
         pair = review.context["identity_merges"][0]
         self.assertEqual({pair["source"].pk, pair["target"].pk}, {obs_a.identity_id, obs_b.identity_id})
         url = reverse("caidapp:merge_identities", args=[pair["source"].pk, pair["target"].pk])
+        self.assertContains(listing, "Identity conflict")
         self.assertContains(listing, url)
         self.assertContains(review, url)
         self.assertContains(review, "Review identity merge")
@@ -235,6 +326,47 @@ class DuplicateInterfaceTest(TestCase):
                 if params:
                     self.assertEqual(plan["keep_id"], rows[3].pk)
 
+    def test_group_metadata_choices_are_independent_of_the_kept_file(self):
+        """Keep one media file with the locality, capture time and note chosen across copies."""
+        from datetime import timedelta
+
+        kept = self.media(note="original")
+        locality = LocalityFactory(owner=self.user)
+        place = self.media(locality=locality, note="source")
+        time = self.media()
+        time.captured_at = self.when - timedelta(days=1)
+        time.save(update_fields=["captured_at"])
+        proposal = self.group_proposal([kept, place, time])
+        url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
+        page = self.client.get(url, {"keep": kept.pk})
+        self.assertContains(page, 'name="take_locality"', count=2)
+        self.assertContains(page, 'name="take_captured_at"', count=2)
+        self.assertContains(page, 'name="note_source"', count=2)
+        self.assertContains(page, 'data-field-label="Captured"')
+        self.assertNotContains(page, 'name="take_sequence"')
+        with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
+            response = self.client.post(url, {
+                "token": page.context["token"],
+                "take_locality": place.pk,
+                "take_captured_at": time.pk,
+                "note": "Edited source",
+            })
+        self.assertEqual(response.status_code, 302)
+        kept.refresh_from_db()
+        self.assertEqual(kept.locality_id, locality.pk)
+        self.assertEqual(kept.captured_at, time.captured_at)
+        self.assertEqual(kept.note, "Edited source")
+
+    def test_ambiguous_observations_do_not_offer_taxon_or_identity_radios(self):
+        """Multiple objects in one file cannot be matched by a metadata choice."""
+        a, b, _, _ = self.copies()
+        AnimalObservationFactory(mediafile=a)
+        proposal = self.group_proposal([a, b])
+        page = self.client.get(reverse("caidapp:duplicate_review", args=[proposal.uuid]))
+        self.assertNotContains(page, 'name="take_identities"')
+        self.assertNotContains(page, 'name="take_taxa"')
+        self.assertContains(page, "Edit observations")
+
     def test_accept_group_from_list_with_signed_preview(self):
         """One confirmed decision keeps the preferred file and removes all four copies."""
         kept = self.media(note="Retain this note")
@@ -243,6 +375,12 @@ class DuplicateInterfaceTest(TestCase):
         with patch("caidapp.duplicate_hashes.recover_group"):
             listing = self.client.get(reverse("caidapp:duplicates"))
         self.assertContains(listing, "Keep 1, remove 4")
+        self.assertNotContains(listing, "Review group")
+        self.assertContains(listing, "data-note", count=1)
+        self.assertContains(listing, 'data-original-note="Retain this note"')
+        self.assertContains(listing, 'id="duplicate-zoom"', count=1)
+        self.assertContains(listing, "data-zoom-group")
+        self.assertContains(listing, "data-full-src=", count=5)
         url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
         legacy = self.client.get(url, {"format": "json"}).json()
         self.assertEqual(len(legacy["plan"]["remove_ids"]), 1)
@@ -251,11 +389,69 @@ class DuplicateInterfaceTest(TestCase):
         self.assertEqual(preview["plan"]["keep_id"], kept.pk)
         self.assertEqual(len(preview["plan"]["remove_ids"]), 4)
         with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
-            result = self.client.post(url, {"token": preview["token"]}, content_type="application/json")
+            result = self.client.post(
+                url, {"token": preview["token"], "edits": {"note": "Edited on list"}}, content_type="application/json"
+            )
         self.assertEqual(result.json(), {"status": "ok", "kept_id": kept.pk})
+        kept.refresh_from_db()
+        self.assertEqual(kept.note, "Edited on list")
         proposal.refresh_from_db()
         self.assertEqual(proposal.status, "resolved")
         self.assertEqual(list(proposal.members.exclude(mediafile=None).values_list("mediafile_id", flat=True)), [kept.pk])
+
+    def test_choose_keeper_directly_on_the_list(self):
+        """A non-default selection drives the signed quick action."""
+        suggested, chosen, other = self.media(note="default"), self.media(), self.media()
+        proposal = self.group_proposal([suggested, chosen, other])
+        with patch("caidapp.duplicate_hashes.recover_group"):
+            page = self.client.get(reverse("caidapp:duplicates"))
+        self.assertContains(page, f'name="keep-{proposal.uuid}"', count=3)
+        self.assertContains(page, f'for="keep-{proposal.uuid}-{chosen.pk}"')
+        self.assertContains(page, "data-keeper checked", count=1)
+        url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
+        params = {"keep": chosen.pk, "format": "json", "group": "1"}
+        preview = self.client.get(url, params).json()
+        self.assertEqual(preview["plan"]["keep_id"], chosen.pk)
+        self.assertEqual(set(preview["plan"]["remove_ids"]), {suggested.pk, other.pk})
+        self.assertEqual(self.client.get(url, {"keep": chosen.pk}).context["selected_keep"], chosen.pk)
+        with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
+            result = self.client.post(url, {"token": preview["token"]}, content_type="application/json")
+        self.assertEqual(result.json()["kept_id"], chosen.pk)
+        self.assertTrue(models.MediaFile.objects.filter(pk=chosen.pk).exists())
+        self.assertFalse(models.MediaFile.objects.filter(pk__in=[suggested.pk, other.pk]).exists())
+
+    def test_list_previews_and_applies_different_sources_for_each_field(self):
+        """One keeper, a note from a second file and a locality from a third."""
+        kept = self.media(note="original")
+        source = self.media(note="Field notes")
+        place = self.media(locality=LocalityFactory(owner=self.user))
+        proposal = self.group_proposal([kept, source, place])
+        url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
+        params = {"keep": kept.pk, "take_note": source.pk, "take_locality": place.pk}
+        detail = self.client.get(url, params)
+        self.assertContains(detail, "Field notes</textarea>")
+        preview = self.client.get(url, dict(params, format="json", group="1")).json()
+        take = {item["field"]: item["source_id"] for item in preview["transfers"]}
+        self.assertEqual(take, {"note": source.pk, "locality": place.pk})
+        with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
+            result = self.client.post(
+                url, {"token": preview["token"], "edits": {"take": take}}, content_type="application/json"
+            )
+        self.assertEqual(result.status_code, 200)
+        kept.refresh_from_db()
+        self.assertEqual(kept.note, source.note)
+        self.assertEqual(kept.locality_id, place.locality_id)
+
+    def test_list_rejects_unrelated_or_ambiguous_sources(self):
+        """An invalid choice cannot silently fall back to deletion without the requested edits."""
+        a, b, _, _ = self.copies()
+        AnimalObservationFactory(mediafile=a)
+        proposal = self.group_proposal([a, b])
+        url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
+        for choice in ({"take_taxa": b.pk}, {"take_note": self.media().pk}):
+            preview = self.client.get(url, dict(choice, keep=a.pk, format="json", group="1")).json()
+            self.assertFalse(preview["token"])
+            self.assertTrue(preview["error"])
 
     def test_reference_frames_and_crops_do_not_offer_quick_removal(self):
         """Only exact matches can be accepted directly from the catalogue."""
@@ -264,6 +460,7 @@ class DuplicateInterfaceTest(TestCase):
         with patch("caidapp.duplicate_hashes.recover_group"):
             page = self.client.get(reverse("caidapp:duplicates"))
         self.assertNotContains(page, "data-accept-group")
+        self.assertNotContains(page, "data-keeper")
 
     def test_review_offers_only_identities_from_the_selected_pair(self):
         """Restrict the duplicate review to identities on the selected pair."""

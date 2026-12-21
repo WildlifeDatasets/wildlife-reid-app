@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from . import (
     views,
@@ -49,9 +50,7 @@ urlpatterns = [
     ),
     path("data-cleaning/history/<int:pk>/undo-duplicate/", views_data_cleaning.undo, name="undo_duplicate_decision"),
     path("duplicates/", views_duplicates.duplicate_list, name="duplicates"),
-    path("duplicates/bulk-review/", views_duplicates.bulk_review, name="duplicate_bulk_review"),
     path("duplicates/jobs/<uuid:run_uuid>/", views_duplicates.duplicate_job, name="duplicate_job"),
-    path("duplicates/jobs/<uuid:run_uuid>/retry/", views_duplicates.retry_duplicate_job, name="retry_duplicate_job"),
     path("duplicate-scans/", views_duplicates.scan_start, name="duplicate_scan_start"),
     path("duplicate-scans/<uuid:scan_uuid>/", views_duplicates.scan_detail, name="duplicate_scan"),
     path("duplicate-scans/<uuid:scan_uuid>/status/", views_duplicates.scan_status, name="duplicate_scan_status"),
@@ -229,7 +228,8 @@ urlpatterns = [
     # Media Files
     path("media_files/", views.legacy_media_files_redirect, name="media_files"),
     path("sequences/", views.sequences, name="sequences"),
-    path("observations/", views.observations, name="observations"),
+    path("library/", views.observations, name="library"),
+    path("observations/", views.legacy_library_redirect, name="observations_legacy"),
     path("observations/annotate-pairs/", views_pair_review.review, name="pair_review"),
     path(
         "observations/export/beta-stability/", views_beta_stability.beta_stability_export, name="beta_stability_export"
@@ -291,12 +291,16 @@ urlpatterns = [
         views_mediafile.delete_observation,
         name="observation_delete",
     ),
-    # Albums
-    path("albums/", views.albums, name="albums"),
-    path("album/<str:album_hash>", views.legacy_media_files_redirect, name="album"),
-    path("album_update/<str:album_hash>/", views.album_update, name="album_update"),
-    path("delete_album/<str:album_hash>/", views.delete_album, name="delete_album"),
-    path("new_album/", views.new_album, name="new_album"),
+    # Tags
+    path("tags/", views.tags, name="tags"),
+    path("tag/<str:tag_hash>", views.legacy_media_files_redirect, name="tag"),
+    # Albums became tags with the same hashes; keep old bookmarks working.
+    path("albums/", RedirectView.as_view(pattern_name="caidapp:tags")),
+    path("album/<str:tag_hash>", views.legacy_media_files_redirect),
+    path("album/<str:tag_hash>/", views.legacy_media_files_redirect),
+    path("tag_update/<str:tag_hash>/", views.tag_update, name="tag_update"),
+    path("delete_tag/<str:tag_hash>/", views.delete_tag, name="delete_tag"),
+    path("new_tag/", views.new_tag, name="new_tag"),
     # Identity
     path("identities/export_csv", views.export_identities_csv, name="export_identities_csv"),
     path("identities/export_xlsx", views.export_identities_xlsx, name="export_identities_xlsx"),

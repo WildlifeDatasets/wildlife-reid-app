@@ -79,18 +79,19 @@ class IdentificationDashboardTest(TestCase):
         self.assertEqual(identification_dashboard_context(self.workgroup)["identification_stats"]["identities"], 0)
         self.assertEqual(identification_dashboard_context(other.workgroup)["identification_stats"]["identities"], 1)
 
-    def test_dashboard_uses_snapshot_but_task_status_is_live(self):
-        """Display persisted statistics alongside the current live identification task state."""
+    def test_dashboard_uses_snapshot_references_but_live_counts_and_task_status(self):
+        """Read reference statistics from the snapshot while identities, queues and tasks are live."""
         refresh_identification_dashboard_snapshot(self.workgroup)
+        IndividualIdentityFactory(owner_workgroup=self.workgroup)
         self.workgroup.identification_init_status = "Processing"
         self.workgroup.save()
-        with patch("caidapp.models.CaIDUser.number_of_identities", side_effect=AssertionError("live count")):
-            with patch(
-                "caidapp.services.identification_dashboard.build_next_steps", side_effect=AssertionError("live steps")
-            ):
-                response = self.client.get(reverse("caidapp:dash_identities"))
+        with patch(
+            "caidapp.services.identification_dashboard.build_next_steps", side_effect=AssertionError("live steps")
+        ):
+            response = self.client.get(reverse("caidapp:dash_identities"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Statistics updated at")
+        self.assertEqual(response.context["identity_count"], 1)
+        self.assertContains(response, "0 reference files")
         self.assertContains(
             response,
             '<span id="identification-init-status" class="small text-body-secondary" role="status">'

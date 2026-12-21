@@ -5,7 +5,7 @@
     const notice = document.getElementById('task-refresh-message');
     const hasInteraction = () => current.contains(document.activeElement)
         || !!current.querySelector('input[type="checkbox"]:checked, details[open]')
-        || !!document.querySelector('.modal.show');
+        || !!document.querySelector('.modal.show, dialog[open]');
 
     async function refresh() {
         if (!document.hidden && !hasInteraction()) {

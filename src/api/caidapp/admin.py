@@ -168,8 +168,8 @@ class MediaFileAdmin(admin.ModelAdmin):
 
 
 admin.site.register(models.Locality)
-admin.site.register(models.Album)
-admin.site.register(models.AlbumShareRoleType)
+admin.site.register(models.Tag)
+admin.site.register(models.TagShareRoleType)
 admin.site.register(models.IndividualIdentity)
 admin.site.register(models.MediafilesForIdentification)
 admin.site.register(models.WorkGroup)

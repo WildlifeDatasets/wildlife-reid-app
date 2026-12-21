@@ -159,6 +159,17 @@ class ObservationEmbeddingTests(TestCase):
             [f"{row['observation_id']}:{row['input_fingerprint']}" for row in rows],
         )
 
+        # Both checks use all assigned queries, but only closest match restricts its gallery.
+        self.first.identity = IndividualIdentityFactory(owner_workgroup=self.workgroup)
+        self.first.identity_is_representative = True
+        self.first.save()
+        submitted.write_text(f"observation_id\n{self.first.pk}\n{self.second.pk}\n", encoding="utf-8")
+        combined = Path(prepare_identification(self.workgroup.pk, submitted, model, "outliers_both"))
+        export_match_inputs(combined, result["profile_uuid"])
+        queries = [json.loads(line) for line in combined.with_name("queries.jsonl").read_text().splitlines()]
+        self.assertEqual([row["observation_id"] for row in queries], [self.first.pk, self.second.pk])
+        self.assertEqual(json.loads(combined.with_name("references.jsonl").read_text())["observation_id"], self.first.pk)
+
     def test_multiple_observations_and_idempotent_callback(self):
         """Keep observations distinct and tolerate repeated Celery delivery."""
         output, manifest = self.result([self.first, self.second])

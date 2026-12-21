@@ -2,7 +2,7 @@
     <div class="identity-panel-heading">
         <h2 id="identity-gallery-title">{% if reference_count %}Reference media{% else %}Recent media{% endif %}</h2>
         {% if mediafiles_count %}
-            <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}{% if reference_count %}&amp;identity_is_representative=true{% endif %}">View all <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+            <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}{% if reference_count %}&amp;identity_is_representative=true{% endif %}">View all <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
         {% endif %}
     </div>
     {% if mediafiles %}
@@ -28,7 +28,7 @@
         <ul class="identity-localities">
             {% for locality in localities %}
                 <li>
-                    <a href="{% url 'caidapp:observations' %}?identity={{ individual_identity.pk }}&amp;locality={{ locality.pk }}">
+                    <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}&amp;locality={{ locality.pk }}">
                         <i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}
                     </a>
                     <span>{{ locality.identity_media_count }} media file{{ locality.identity_media_count|pluralize }}</span>

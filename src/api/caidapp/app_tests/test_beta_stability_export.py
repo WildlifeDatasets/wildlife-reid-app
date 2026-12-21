@@ -280,7 +280,7 @@ class BetaStabilityExportTests(TestCase):
     def test_observations_menu_opens_beta_export_for_checked_or_matching_rows(self):
         """Offer beta export scopes in the observations menu and open the export for checked or matching rows."""
         self.client.force_login(self.user.user)
-        menu = self.client.get(reverse("caidapp:observations"))
+        menu = self.client.get(reverse("caidapp:library"))
         self.assertContains(menu, 'value="beta_selected"')
         self.assertContains(menu, 'value="beta_matching"')
         prepare = reverse("caidapp:prepare_observation_download")
@@ -302,7 +302,7 @@ class BetaStabilityExportTests(TestCase):
                 self.assertTemplateUsed(response, "caidapp/beta_stability_export.html")
                 selection = WorkflowSelection.objects.get(pk=response.context["selection"])
                 self.assertCountEqual(selection.payload["beta_ids"], expected)
-                self.assertEqual(response.context["return_url"], reverse("caidapp:observations") + query)
+                self.assertEqual(response.context["return_url"], reverse("caidapp:library") + query)
                 if expected == [self.second.pk]:
                     self.assertContains(response, "No embeddings are available")
                     self.assertNotContains(response, "Prepare and download ZIP")

@@ -40,8 +40,8 @@ def revision(member, media, *, sequence=False, lock=False):
         digest.update(repr(row).encode())
     for row in observations.values_list().iterator():
         digest.update(repr(row).encode())
-    albums = media.album_set.filter(owner=member).order_by("pk").values_list("pk", flat=True)
-    digest.update(repr(list(albums)).encode())
+    tags = media.tag_set.filter(owner=member).order_by("pk").values_list("pk", flat=True)
+    digest.update(repr(list(tags)).encode())
     return signing.Signer(salt="caidapp.observation-editor").signature(digest.hexdigest())
 
 

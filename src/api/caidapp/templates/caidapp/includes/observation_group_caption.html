@@ -11,3 +11,4 @@
   {% if group.additional_localities %}<span>{{ group.localities|length }} localities</span>{% elif group.primary_locality %}<span>{% if request.session.private_mode %}{{ group.primary_locality.visible_name }}{% else %}{{ group.primary_locality.name }}{% endif %}</span>{% endif %}
   {% if group.captured_at_start %}<span>{{ group.captured_at_start|date:'Y-m-d H:i' }}{% if group.captured_at_end != group.captured_at_start %} – {{ group.captured_at_end|date:'Y-m-d H:i' }}{% endif %}</span>{% endif %}
 </div>
+{% include 'caidapp/includes/group_tag_chips.html' with group=group only %}

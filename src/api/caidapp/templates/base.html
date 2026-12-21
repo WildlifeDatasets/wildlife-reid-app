@@ -204,8 +204,8 @@
                 {% endif %}
                 <li class="sidebar-heading">Collection</li>
                 <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:observations' %}">
-                        <i class="bi bi-bounding-box" aria-hidden="true"></i> <span>Observations</span>
+                    <a class="nav-link" href="{% url 'caidapp:library' %}"{% if request.resolver_match.url_name == 'tags' or request.resolver_match.url_name == 'tag_update' or request.resolver_match.url_name == 'new_tag' %} data-current-section="true"{% endif %}>
+                        <i class="bi bi-images" aria-hidden="true"></i> <span>Library</span>
                     </a>
                 </li>
                 {% if user.caiduser.workgroup %}
@@ -225,11 +225,6 @@
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'caidapp:localities' %}">
                         <i class="bi bi-geo-alt" aria-hidden="true"></i> <span>Localities</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="{% url 'caidapp:albums' %}">
-                        <i class="bi bi-inboxes" aria-hidden="true"></i> <span>Albums</span>
                     </a>
                 </li>
                 <li class="sidebar-heading">Management</li>

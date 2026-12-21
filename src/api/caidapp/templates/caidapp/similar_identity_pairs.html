@@ -58,17 +58,10 @@
     </div>
     <div class="review-actions">
         {% if can_start %}
-        <form method="post" action="{% url 'caidapp:run_similar_identity_pairs' %}">
-            {% csrf_token %}
-            <button class="identity-detail-button is-primary" type="submit"{% if result.status == 'processing' %} disabled{% endif %}>
-                <i class="bi bi-search" aria-hidden="true"></i> Run search
-            </button>
-        </form>
-        <form method="post" action="{% url 'caidapp:run_similar_identity_pairs' %}">
-            {% csrf_token %}
-            <input type="hidden" name="method" value="pixel">
-            <button class="identity-detail-button" type="submit"{% if result.pixel_status == 'processing' %} disabled{% endif %}>Find identical images</button>
-        </form>
+            {% if result.status != 'processing' and result.pixel_status != 'processing' %}
+                {% include "caidapp/includes/cleaning_launch.html" with tool="pairs" action="Run search" title="Similar identities" start="caidapp:run_similar_identity_pairs" primary=True %}
+                {% include "caidapp/includes/cleaning_launch.html" with tool="pixels" action="Find identical images" title="Find identical images" start="caidapp:run_similar_identity_pairs" %}
+            {% endif %}
         {% endif %}
         <a class="identity-detail-button" href="{% url 'caidapp:duplicates' %}">Fingerprint preparation</a>
     </div>

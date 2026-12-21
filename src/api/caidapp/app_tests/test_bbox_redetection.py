@@ -237,7 +237,7 @@ class BboxRedetectionTest(TestCase):
         first = self.observation([0, 0, 0.3, 0.3])
         self.observation([0.6, 0.6, 1, 1])
         response = self.client.post(
-            reverse("caidapp:observations"),
+            reverse("caidapp:library"),
             {
                 "btnRedetectBboxes": "",
                 "selected_observation_ids": [first.pk],

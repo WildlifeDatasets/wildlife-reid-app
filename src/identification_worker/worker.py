@@ -652,8 +652,12 @@ def compare_observations(self, references_path, mode, top_k=3):
         raise ValueError("Unsupported observation comparison mode.")
     progress = ProgressReporter(self, operation="identify")
     progress.stage("load_metadata", "Loading observation features")
-    references = pd.read_json(references_path, lines=True, convert_dates=False)
-    queries = pd.read_json(Path(references_path).with_name("queries.jsonl"), lines=True, convert_dates=False)
+    # Numeric identity names (including leading zeros) must remain JSON-safe strings.
+    text_fields = {"label": str, "review_version": str}
+    references = pd.read_json(references_path, lines=True, convert_dates=False, dtype=text_fields)
+    queries = pd.read_json(
+        Path(references_path).with_name("queries.jsonl"), lines=True, convert_dates=False, dtype=text_fields
+    )
     reference_vectors = np.asarray([features[0] for features in references["embedding"]], dtype=np.float32)
     query_vectors = np.asarray([features[0] for features in queries["embedding"]], dtype=np.float32)
     reference_vectors /= np.linalg.norm(reference_vectors, axis=1, keepdims=True)

@@ -49,7 +49,7 @@ class TaxonReviewTest(TestCase):
         )
         placeholder = MediaFileFactory(parent=self.archive).observations.get()
         response = self.verify(
-            reverse("caidapp:observations"),
+            reverse("caidapp:library"),
             {
                 "selected_observation_ids": [assigned.pk, blank.pk, placeholder.pk],
                 "btnBulkProcessing_id_taxon_verified": "1",

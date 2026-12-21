@@ -7,49 +7,12 @@
     gap: .65rem;
 }
 .identity-dashboard a { text-underline-offset: .2em }
-.identity-dashboard a:not(.identity-button, .dropdown-item, .upload-link, .identification-refresh-circle) { color: var(--accent) }
 .identity-dashboard .identity-button[aria-expanded=true] { border-color: var(--accent); background: var(--tint) }
 .identity-dashboard .identity-button.is-danger { color: var(--bs-danger-text-emphasis); border-color: var(--bs-danger-border-subtle) }
 .identity-dashboard .dropdown-menu { width: max-content; max-width: min(21rem, calc(100vw - 2rem)); max-height: 65svh; overflow-y: auto }
 .identity-dashboard .dropdown-item { white-space: normal; font-size: .9rem; padding-block: .45rem }
 .identity-dashboard .dropdown-item.text-danger { color: var(--bs-danger-text-emphasis) !important }
 
-.identity-recommendation {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 1rem 1.6rem;
-    padding: clamp(20px, 2.4vw, 32px);
-    min-height: 132px;
-    border-radius: 16px;
-    color: #f5faf2;
-    background: #10271c;
-}
-.identity-recommendation h2 { font-size: clamp(1.35rem, 2.3vw, 1.8rem) }
-.identity-recommendation p { padding-top: .35rem; color: #d3e2d6 }
-.identity-dashboard .identity-recommendation .identity-button { background: var(--leaf); border-color: transparent; color: #10271c }
-.identity-dashboard .identity-recommendation .identity-button:hover { background: white }
-.identity-other-steps { margin-top: .65rem; color: var(--muted); font-size: .91rem }
-.identity-other-steps summary { display: list-item; width: fit-content; padding: .4rem 0; cursor: pointer }
-.identity-other-steps ul { padding-inline-start: 1.25rem; margin-block: .3rem 0 }
-.identity-other-steps li { padding-block: .25rem }
-
-.identity-section { margin-top: clamp(24px, 2.7vw, 40px) }
-.identity-section-heading {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: .5rem 1rem;
-    margin-bottom: .85rem;
-}
-.identity-section-heading h2 { font-size: clamp(1.35rem, 2vw, 1.7rem) }
-.identity-section-heading a { font-size: .89rem; font-weight: 650; text-decoration: none }
-.identity-section-heading a:hover { text-decoration: underline }
-.identity-section-heading i { margin-inline-start: .25rem }
-
-.identity-queues, .identity-collection-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap) }
 .identity-panel {
     border: 1px solid var(--rule);
     border-radius: 15px;
@@ -57,9 +20,6 @@
     padding: clamp(17px, 2vw, 28px);
     overflow-wrap: anywhere;
 }
-.identity-panel h3 { font-size: 1.2rem }
-.identity-panel p { color: var(--muted); font-size: .93rem; padding-top: .3rem }
-.identity-queue-card { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: .85rem 1rem }
 .identity-icon {
     display: inline-grid;
     place-items: center;
@@ -71,26 +31,14 @@
     color: var(--accent);
     font-size: 1.25rem;
 }
-.identity-queue-card .identity-queue-count { padding-top: .65rem; font-size: .88rem }
-.identity-queue-count strong { color: var(--ink); font-size: 1.18rem }
-.identity-queue-card .identity-button { grid-column: 2; justify-self: start; align-self: end }
-
-.identity-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 1.15rem 0 }
-.identity-totals > div { display: flex; flex-direction: column; padding: 0 clamp(14px, 2vw, 28px) }
-.identity-totals > div + div { border-inline-start: 1px solid var(--rule) }
-.identity-totals dt { color: var(--muted); font-weight: 500; font-size: .87rem }
-.identity-totals dd { font-size: clamp(1.5rem, 2vw, 2.2rem); font-weight: 600 }
-.identity-snapshot { color: var(--muted); padding-block: .7rem 1rem; font-size: .83rem }
-.identity-collection-tools .identity-inline-actions { margin-top: .85rem }
-.identity-collection-tools article > a { display: inline-block; font-size: .9rem; padding-top: .6rem }
-#appbody .identity-settings { display: grid; gap: .25rem; margin-top: .8rem; font-size: .88rem }
-.identity-settings > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem 1rem }
-.identity-settings dt { color: var(--muted); font-weight: 500 }
-.identity-settings dd { text-align: end; font-weight: 600 }
-
-.identity-live { margin-top: .8rem }
-.identity-live #identity-refresh-summary { flex: 1 1 100%; padding: 0 }
+.identity-live { margin-top: 1rem }
+.identity-live #identity-refresh-summary { flex: 1 1 0; min-width: 12rem; padding: 0 }
 .identity-live #identity-refresh-summary:empty { display: none }
+.identity-menu-settings { padding: .35rem 1rem .6rem; font-size: .85rem; color: var(--muted) }
+.identity-menu-settings dl { display: grid; gap: .15rem; margin-bottom: .4rem }
+.identity-menu-settings dl > div { display: flex; justify-content: space-between; gap: 1rem }
+.identity-menu-settings dd { margin: 0; color: var(--ink); font-weight: 600; text-align: end; overflow-wrap: anywhere }
+.identity-menu-settings a { color: var(--accent) }
 .identification-refresh-circle {
     --refresh-angle: 0deg;
     --refresh-section: 60deg;
@@ -114,17 +62,11 @@
 .identity-empty { display: grid; justify-items: start; gap: .75rem }
 .identity-empty h2 { font-size: 1.35rem }
 
-@container (max-width: 650px) {
-    .identity-queues, .identity-collection-tools { grid-template-columns: 1fr }
-    .identity-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 0 }
-    .identity-totals > div:nth-child(odd) { border-inline-start: 0 }
-}
 @container (max-width: 400px) {
     .identity-panel { padding: .9rem }
-    .identity-totals { padding-inline: 0 }
     .identity-icon { width: 36px; height: 36px; font-size: 1.05rem }
-    .identity-queue-card { gap: .75rem }
-    .identity-settings { overflow-wrap: anywhere }
 }
 
-.identity-queues > :only-child { grid-column: 1 / -1 }
+@media (max-width: 680px) {
+    .identity-dashboard .taxon-collection p { max-width: 58vw }
+}

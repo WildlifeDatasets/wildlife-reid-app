@@ -151,7 +151,13 @@ def prepare_identification(
         mediafile__media_type="image",
         is_no_detection_placeholder=False,
     )
-    if operation == "compare_unknown":
+    if operation.startswith("outliers_"):
+        observations = observations.filter(identity__owner_workgroup=workgroup, mediafile__parent__import_finished=True)
+        query_ids = ids
+        reference_ids = ids if include_non_representative else list(
+            observations.filter(identity_is_representative=True).values_list("pk", flat=True)
+        )
+    elif operation == "compare_unknown":
         query_ids = reference_ids = ids
         observations = observations.filter(identity__isnull=True)
     elif operation in {"identify", "review_known"}:
@@ -172,7 +178,9 @@ def prepare_identification(
         observations = observations.filter(identity__owner_workgroup=workgroup)
         if operation == "init":
             observations = observations.filter(identity_is_representative=True)
-    if not reference_ids or (operation in {"identify", "compare_unknown", "review_known"} and not query_ids):
+    if (not reference_ids and not operation.startswith("outliers_")) or (
+        operation in {"identify", "compare_unknown", "review_known"} and not query_ids
+    ):
         raise ValidationError("Identification needs eligible image observations and labeled references.")
     by_id = {row.pk: row for row in observations.select_related("mediafile")}
     if set(query_ids + reference_ids) - by_id.keys():
@@ -204,7 +212,10 @@ def export_match_inputs(manifest_path, profile_uuid):
     reference_ids = set(manifest["reference_ids"])
     query_ids = set(manifest["query_ids"])
     operation = manifest["operation"]
-    only_representatives = operation in {"identify", "review_known"} and not manifest.get("include_non_representative")
+    outliers = operation.startswith("outliers_")
+    only_representatives = (outliers or operation in {"identify", "review_known"}) and not manifest.get(
+        "include_non_representative"
+    )
     workgroup_id = manifest["workgroup_id"]
     selected = (
         ObservationEmbedding.objects.filter(
@@ -216,7 +227,7 @@ def export_match_inputs(manifest_path, profile_uuid):
         .select_related("observation__identity", "observation__mediafile__sequence")
         .order_by("observation_id", "-pk")
     )
-    global_only = operation in {"compare_unknown", "review_known"}
+    global_only = outliers or operation in {"compare_unknown", "review_known"}
     if global_only:
         selected = selected.defer("local_features")
     exported = set()
@@ -240,7 +251,7 @@ def export_match_inputs(manifest_path, profile_uuid):
             elif feature.input_fingerprint != inputs[pk]["input_fingerprint"]:
                 continue
             ref = pk in reference_ids
-            expects_identity = operation != "compare_unknown" and (ref or operation == "review_known")
+            expects_identity = outliers or (operation != "compare_unknown" and (ref or operation == "review_known"))
             if (
                 observation.is_no_detection_placeholder
                 or (only_representatives and ref and not observation.identity_is_representative)

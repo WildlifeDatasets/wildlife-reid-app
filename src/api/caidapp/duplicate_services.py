@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import uuid
+from copy import deepcopy
 from datetime import timedelta
 from functools import partial
 from itertools import combinations
@@ -19,7 +20,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import models
-from .duplicate_metadata import comparable_metadata
+from .duplicate_metadata import comparable_metadata, parse_exif
 from .services import cleaning
 from .services.media_deletion import delete_user_mediafiles, lock_media_uploads
 from .services.note_mentions import preserve_combined_mentions
@@ -272,7 +273,7 @@ def proposal_media(proposal, user, lock=False):
         .filter(pk__in=ids)
         .order_by("pk")
         .select_related("parent", "locality", "sequence")
-        .prefetch_related("observations__identity", "observations__taxon", "album_set", "cover")
+        .prefetch_related("observations__identity", "observations__taxon", "tag_set")
     )
     if proposal.scan.workgroup_id:
         if proposal.scan.workgroup_id != user.workgroup_id:
@@ -304,14 +305,14 @@ def retention_score(media):
 
 
 def preferred_media(rows):
-    """Use the same deterministic survivor in lists, previews and bulk actions."""
+    """Use the same deterministic survivor in the catalogue and review."""
     return max(rows, key=lambda media: (retention_score(media), len(media.original_filename or ""), -media.pk))
 
 
 METADATA_FIELDS = ("captured_at", "locality_id", "location", "note", "metadata_json", "media_type")
 
 
-def metadata_state(media, observations, albums, covers=()):
+def metadata_state(media, observations, tags):
     """Compare domain data without record IDs, provenance timestamps, upload or sequence membership."""
     ignored = {"id", "uuid", "mediafile", "updated_by", "updated_at", "taxon_verified_at"}
     annotations = [
@@ -335,18 +336,19 @@ def metadata_state(media, observations, albums, covers=()):
     return {
         "media": fields,
         "observations": sorted(annotations, key=digest),
-        "albums": sorted(albums),
-        "album_covers": sorted(covers),
+        "tags": sorted(tags),
     }
 
 
-def metadata_fingerprint(media, observations, albums, covers=()):
-    """Fingerprint the same normalized domain data used to explain detailed differences."""
-    return digest(metadata_state(media, observations, albums, covers))
+def _changed_metadata_paths(values):
+    return [".".join(path) or "metadata" for path, _ in changed_metadata_values(values)]
 
 
-def _changed_metadata_paths(values, prefix=""):
-    missing = object()
+MISSING = object()
+
+
+def changed_metadata_values(values, prefix=()):
+    """Keep differing values aligned with the supplied files, including missing keys."""
     if any(isinstance(value, dict) for value in values) and all(
         value is None or isinstance(value, dict) for value in values
     ):
@@ -354,14 +356,111 @@ def _changed_metadata_paths(values, prefix=""):
     if all(isinstance(value, dict) for value in values):
         result = []
         for key in sorted(set().union(*(value.keys() for value in values))):
-            items = [value.get(key, missing) for value in values]
-            path = f"{prefix}.{key}" if prefix else str(key)
-            if any(item is missing for item in items):
-                result.append(path)
+            items = [value.get(key, MISSING) for value in values]
+            path = prefix + (str(key),)
+            if any(item is MISSING for item in items) and all(
+                item is MISSING or isinstance(item, dict) for item in items
+            ) and any(item for item in items if item is not MISSING):
+                result.extend(changed_metadata_values([{} if item is MISSING else item for item in items], path))
+            elif any(item is MISSING for item in items):
+                result.append((path, items))
             else:
-                result.extend(_changed_metadata_paths(items, path))
+                result.extend(changed_metadata_values(items, path))
         return result
-    return [prefix or "metadata"] if len({digest(value) for value in values}) > 1 else []
+    return [(prefix, values)] if len({digest(value) for value in values}) > 1 else []
+
+
+def source_details(files):
+    """Use opaque field IDs so dotted keys and nested paths cannot collide."""
+    values = [comparable_metadata(media.metadata_json) for media in files]
+    labels = {
+        "media_id": "Media ID",
+        "predicted_class_id": "Predicted class ID",
+        "predicted_prob": "Prediction probability",
+        "vanilla_location": "Original location",
+        "location": "Imported location",
+        "locality": "Imported locality",
+        "note": "Imported note",
+        "captured_at": "Imported capture time",
+    }
+    details = []
+    for parts, items in changed_metadata_values(values):
+        path = ".".join(parts) or "metadata"
+        key = path.removesuffix("_raw")
+        label = labels.get(key, key.replace("_", " "))
+        if path.endswith("_raw"):
+            label += " (raw)"
+        cells = []
+        keys = []
+        for item in items:
+            if item is MISSING:
+                cells.append("Not present")
+                keys.append("missing")
+            else:
+                cells.append(item if isinstance(item, str) and item else json.dumps(item, ensure_ascii=False, default=str))
+                keys.append(digest(item))
+        details.append({
+            "field": "source_" + digest(parts)[:24],
+            "label": label,
+            "cells": cells,
+            "keys": keys,
+            "path": parts,
+            "items": items,
+        })
+    # Only combine known aliases when the entire column agrees. Equal values
+    # alone do not make unrelated fields (such as two different IDs) aliases.
+    by_path = {detail["path"]: detail for detail in details}
+    for detail in details:
+        if len(detail["path"]) != 1:
+            continue
+        name = detail["path"][0]
+        base = "location" if name == "vanilla_location" else name.removesuffix("_raw")
+        if base != name:
+            original = by_path.get((base,))
+            if original and original["keys"] == detail["keys"]:
+                detail["mirror"] = original.get("mirror", original["field"])
+                continue
+        if base not in {"location", "locality", "note", "captured_at"}:
+            continue
+        imported = [None if item is MISSING or item in (None, "") else str(item) for item in detail["items"]]
+        current = [str(getattr(media, base) or "") or None for media in files]
+        if len(set(current)) > 1 and imported == current:
+            detail["mirror"] = base
+    return details
+
+
+def apply_source_choices(kept, removed, take):
+    """Only copy values from server-derived paths and locked members of this plan."""
+    files = [kept, *removed]
+    positions = {media.pk: i for i, media in enumerate(files)}
+    metadata = deepcopy(kept.metadata_json)
+    changed = False
+    for detail in source_details(files):
+        field = detail.get("mirror", detail["field"])
+        if field not in take:
+            continue
+        changed = True
+        value = detail["items"][positions[take[field]]]
+        path = detail["path"]
+        if not path:
+            metadata = value
+            continue
+        if metadata is None:
+            metadata = {}
+        parent = metadata
+        for index, key in enumerate(path[:-1]):
+            child = parent.get(key)
+            if index == 0 and key == "exif":
+                child = parse_exif(child)
+            parent[key] = child if isinstance(child, dict) else {}
+            parent = parent[key]
+        if value is MISSING:
+            parent.pop(path[-1], None)
+        else:
+            parent[path[-1]] = value
+    if changed:
+        kept.metadata_json = metadata
+    return changed
 
 
 def detailed_differences(rows, states, warnings):
@@ -451,14 +550,9 @@ def detailed_differences(rows, states, warnings):
         }.get(field, "Observation field differs: " + field)
         add(field, label, values)
     add(
-        "albums",
-        "Album membership differs",
-        [sorted([f"{album.name} (#{album.pk})" for album in media.album_set.all()]) for media in rows],
-    )
-    add(
-        "album_covers",
-        "Album cover references differ",
-        [sorted([f"{album.name} (#{album.pk})" for album in media.cover.all()]) for media in rows],
+        "tags",
+        "Tag membership differs",
+        [sorted([f"{tag.name} (#{tag.pk})" for tag in media.tag_set.all()]) for media in rows],
     )
     if not details and not warnings and len({digest(state) for state in states}) > 1:
         details.append(
@@ -483,8 +577,7 @@ def proposal_summary(proposal):
         metadata_state(
             {field: getattr(media, field) for field in METADATA_FIELDS},
             [obs.__dict__ for obs in media.observations.all()],
-            [album.pk for album in media.album_set.all()],
-            [album.pk for album in media.cover.all()],
+            [tag.pk for tag in media.tag_set.all()],
         )
         for media in rows
     ]
@@ -575,90 +668,6 @@ def identity_merge_candidates(proposal, mediafiles=None):
     return list(pairs.values())
 
 
-MAX_BULK_PROPOSALS = 200
-
-
-def bulk_preview(proposals, user, perfect_only=False):
-    """Freeze a bounded, disjoint set of whole-file deletions for explicit confirmation."""
-    plans, previews, used, unsigned = [], [], set(), []
-    skipped, limited = 0, False
-    for proposal in proposals:
-        summary = proposal_summary(proposal)
-        if not summary["eligible"] or (perfect_only and not summary["perfect"]):
-            skipped += 1
-            continue
-        if len(plans) >= MAX_BULK_PROPOSALS:
-            limited = True
-            break
-        plan = build_plan(proposal, user, summary["keep_id"])
-        # Use the signed audit snapshot, not potentially stale list-prefetch objects,
-        # for perfect-only eligibility at the destructive confirmation boundary.
-        state = plan["audit"]
-        fingerprints = [
-            metadata_fingerprint(
-                media,
-                [obs for obs in state["observations"] if obs["mediafile_id"] == media["id"]],
-                [album["album_id"] for album in state["albums"] if album["mediafile_id"] == media["id"]],
-                [album["id"] for album in state["album_covers"] if album["cover_id"] == media["id"]],
-            )
-            for media in state["media"]
-        ]
-        summary["perfect"] = len(set(fingerprints)) == 1 and not plan["warnings"]
-        if perfect_only and not summary["perfect"]:
-            skipped += 1
-            continue
-        current = {media.pk: media for media in plan["members"]}
-        for member in summary["members"]:
-            if member["media"]:
-                member["media"] = current[member["media"].pk]
-        summary["warnings"] = plan["warnings"]
-        summary["difference_count"] = len(plan["warnings"])
-        summary["extra_differences"] = plan["extra_differences"]
-        summary["total_difference_count"] = plan["total_difference_count"]
-        ids = {plan["keep_id"], *plan["remove_ids"]}
-        if ids & used:
-            skipped += 1
-            continue
-        used |= ids
-        plans.append({"id": proposal.pk, "members": sorted(ids)})
-        unsigned.append((proposal, {key: plan[key] for key in ("keep_id", "remove_ids", "snapshot")}))
-        previews.append({"proposal": proposal, "summary": summary})
-    if not plans:
-        raise ValueError(
-            "No eligible duplicate groups. Select exact duplicates or review the suggestions individually."
-        )
-    # Start the review expiry window only after all potentially slow source reads.
-    for item, (proposal, plan) in zip(plans, unsigned):
-        item["token"] = preview_token(proposal, user, plan)
-    token = signing.dumps({"user": user.pk, "plans": plans}, salt="duplicate-bulk-v1", compress=True)
-    return {
-        "token": token,
-        "previews": previews,
-        "skipped": skipped,
-        "limited": limited,
-        "remove_count": sum(len(plan["members"]) - 1 for plan in plans),
-    }
-
-
-@transaction.atomic
-def apply_bulk(user, token, allowed_proposal_ids, *, preview_max_age=1800):
-    """Apply the complete signed batch or roll it all back, including durable cleanup intents."""
-    data = signing.loads(token, salt="duplicate-bulk-v1", max_age=preview_max_age)
-    plans = data["plans"]
-    if data["user"] != user.pk or not 1 <= len(plans) <= MAX_BULK_PROPOSALS:
-        raise ValueError("Invalid bulk preview")
-    if not {plan["id"] for plan in plans}.issubset(set(allowed_proposal_ids)):
-        raise ValueError("Access or proposal status changed. Review the list again.")
-    ids = sorted({member for plan in plans for member in plan["members"]})
-    lock_media_uploads(models.MediaFile.objects.filter(pk__in=ids))
-    # A single global lock order avoids deadlocks with overlapping individual reviews.
-    list(models.MediaFile.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
-    batch = uuid.uuid4()
-    for plan in plans:
-        apply_merge(plan["id"], user, plan["token"], preview_max_age=preview_max_age, batch=batch)
-    return sum(len(plan["members"]) - 1 for plan in plans)
-
-
 def _difference_warnings(rows, observations):
     """Compare meaningful file facts and assigned identities, without reconciling anonymous observations."""
     warnings = []
@@ -731,42 +740,82 @@ def _difference_warnings(rows, observations):
     return warnings
 
 
+TRANSFER_LABELS = {
+    "captured_at": "Captured",
+    "locality": "Locality",
+    "location": "GPS coordinates",
+    "identities": "Identities",
+    "taxa": "Taxa",
+    "note": "Note",
+}
+
+
+def transfer_values(media, real, fields, workgroup_id):
+    """Return each eligible target's value and whether it can also serve as a source."""
+    values = {}
+    for field in fields & TRANSFER_LABELS.keys():
+        if field in {"identities", "taxa"}:
+            if len(real) != 1:
+                continue
+            value = real[0].identity if field == "identities" else real[0].taxon
+            allowed = value is not None and (field != "identities" or value.owner_workgroup_id == workgroup_id)
+        else:
+            value = getattr(media, field)
+            allowed = field == "locality" or value not in (None, "")
+        values[field] = (value, allowed)
+    return values
+
+
 def transfer_options(rows, observations, warnings):
     """Offer only reviewed sources and unambiguous observation-level replacements."""
-    kept = rows[0]
-    real = {
-        media.pk: [o for o in observations if o.mediafile_id == media.pk and not o.is_no_detection_placeholder]
-        for media in rows
-    }
+    real = {media.pk: [] for media in rows}
+    for obs in observations:
+        if not obs.is_no_detection_placeholder:
+            real[obs.mediafile_id].append(obs)
     fields = {warning["field"] for warning in warnings}
+    group_id = rows[0].parent.owner.workgroup_id if "identities" in fields else None
+    target = transfer_values(rows[0], real[rows[0].pk], fields, group_id)
     result = []
     for source in rows[1:]:
-        for field in sorted(fields & {"captured_at", "locality", "location", "identities", "taxa", "note"}):
-            observation_field = {"identities": "identity", "taxa": "taxon"}.get(field)
-            if observation_field:
-                if len(real[kept.pk]) != 1 or len(real[source.pk]) != 1:
-                    continue
-                origin, target = real[source.pk][0], real[kept.pk][0]
-                value = getattr(origin, observation_field)
-                if value is None or getattr(origin, observation_field + "_id") == getattr(
-                    target, observation_field + "_id"
-                ):
-                    continue
-                if field == "identities" and value.owner_workgroup_id != kept.parent.owner.workgroup_id:
-                    continue
-            else:
-                value = getattr(source, field)
-                if value == getattr(kept, field) or (field != "locality" and (value is None or value == "")):
-                    continue
-            result.append(
-                {
-                    "field": field,
+        options = transfer_values(source, real[source.pk], fields, group_id)
+        for field in sorted(target.keys() & options.keys()):
+            value, allowed = options[field]
+            if allowed and value != target[field][0]:
+                result.append(
+                    {
+                        "field": field,
+                        "source_id": source.pk,
+                        "value": str(value) if value not in (None, "") else "—",
+                        "source_name": source.original_filename,
+                    }
+                )
+    for detail in source_details(rows):
+        if "mirror" in detail:
+            continue
+        for index, source in enumerate(rows[1:], 1):
+            if detail["keys"][index] != detail["keys"][0]:
+                result.append({
+                    "field": detail["field"],
+                    "label": detail["label"],
                     "source_id": source.pk,
-                    "value": str(value) if value is not None and value != "" else "—",
+                    "value": detail["cells"][index],
                     "source_name": source.original_filename,
-                }
-            )
+                })
     return result
+
+
+def selected_transfers(plan, take):
+    """Validate the source for every chosen field against this specific deletion preview."""
+    if not isinstance(take, dict):
+        raise ValueError("Invalid metadata replacements")
+    selected = [
+        {**option, "label": option.get("label") or TRANSFER_LABELS[option["field"]]}
+        for option in plan["transfer_options"]
+        if take.get(option["field"]) == option["source_id"]
+    ]
+    if len(selected) != len(take):
+        raise ValueError("A selected value is no longer available. Review the group again.")
+    return selected
 
 
 def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
@@ -801,8 +850,7 @@ def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
                 .values()
             )
         ),
-        "albums": list(models.Album.mediafiles.through.objects.filter(mediafile_id__in=ids).order_by("pk").values()),
-        "album_covers": list(models.Album.objects.filter(cover_id__in=ids).order_by("pk").values("id", "cover_id")),
+        "tags": list(models.Tag.mediafiles.through.objects.filter(mediafile_id__in=ids).order_by("pk").values()),
     }
     for media in rows:
         snapshot = snapshots[media.pk]
@@ -824,8 +872,7 @@ def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
         metadata_state(
             media,
             [obs for obs in state["observations"] if obs["mediafile_id"] == media["id"]],
-            [album["album_id"] for album in state["albums"] if album["mediafile_id"] == media["id"]],
-            [album["id"] for album in state["album_covers"] if album["cover_id"] == media["id"]],
+            [tag["tag_id"] for tag in state["tags"] if tag["mediafile_id"] == media["id"]],
         )
         for media in state["media"]
     ]
@@ -905,9 +952,9 @@ def dismiss_proposal(proposal_id, user):
 
 
 @transaction.atomic
-def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800, batch=None):
+def apply_merge(proposal_id, user, token, edits=None):
     """Apply opt-in edits and delete the reviewed counterparts atomically, preserving survivor geometry."""
-    signed = signing.loads(token, salt="duplicate-delete-v2", max_age=preview_max_age)
+    signed = signing.loads(token, salt="duplicate-delete-v2", max_age=1800)
     proposal = models.DuplicateProposal.objects.get(pk=proposal_id)
     lock_media_uploads(models.MediaFile.objects.filter(pk__in=proposal.members.values("mediafile_id")))
     # Acquire media locks before proposal locks: deleting media also invalidates
@@ -930,20 +977,20 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800, b
     if not isinstance(edits, dict) or set(edits) - {"note", "take"}:
         raise ValueError("Invalid retained-file edits")
     take = edits.get("take", {})
-    if not isinstance(take, dict):
-        raise ValueError("Invalid metadata replacements")
-    available = {(option["field"], option["source_id"]) for option in plan["transfer_options"]}
-    if any((field, source) not in available for field, source in take.items()):
-        raise ValueError("This replacement is unavailable. Review the retained media file in its detail.")
+    selected_transfers(plan, take)
     if "note" in edits and not isinstance(edits["note"], str):
         raise ValueError("The note must be text")
     sources = {media.pk: media for media in removed}
     changed_fields = []
+    if take and apply_source_choices(kept, removed, take):
+        changed_fields.append("metadata_json")
     if "note" in edits and edits["note"] != kept.note:
         kept.note = edits["note"]
         changed_fields.append("note")
     observation_changes = {}
     for field, source_id in take.items():
+        if field.startswith("source_"):
+            continue
         source = sources[source_id]
         if field in {"identities", "taxa"}:
             target_field = "identity" if field == "identities" else "taxon"
@@ -1007,7 +1054,6 @@ def apply_merge(proposal_id, user, token, edits=None, *, preview_max_age=1800, b
             cleaning.Action.REMOVE,
             f"Kept #{kept.pk} · Removed " + ", ".join(f"#{pk}" for pk in plan["remove_ids"]),
             run_id=proposal.scan_id,
-            batch=batch,
             details={"proposal": str(proposal.uuid), "kept": kept.pk, "removed": plan["remove_ids"]},
         )
     names = set().union(*(owned_file_names(media) for media in removed))

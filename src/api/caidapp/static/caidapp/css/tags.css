@@ -1,0 +1,38 @@
+/* Tag chips: small coloured labels for media files. Colours keep text contrast in light and dark themes. */
+.tag-chip {
+  --tag-bg: rgba(100, 116, 139, 0.16);
+  --tag-fg: #475569;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.tag-chip:hover { filter: brightness(0.95); text-decoration: underline; }
+.tag-chip .bi { font-size: 0.7em; }
+.tag-blue { --tag-bg: rgba(37, 99, 235, 0.14); --tag-fg: #1d4ed8; }
+.tag-teal { --tag-bg: rgba(13, 148, 136, 0.15); --tag-fg: #0f766e; }
+.tag-green { --tag-bg: rgba(22, 163, 74, 0.15); --tag-fg: #15803d; }
+.tag-amber { --tag-bg: rgba(217, 119, 6, 0.16); --tag-fg: #b45309; }
+.tag-orange { --tag-bg: rgba(234, 88, 12, 0.15); --tag-fg: #c2410c; }
+.tag-red { --tag-bg: rgba(220, 38, 38, 0.14); --tag-fg: #b91c1c; }
+.tag-purple { --tag-bg: rgba(147, 51, 234, 0.14); --tag-fg: #7e22ce; }
+[data-bs-theme="dark"] .tag-chip { --tag-fg: #cbd5e1; }
+[data-bs-theme="dark"] .tag-blue { --tag-fg: #93c5fd; }
+[data-bs-theme="dark"] .tag-teal { --tag-fg: #5eead4; }
+[data-bs-theme="dark"] .tag-green { --tag-fg: #86efac; }
+[data-bs-theme="dark"] .tag-amber { --tag-fg: #fcd34d; }
+[data-bs-theme="dark"] .tag-orange { --tag-fg: #fdba74; }
+[data-bs-theme="dark"] .tag-red { --tag-fg: #fca5a5; }
+[data-bs-theme="dark"] .tag-purple { --tag-fg: #d8b4fe; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }

@@ -1,0 +1,7 @@
+# Staging override, enabled by COMPOSE_FILE in the staging .env.
+# Staging keeps its media in a local Docker volume instead of the NAS share, so it can
+# never change prod's media and needs no NAS credentials.
+volumes:
+  shared_data_external:
+    driver: local
+    driver_opts: !reset {}

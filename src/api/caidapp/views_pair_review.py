@@ -86,7 +86,7 @@ def review(request):
             request,
             "Select the observations again to resume. Saved annotations are retained.",
         )
-        return redirect("caidapp:observations")
+        return redirect("caidapp:library")
     payload = selection.payload
     ids = payload["observations"]
     url = f"{reverse('caidapp:pair_review')}?selection={selection.pk}"
@@ -127,7 +127,7 @@ def review(request):
         )
     except pair_review.ChangedSelection:
         messages.warning(request, "The observations changed or are unavailable. Select them again.")
-        return redirect("caidapp:observations")
+        return redirect("caidapp:library")
     if request.method == "GET" and request.GET.get("download") == "1":
         return _csv(answers, observations)
 

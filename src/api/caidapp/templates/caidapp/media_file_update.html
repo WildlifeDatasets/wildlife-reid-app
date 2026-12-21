@@ -29,7 +29,7 @@
     <div class="media-workspace media-editor">
         <header class="dashboard-title media-workspace-heading">
             <div>
-                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:observations' %}{% endif %}">
+                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:library' %}{% endif %}">
                     <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to results
                 </a>
                 <h1>{{ headline|default:"Edit media file" }}</h1>
@@ -216,7 +216,7 @@
                 <p class="form-text" id="box-help" role="status" hidden></p>
             {% if mediafile.sequence.mediafile_set.all|length > 1 and mediafile.media_type == 'image' %}
                 <div class="media-editor-sequence">
-                    <a href="{% url 'caidapp:observations' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
+                    <a href="{% url 'caidapp:library' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
                     <div id="mediafileCarousel" class="carousel slide">
                     <div class="carousel-inner">
                         {% for chunk in mediafile.sequence.mediafile_set.all|chunk:5 %}
@@ -473,17 +473,17 @@ Observation ID: {{ obs_form.instance.id }}
                     {# end of mediafile fields #}
 
                     <div class="mt-3">
-                        <label class="form-label mb-1" for="album-hashes">Albums</label>
-                        <select class="form-select js-searchable-select" name="album_hashes"
-                                id="album-hashes" multiple data-allow-new-albums="true">
-                            {% for album in editable_albums %}
-                                <option value="{{ album.hash }}"
-                                        {% if album.hash in mediafile_album_hashes %}selected{% endif %}>
-                                    {{ album.name }}
+                        <label class="form-label mb-1" for="tag-hashes">Tags</label>
+                        <select class="form-select js-searchable-select" name="tag_hashes"
+                                id="tag-hashes" multiple data-allow-new-tags="true">
+                            {% for tag in editable_tags %}
+                                <option value="{{ tag.hash }}"
+                                        {% if tag.hash in mediafile_tag_hashes %}selected{% endif %}>
+                                    {{ tag.name }}
                                 </option>
                             {% endfor %}
                         </select>
-                        <div class="form-text">Search or type a new album name.</div>
+                        <div class="form-text">Search or type a new tag name.</div>
                     </div>
 
                     <details class="media-file-history">
@@ -919,21 +919,21 @@ Observation ID: {{ obs_form.instance.id }}
                         language: "cs",
                         allowClear: false,
                     };
-                    if (this.dataset.allowNewAlbums === "true") {
+                    if (this.dataset.allowNewTags === "true") {
                         select2Options.tags = true;
                         select2Options.createTag = function (params) {
                             const name = params.term.trim();
                             if (!name) {
                                 return null;
                             }
-                            return {id: name, text: name, newAlbum: true};
+                            return {id: name, text: name, newTag: true};
                         };
                         select2Options.templateResult = function (data) {
-                            if (!data.newAlbum) {
+                            if (!data.newTag) {
                                 return data.text;
                             }
                             const option = document.createElement("span");
-                            option.textContent = `Create album: ${data.text}`;
+                            option.textContent = `Create tag: ${data.text}`;
                             return option;
                         };
                     }

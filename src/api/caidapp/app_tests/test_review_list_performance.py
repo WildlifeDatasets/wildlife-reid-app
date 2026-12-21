@@ -66,7 +66,7 @@ class ReviewListQueryTest(TestCase):
 
     def test_observation_cards_do_not_add_per_card_queries(self):
         """Showing the editor's name must not fetch a user for each observation."""
-        self.assert_query_count_stays_bounded("observations")
+        self.assert_query_count_stays_bounded("library")
 
 
 class CameraTrapCheckQueryTest(TestCase):
@@ -233,7 +233,7 @@ class CameraTrapCheckQueryTest(TestCase):
         self.assertContains(response, "locality-preview.webp")
         self.assertNotContains(response, "different-locality.webp")
         self.assertNotContains(response, foreign.name)
-        self.assertContains(response, f'{reverse("caidapp:observations")}?uploadedarchive={archive.pk}')
+        self.assertContains(response, f'{reverse("caidapp:library")}?uploadedarchive={archive.pk}')
         self.assertEqual(self.client.get(url, {"page": 2}).context["page_obj"].number, 2)
 
         csv_url = reverse("caidapp:download_records_from_locality_csv", args=[self.locality.hash])

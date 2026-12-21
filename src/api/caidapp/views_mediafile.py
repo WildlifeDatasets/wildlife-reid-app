@@ -26,7 +26,7 @@ from extra_views import InlineFormSetFactory, UpdateWithInlinesView
 
 from . import forms, models, observation_review, record_review
 from .forms import MediaFileForm
-from .models import Album, AnimalObservation, MediaFile
+from .models import Tag, AnimalObservation, MediaFile
 from .views import (
     _get_filtered_mediafiles_queryset,
     _get_sequence_sort,
@@ -280,7 +280,7 @@ class MediaFileUpdateView(
         ):
             return next_url
 
-        return resolve_url("caidapp:observations")
+        return resolve_url("caidapp:library")
 
     def _get_next_url_for_form(self):
         """Return a safe URL to store in the form, preserving the original source page."""
@@ -375,28 +375,28 @@ class MediaFileUpdateView(
         form.instance.updated_by = self.request.user.caiduser
         form.instance.updated_at = django.utils.timezone.now()
         response = super().form_valid(form)
-        # Albums are personal collections. A user may only change membership in
-        # albums they own, never in an album merely shared with them.
-        selected_album_values = self.request.POST.getlist("album_hashes")
-        editable_albums = Album.objects.filter(owner=self.request.user.caiduser)
-        editable_albums_by_hash = {str(album.hash): album for album in editable_albums}
-        editable_albums_by_name = {album.name.casefold(): album for album in editable_albums}
-        selected_albums = []
-        for selected_value in selected_album_values:
+        # Tags are personal collections. A user may only change membership in
+        # tags they own, never in an tag merely shared with them.
+        selected_tag_values = self.request.POST.getlist("tag_hashes")
+        editable_tags = Tag.objects.filter(owner=self.request.user.caiduser)
+        editable_tags_by_hash = {str(tag.hash): tag for tag in editable_tags}
+        editable_tags_by_name = {tag.name.casefold(): tag for tag in editable_tags}
+        selected_tags = []
+        for selected_value in selected_tag_values:
             selected_value = selected_value.strip()
             if not selected_value:
                 continue
-            album = editable_albums_by_hash.get(selected_value)
-            if album is None:
-                album = editable_albums_by_name.get(selected_value.casefold())
-            if album is None and len(selected_value) <= Album._meta.get_field("name").max_length:
-                album = Album.objects.create(name=selected_value, owner=self.request.user.caiduser)
-                editable_albums_by_name[selected_value.casefold()] = album
-            if album is not None and album not in selected_albums:
-                selected_albums.append(album)
-        current_editable_albums = self.object.album_set.filter(owner=self.request.user.caiduser)
-        self.object.album_set.remove(*current_editable_albums.exclude(pk__in=[album.pk for album in selected_albums]))
-        self.object.album_set.add(*selected_albums)
+            tag = editable_tags_by_hash.get(selected_value)
+            if tag is None:
+                tag = editable_tags_by_name.get(selected_value.casefold())
+            if tag is None and len(selected_value) <= Tag._meta.get_field("name").max_length:
+                tag = Tag.objects.create(name=selected_value, owner=self.request.user.caiduser)
+                editable_tags_by_name[selected_value.casefold()] = tag
+            if tag is not None and tag not in selected_tags:
+                selected_tags.append(tag)
+        current_editable_tags = self.object.tag_set.filter(owner=self.request.user.caiduser)
+        self.object.tag_set.remove(*current_editable_tags.exclude(pk__in=[tag.pk for tag in selected_tags]))
+        self.object.tag_set.add(*selected_tags)
         # Save all valid inline formsets
         # inlines = self.get_inlines()
 
@@ -419,9 +419,9 @@ class MediaFileUpdateView(
             ).count()
         context["effective_location"] = self.object.effective_location
         context["effective_location_source"] = self.object.effective_location_source
-        context["editable_albums"] = Album.objects.filter(owner=self.request.user.caiduser).order_by("name")
-        context["mediafile_album_hashes"] = set(
-            self.object.album_set.filter(owner=self.request.user.caiduser).values_list("hash", flat=True)
+        context["editable_tags"] = Tag.objects.filter(owner=self.request.user.caiduser).order_by("name")
+        context["mediafile_tag_hashes"] = set(
+            self.object.tag_set.filter(owner=self.request.user.caiduser).values_list("hash", flat=True)
         )
         return context
 

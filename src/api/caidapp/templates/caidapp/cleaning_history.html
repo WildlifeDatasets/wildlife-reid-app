@@ -6,6 +6,20 @@
 <header class="dashboard-title">
     <div><h1>Review history</h1><p>{{ workgroup.name }} · {{ page_obj.paginator.count }} decision{{ page_obj.paginator.count|pluralize }}</p></div>
 </header>
+    {% if history %}
+        <details class="identity-detail-panel workspace-details">
+            <summary>Recent checks</summary>
+            <ul class="workspace-list">
+                {% for label, route, key, run in history %}
+                    <li><a href="{% url route key %}">{{ label }}</a>
+                        <time class="identity-muted" datetime="{{ run.created_at|date:'c' }}">{{ run.created_at|date:"j M Y, H:i" }}</time>
+                        <span>{{ run.status|capfirst }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        </details>
+    {% endif %}
+
 <section class="identity-detail-panel">
     <form class="workspace-filters" method="get">
         <label for="decision">Decision</label>

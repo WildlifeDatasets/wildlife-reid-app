@@ -50,7 +50,7 @@
           {% url 'caidapp:update_locality' locality.pk as edit_url %}
           <article data-browse-item="l{{ locality.pk }}" class="collection-card" id="card{{ locality.pk }}">
             {% with preview=locality.collection_preview %}
-              {% if preview %}<a href="{% url 'caidapp:observations' %}?locality={{ locality.id }}" aria-label="View locality media files for {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}">{% endif %}
+              {% if preview %}<a href="{% url 'caidapp:library' %}?locality={{ locality.id }}" aria-label="View locality media files for {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}">{% endif %}
               {% include 'caidapp/includes/collection_preview.html' with image=preview icon='bi-geo-alt' only %}
               {% if preview %}</a>{% endif %}
             {% endwith %}
@@ -61,10 +61,10 @@
               {% if locality.area %}<p>{{ locality.area }}</p>{% endif %}
               <div class="collection-counts">
                 <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }} camera trap check{{ locality.check_count|pluralize }}</a>
-                <a href="{% url 'caidapp:observations' %}?locality={{ locality.id }}">{{ locality.mediafile_count }} media file{{ locality.mediafile_count|pluralize }}</a>
+                <a href="{% url 'caidapp:library' %}?locality={{ locality.id }}">{{ locality.mediafile_count }} media file{{ locality.mediafile_count|pluralize }}</a>
               </div>
               <footer class="collection-actions">
-                <a href="{% url 'caidapp:observations' %}?locality={{ locality.pk }}">Observations</a>
+                <a href="{% url 'caidapp:library' %}?locality={{ locality.pk }}">Observations</a>
                 {% if can_edit_localities %}<a class="ms-auto" href="{{ edit_url }}?next={{ request.get_full_path|urlencode }}" {% include 'caidapp/includes/locality_edit_guard.html' %}>Edit</a>{% endif %}
               </footer>
             </div>

@@ -23,7 +23,7 @@
     {% endif %}
   </a>
   <div class="sequence-frame-name text-truncate" title="{{ mediafile.original_filename|default:'' }}">{{ mediafile.original_filename|default:"Unnamed media file" }}</div>
-  {% if not position %}<div class="sequence-frame-name text-truncate">{% if mediafile.locality %}<i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}{% endif %}{% if mediafile.sequence_id %}{% if mediafile.locality %} · {% endif %}<a href="{% url 'caidapp:observations' %}?sequence={{ mediafile.sequence_id }}&amp;group=sequence">Sequence {{ mediafile.sequence.local_id|default:mediafile.sequence_id }}</a>{% endif %}</div>{% endif %}
+  {% if not position %}<div class="sequence-frame-name text-truncate">{% if mediafile.locality %}<i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ mediafile.locality.visible_name }}{% else %}{{ mediafile.locality.name }}{% endif %}{% endif %}{% if mediafile.sequence_id %}{% if mediafile.locality %} · {% endif %}<a href="{% url 'caidapp:library' %}?sequence={{ mediafile.sequence_id }}&amp;group=sequence">Sequence {{ mediafile.sequence.local_id|default:mediafile.sequence_id }}</a>{% endif %}</div>{% endif %}
   <ul class="sequence-detections">
     {% for observation in frame.observations %}
       <li id="observation-{{ observation.id }}" data-browse-item="o{{ observation.id }}" class="sequence-detection{% if observation.is_no_detection_placeholder %} is-placeholder{% endif %}" data-observation-id="{{ observation.id }}">

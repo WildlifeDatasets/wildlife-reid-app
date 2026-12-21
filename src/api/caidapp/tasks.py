@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 import django
 import pandas as pd
 import tqdm
-from celery import chain, current_app, shared_task, signature
+from celery import chain, current_app, group, shared_task, signature
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -168,14 +168,6 @@ def fail_duplicate_scan(scan_id):
     from .duplicate_services import fail_scan
 
     fail_scan(scan_id)
-
-
-@shared_task(name="caidapp.tasks.process_duplicate_job", queue="celery", acks_late=True, reject_on_worker_lost=True)
-def process_duplicate_job(run_id):
-    """Run slow duplicate preparation or confirmed removal independently of HTTP clients."""
-    from .duplicate_jobs import process
-
-    process(run_id)
 
 
 @shared_task(name="caidapp.tasks.cleanup_duplicate_files", queue="celery")
@@ -657,9 +649,10 @@ def prepare_shared_identification(
     include_non_representative=False,
 ):
     """Prepare and encode the missing features before publishing an identification result."""
+    from .services.outlier_methods import METHODS
     from .services.shared_identification import prepare_identification
 
-    if operation not in {
+    if operation not in {f"outliers_{method}" for method in METHODS} and operation not in {
         "init",
         "identify",
         "detect_identification_outliers",
@@ -704,6 +697,8 @@ def finish_shared_identification(
         return {"status": "DONE", "message": "Representative observation features are ready."}
     export_match_inputs(manifest_path, result["profile_uuid"])
     path = Path(manifest_path)
+    if operation.startswith("outliers_"):
+        return self.replace(_outlier_jobs(path, organization_id, operation.removeprefix("outliers_"), output_path))
     if operation in {"compare_unknown", "review_known"}:
         return self.replace(
             signature(
@@ -3538,35 +3533,83 @@ def compute_identity_code_suggestions_task(self, workgroup_id: int):
     return {"suggestion_ids": suggestion_ids, "total": total, "matches": len(suggestion_ids)}
 
 
+def _outlier_jobs(path, organization_id, method, output_path):
+    """Fan out after feature extraction. Both methods see exactly the same observation versions."""
+    jobs = {}
+    if method in {"average", "both"}:
+        jobs["average"] = signature(
+            "detect_identification_outliers",
+            kwargs={
+                "organization_id": organization_id,
+                "input_metadata_file": str(path.with_name("queries.jsonl")),
+                "output_csv_file": output_path,
+            },
+            queue="identification_worker",
+        )
+    references = path.with_name("references.jsonl")
+    if method in {"closest", "both"} and references.stat().st_size:
+        jobs["closest"] = signature(
+            "compare_observations",
+            kwargs={"references_path": str(references), "mode": "review_known"},
+            queue="identification_worker",
+        )
+    args = (list(jobs), str(path), method)
+    if not jobs:
+        return combine_outlier_results.si([], *args)
+    checks = group(list(jobs.values())) if len(jobs) > 1 else next(iter(jobs.values()))
+    return checks | combine_outlier_results.s(*args)
+
+
+@shared_task
+def combine_outlier_results(outputs, names, manifest_path, method):
+    """Join concurrent worker results before the existing review callback saves the run."""
+    from .services.outlier_methods import combine
+
+    path = Path(manifest_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    rows = json.loads(path.with_name("query_metadata.json").read_text(encoding="utf-8"))
+    if isinstance(outputs, dict):
+        outputs = [outputs]
+    return combine(
+        dict(zip(names, outputs, strict=True)), rows, method=method,
+        gallery="all_identified" if manifest["include_non_representative"] else "representatives",
+    )
+
+
 def run_identification_outlier_detection_for_workgroup(
-    workgroup: WorkGroup,
-    *,
-    defer_submission=False,
-) -> models.IdentificationOutlierSuggestionResult:
-    """Prepare metadata and start identification outlier detection for a workgroup."""
+    workgroup: WorkGroup, *, method="average", gallery="all_identified", defer_submission=False,
+):
+    """Launch a single review run with one or both outlier methods."""
+    from .services.outlier_methods import METHODS
+
+    if method not in METHODS or gallery not in {"representatives", "all_identified"}:
+        raise ValidationError("Select a valid detection method and reference set.")
     mediafiles_qs = (
         MediaFile.objects.filter(
             parent__owner__workgroup=workgroup,
-            observations__identity__isnull=False,
+            parent__import_finished=True,
+            observations__identity__owner_workgroup=workgroup,
             media_type="image",
         )
         .select_related("locality", "sequence", "parent")
         .distinct()
         .order_by("id")
     )
-
-    # output_dir = Path(settings.MEDIA_ROOT) / workgroup.name / workgroup.hash
-    # output_dir.mkdir(exist_ok=True, parents=True)
-    # metadata_file = output_dir / "identification_outliers.csv"
     csv_data = _prepare_dataframe_for_identification(mediafiles_qs, require_identity=True)
     result = models.IdentificationOutlierSuggestionResult.objects.create(
         workgroup=workgroup,
         status="processing",
         task_id=str(uuid.uuid4()),
-        message=f"Prepared {len(csv_data['image_path'])} identified media files for outlier detection.",
+        message=f"{METHODS[method]} · {len(csv_data['observation_id'])} assigned observations",
         suggestions=[],
     )
     metadata_file = workgroup.file_path(f"identification_outliers_{result.pk}.csv")
+
+    if not csv_data["observation_id"]:
+        result.status = "done"
+        result.message = "No eligible assigned observations in completed imports."
+        result.save(update_fields=["status", "message"])
+        return result, metadata_file
 
     _notify_identification_staff(
         workgroup,
@@ -3584,8 +3627,9 @@ def run_identification_outlier_detection_for_workgroup(
                 workgroup,
                 workgroup.identification_model,
                 metadata_file,
-                "detect_identification_outliers",
+                f"outliers_{method}",
                 metadata_file.with_name(f"{metadata_file.stem}_extended.csv"),
+                include_non_representative=gallery == "all_identified",
             ).apply_async(
                 task_id=result.task_id,
                 link=identification_outlier_detection_on_success.s(result_id=result.id),

@@ -7,7 +7,7 @@
 {% endblock %}
 {% block workspace_class %}spreadsheet-workspace{% endblock %}
 {% block workspace %}
-<a class="identity-detail-back" href="{% url 'caidapp:observations' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Observations</a>
+<a class="identity-detail-back" href="{% url 'caidapp:library' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Library</a>
 <header class="dashboard-title">
     <div><h1>Import observations</h1><p>{{ observation_import.source_filename }}</p></div>
     {% if observation_import.status == "QUEUED" or observation_import.status == "PROCESSING" %}
@@ -35,8 +35,8 @@
                 <div><dt>Updated observations</dt><dd>{{ observation_import.updated_count }}</dd></div>
             </dl>
             <div class="workspace-actions mt-3">
-                <a class="identity-detail-button is-primary" href="{% url 'caidapp:observations' %}">View observations</a>
-                <a class="identity-detail-button" href="{% url 'caidapp:observations' %}">View media files</a>
+                <a class="identity-detail-button is-primary" href="{% url 'caidapp:library' %}">View observations</a>
+                <a class="identity-detail-button" href="{% url 'caidapp:library' %}">View media files</a>
             </div>
         {% else %}
             <p class="workspace-notice is-danger">Import cancelled — no rows were changed.</p>

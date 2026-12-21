@@ -82,7 +82,7 @@ class NoteMentionTests(TestCase):
         second = AnimalObservationFactory(mediafile=self.mediafile)
         unrelated = MediaFileFactory(parent=self.mediafile.parent)
         AnimalObservationFactory(mediafile=unrelated, identity=self.terka)
-        url = reverse("caidapp:observations")
+        url = reverse("caidapp:library")
         for unused in range(2):
             response = self.client.post(
                 url,

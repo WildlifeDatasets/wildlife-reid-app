@@ -29,7 +29,11 @@ class ObservationComparisonTest(TestCase):
         self.assertContains(response, reverse("caidapp:start_observation_comparison"))
         self.assertContains(response, 'value="compare_unknown"')
         self.assertNotContains(response, 'value="review_known"')
-        self.assertContains(self.client.get(reverse("caidapp:data_cleaning")), "Compare assigned observations")
+        dashboard = self.client.get(reverse("caidapp:data_cleaning"))
+        self.assertNotContains(dashboard, "Check identity assignments")
+        self.assertContains(dashboard, 'name="method" value="both" checked')
+        self.assertContains(dashboard, 'name="method" value="closest"')
+        self.assertContains(dashboard, 'name="method" value="average"')
         self.assertContains(response, 'value="all_identified"')
 
     def test_comparison_runs_appear_alongside_existing_identification_tasks(self):

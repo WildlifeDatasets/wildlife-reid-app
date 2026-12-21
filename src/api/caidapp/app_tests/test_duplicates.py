@@ -426,7 +426,7 @@ class DuplicateReviewTest(TestCase):
         url = reverse("caidapp:duplicate_review", args=[proposal.uuid])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Swap retain and delete")
+        self.assertContains(response, "Keep this one", count=1)
         self.assertContains(response, 'data-role="delete"')
         self.assertContains(response, 'data-role="keep"')
         with patch("caidapp.tasks.cleanup_duplicate_files.delay"):
@@ -663,14 +663,14 @@ class DuplicateReviewTest(TestCase):
             self.assertEqual(service.media_path(name).read_bytes(), contents)
         self.assertTrue(unrelated.exists())
 
-    def test_deletion_does_not_transfer_album_membership(self):
-        """Deleting a file does not silently enroll the survivor into its albums."""
+    def test_deletion_does_not_transfer_tag_membership(self):
+        """Deleting a file does not silently enroll the survivor into its tags."""
         a, b = self.media(), self.media()
-        album = models.Album.objects.create(name="Source only", owner=self.user)
-        album.mediafiles.add(b)
+        tag = models.Tag.objects.create(name="Source only", owner=self.user)
+        tag.mediafiles.add(b)
         proposal = self.proposal([a, b])
         self.merge(proposal, a)
-        self.assertFalse(album.mediafiles.exists())
+        self.assertFalse(tag.mediafiles.exists())
 
     def test_previous_metadata_merge_token_cannot_authorize_new_deletion(self):
         """Old tabs must reload before using the changed whole-file semantics."""
