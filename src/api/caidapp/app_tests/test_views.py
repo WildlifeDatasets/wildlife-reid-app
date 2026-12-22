@@ -14,7 +14,7 @@ from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -311,6 +311,37 @@ class MediafileExportTest(TestCase):
         self.assertIn("Canis_lupus", path)
         self.assertIn("Alpha_Female", path)
         self.assertTrue(path.endswith(".jpg"))
+
+
+    def test_export_template_limits_and_collision_suffix(self):
+        """Shorten hashes and lists while keeping distinct paths for colliding media files."""
+        mediafile = MediaFileFactory(parent__owner=self.caiduser)
+        mediafile.mediafile.name = "abcdef123456.jpg"
+        for name in ("E", "C", "A", "D", "B"):
+            identity = IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup, name=name)
+            AnimalObservationFactory(mediafile=mediafile, identity=identity, taxon=TaxonFactory(name=name))
+        template = "{hash:8}_{species_list:2}_{identity_list:3}{dotext}"
+        path = views._render_mediafile_export_path(template, mediafile)
+        self.assertEqual(path, "abcdef12_A+B+3more_A+B+C+2more.jpg")
+        self.assertEqual(
+            views._render_mediafile_export_path("{species}_{identity}", mediafile), "mixed_species_mixed_identity"
+        )
+        with self.assertRaises(ValueError):
+            views._render_mediafile_export_path("{hash:0}", mediafile)
+        request = Mock(GET={"export_path_template": template})
+        data = views._build_export_mediafiles_data(request, [mediafile, mediafile])
+        self.assertEqual([row["output_name"] for row in data], [path, path.replace(".jpg", "__2.jpg")])
+
+    def test_archive_export_locality_limit(self):
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        for name in ("C", "A", "B"):
+            MediaFileFactory(parent=archive, locality=LocalityFactory(owner=self.caiduser, name=name))
+        request = RequestFactory().get("/")
+        request.user = self.user
+        _, name = views._get_mediafiles_for_export(request, archive.pk)
+        self.assertEqual(name, "uploaded_archive_A+2more")
+        _, name = views._get_mediafiles_for_export(request, archive.pk, 2)
+        self.assertEqual(name, "uploaded_archive_A+B+1more")
 
 
 class MediafileListViewTest(TestCase):

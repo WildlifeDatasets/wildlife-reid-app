@@ -106,12 +106,13 @@
             <div class="identity-form-field" id="export-custom-template" hidden>
                 <label for="downloadExportTemplate">Custom path template</label>
                 <input id="downloadExportTemplate" class="form-control font-monospace" type="text"
-                       placeholder="{species}/{identity}/{hash}_{species}_{identity}{.ext}" aria-describedby="export-placeholder-help">
+                       placeholder="{species}/{identity}/{hash:8}_{species}_{identity}{.ext}" aria-describedby="export-placeholder-help">
                 <details id="export-placeholder-help">
                     <summary>Available placeholders</summary>
                     <div class="export-placeholders">
-                        <code>{hash}</code><code>{species}</code><code>{identity}</code><code>{species_list}</code><code>{identity_list}</code><code>{original_name}</code><code>{locality}</code><code>{date}</code><code>{mediafile_id}</code><code>{.ext}</code>
+                        <code>{hash}</code><code>{hash:8}</code><code>{species}</code><code>{identity}</code><code>{species_list}</code><code>{species_list:2}</code><code>{identity_list}</code><code>{identity_list:3}</code><code>{original_name}</code><code>{locality}</code><code>{date}</code><code>{mediafile_id}</code><code>{.ext}</code>
                     </div>
+                    <p class="identity-muted">Use a positive number after a colon to shorten the hash or limit the number of species or identities in a list. A shortened list ends with +Nmore.</p>
                 </details>
             </div>
             <button type="button" class="identity-detail-button is-primary download-mediafiles-button"

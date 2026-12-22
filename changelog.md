@@ -6,6 +6,7 @@
 
 ## 2026-12
 
+* [fixed] Shorten media file ZIP export paths with eight-character hashes by default, configurable identity and species list limits, and summarized locality names with a `+Nmore` suffix. Handle filename collisions and document export template syntax.
 * [changed] Rename the Observations page to Library. Old `/caidapp/observations/` links redirect.
 * [changed] Albums are now tags on media files. Filter by one or more tags (any or all), see tag chips on detections, and add or remove tags in bulk from the Library. Existing albums, their members and sharing grants carry over; album covers are dropped.
 * [changed] - in Impersonate User group users according to their workgroup

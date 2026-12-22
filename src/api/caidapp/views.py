@@ -219,9 +219,9 @@ def _get_identity_sort_and_direction(request, class_prefix: str) -> Tuple[str, s
 
 
 MEDIAFILE_EXPORT_SCHEMAS = {
-    "species_identity": "{species}/{identity}/{hash}_{species}_{identity}{dotext}",
-    "identity_dirs": "{identity}/{hash}_{species}_{identity}{dotext}",
-    "flat": "{hash}_{species}_{identity}{dotext}",
+    "species_identity": "{species}/{identity}/{hash:8}_{species}_{identity}{dotext}",
+    "identity_dirs": "{identity}/{hash:8}_{species}_{identity}{dotext}",
+    "flat": "{hash:8}_{species}_{identity}{dotext}",
 }
 
 OBSERVATION_PER_PAGE_OPTIONS = (24, 48, 96, 192)
@@ -3998,6 +3998,7 @@ def _get_filtered_mediafiles_queryset(
     show_overview_button: bool = False,
     taxon_verified: Optional[bool] = None,
     extra_filter_kwargs: Optional[dict] = None,
+    archive_locality_limit: Optional[int] = None,
 ) -> Tuple[QuerySet, filters.MediaFileFilter, str, Optional[str]]:
     """Build the filtered mediafiles queryset shared by multiple views."""
     filter_kwargs = dict(extra_filter_kwargs or {})
@@ -4051,7 +4052,13 @@ def _get_filtered_mediafiles_queryset(
         locality_label = uploaded_archive.localities_display or uploaded_archive.locality_at_upload
         page_title = f"Media files - {locality_label}{locality_check_at}"
         filter_kwargs["parent"] = uploaded_archive
-        mediafiles_name_suggestion = f"uploaded_archive_{locality_label}{locality_check_at}"
+        export_locality_label = locality_label
+        if archive_locality_limit is not None:
+            localities = [locality.name for locality in uploaded_archive.localities()]
+            export_locality_label = _format_export_list(
+                localities or [uploaded_archive.locality_at_upload], "unknown_locality", archive_locality_limit
+            )
+        mediafiles_name_suggestion = f"uploaded_archive_{export_locality_label}{locality_check_at}"
     elif tag_hash is not None:
         tag = _get_tag_for_user_or_404(request, tag_hash)
         page_title = f"Media files - {tag.name}"
@@ -6924,11 +6931,14 @@ def download_uploadedarchive_csv(request, uploadedarchive_id: int):
         return redirect("/caidapp/uploads")
 
 
-def _get_mediafiles_for_export(request, uploadedarchive_id: Optional[int]) -> Tuple[QuerySet, Optional[str]]:
+def _get_mediafiles_for_export(
+    request, uploadedarchive_id: Optional[int], archive_locality_limit: int = 1
+) -> Tuple[QuerySet, Optional[str]]:
     """Get mediafiles for export based on explicit URL scope and filters."""
     mediafiles, _, _, name_suggestion = _get_filtered_mediafiles_queryset(
         request,
         uploadedarchive_id=uploadedarchive_id,
+        archive_locality_limit=archive_locality_limit,
     )
     mediafiles = mediafiles.select_related("parent", "locality", "sequence").prefetch_related(
         Prefetch(
@@ -6953,19 +6963,27 @@ def _sanitize_export_component(value: Optional[object], default: str = "unknown"
     return text
 
 
-def _build_export_value(unique_values: List[str], unknown_label: str, mixed_label: str) -> Tuple[str, str]:
-    """Return aggregate export value and joined list representation."""
-    sanitized_values = sorted(
-        {_sanitize_export_component(value, default=unknown_label) for value in unique_values if value}
-    )
-    if not sanitized_values:
-        return unknown_label, unknown_label
-    if len(sanitized_values) == 1:
-        return sanitized_values[0], sanitized_values[0]
-    return mixed_label, "+".join(sanitized_values)
+def _export_list_values(values: List[str], unknown_label: str) -> List[str]:
+    return sorted({_sanitize_export_component(value, default=unknown_label) for value in values if value})
 
 
-def _get_mediafile_export_context(mediafile: models.MediaFile) -> Dict[str, str]:
+def _format_export_list(values: List[str], unknown_label: str, limit: Optional[int] = None) -> str:
+    values = _export_list_values(values, unknown_label)
+    if not values:
+        return unknown_label
+    if limit is not None and len(values) > limit:
+        return "+".join(values[:limit]) + f"+{len(values) - limit}more"
+    return "+".join(values)
+
+
+def _build_export_value(unique_values: List[str], unknown_label: str, mixed_label: str) -> Tuple[str, List[str]]:
+    values = _export_list_values(unique_values, unknown_label)
+    if not values:
+        return unknown_label, [unknown_label]
+    return (values[0] if len(values) == 1 else mixed_label), values
+
+
+def _get_mediafile_export_context(mediafile: models.MediaFile) -> Dict[str, Union[str, List[str]]]:
     """Return filename template context based on mediafile and its observations."""
     observation_taxa = []
     observation_identities = []
@@ -7006,7 +7024,25 @@ def _render_mediafile_export_path(template: str, mediafile: models.MediaFile) ->
     formatter = Formatter()
     context = _get_mediafile_export_context(mediafile)
     try:
-        rendered = formatter.vformat(template, args=(), kwargs=context)
+        parts = []
+        for literal, field, spec, conversion in formatter.parse(template):
+            parts.append(literal)
+            if field is None:
+                continue
+            value = context[field]
+            if field in {"hash", "species_list", "identity_list"} and spec:
+                if not re.fullmatch(r"[1-9][0-9]*", spec):
+                    raise ValueError(f"Expected a positive integer limit for {{{field}}}.")
+                limit = int(spec)
+                if field == "hash":
+                    value = value[:limit]
+                else:
+                    value = _format_export_list(value, f"unknown_{field.removesuffix('_list')}", limit)
+                spec = ""
+            elif isinstance(value, list):
+                value = "+".join(value)
+            parts.append(formatter.format_field(formatter.convert_field(value, conversion), spec))
+        rendered = "".join(parts)
     except KeyError as exc:
         raise ValueError(f"Unknown export placeholder: {exc.args[0]}") from exc
 
@@ -7038,17 +7074,16 @@ def _get_mediafile_export_template(request: HttpRequest) -> str:
 def _build_export_mediafiles_data(request: HttpRequest, mediafiles: QuerySet) -> List[Dict[str, str]]:
     """Prepare mediafiles list for ZIP export with unique output paths."""
     template = _get_mediafile_export_template(request)
-    seen_paths: Dict[str, int] = {}
+    seen_paths = set()
     mediafiles_data = []
     for mediafile in mediafiles:
         output_name = _render_mediafile_export_path(template, mediafile)
-        count = seen_paths.get(output_name, 0)
-        seen_paths[output_name] = count + 1
-        if count:
-            output_path = Path(output_name)
-            output_name = str(output_path.with_name(f"{output_path.stem}__{count + 1}{output_path.suffix}")).replace(
-                "\\", "/"
-            )
+        output_path = Path(output_name)
+        count = 1
+        while output_name.casefold() in seen_paths:
+            count += 1
+            output_name = output_path.with_name(f"{output_path.stem}__{count}{output_path.suffix}").as_posix()
+        seen_paths.add(output_name.casefold())
         mediafiles_data.append({"path": mediafile.mediafile.name, "output_name": output_name})
     return mediafiles_data
 
@@ -7527,10 +7562,16 @@ def download_xlsx_for_mediafiles_view_NDOP(request, uploadedarchive_id: Optional
 @login_required
 def download_zip_for_mediafiles_view(request, uploadedarchive_id: Optional[int] = None) -> JsonResponse:
     """Download zip for media files."""
-    mediafiles, name_suggestion = _get_mediafiles_for_export(request, uploadedarchive_id)
+    try:
+        limit = int(request.GET.get("archive_locality_limit", "1"))
+        if limit < 1:
+            raise ValueError
+    except ValueError:
+        return JsonResponse({"message": "Archive locality limit must be a positive integer."}, status=400)
+    mediafiles, name_suggestion = _get_mediafiles_for_export(request, uploadedarchive_id, limit)
     # remove diacritics from name_suggestion
     if name_suggestion is not None:
-        name_suggestion = model_tools.remove_diacritics(name_suggestion)
+        name_suggestion = _sanitize_export_component(name_suggestion)
     fn = ("mediafiles_" + name_suggestion) if name_suggestion is not None else "mediafiles"
     # number_of_mediafiles = len(mediafiles)
     logger.debug(f"{len(mediafiles)=}")
