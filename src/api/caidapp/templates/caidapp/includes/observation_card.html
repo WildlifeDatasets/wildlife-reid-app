@@ -44,6 +44,9 @@
       {% if observation.mediafile.locality %}<a href="{% url 'caidapp:library' %}?locality={{ observation.mediafile.locality_id }}">{% if request.session.private_mode %}{{ observation.mediafile.locality.visible_name }}{% else %}{{ observation.mediafile.locality.name }}{% endif %}</a>{% endif %}
       {% if observation.mediafile.captured_at %}<time datetime="{{ observation.mediafile.captured_at|date:'c' }}">{{ observation.mediafile.captured_at|date:'Y-m-d H:i' }}</time>{% endif %}
     </div>
+    {% if observation.containing_mediafile_object_count > 1 %}
+      <div class="observation-context" title="All object observations in this media file">Media file #{{ observation.mediafile_id }} · {{ observation.containing_mediafile_object_count }} detections</div>
+    {% endif %}
     {% include 'caidapp/includes/tag_chips.html' with mediafile=observation.mediafile only %}
     {% if sort_by == 'filename' %}<div class="observation-context text-truncate" title="{{ observation.mediafile.original_filename }}">{{ observation.mediafile.original_filename|default:observation.mediafile_id }}</div>{% endif %}
     <div class="observation-card-actions">

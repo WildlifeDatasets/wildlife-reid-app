@@ -7,7 +7,7 @@
 {% block head %}
 {{ block.super }}
 <link href="{% static 'caidapp/css/browser-toolbar.css' %}" rel="stylesheet">
-<link href="{% static 'caidapp/css/observations.css' %}" rel="stylesheet">
+<link href="{% static 'caidapp/css/observations.css' %}?v=actions-width" rel="stylesheet">
 <link href="{% static 'caidapp/css/group-summary.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/tags.css' %}" rel="stylesheet">
 <script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
@@ -88,7 +88,7 @@
     <section class="browse-controls observation-controls{% if not observation_groups and not number_of_mediafiles %} d-none{% endif %}" aria-label="Observation results and controls">
       <nav class="observation-view-switch" aria-label="View as">
         {% for value, label, icon in view_switch %}
-          <a class="observation-view-switch-option{% if group_by == value %} is-current{% endif %}" data-browse-view href="{% if value == 'identity' %}{% querystring request.GET group=value sort='identity' page=None %}{% else %}{% querystring request.GET group=value page=None %}{% endif %}"{% if group_by == value %} aria-current="page"{% endif %}><i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
+          <a class="observation-view-switch-option{% if group_by == value %} is-current{% endif %}" data-browse-view href="{% if group_by == value %}{% querystring request.GET group=value page=None %}{% else %}{% querystring request.GET group=value sort=None page=None %}{% endif %}"{% if group_by == value %} aria-current="page"{% endif %}><i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
         {% endfor %}
       </nav>
       <div class="observation-results-header">

@@ -3252,6 +3252,29 @@ class ObservationViewTest(TestCase):
         self.assertContains(page, f'data-reference-identity="{identity.pk}"', count=24)
         self.assertContains(page, "Clear identity")
 
+    def test_detection_view_switch_restores_capture_sort_and_shows_sibling_counts(self):
+        """Keep sibling detections together chronologically and show their full media file count."""
+        archive = UploadedArchiveFactory(owner=self.caiduser)
+        captured_at = timezone.now()
+        first_file = MediaFileFactory(parent=archive, captured_at=captured_at)
+        second_file = MediaFileFactory(parent=archive, captured_at=captured_at)
+        first = AnimalObservationFactory(mediafile=first_file)
+        other = AnimalObservationFactory(mediafile=second_file)
+        sibling = AnimalObservationFactory(mediafile=first_file)
+        url = reverse("caidapp:library")
+
+        identities = self.client.get(url, {"group": "identity", "sort": "identity", "observations_per_mediafile": 2})
+        self.assertContains(identities, 'href="?group=none&amp;observations_per_mediafile=2"')
+
+        detections = self.client.get(url, {"group": "none"})
+        self.assertEqual(detections.context["sort_by"], "captured_asc")
+        self.assertEqual(
+            [group["observations"][0].pk for group in detections.context["observation_groups"]],
+            [first.pk, sibling.pk, other.pk],
+        )
+        self.assertContains(detections, f"Media file #{first_file.pk} · 2 detections", count=2)
+        self.assertNotContains(detections, f"Media file #{second_file.pk} ·")
+
     def test_observations_view_lists_each_observation_separately(self):
         """Render distinct observation cards grouped by media file with explicit action-scope controls."""
         archive = UploadedArchiveFactory(owner=self.caiduser)

@@ -4497,7 +4497,8 @@ def observations(request: HttpRequest) -> HttpResponse:
     preview_mode = request.GET.get("preview", "bbox" if group_by == "none" else "full")
     if preview_mode not in {"full", "bbox"}:
         preview_mode = "full"
-    sort_by = request.GET.get("sort", "captured_asc")
+    default_sort = "identity" if group_by == "identity" else "captured_asc"
+    sort_by = request.GET.get("sort", default_sort)
     if sort_by not in {
         "captured_desc",
         "captured_asc",
@@ -4507,7 +4508,7 @@ def observations(request: HttpRequest) -> HttpResponse:
         "identity",
         "observation_id",
     }:
-        sort_by = "captured_asc"
+        sort_by = default_sort
     records_per_page = _get_observation_records_per_page(request)
     observation_queryset, observation_filter = _get_observations_queryset(request)
     # The Detections view lists real detections; no-detection placeholders stay one click away.
@@ -4911,13 +4912,24 @@ def observations(request: HttpRequest) -> HttpResponse:
         .annotate(mediafile_count=Count("id"))
         .values_list("sequence_id", "mediafile_count")
     )
-    page_tags = _visible_tags_by_mediafile(request, {observation.mediafile_id for observation in observations_on_page})
+    page_mediafile_ids = {observation.mediafile_id for observation in observations_on_page}
+    page_tags = _visible_tags_by_mediafile(request, page_mediafile_ids)
+    mediafile_object_counts = {}
+    if group_by == "none":
+        mediafile_object_counts = dict(
+            AnimalObservation.objects.filter(mediafile_id__in=page_mediafile_ids, is_no_detection_placeholder=False)
+            .order_by()
+            .values("mediafile_id")
+            .annotate(object_count=Count("pk"))
+            .values_list("mediafile_id", "object_count")
+        )
     for observation in observations_on_page:
         observation.bulk_editable = observation.id in editable_observation_ids
         observation.containing_sequence_mediafile_count = page_sequence_mediafile_counts.get(
             observation.mediafile.sequence_id, 0
         )
         observation.mediafile.page_tags = page_tags.get(observation.mediafile_id, [])
+        observation.containing_mediafile_object_count = mediafile_object_counts.get(observation.mediafile_id, 0)
 
     groups = []
     group_lookup = {}
