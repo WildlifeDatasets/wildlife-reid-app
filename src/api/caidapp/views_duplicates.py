@@ -26,8 +26,39 @@ KIND_LABELS = {
     "byte_exact": "Identical files",
     "pixel_exact": "Identical image pixels",
     "crop": "Likely crop / resized copy",
+    "visual": "Likely image copies",
     "reference_exact": "Identical reference frames (videos may differ)",
 }
+
+
+def _image_details(proposal, media, selected_ids=None):
+    if not media or media.media_type != "image":
+        return {}
+    labels = []
+    for pair in proposal.evidence.get("pairs", []):
+        if media.pk not in (pair["mediafile_id_a"], pair["mediafile_id_b"]):
+            continue
+        if (
+            selected_ids
+            and media.pk in selected_ids
+            and {pair["mediafile_id_a"], pair["mediafile_id_b"]} != selected_ids
+        ):
+            continue
+        if pair["kind"] == "near_identical":
+            labels.append("Near-identical (different capture times)")
+        for change in pair["changes"]:
+            if change == "cropped":
+                if not pair["source_mediafile_id"]:
+                    labels.append("Partial overlap")
+                else:
+                    labels.append("Full image" if pair["source_mediafile_id"] == media.pk else "Crop")
+            else:
+                labels.append(KIND_LABELS.get(change, change.capitalize()))
+    return {
+        "size": media.hash_details.get("size"),
+        "reasons": list(dict.fromkeys(labels)),
+        "recommended": proposal.evidence.get("keep") == media.pk,
+    }
 
 
 def _scan(request, scan_uuid):
@@ -174,6 +205,7 @@ def _describe_proposals(page):
         live = [member for member in summary["members"] if member["media"]]
         summary["remove_count"] = len(live) - 1
         for member in live:
+            member.update(_image_details(proposal, member["media"]))
             real = [obs for obs in member["media"].observations.all() if not obs.is_no_detection_placeholder]
             member["boxes"] = json.dumps(_observation_boxes(real))
         proposal.identity_merges = service.identity_merge_candidates(proposal)
@@ -322,10 +354,15 @@ def duplicate_list(request):
     failed = Q(hash_status="error")
     limited = ready & ~Q(hash_message="")
     counts = media.aggregate(
-        total=Count("pk"), ready=Count("pk", filter=ready),
-        errors=Count("pk", filter=failed), limited=Count("pk", filter=limited),
+        total=Count("pk"),
+        ready=Count("pk", filter=ready),
+        errors=Count("pk", filter=failed),
+        limited=Count("pk", filter=limited),
     )
     total, hashed, errors = counts["total"], counts["ready"], counts["errors"]
+    copies = (
+        models.DuplicateScan.objects.filter(workgroup_id=user.workgroup_id, purpose="copies").order_by("-pk").first()
+    )
     stats = _processing_summary(total, hashed, errors)
     stats["limited"] = counts["limited"]
     stats["issue_count"] = errors + counts["limited"]
@@ -350,7 +387,10 @@ def duplicate_list(request):
             "issues": issues,
             "page_obj": page,
             "status_filter": status,
-            "pending": bool(schedule and (schedule.task_id or schedule.active_scan_id)),
+            "copies": copies,
+            "pending": bool(schedule and (schedule.task_id or schedule.active_scan_id)) or bool(
+                copies and copies.status == "queued"
+            ),
             "can_review": user.can_edit("other"),
         },
     )
@@ -402,7 +442,7 @@ def scan_start(request):
 def scan_detail(request, scan_uuid):
     """List groups and pairs, with pagination and durable status filters."""
     scan = _scan(request, scan_uuid)
-    if scan.purpose == "exact":
+    if scan.purpose in {"exact", "copies"}:
         hashes.recover_group(scan.workgroup_id)
         scan.refresh_from_db()
     else:
@@ -434,7 +474,7 @@ def scan_detail(request, scan_uuid):
 def scan_status(request, scan_uuid):
     """Return a small API status without exposing filesystem paths or inaccessible items."""
     scan = _scan(request, scan_uuid)
-    if scan.purpose == "exact":
+    if scan.purpose in {"exact", "copies"}:
         hashes.recover_group(scan.workgroup_id)
         scan.refresh_from_db()
     else:
@@ -459,7 +499,7 @@ def scan_status(request, scan_uuid):
 def scan_matches(request, scan_uuid):
     """Return paginated authorized proposals with immutable IDs for deleted members."""
     scan = _scan(request, scan_uuid)
-    if scan.purpose == "exact":
+    if scan.purpose in {"exact", "copies"}:
         hashes.recover_group(scan.workgroup_id)
         scan.refresh_from_db()
     else:
@@ -487,6 +527,7 @@ def scan_matches(request, scan_uuid):
                             "id": member.original_id,
                             "exists": member.mediafile_id is not None,
                             "name": member.snapshot.get("name", ""),
+                            "size": member.snapshot.get("size"),
                         }
                         for member in row.members.all()
                     ],
@@ -623,11 +664,20 @@ def review(request, proposal_uuid):
     transfers = []
     try:
         if proposal.status == "pending" and len(members) >= 2:
-            preferred = service.preferred_media(members)
+            preferred = service.preferred_media(members, proposal)
             keep_id = int(request.GET.get("keep", preferred.pk))
             # Explicit subset links and legacy API clients retain their original scope.
             if "subset" in request.GET:
                 remove_ids = [int(key) for key in request.GET.getlist("remove")]
+            elif proposal.scan.purpose == "copies":
+                remove_ids = [
+                    next(
+                        a if b == keep_id else b
+                        for pair in proposal.evidence["pairs"]
+                        for a, b in [(pair["mediafile_id_a"], pair["mediafile_id_b"])]
+                        if keep_id in (a, b)
+                    )
+                ]
             elif proposal.kind in {"byte_exact", "pixel_exact"} and (
                 request.GET.get("format") != "json" or request.GET.get("group") == "1"
             ):
@@ -712,6 +762,7 @@ def review(request, proposal_uuid):
             {
                 "media": media,
                 "role": role,
+                **_image_details(proposal, media, selected_ids),
                 "facts": facts,
                 "boxes": _observation_boxes(real),
             }
@@ -779,6 +830,24 @@ def review(request, proposal_uuid):
     )
     if scan_id:
         origin["scan"] = scan_id
+    pair_links = []
+    if proposal.scan.purpose == "copies" and len(members) > 2 and plan:
+        for pair in proposal.evidence["pairs"]:
+            a, b = pair["mediafile_id_a"], pair["mediafile_id_b"]
+            if b == preferred.pk or (a != preferred.pk and b == pair["source_mediafile_id"]):
+                a, b = b, a
+            pair_links.append(
+                {
+                    "first": file_numbers[a],
+                    "second": file_numbers[b],
+                    "active": {a, b} == selected_ids,
+                    "url": reverse(
+                        "caidapp:duplicate_review",
+                        args=[proposal.uuid],
+                        query={**origin, "keep": a, "subset": 1, "remove": b},
+                    ),
+                }
+            )
     swap_url = ""
     if plan:
         for card in cards:
@@ -804,6 +873,7 @@ def review(request, proposal_uuid):
             "can_review": request.user.caiduser.can_edit("other"),
             "members": cards,
             "all_members": members,
+            "pair_links": pair_links,
             "keep_number": file_numbers.get(keep_id),
             "metadata_choices": bool(sources),
             "note_source": by_id.get(chosen_fields.get("note", keep_id)),

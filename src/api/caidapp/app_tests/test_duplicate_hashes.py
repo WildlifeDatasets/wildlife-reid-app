@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from caidapp import duplicate_hashes as service
-from caidapp import duplicate_services, models, tasks
+from caidapp import duplicate_copies, duplicate_services, models, tasks
 from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.db import transaction
@@ -49,6 +49,9 @@ class _HashTestSetup:
             mocked = patch(f"caidapp.duplicate_hashes.{target}")
             mocked.start()
             self.addCleanup(mocked.stop)
+        publish = patch("caidapp.duplicate_copies.publish_copies")
+        self.publish_copies = publish.start()
+        self.addCleanup(publish.stop)
         self.archive = UploadedArchiveFactory()
         self.user = self.archive.owner
         self.group = self.user.workgroup
@@ -78,6 +81,98 @@ class _HashTestSetup:
             with self.captureOnCommitCallbacks(execute=True):
                 service.finish_batch(batch.pk)
         scan.refresh_from_db()
+
+
+class VisualCopiesTest(_HashTestSetup, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.images = [self.media(mediafile__width=w) for w in (100, 200, 300)]
+        self.finish(self.start())
+        for media in self.images:
+            media.refresh_from_db()
+        self.scan = models.DuplicateScan.objects.get(purpose="copies")
+        a, b, c = self.images
+        self.result = {
+            "status": "DONE",
+            "message": "One group",
+            "organization_id": self.group.pk,
+            "copy_groups": [
+                {
+                    "kinds": ["cropped"],
+                    "mediafile_ids": [a.pk, b.pk, c.pk],
+                    "members": [{"mediafile_id": m.pk, "file_sha256": m.file_sha256} for m in self.images],
+                    "keep_mediafile_id": c.pk,
+                }
+            ],
+            "copy_pairs": [
+                {
+                    "mediafile_id_a": left.pk,
+                    "mediafile_id_b": right.pk,
+                    "source_mediafile_id": right.pk,
+                    "kind": "cropped",
+                    "changes": ["cropped", "rescaled"],
+                }
+                for left, right in [(a, b), (b, c)]
+            ],
+        }
+
+    def test_visual_group_review(self):
+        """Show dimensions and allow only directly compared pairs in a connected group."""
+        a, b, c = self.images
+        path = duplicate_services.scan_directory(self.scan) / "images.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        duplicate_copies._write_manifest(duplicate_copies._images(self.group.pk), path)
+        self.assertEqual(
+            [json.loads(line)["mediafile_id"] for line in path.read_text().splitlines()], [a.pk, b.pk, c.pk]
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            duplicate_copies.finish_copies(self.scan.pk, self.result)
+        self.assertFalse(path.exists())
+        proposal = self.scan.proposals.get()
+        response = self.client.get(reverse("caidapp:duplicates"))
+        for phrase in ("Review matches", "Full image", "Crop", "Rescaled", "300 \u00d7 300 px"):
+            self.assertContains(response, phrase)
+        self.assertNotContains(response, "data-accept-group")
+        response = self.client.get(reverse("caidapp:duplicate_review", args=[proposal.uuid]))
+        self.assertContains(response, "Compare files")
+        self.assertEqual(response.context["plan"]["keep_id"], c.pk)
+        self.assertEqual(response.context["plan"]["remove_ids"], [b.pk])
+        with self.assertRaises(ValueError):
+            duplicate_services.build_plan(proposal, self.user, c.pk, [a.pk])
+        with self.assertRaises(ValueError):
+            duplicate_services.build_plan(proposal, self.user, b.pk, [a.pk, c.pk])
+        service.refresh_catalogue(self.group.pk, models.DuplicateScan.objects.get(purpose="exact"))
+        self.assertTrue(self.scan.proposals.filter(status="pending").exists())
+
+        duplicate_services.apply_merge(proposal.pk, self.user, response.context["token"])
+        self.assertCountEqual(service.group_media(self.group.pk).values_list("pk", flat=True), [a.pk, c.pk])
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, "stale")
+
+    def test_optional_vectors_per_observation(self):
+        """Preserve multiple observations per file together with unlabelled media."""
+        profile = models.EmbeddingProfile.objects.create(dimension=2, specification={"dimension": 2})
+        for vector in ([1, 0], [0, 1]):
+            models.ObservationEmbedding.objects.create(
+                observation=AnimalObservationFactory(mediafile=self.images[1], is_no_detection_placeholder=False),
+                profile=profile,
+                vector=vector,
+                input_specification={},
+                input_fingerprint="v1",
+            )
+        path = self.root / "mixed.jsonl"
+        duplicate_copies._write_manifest(duplicate_copies._images(self.group.pk), path)
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual([row["embedding"][0] for row in rows], [None, [1, 0], [0, 1], None])
+        self.assertEqual([row["profile_id"] for row in rows], [None, profile.pk, profile.pk, None])
+
+    def test_replaced_source_discards_visual_results(self):
+        """Do not publish old visual evidence after a replacement."""
+        service.invalidate_hashes(models.MediaFile.objects.filter(pk=self.images[0].pk))
+        duplicate_copies.finish_copies(self.scan.pk, self.result)
+        self.scan.refresh_from_db()
+        self.assertEqual(self.scan.status, "stale")
+        self.assertFalse(self.scan.proposals.exists())
 
 
 class WorkgroupExactHashesTest(_HashTestSetup, TestCase):

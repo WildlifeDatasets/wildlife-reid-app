@@ -19,6 +19,14 @@
 {% endif %}
 {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
 {% if plan and can_review %}
+    {% if pair_links %}
+        <nav class="workspace-actions" aria-label="Matched pairs">Compare files
+            {% for pair in pair_links %}
+                <a class="identity-detail-button{% if pair.active %} is-primary{% endif %}" href="{{ pair.url }}">{{ pair.first }} &amp; {{ pair.second }}</a>
+            {% endfor %}
+        </nav>
+    {% endif %}
+    {% if proposal.kind == "visual" %}<p class="alert alert-warning">Check for distinct captures and edits before removing a file.</p>{% endif %}
     {% if proposal.kind == "crop" %}<p class="alert alert-warning">These media files overlap. Removing a crop or its source can permanently delete unique content.</p>{% endif %}
 {% endif %}
 {% if proposal.status == 'pending' and can_review %}
@@ -63,7 +71,7 @@
     {% endif %}
 </div>
 <h2>File {{ forloop.counter }} · {{ item.media.original_filename }}</h2>
-<p class="duplicate-upload identity-muted">Upload: {{ item.media.parent.name|default:'—' }}{% if item.media.sequence_id %} · Sequence {{ item.media.sequence.local_id|default_if_none:item.media.sequence_id }}{% endif %}</p>
+<p class="duplicate-upload identity-muted">{% include "caidapp/includes/duplicate_image_info.html" with item=item only %}Upload: {{ item.media.parent.name|default:'—' }}{% if item.media.sequence_id %} · Sequence {{ item.media.sequence.local_id|default_if_none:item.media.sequence_id }}{% endif %}</p>
 <div class="position-relative">
     {% with image=item.media.card_image %}
         {% if image or item.media.media_type == 'image' and item.media.mediafile %}

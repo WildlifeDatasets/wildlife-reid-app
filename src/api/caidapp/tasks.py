@@ -150,6 +150,14 @@ def maintain_duplicate_hashes():
     maintain_hashes()
 
 
+@shared_task(name="caidapp.tasks.finish_image_copies", queue="celery")
+def finish_image_copies(result, scan_id):
+    """Import the visual matches independently of exact hash processing."""
+    from .duplicate_copies import finish_copies
+
+    finish_copies(scan_id, result)
+
+
 @shared_task(name="caidapp.tasks.finish_duplicate_scan", queue="celery")
 def finish_duplicate_scan(result, scan_id):
     """Persist duplicate proposals without changing media files or observations."""
@@ -168,6 +176,11 @@ def fail_duplicate_scan(scan_id):
     from .duplicate_services import fail_scan
 
     fail_scan(scan_id)
+    scan = models.DuplicateScan.objects.filter(pk=scan_id, purpose="copies").first()
+    if scan:
+        from .duplicate_copies import cleanup_manifest
+
+        cleanup_manifest(scan)
 
 
 @shared_task(name="caidapp.tasks.cleanup_duplicate_files", queue="celery")

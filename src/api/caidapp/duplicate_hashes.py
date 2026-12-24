@@ -485,18 +485,20 @@ def _snapshot(media):
     }
 
 
-def _store_proposal(scan, kind, value, members):
+def _store_proposal(scan, kind, value, members, evidence=None):
     ids = sorted(media.pk for media in members)
     fingerprint = review.digest([scan.workgroup_id, kind, value, ids])
     proposal, created = models.DuplicateProposal.objects.get_or_create(
         fingerprint=fingerprint,
-        defaults={"scan": scan, "kind": kind, "evidence": {"hash": value, "version": HASH_VERSION}},
+        defaults={"scan": scan, "kind": kind, "evidence": evidence or {"hash": value, "version": HASH_VERSION}},
     )
     if not created and proposal.status in {"dismissed", "resolved"}:
         return fingerprint
-    if proposal.status != "pending":
+    if proposal.status != "pending" or (evidence and evidence != proposal.evidence):
         proposal.status = "pending"
-        proposal.save(update_fields=["status"])
+        if evidence:
+            proposal.evidence = evidence
+        proposal.save(update_fields=["status", "evidence"])
     for index, media in enumerate(members):
         models.DuplicateProposalMember.objects.update_or_create(
             proposal=proposal,
@@ -530,10 +532,15 @@ def refresh_catalogue(workgroup_id, scan):
         )
         if len(members) > 1 and len({media.file_sha256 for media in members}) > 1:
             signatures.add(_store_proposal(scan, "reference_exact", value, members))
-    models.DuplicateProposal.objects.filter(scan__workgroup_id=workgroup_id, status="pending").exclude(
+    models.DuplicateProposal.objects.filter(
+        scan__workgroup_id=workgroup_id, scan__purpose="exact", status="pending"
+    ).exclude(
         fingerprint__in=signatures,
     ).update(status="stale")
     refresh_identity_suggestions(workgroup_id)
+    from .duplicate_copies import schedule_copies
+
+    transaction.on_commit(partial(schedule_copies, workgroup_id), robust=True)
 
 
 def refresh_identity_suggestions(workgroup_id):

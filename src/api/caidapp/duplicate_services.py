@@ -260,7 +260,7 @@ def invalidate_deleted_media(mediafile_id):
         members__original_id=mediafile_id,
     ).distinct()
     for proposal in proposals:
-        if proposal.kind == "crop" or proposal.members.filter(mediafile__isnull=False).count() < 2:
+        if proposal.kind in {"crop", "visual"} or proposal.members.filter(mediafile__isnull=False).count() < 2:
             proposal.status = "stale"
             proposal.save(update_fields=["status"])
 
@@ -304,8 +304,12 @@ def retention_score(media):
     return score
 
 
-def preferred_media(rows):
+def preferred_media(rows, proposal=None):
     """Use the same deterministic survivor in the catalogue and review."""
+    if proposal and proposal.scan.purpose == "copies":
+        for media in rows:
+            if media.pk == proposal.evidence["keep"]:
+                return media
     return max(rows, key=lambda media: (retention_score(media), len(media.original_filename or ""), -media.pk))
 
 
@@ -569,7 +573,7 @@ def proposal_summary(proposal):
     """Compare cached metadata without reading sources; destructive previews recheck the actual files."""
     members = list(proposal.members.all())
     rows = [member.mediafile for member in members if member.mediafile_id]
-    kept = preferred_media(rows) if rows else None
+    kept = preferred_media(rows, proposal) if rows else None
     observations = [obs for media in rows for obs in media.observations.all()]
     warnings = _difference_warnings(rows, observations) if len(rows) > 1 else []
     eligible = proposal.status == "pending" and len(rows) > 1 and proposal.kind in {"byte_exact", "pixel_exact"}
@@ -647,7 +651,7 @@ def identity_merge_candidates(proposal, mediafiles=None):
         )
     }
     pairs = {}
-    kept = preferred_media(rows) if rows else None
+    kept = preferred_media(rows, proposal) if rows else None
     for members in locations.values():
         for first, second in combinations(sorted(members), 2):
             if (first, second) in excluded or (first, second) in pairs:
@@ -833,6 +837,12 @@ def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
     remove_ids = sorted(set(remove_ids if remove_ids is not None else set(by_id) - {keep_id}))
     if not remove_ids or keep_id in remove_ids or not set(remove_ids).issubset(by_id):
         raise ValueError("Select other live members to remove")
+    if proposal.scan.purpose == "copies":
+        if len(remove_ids) != 1 or not any(
+            {pair["mediafile_id_a"], pair["mediafile_id_b"]} == {keep_id, remove_ids[0]}
+            for pair in proposal.evidence["pairs"]
+        ):
+            raise ValueError("Select one directly matched pair for visual review.")
     ids = [keep_id] + remove_ids
     rows = [by_id[key] for key in ids]
     snapshots = {member.original_id: member.snapshot for member in proposal.members.all()}
@@ -854,6 +864,10 @@ def build_plan(proposal, user, keep_id, remove_ids=None, lock=False):
     }
     for media in rows:
         snapshot = snapshots[media.pk]
+        if proposal.scan.purpose == "copies" and (
+            media.hash_status != "ready" or media.file_sha256 != snapshot["sha256"]
+        ):
+            raise ValueError("Image changed. Wait for updated suggestions.")
         if proposal.scan.purpose == "exact":
             from .duplicate_hashes import HASH_VERSION
 
@@ -1047,6 +1061,8 @@ def apply_merge(proposal_id, user, token, edits=None):
     proposal.reviewed_at = timezone.now()
     remaining = len(plan["members"]) - len(removed)
     proposal.status = "resolved" if remaining < 2 else "pending"
+    if remaining >= 2 and proposal.scan.purpose == "copies":
+        proposal.status = "stale"  # Remaining members may no longer be connected.
     proposal.save()
     if proposal.scan.workgroup_id:
         cleaning.record(

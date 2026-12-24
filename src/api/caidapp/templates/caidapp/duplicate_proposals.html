@@ -55,6 +55,8 @@
                         <div class="workspace-actions ms-auto">
                             {% if proposal.status != 'pending' %}
                                 <a class="identity-detail-button" href="{{ proposal.review_url }}">{% if proposal.status == 'stale' %}View group{% else %}View decision{% endif %}</a>
+                            {% elif proposal.scan.purpose == "copies" %}
+                                <a class="identity-detail-button" href="{{ proposal.review_url }}">Review matches</a>
                             {% elif proposal.kind == 'crop' %}
                                 <a class="identity-detail-button" href="{{ proposal.review_url }}">Inspect crop</a>
                             {% endif %}

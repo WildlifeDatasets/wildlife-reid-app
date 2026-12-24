@@ -1092,8 +1092,8 @@ def detect_image_copies(
 ):
     """Find media files that are copies of one captured photo.
 
-    `input_metadata_file` is the JSONL snapshot of labelled observations used by
-    `detect_most_similar`. Full images are compared; what each kind of copy means
+    Accept a labelled snapshot or a workgroup manifest with optional embeddings.
+    Full images are compared; what each kind of copy means
     and how it is selected is described in `utils.image_copies`. Only candidate
     pairs are compared: perceptual hashes within `phash_max_dist` in any rotation
     or flip, or observations among the `embedding_top_k` nearest global vectors
@@ -1103,7 +1103,7 @@ def detect_image_copies(
     message. Export the pairs to `output_csv_file` or a CSV alongside the input.
     """
     try:
-        # Load the labelled observation snapshot (JSONL).
+        # A file without observations still participates in perceptual hashing.
         progress = ProgressReporter(self, operation="image_copies")
         progress.stage("load_metadata", "Loading observations")
         metadata = load_analysis_inputs(input_metadata_file)
@@ -1116,7 +1116,7 @@ def detect_image_copies(
             {
                 "mediafile_id": int(mediafile_id),
                 "path": rows["image_path"].iloc[0],
-                "observation_ids": [int(i) for i in rows["observation_id"]],
+                "observation_ids": [int(i) for i in rows["observation_id"].dropna().unique()],
                 "class_ids": sorted({int(c) for c in rows["class_id"].dropna()}),
                 "labels": sorted({str(label) for label in rows["label"].dropna()}),
             }
@@ -1154,10 +1154,13 @@ def detect_image_copies(
         candidates = image_copies.phash_pairs([p["phash"] for p in prints], phash_max_dist)
         index = {f["mediafile_id"]: i for i, f in enumerate(files)}
         rows = metadata[metadata["mediafile_id"].isin(index)]
-        vectors = np.array([json.loads(e)[0] for e in rows["embedding"]], dtype=np.float32)
-        owners = rows["mediafile_id"].map(index).to_numpy()
-        for pair in image_copies.embedding_pairs(vectors, owners, embedding_top_k):
-            candidates.setdefault(pair, None)
+        # Compare vectors only within the same encoder space.
+        profiles = rows.groupby("profile_id") if "profile_id" in rows else [(None, rows)]
+        for _, subset in profiles:
+            vectors = np.array([json.loads(e)[0] for e in subset["embedding"]], dtype=np.float32)
+            owners = subset["mediafile_id"].map(index).to_numpy()
+            for pair in image_copies.embedding_pairs(vectors, owners, embedding_top_k):
+                candidates.setdefault(pair, None)
 
         # Compare the aligned images of each candidate pair, in threads (OpenCV and NumPy release the GIL)
         jobs = [
@@ -1228,6 +1231,7 @@ def detect_image_copies(
                             **files[i],
                             "width": prints[i]["width"],
                             "height": prints[i]["height"],
+                            "file_sha256": prints[i]["file_sha256"],
                             "taken": prints[i]["taken"],
                         }
                         for i in members

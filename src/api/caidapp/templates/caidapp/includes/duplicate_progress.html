@@ -13,6 +13,8 @@
                 {% if schedule.active_scan_id %}
                     {% if worker_progress %}Scanning{% else %}Waiting for worker{% endif %}
                 {% elif schedule.task_id %}Scheduled
+                {% elif copies.status == "queued" %}Comparing images
+                {% elif copies.status == "failed" %}Image comparison failed
                 {% elif not stats.total %}No media files
                 {% elif scan.status == "failed" %}Scan failed
                 {% elif stats.errors or stats.limited or schedule.message %}Needs attention

@@ -19,6 +19,7 @@
 {% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}</label>{% else %}</div>{% endif %}
 <div class="duplicate-file-name" title="{{ member.name }}">
     <strong data-filename>{{ member.name }}</strong>
+    {% include "caidapp/includes/duplicate_image_info.html" with item=member only %}
     <div class="identity-muted">Upload: {{ media.parent.name|default:'—' }}</div>
 </div>
 {% if member.differences %}

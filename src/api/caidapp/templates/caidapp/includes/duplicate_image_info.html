@@ -1,0 +1,7 @@
+{% if item.size or item.reasons %}
+    <span class="d-block identity-muted small">
+        {% if item.size %}{{ item.size.0 }} × {{ item.size.1 }} px{% endif %}
+        {% if item.reasons %} · {{ item.reasons|join:" · " }}{% endif %}
+        {% if item.recommended %} · <strong>Suggested to keep</strong>{% endif %}
+    </span>
+{% endif %}

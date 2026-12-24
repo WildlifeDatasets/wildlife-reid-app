@@ -154,6 +154,34 @@ class ImageCopiesTest(unittest.TestCase):
             for c in p["changes"]
         }
 
+    def test_unlabelled_images_without_embeddings(self):
+        """Whole-file candidates still work without detections or an embedding model."""
+        path = self.snapshot.with_name("unlabelled.jsonl")
+        rows = [json.loads(line) for line in self.snapshot.read_text().splitlines()][:4]
+        for row in rows:
+            row.update(profile_id=None, observation_id=None, class_id=None, label=None, embedding=[None, None])
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        result = load_task()(Mock(), organization_id=7, input_metadata_file=str(path))
+        self.assertEqual(result["status"], "DONE", result.get("error"))
+        group = result["copy_groups"][0]
+        self.assertEqual(group["mediafile_ids"], [1, 2, 3, 4])
+        self.assertEqual(group["members"][0]["observation_ids"], [])
+        self.assertEqual(len(group["members"][0]["file_sha256"]), 64)
+
+    def test_mixed_profiles_and_missing_vectors(self):
+        """Use embedding candidates for a crop even alongside a different model and a blank row."""
+        path = self.snapshot.with_name("mixed.jsonl")
+        rows = [json.loads(line) for line in self.snapshot.read_text().splitlines()][:5]
+        for row in rows:
+            row["profile_id"] = 1
+        rows[1].update(profile_id=None, observation_id=None, class_id=None, label=None, embedding=[None, None])
+        rows[2].update(profile_id=2, embedding=[[1, 0], None])
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        result = load_task()(Mock(), organization_id=7, input_metadata_file=str(path))
+        self.assertEqual(result["status"], "DONE", result.get("error"))
+        self.assertTrue(any("cropped" in pair["changes"] for pair in result["copy_pairs"]))
+        json.dumps(result, allow_nan=False)
+
     def test_task_finishes(self):
         """The task finishes with a JSON-serializable result."""
         self.assertEqual(self.result["status"], "DONE", self.result.get("error"))
