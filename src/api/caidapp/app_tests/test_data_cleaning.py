@@ -28,7 +28,7 @@ class DataCleaningTest(TestCase):
             dialog = response.content.decode().split(f'<dialog id="launch-{tool}"')[1].split("</dialog>")[0]
             self.assertIn(f'action="{reverse("caidapp:" + name)}"', dialog)
             self.assertIn("Cancel", dialog)
-            self.assertIn("Start check", dialog)
+            self.assertIn("Start scan", dialog)
         self.assertContains(response, f'href="{self.url}"')
 
     def test_observer_only_sees_duplicate_review(self):
@@ -179,6 +179,6 @@ class DataCleaningTest(TestCase):
         page = self.client.get(self.url)
         self.assertContains(page, "<strong>2</strong> groups to review")
         self.assertNotContains(page, ">Complete<")
-        self.assertNotContains(page, "Recent checks")
-        self.assertContains(self.client.get(reverse("caidapp:cleaning_history")), "Recent checks")
+        self.assertNotContains(page, "Recent scans")
+        self.assertContains(self.client.get(reverse("caidapp:cleaning_history")), "Recent scans")
         self.assertNotContains(page, reverse("caidapp:run_identification_on_unidentified"))

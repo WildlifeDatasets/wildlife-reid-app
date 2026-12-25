@@ -60,7 +60,7 @@ class PairReviewTests(TestCase):
         library = self.client.get(reverse("caidapp:library"))
         self.assertNotContains(library, "β-Stability")
         self.assertNotContains(library, "btnAnnotatePairs")
-        self.assertContains(self.client.get(self.url), "Annotate pairs")
+        self.assertContains(self.client.get(self.url), "Review pairs")
         url = self.start(self.b, self.a)
         page = self.client.get(url)
         self.assertContains(page, "data-box=", count=2)
@@ -112,7 +112,7 @@ class PairReviewTests(TestCase):
     def test_guided_review_uses_shared_current_embeddings_and_updates_groups(self):
         """Propose pairs from stored embeddings, regroup after an answer and flag a changed bbox."""
         url = self.start(self.a, self.b, self.c)
-        self.assertContains(self.client.get(url), "Waiting for the review worker")
+        self.assertContains(self.client.get(url), "Waiting for the review task")
         missing = self.run_job(url)
         self.assertContains(self.client.get(url), "Generate embeddings to start guided review")
         profile = EmbeddingProfile.objects.create(dimension=2, specification={"dimension": 2})
@@ -220,7 +220,7 @@ class PairReviewTests(TestCase):
         self.assertEqual(key, url.split("selection=")[1])
         history = reverse("caidapp:pair_review") + "?history=1"
         self.assertContains(self.client.get(history), key)
-        self.assertContains(self.client.get(url), "Waiting for the review worker")
+        self.assertContains(self.client.get(url), "Waiting for the review task")
         self.add_embeddings(items)
         with patch("caidapp.beta_review.suggest", wraps=beta_review.suggest) as engine:
             pair_review.compute.run(key, token)
@@ -247,7 +247,7 @@ class PairReviewTests(TestCase):
         token = page.context["job"]["token"]
         self.client.post(url, {"retry": token})
         pair_review.compute.run(url.split("selection=")[1], token)
-        self.assertContains(self.client.get(url), "Waiting for the review worker")
+        self.assertContains(self.client.get(url), "Waiting for the review task")
 
     def test_large_mode_rechecks_weak_bridges_before_declaring_completion(self):
         """Request a weak bridge pair again before reporting a large review as complete."""

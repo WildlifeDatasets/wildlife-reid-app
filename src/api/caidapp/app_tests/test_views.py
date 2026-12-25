@@ -2048,7 +2048,7 @@ class SequenceViewTest(TestCase):
             },
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 302)
         mediafile.refresh_from_db()
         self.assertTrue(mediafile.observations.get().is_no_detection_placeholder)
 
@@ -3308,14 +3308,14 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, 'aria-current="page"><i class="bi bi-collection" aria-hidden="true"></i> Sequences</a>')
         self.assertNotContains(response, 'id="observation-group-label"')
         self.assertContains(response, "Select all matching (2)")
-        self.assertContains(response, "Containing media files")
+        self.assertContains(response, "Media file data")
         self.assertContains(response, "All observations in selected media files")
         self.assertContains(response, "Captured: oldest")
         self.assertContains(response, 'id="observation-select-page"')
         self.assertContains(response, "Selected observations only")
         self.assertNotContains(response, "Select all 2 matching filter")
         self.assertContains(response, "Edit metadata…")
-        self.assertContains(response, "Edit observations")
+        self.assertContains(response, "Bounding boxes")
         self.assertContains(response, "Sequences")
         self.assertContains(
             response,
@@ -3335,7 +3335,7 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, 'id="observation-scope-modal"')
         self.assertContains(response, "scopeModalMessage.textContent")
         self.assertContains(response, 'data-action-scope="sequences" data-confirm-always="true"')
-        self.assertContains(response, "Split complete containing sequences")
+        self.assertContains(response, "Split complete sequences")
         self.assertContains(response, "Media files outside the current filter may also be affected")
         self.assertContains(response, "directSequenceMediafileCount")
         self.assertContains(response, "additional media files")
@@ -3405,7 +3405,7 @@ class ObservationViewTest(TestCase):
         url = f"{reverse('caidapp:library')}?group=none"
 
         page = self.client.get(url)
-        self.assertContains(page, "Add or remove tag on containing media files")
+        self.assertContains(page, "Add or remove tag…")
         self.assertContains(page, f'<option value="{tag.hash}"')
 
         data = {"btnAddTag": "", "selectTag": tag.hash, "selected_observation_ids": [first.pk, second.pk]}
@@ -3700,7 +3700,7 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, f'href="{reverse("caidapp:library")}?taxon={taxon.id}"')
         self.assertContains(response, f'href="{reverse("caidapp:library")}?identity={identity.id}"')
         self.assertContains(response, f'href="{reverse("caidapp:library")}?locality={locality.id}"')
-        self.assertContains(response, "2025-04-03 14:25")
+        self.assertContains(response, "3 Apr 2025, 14:25")
         self.assertContains(response, 'id="observation-info-modal"')
         self.assertContains(response, f'id="observation-info-template-{observation.id}"')
         self.assertContains(response, 'class="dropdown-item js-observation-info"')
@@ -3841,7 +3841,7 @@ class ObservationViewTest(TestCase):
         self.assertContains(response, 'class="metadata-disclosure js-observation-group-summary">')
         self.assertContains(response, "js-expand-all-observation-groups")
         self.assertContains(response, "js-collapse-all-observation-groups")
-        self.assertContains(response, "Merge containing media files into new sequence")
+        self.assertContains(response, "Merge containing media files into a new sequence")
 
     def test_observations_ungrouped_list_keeps_one_plain_row_per_observation(self):
         """Keep plain observation rows without group shells when list grouping is disabled."""
@@ -4816,7 +4816,7 @@ class IdentificationUploadsViewTest(TestCase):
         self.caiduser.save(update_fields=["workgroup_admin", "is_observer"])
         MediaFileFactory(parent=UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False))
         response = self.client.get(reverse("caidapp:taxon_processing"))
-        self.assertContains(response, f'href="{reverse("caidapp:uploads")}">Uploads')
+        self.assertContains(response, f'href="{reverse("caidapp:library")}">Library')
         self.assertNotContains(response, "Up next")
         self.assertNotContains(response, reverse("caidapp:missing_taxon_annotation"))
         self.assertNotContains(response, reverse("caidapp:new_upload"))
@@ -5430,7 +5430,7 @@ class IdentificationUploadsViewTest(TestCase):
 
         response = self.client.get(reverse("caidapp:dash_identities"))
 
-        self.assertContains(response, "Identity collection")
+        self.assertContains(response, "Identification queues")
         self.assertNotContains(response, "?upload_target=identification")
         self.assertNotContains(response, reverse("caidapp:clear_identity_suggestions"))
 

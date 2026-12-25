@@ -540,7 +540,7 @@ class WorkgroupExactHashesTest(_HashTestSetup, TestCase):
         scan = self.start()
         service.dispatch_next_batch(scan.pk)
         response = self.client.get(reverse("caidapp:duplicates"))
-        self.assertContains(response, "Waiting for the duplicate worker to accept the batch")
+        self.assertContains(response, "Waiting for the batch to start")
         batch = scan.hash_batches.get()
         directory = service.batch_directory(batch)
         directory.mkdir(parents=True)
@@ -554,7 +554,7 @@ class WorkgroupExactHashesTest(_HashTestSetup, TestCase):
             encoding="utf-8",
         )
         response = self.client.get(reverse("caidapp:duplicates"))
-        self.assertContains(response, "Worker processing batch")
+        self.assertContains(response, "Processing batch")
 
 
 class ExactIdentityEvidenceTest(_HashTestSetup, TestCase):
@@ -646,7 +646,7 @@ class ExactIdentityEvidenceTest(_HashTestSetup, TestCase):
         tasks.prepare_pixel_identity_pairs(result.pk, pixel_only=True)
         result.refresh_from_db()
         self.assertEqual(result.pixel_status, "done")
-        self.assertIn("1 media files could not be fingerprinted", result.pixel_message)
+        self.assertIn("1 media file could not be fingerprinted", result.pixel_message)
         self.assertEqual(result.pixel_pairs, [])
 
     def test_missing_worker_eventually_reports_actionable_error(self):

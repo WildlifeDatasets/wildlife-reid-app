@@ -42,7 +42,7 @@ class ReclassificationViewsTest(TestCase):
         self.assertContains(response, self.start)
         self.assertContains(response, reverse("caidapp:start_capture_times", args=[self.archive.pk]))
         self.assertNotContains(response, reverse("caidapp:run_taxon_classification_force_init", args=[self.archive.pk]))
-        self.assertNotContains(response, "Download uploaded archive")
+        self.assertNotContains(response, "Download original upload")
 
     @patch("caidapp.services.reclassification.start_reclassification")
     def test_upload_action_requires_csrf_and_staff(self, start):

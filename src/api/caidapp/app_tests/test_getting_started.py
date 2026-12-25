@@ -19,9 +19,10 @@ class GettingStartedTest(TestCase):
         self.home = reverse("caidapp:home")
 
     def test_empty_collection_leads_with_upload_and_sample_page_has_a_way_back(self):
-        """Place the upload step before the workflows on an empty home page and link sample data back to Home."""
+        """Lead an empty home page with the upload step and link sample data back to Home."""
         body = self.client.get(self.home).content.decode()
-        self.assertLess(body.index('class="next-step"'), body.index('class="workflows"'))
+        self.assertIn('class="next-step"', body)
+        self.assertNotIn('class="workflow classify"', body)
         samples = self.client.get(reverse("caidapp:sample_data"))
         self.assertContains(samples, "No sample files")
         self.assertContains(samples, "Back to Home")

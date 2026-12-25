@@ -222,7 +222,7 @@ class HomeDashboardQueriesTest(TestCase):
         self.observe(self.make_mediafile(archive), taxon_verified=False)
         steps = self.recommendations()
         self.assertEqual([(step["label"], step["count"]) for step in steps],
-                         [("Annotate missing taxa", 1), ("Verify taxa", 2)])
+                         [("Verify taxa", 1), ("Confirm no detection", 1)])
         self.member.show_taxon_classification = False
         self.assertEqual(self.recommendations(), [])
 

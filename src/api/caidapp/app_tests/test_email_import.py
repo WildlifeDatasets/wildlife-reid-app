@@ -20,6 +20,7 @@ from cryptography.fernet import Fernet
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
 from PIL import Image
 
 SENDER = "camera@example.com"
@@ -119,7 +120,7 @@ class EmailImportTest(TestCase):
         self.client.force_login(self.admin.user)
         self.assertContains(
             self.client.get(reverse("caidapp:email_import_settings")),
-            f"Last skipped message ({timezone.localtime(skipped_at):%Y-%m-%d %H:%M:%S %Z}): Message UID 483",
+            f"Last skipped message ({date_format(timezone.localtime(skipped_at), 'j M Y, H:i:s T')}): Message UID 483",
         )
 
     @patch("caidapp.tasks.queue_added_image_inference")
