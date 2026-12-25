@@ -3,12 +3,12 @@
 <li class="sequence-frame{% if not frame.detection_count %} sequence-frame-empty{% endif %}{% if not position %} sequence-frame-single{% endif %}" data-group-id="{{ group_id }}">
   <div class="sequence-frame-head">
     {% if position %}
-    <span class="sequence-frame-index" title="Media file {{ position }} of {{ total }} shown">{{ position }}<span class="visually-hidden"> of {{ total }}</span></span>
-    <time{% if mediafile.captured_at %} datetime="{{ mediafile.captured_at|date:'c' }}" title="{{ mediafile.captured_at|date:'Y-m-d H:i:s' }}"{% endif %}>{% if position == 1 and mediafile.captured_at %}{{ mediafile.captured_at|date:'H:i:s' }}{% else %}{{ frame.offset_label }}{% endif %}</time>
+    <span class="sequence-frame-index" title="Media file {{ position }} of {{ total }} shown">{{ position }}<span class="visually-hidden"> of {{ total|intcomma }}</span></span>
+    <time{% if mediafile.captured_at %} datetime="{{ mediafile.captured_at|date:'c' }}" title="{{ mediafile.captured_at|date:'j M Y, H:i:s' }}"{% endif %}>{% if position == 1 and mediafile.captured_at %}{{ mediafile.captured_at|date:'H:i:s' }}{% else %}{{ frame.offset_label }}{% endif %}</time>
     {% else %}
-    <time{% if mediafile.captured_at %} datetime="{{ mediafile.captured_at|date:'c' }}"{% endif %}>{% if mediafile.captured_at %}{{ mediafile.captured_at|date:'Y-m-d H:i' }}{% else %}Time unknown{% endif %}</time>
+    <time{% if mediafile.captured_at %} datetime="{{ mediafile.captured_at|date:'c' }}"{% endif %}>{% if mediafile.captured_at %}{{ mediafile.captured_at|date:'j M Y, H:i' }}{% else %}Time unknown{% endif %}</time>
     {% endif %}
-    <span class="sequence-frame-count">{% if frame.detection_count %}{{ frame.detection_count }} detection{{ frame.detection_count|pluralize }}{% else %}No detection{% endif %}</span>
+    <span class="sequence-frame-count">{% if frame.detection_count %}{{ frame.detection_count|intcomma }} detection{{ frame.detection_count|pluralize }}{% else %}No detection{% endif %}</span>
     {% if group_select and frame.observations|length > 1 %}<input class="form-check-input js-observation-group-checkbox m-0" type="checkbox" data-group-id="{{ group_id }}" title="Select all observations in this media file" aria-label="Select all observations in {{ mediafile.original_filename|default:'this media file' }}">{% endif %}
   </div>
   <a class="sequence-frame-preview js-observation-media-preview" href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ first.id }}#observation-{{ first.id }}" title="Open {{ mediafile.original_filename|default:'media file' }}">
