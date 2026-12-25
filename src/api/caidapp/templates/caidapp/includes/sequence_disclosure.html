@@ -1,4 +1,0 @@
-<details class="metadata-disclosure sequence-disclosure">
-  <summary><i class="bi bi-chevron-right" aria-hidden="true"></i> {% if list_mode %}{% if sequence.mediafile_count == 1 %}<strong>Sequence {{ sequence.local_id|default:sequence.id }}</strong>{% else %}Summary{% endif %}{% else %}Sequence {{ sequence.local_id|default:sequence.id }} summary{% endif %}</summary>
-  {% include "caidapp/includes/sequence_summary.html" with sequence=sequence request=request hide_heading=True only %}
-</details>

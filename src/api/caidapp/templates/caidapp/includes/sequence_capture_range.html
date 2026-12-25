@@ -1,5 +1,0 @@
-{% with start=sequence.captured_at_start end=sequence.captured_at_end %}
-  {% if start %}
-    <time datetime="{{ start|date:'c' }}">{{ start|date:'Y-m-d H:i' }}{% if end and end|date:'Y-m-d H:i' != start|date:'Y-m-d H:i' %} – {% if end|date:'Y-m-d' == start|date:'Y-m-d' %}{{ end|date:'H:i' }}{% else %}{{ end|date:'Y-m-d H:i' }}{% endif %}{% endif %}</time>
-  {% endif %}
-{% endwith %}
