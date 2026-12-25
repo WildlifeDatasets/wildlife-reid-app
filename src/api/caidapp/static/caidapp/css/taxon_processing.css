@@ -1,26 +1,4 @@
 .taxon-page { max-width: 1180px; margin: auto }
-.taxon-collection {
-    --subject: 78%;
-    padding: clamp(24px, 2.4vw, 36px);
-    gap: 1.6rem;
-    margin-bottom: clamp(24px, 2.4vw, 36px);
-}
-.taxon-collection h2 { font-size: clamp(2rem, 3vw, 2.8rem) }
-.taxon-collection p { color: #d3e2d6; padding-top: .25rem }
-.taxon-collection a {
-    display: inline-flex;
-    align-items: center;
-    gap: 1rem;
-    background: var(--leaf);
-    color: #10271c;
-    padding: .68rem 1.15rem;
-    border-radius: 2rem;
-    font-weight: 650;
-    font-size: .94rem;
-    text-decoration: none;
-}
-.taxon-collection a:hover { background: white }
-.taxon-collection a i { display: inline; width: auto; height: auto; background: transparent; font-size: 1.05rem }
 .queue-heading, .queue-detail h3 { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap }
 .queue-heading { justify-content: space-between; margin-bottom: 1rem }
 .queue-heading h2 { font-size: clamp(1.4rem, 2vw, 1.7rem) }
@@ -70,10 +48,6 @@ a.queue-row:hover h3 { text-decoration: underline; text-underline-offset: .25rem
 .queue-note { padding: .85rem 0; font-size: .86rem }
 @media (max-width: 680px) {
     .taxon-page .dashboard-title { flex-wrap: wrap; gap: .9rem }
-    .taxon-collection { --subject: 80%; padding: 1.2rem }
-    .taxon-collection h2 { font-size: 1.5rem; max-width: 58vw }
-    .taxon-collection p { font-size: .85rem }
-    .taxon-collection a { font-size: .82rem; padding: .55rem .85rem; gap: .5rem }
     .queue-heading { gap: .5rem }
     .queue-heading a { font-size: .84rem }
     .queue-row { grid-template-columns: auto 1fr 32px; gap: .5rem .75rem; padding: 1.1rem .95rem; align-items: start }

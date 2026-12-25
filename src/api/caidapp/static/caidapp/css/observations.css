@@ -9,7 +9,7 @@
 .observations-page a { text-underline-offset: .2em }
 .observation-button.is-current { background: var(--tint); color: var(--accent) }
 
-.observation-bulk-fields, .observation-empty, .observation-table-panel {
+.observation-empty, .observation-table-panel {
     border: 1px solid var(--rule);
     border-radius: 14px;
     background: var(--surface);
@@ -108,7 +108,7 @@
     padding: .85rem 1rem;
     border-bottom: 1px solid var(--rule);
 }
-.observation-results-header h2, .observation-bulk-fields h2 { font-size: 1.3rem }
+.observation-results-header h2 { font-size: 1.3rem }
 .observation-results-header p, .observation-selection-scope, .observation-control-note {
     font-size: .88rem;
     color: var(--muted);
@@ -157,11 +157,17 @@
 .observation-segmented .observation-button:is(:hover,.is-current) { background: var(--tint); color: var(--accent) }
 .observation-control-note { padding: .5rem 1rem .75rem; border-top: 1px solid var(--rule) }
 .observation-feedback:not(:empty) { margin: 0 0 .85rem; color: var(--muted); font-size: .88rem }
-.observation-bulk-fields { padding: 1rem; margin-bottom: 1rem }
-#appbody .observation-bulk-fields h2 { margin-bottom: .75rem }
+.observation-bulk-fields { margin-bottom: var(--space-4); scroll-margin-block: 5rem 1rem }
+.observation-bulk-fields :is(.form-select, .form-control) { border-radius: var(--radius-md); font-size: var(--text-sm) }
+.observation-bulk-fields :is(.form-select, input.form-control) { min-height: var(--control-height-sm) }
 .observations-page .dropdown-menu { max-width: min(26rem, calc(100vw - 2rem)); max-height: 65svh; overflow-y: auto }
 #observation-actions-menu { min-width: min(24rem, calc(100vw - 2rem)) }
 .observations-page .dropdown-item { white-space: normal }
+.menu-group > summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; list-style: none; cursor: pointer }
+.menu-group > summary::-webkit-details-marker { display: none }
+.menu-group-chevron { font-size: .75rem; transition: transform .15s }
+.menu-group[open] > summary .menu-group-chevron { transform: rotate(90deg) }
+.menu-group > :is(.dropdown-item, .dropdown-item-text):not(summary) { padding-inline-start: 2.4rem }
 .observation-data-note { max-width: 21rem }
 .observation-empty { display: grid; justify-items: center; gap: .8rem; padding: clamp(22px, 5vw, 52px); text-align: center }
 .observation-empty > i { font-size: 1.7rem; color: var(--accent) }

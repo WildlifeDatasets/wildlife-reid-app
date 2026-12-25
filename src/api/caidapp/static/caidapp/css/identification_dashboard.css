@@ -67,6 +67,3 @@
     .identity-icon { width: 36px; height: 36px; font-size: 1.05rem }
 }
 
-@media (max-width: 680px) {
-    .identity-dashboard .taxon-collection p { max-width: 58vw }
-}

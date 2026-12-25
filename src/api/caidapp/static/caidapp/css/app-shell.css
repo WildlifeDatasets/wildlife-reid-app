@@ -19,39 +19,39 @@
 
 /* Shared workspace actions. Page styles handle layout and selected or destructive states. */
 .dashboard :is(
-    .upload-link, .workspace-button, .taxon-control, .check-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-control,
+    .upload-link, .ui-button, .workspace-button, .taxon-control, .check-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-control,
     .identity-button, .manual-button, .taxon-review-button, .queue-button
 ) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: .45rem;
-    min-height: 2.65rem;
+    gap: var(--space-2);
+    min-height: var(--control-height);
     padding: .5rem .85rem;
     border: 1px solid var(--rule);
-    border-radius: .65rem;
+    border-radius: var(--radius-md);
     background: var(--surface);
     color: var(--ink);
-    font-size: .9rem;
-    font-weight: 650;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
     line-height: 1.3;
     text-decoration: none;
     overflow-wrap: anywhere;
 }
 .dashboard :is(
-    .workspace-button, .taxon-control, .check-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-control,
+    .ui-button, .workspace-button, .taxon-control, .check-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-control,
     .identity-button, .manual-button, .taxon-review-button, .queue-button
 ):hover:where(:not(:disabled, .is-danger, .task-danger, .identity-danger, .identity-delete-button)) {
     background: var(--tint);
     color: var(--accent);
     border-color: var(--accent);
 }
-.dashboard :is(.upload-link, :is(.workspace-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-button, .manual-button, .taxon-review-button, .queue-button).is-primary) {
+.dashboard :is(.upload-link, :is(.ui-button, .workspace-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-button, .manual-button, .taxon-review-button, .queue-button).is-primary) {
     background: var(--ink);
     color: var(--surface);
     border-color: var(--ink);
 }
-.dashboard :is(.upload-link, :is(.workspace-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-button, .manual-button, .taxon-review-button, .queue-button).is-primary):hover:where(:not(:disabled)) {
+.dashboard :is(.upload-link, :is(.ui-button, .workspace-button, .media-browser-button, .observation-button, .identity-detail-button, .identity-button, .manual-button, .taxon-review-button, .queue-button).is-primary):hover:where(:not(:disabled)) {
     background: var(--accent);
     color: var(--surface);
     border-color: var(--accent);

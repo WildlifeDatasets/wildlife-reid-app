@@ -1,0 +1,36 @@
+/* Design tokens. Colour tokens (--ink, --paper, --surface, --rule, --accent, --tint, --muted) live in color_scheme.css. */
+:root {
+    /* Corner radius */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    /* Type scale */
+    --text-xs: .8rem;
+    --text-sm: .875rem;
+    --text-md: 1rem;
+    --text-lg: 1.25rem;
+    --text-xl: 1.5rem;
+    --text-2xl: 2rem;
+    --weight-regular: 400;
+    --weight-semibold: 650;
+    --weight-bold: 700;
+
+    /* Spacing, on a .25rem grid */
+    --space-1: .25rem;
+    --space-2: .5rem;
+    --space-3: .75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+
+    /* Elevation */
+    --shadow-1: 0 1px 2px rgb(16 36 28 / 8%), 0 2px 8px rgb(16 36 28 / 6%);
+    --shadow-2: 0 12px 40px rgb(16 36 28 / 22%);
+
+    /* Controls */
+    --control-height: 2.65rem;
+    --control-height-sm: 2.1rem;
+    --panel-padding: clamp(.85rem, 2vw, 1.25rem);
+}

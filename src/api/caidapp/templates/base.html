@@ -62,7 +62,9 @@
     {% endcompress %}
 
     {% if user.is_authenticated %}
+        <link href="{% static 'caidapp/css/tokens.css' %}" rel="stylesheet">
         <link href="{% static 'caidapp/css/app-shell.css' %}?v=forest" rel="stylesheet">
+        <link href="{% static 'caidapp/css/components.css' %}" rel="stylesheet">
     {% endif %}
     {% block head %}{% endblock %}
 </head>

@@ -35,6 +35,5 @@
 .comparison-stale, .comparison-grouped, .comparison-margin { padding: .25rem .45rem; border-radius: .4rem; font-size: .82rem; font-weight: 650; }
 .comparison-grouped { background: var(--tint); color: var(--accent); }
 .comparison-margin { background: var(--paper); color: var(--ink); }
-.comparison-empty { margin-top: 1rem; }
 .observation-comparison-workspace .workspace-pagination { margin-top: 1rem; }
 @media (max-width: 740px) { .comparison-setup-grid, .comparison-result-grid { grid-template-columns: minmax(0, 1fr); } }

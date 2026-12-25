@@ -28,8 +28,6 @@
 .bbox-behavior-list dt { font-weight: 650; }
 .bbox-behavior-list dd { color: var(--muted); font-size: .9rem; margin-top: .25rem !important; }
 .bbox-progress-meter { width: 100%; height: .85rem; accent-color: var(--accent); margin-top: .75rem; }
-.bbox-result-metrics > div { background: var(--paper); }
-.bbox-result-metrics { margin-bottom: 0 !important; }
 .bbox-state {
     display: inline-flex;
     width: fit-content;
