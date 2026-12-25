@@ -1,7 +1,7 @@
 {% if observation.pk and not observation.is_no_detection_placeholder and observation.mediafile.media_type == 'image' %}
   {% url 'caidapp:observation_identity_suggestions' observation.uuid as review_url %}
   {% if editor %}
-    <button type="button" class="btn btn-sm btn-outline-primary mb-2" data-saved-identity-review="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.pk }}">
+    <button type="button" class="ui-button is-small mb-2" data-saved-identity-review="{{ review_url }}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.pk }}">
       <i class="bi bi-fingerprint" aria-hidden="true"></i> Review identity
     </button>
   {% elif card %}

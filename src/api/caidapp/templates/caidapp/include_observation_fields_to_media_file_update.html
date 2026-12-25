@@ -1,12 +1,12 @@
 {% load custom_filters %}
 <div class="box-tools" hidden>
-    <button type="button" class="btn btn-sm btn-outline-primary add-bbox-btn">Add box</button>
-    <button type="button" class="btn btn-sm btn-outline-primary focus-bbox-btn" hidden>Edit box</button>
+    <button type="button" class="ui-button is-small add-bbox-btn">Add box</button>
+    <button type="button" class="ui-button is-small focus-bbox-btn" hidden>Edit box</button>
     {% if mediafile.media_type == 'image' %}
-        <button type="button" class="btn btn-sm btn-outline-secondary suggest-bbox-btn">{% if request.GET.bbox_job %}Show detections{% else %}Suggest boxes{% endif %}</button>
+        <button type="button" class="ui-button is-small suggest-bbox-btn">{% if request.GET.bbox_job %}Show detections{% else %}Suggest boxes{% endif %}</button>
     {% endif %}
-    <button type="button" class="btn btn-sm btn-outline-secondary reset-bbox-btn" hidden>Reset box</button>
-    <button type="button" class="btn btn-sm btn-outline-danger remove-bbox-btn" hidden>Remove box</button>
+    <button type="button" class="ui-button is-small reset-bbox-btn" hidden>Reset box</button>
+    <button type="button" class="ui-button is-small is-danger remove-bbox-btn" hidden>Remove box</button>
     <div class="bbox-proposals small" role="status"></div>
 </div>
 
@@ -17,7 +17,7 @@
             {{ obs_form.taxon }}
         </div>
         <a href="{% url 'caidapp:add_taxon' %}?next={{ request.get_full_path|urlencode }}&select_observation_prefix={{ obs_form.prefix|urlencode }}"
-           class="btn btn-outline-primary btn-sm"
+           class="ui-button is-icon"
            title="Add taxon"
            aria-label="Add taxon">
             <i class="bi-plus"></i>
@@ -29,7 +29,7 @@
 </div>
 
 {% if obs_form.instance.predicted_taxon and not obs_form.instance.is_no_detection_placeholder and can_edit_taxon %}
-    <button type="button" hidden class="btn btn-link btn-sm px-0 js-use-taxon" data-taxon="{{ obs_form.instance.predicted_taxon_id }}">
+    <button type="button" hidden class="ui-button is-quiet is-small js-use-taxon" data-taxon="{{ obs_form.instance.predicted_taxon_id }}">
         Use suggestion · {{ obs_form.instance.predicted_taxon }}{% if obs_form.instance.predicted_taxon_confidence != None %} ({{ obs_form.instance.predicted_taxon_confidence|mul:100|floatformat:0 }}%){% endif %}
     </button>
 {% endif %}
@@ -47,7 +47,7 @@
         <div class="flex-grow-1">
             {{ obs_form.identity }}
         </div>
-        <a class="btn btn-outline-primary btn-sm"
+        <a class="ui-button is-icon"
            href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}&select_observation_prefix={{ obs_form.prefix|urlencode }}"
            title="Create identity" aria-label="Create identity">
             <i class="bi-plus"></i>
