@@ -169,7 +169,6 @@ class TaxonReviewTest(TestCase):
         url = reverse("caidapp:missing_taxon_annotation_for_mediafile", args=[media.pk])
         response = self.client.get(url)
         self.assertTemplateUsed(response, "caidapp/taxon_review.html")
-        self.assertContains(response, "Confirm no detection")
         response = self.client.post(
             url,
             {

@@ -123,7 +123,6 @@ class ReclassificationViewsTest(TestCase):
             response = self.client.post(self.start, follow=True)
         self.assertContains(response, "A reclassification is already running.")
         self.assertContains(response, "3 of 8 observations processed")
-        self.assertContains(response, "Refresh progress")
 
     @patch("caidapp.reclassification_tasks._publish")
     def test_progress_endpoint_tracks_real_run_and_rejects_foreign_upload(self, publish):

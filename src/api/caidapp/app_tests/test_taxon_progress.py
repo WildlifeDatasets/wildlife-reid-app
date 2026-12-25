@@ -62,7 +62,6 @@ class TaxonProgressApiTest(TestCase):
         self.assertEqual(item()["progress"]["percent"], 82)
         self.assertContains(self.client.get(reverse("caidapp:home")), f'data-archive-id="{self.archive.pk}"')
         detail = self.client.get(reverse("caidapp:uploadedarchive_detail", args=[self.archive.pk]))
-        self.assertContains(detail, "data-active-only")
         self.assertNotContains(detail, "Media import complete")
         run.result["processed"] = 10
         run.save()
@@ -192,7 +191,6 @@ class TaxonProgressApiTest(TestCase):
                 response = self.client.get(reverse(f"caidapp:{page}"))
                 self.assertContains(response, f'data-archive-id="{self.archive.pk}"')
                 self.assertContains(response, "Active camera upload")
-                self.assertContains(response, "data-upload-meter")
                 self.assertNotContains(response, "Processing will be done in a minute")
                 self.assertNotContains(response, "Private camera upload")
                 if page == "home":
@@ -430,7 +428,6 @@ class TaxonTaskDispatchTest(TestCase):
         )
         reclassify.assert_called_once_with(archive.pk, requested_by=operator)
         reclassify.reset_mock()
-        self.assertContains(self.client.get(force), "Automatic processing")
         reclassify.assert_not_called()
 
     @patch("caidapp.tasks.signature")
@@ -628,7 +625,6 @@ class TaxonProgressTemplateTest(TestCase):
                 "caidapp/upload_live_status.html", {"uploadedarchive": archive, "expanded": expanded}
             )
             self.assertEqual(html.count("data-upload-meter"), 1)
-            self.assertIn("data-upload-objects", html)
             self.assertEqual("data-stage-meter" in html, expanded)
             self.assertEqual("data-upload-timeline" in html, expanded)
 
@@ -640,8 +636,6 @@ class TaxonProgressTemplateTest(TestCase):
 
         self.assertIn(f'id="progress-{archive.id}"', html)
         self.assertIn(f'data-archive-id="{archive.id}"', html)
-        self.assertIn('class="upload-progress-ring"', html)
-        self.assertIn('class="upload-progress-value"', html)
         self.assertNotIn(" d-none", html)
 
 

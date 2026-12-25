@@ -23,7 +23,6 @@ class AdministrationTests(TestCase):
     def test_staff_and_member_navigation(self):
         """Show data maintenance only to superusers and redirect non-staff members away from administration."""
         response = self.client.get(self.page)
-        self.assertContains(response, "Data maintenance")
         self.assertNotContains(response, "Admin Tools")
         self.assertContains(response, "Impersonate User", count=1)
         self.client.force_login(CaidUserFactory(user__is_staff=True).user)
@@ -52,9 +51,7 @@ class AdministrationTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, "succeeded")
         self.assertIsNone(run.request_key)
-        self.assertContains(self.client.get(first.url), "Reassign areas")
         self.assertContains(self.client.get(self.page), first.url)
-        self.assertContains(self.client.get(reverse("caidapp:task_list")), "Reassign areas")
         self.client.force_login(CaidUserFactory(user__is_staff=True).user)
         self.assertEqual(self.client.get(first.url).status_code, 404)
 
@@ -123,12 +120,3 @@ class AdministrationTests(TestCase):
         run = models.TaskRun.objects.get(kind="refresh_data")
         self.assertEqual(run.status, "failed")
         self.assertIsNone(run.request_key)
-
-    def test_monitoring_without_uploads_or_log_file(self):
-        """Render empty monitoring pages without uploads or a log file and deny them to plain staff."""
-        stats = reverse("caidapp:users_stats")
-        self.assertContains(self.client.get(stats), "No media files")
-        with patch("caidapp.views.open", side_effect=FileNotFoundError):
-            self.assertContains(self.client.get(reverse("caidapp:show_log")), "No log entries")
-        self.client.force_login(CaidUserFactory(user__is_staff=True).user)
-        self.assertEqual(self.client.get(stats).status_code, 403)

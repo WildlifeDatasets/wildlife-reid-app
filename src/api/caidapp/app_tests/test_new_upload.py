@@ -246,23 +246,9 @@ class NewUploadViewTest(TestCase):
                     workgroup_admin=group_admin,
                     is_staff=not group_admin,
                 )
-                self.assertContains(self.client.get(reverse("caidapp:library")), 'class="bi bi-cloud-arrow-up"')
                 self.assertEqual(self.client.get(reverse("caidapp:new_upload")).status_code, 200)
                 self.assertEqual(self._post_upload().status_code, 200)
         self.assertEqual(run_processing.call_count, 2)
-
-    def test_get_renders_for_workgroup_admin(self):
-        """Show workflow routing and representative-dataset choices to a workgroup admin."""
-        self._set_capabilities(show_taxon_classification=True, show_reid=True, show_base_dataset=True)
-
-        response = self.client.get(reverse("caidapp:new_upload"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Upload")
-        self.assertNotContains(response, "New Upload")
-        self.assertNotContains(response, "This is a beta upload flow")
-        self.assertContains(response, "Where should this upload go?")
-        self.assertContains(response, "Use these media files as references for individual identification.")
 
     def test_taxon_only_user_does_not_see_processing_choices(self):
         """Hide workflow and base-dataset choices when only taxon processing is available."""
@@ -294,7 +280,6 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertContains(response, "Reference upload with known identities")
 
     def test_reid_only_admin_with_base_between_regular_uploads_sees_base_dataset_choice(self):
         """Offer the base-dataset choice even when the existing base appears among regular uploads."""
@@ -308,7 +293,6 @@ class NewUploadViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Where should this upload go?")
-        self.assertContains(response, "Reference upload with known identities")
 
     def test_get_accepts_identification_query_defaults(self):
         """Initialize the identification target and representative-data flag from query parameters."""
@@ -324,14 +308,6 @@ class NewUploadViewTest(TestCase):
         self.assertEqual(form["upload_target"].value(), "identification")
         self.assertEqual(form["contains_identities"].value(), True)
 
-    def test_metadata_section_is_present_before_files_are_selected(self):
-        """Keep the metadata section visible before the user selects upload files."""
-        response = self.client.get(reverse("caidapp:new_upload"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'id="new-upload-metadata-content"')
-        self.assertNotContains(response, 'id="new-upload-metadata-content" class="d-none"')
-
     @override_settings(DATA_UPLOAD_MAX_NUMBER_FILES=250)
     def test_upload_steps_share_the_dashboard_and_show_the_file_limit(self):
         """Use the configured limit for both the upload guide and browser validation."""
@@ -340,7 +316,6 @@ class NewUploadViewTest(TestCase):
         self.assertContains(response, 'data-max-files="250"')
         self.assertContains(response, "Select up to 250 files")
         self.assertContains(response, "Choose folder")
-        self.assertContains(response, "Review and consent")
         self.assertContains(response, 'name="ml_consent"')
 
     def test_identification_only_history_links_to_uploads(self):

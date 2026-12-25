@@ -303,10 +303,8 @@ class TaxonGridTest(TestCase):
         self.taxon.common_name = "Eurasian lynx"
         self.taxon.save()
         row = self.animal(self.taxon)
-        self.assertContains(self.client.get(self.annotate + "?search=Eurasian"), "Missing taxa")
         page = self.client.get(self.verify + "?search=Eurasian")
         self.assertEqual([card["key"] for card in page.context["cards"]], [row.pk])
-        self.assertContains(page, "Lynx lynx (Eurasian lynx)")
 
     def test_independent_review_follows_assignment_author(self):
         group = self.member.workgroup

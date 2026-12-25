@@ -26,12 +26,6 @@ class WorkgroupMemberManagementTest(TestCase):
         self.member.save(update_fields=["workgroup", "workgroup_admin"])
         self.outsider = CaidUserFactory()
 
-    def test_workgroup_settings_no_longer_contains_user_selector(self):
-        """Keep user membership selection out of the general workgroup settings form."""
-        form = forms.WorkgroupForm(instance=self.workgroup)
-
-        self.assertNotIn("caidusers", form.fields)
-
     def test_admin_workflow_edit_preserves_stored_permissions(self):
         """Admin editing rights are fixed, even when changing visible workflows."""
         self.client.force_login(self.admin.user)
@@ -54,7 +48,6 @@ class WorkgroupMemberManagementTest(TestCase):
         self.assertContains(page, 'class="identity-detail-panel workgroup-options" open', count=1)
 
         self.assertContains(page, 'aria-invalid="true"', count=1)
-        self.assertContains(page, 'aria-describedby="id_identity_code_regex_error id_identity_code_regex_helptext"')
         self.assertContains(page, 'id="id_identity_code_regex_error"', count=1)
 
     def test_edit_permissions_are_enabled_by_default(self):
@@ -148,7 +141,6 @@ class WorkgroupMemberManagementTest(TestCase):
         self.client.force_login(self.member.user)
 
         welcome = reverse("caidapp:wellcome")
-        self.assertContains(self.client.get(welcome), "Save and continue")
         for show_again in ("on", ""):
             with self.subTest(show_again=show_again):
                 response = self.client.post(

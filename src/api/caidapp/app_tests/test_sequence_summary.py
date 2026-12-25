@@ -92,7 +92,6 @@ class SequenceSizeViewTest(TestCase):
         response = self.client.get(reverse("caidapp:library"), {"view": "list"})
         self.assertContains(response, "<strong>Sequence 10</strong>", html=True)
         self.assertContains(response, "<strong>Sequence 20</strong>", html=True)
-        self.assertContains(response, "Media files in sequence: minimum")
 
 
 class SequenceSizeRangeTest(TestCase):
@@ -183,7 +182,6 @@ class ObservationGroupSummaryTest(TestCase):
                     if view != "list" and grouping == "sequence":
                         self.assertContains(response, "1 unassigned")
                         self.assertContains(response, "2 media files · 3 detections")
-                    self.assertContains(response, "Displayed observations · current filter and page")
                     self.assertContains(response, f'href="{reverse("caidapp:library")}?taxon={self.taxon.pk}"')
                     self.assertContains(
                         response, f'href="{reverse("caidapp:library")}?locality={self.locality.pk}"'

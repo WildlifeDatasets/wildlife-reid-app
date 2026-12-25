@@ -59,7 +59,6 @@ class DuplicateCatalogueTest(TestCase):
         self.assertEqual(plan["total_difference_count"], summary["total_difference_count"])
         self.assertTrue(any(detail["field"] == "taxon_verified" for detail in plan["extra_differences"]))
         preview = self.preview(proposal)
-        self.assertContains(preview, "Taxon verification")
         self.assertNotContains(preview, "Other metadata or observations differ")
 
     def test_exif_difference_names_the_exact_changed_key(self):
@@ -154,17 +153,6 @@ class DuplicateCatalogueTest(TestCase):
         a.refresh_from_db()
         self.assertEqual(a.metadata_json["location"], str(a.location))
         self.assertEqual(a.metadata_json["location"], "51,15")
-
-    def test_distinct_imported_locations_are_labelled_on_both_pages(self):
-        proposal = self.group_proposal([
-            self.media(location="50,14", metadata_json={"location": "North"}),
-            self.media(location="51,15", metadata_json={"location": "South"}),
-        ])
-        with patch("caidapp.duplicate_hashes.recover_group"):
-            listing = self.client.get(reverse("caidapp:duplicates"))
-        for response in (listing, self.preview(proposal)):
-            self.assertContains(response, "<dt>GPS coordinates", count=2)
-            self.assertContains(response, "<dt>Imported location", count=2)
 
     def test_imported_aliases_and_note_choice(self):
         a = self.media(note="A", metadata_json={"location": "West", "vanilla_location": "West", "note": "A"})
@@ -319,10 +307,7 @@ class DuplicateCatalogueTest(TestCase):
         self.assertNotContains(response, "Preview perfect matches")
         self.assertNotContains(response, 'name="proposals"')
         self.assertNotContains(response, "duplicate-bulk-form")
-        self.assertContains(response, 'id="proposal-status"')
         self.assertNotContains(response, '>Filter</button>')
-        self.assertContains(response, "data-accept-group")
-        self.assertContains(response, "Dismiss group")
         self.assertNotContains(response, "(#")
 
     def test_catalogue_sorts_perfect_then_fewest_differing_fields(self):

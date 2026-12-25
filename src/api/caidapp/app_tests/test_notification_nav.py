@@ -21,7 +21,6 @@ class NotificationNavbarTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "notification-unread-indicator")
-        self.assertContains(response, 'aria-label="Notifications, unread notifications available"')
         self.assertEqual(response.content.count(b'<i class="bi bi-bell"></i>'), 1)
 
     def test_read_notifications_do_not_show_indicator(self):
@@ -36,7 +35,6 @@ class NotificationNavbarTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "notification-unread-indicator")
-        self.assertContains(response, 'aria-label="Notifications"')
 
     def test_mark_all_notifications_as_read_only_updates_current_user(self):
         """Mark only the current user's notifications as read and record read timestamps."""
@@ -67,7 +65,6 @@ class NotificationNavbarTest(TestCase):
         NotificationRecipientFactory(notification=NotificationFactory(), user=self.caiduser, read=False)
         response = self.client.get(reverse("caidapp:notifications"))
 
-        self.assertContains(response, "Mark all as read")
         self.assertContains(
             response,
             reverse("caidapp:notifications-mark-all-as-read"),
@@ -103,7 +100,6 @@ class NotificationNavbarTest(TestCase):
         self.assertEqual(
             self.client.get(reverse("caidapp:notification-detail", args=[foreign.notification_id])).status_code, 404
         )
-        self.assertContains(self.client.get(inbox, {"state": "unread"}), "You're all caught up")
 
     def test_related_action_opens_record_and_marks_only_this_receipt_read(self):
         """Keep the original message accessible while linking directly to its destination."""

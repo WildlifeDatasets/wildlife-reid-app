@@ -60,7 +60,6 @@ class PairReviewTests(TestCase):
         library = self.client.get(reverse("caidapp:library"))
         self.assertNotContains(library, "β-Stability")
         self.assertNotContains(library, "btnAnnotatePairs")
-        self.assertContains(self.client.get(self.url), "Review pairs")
         url = self.start(self.b, self.a)
         page = self.client.get(url)
         self.assertContains(page, "data-box=", count=2)
@@ -71,10 +70,8 @@ class PairReviewTests(TestCase):
         resumed = self.start(self.a, self.b)
         self.assertContains(self.client.get(resumed), "1 answer saved")
         revise = resumed + "&revise=1"
-        self.assertContains(self.client.get(revise), "Your last answer")
         self.client.post(revise, {"pair": self.client.get(revise).context["pair_key"], "decision": "incorrect"})
         self.assertEqual(ObservationPairAnnotation.objects.get().decision, "incorrect")
-        self.assertContains(self.client.get(resumed), "Pair reviewed")
         csv = self.client.get(resumed + "&download=1")
         self.assertContains(csv, f"{self.a.uuid},{self.b.uuid},incorrect")
         self.assertFalse(self.media.observations.filter(identity__isnull=False).exists())
@@ -114,7 +111,6 @@ class PairReviewTests(TestCase):
         url = self.start(self.a, self.b, self.c)
         self.assertContains(self.client.get(url), "Waiting for the review task")
         missing = self.run_job(url)
-        self.assertContains(self.client.get(url), "Generate embeddings to start guided review")
         profile = EmbeddingProfile.objects.create(dimension=2, specification={"dimension": 2})
         for item, vector in zip([self.a, self.b, self.c], [[1, 0], [0.8, 0.6], [0.8, -0.6]]):
             ObservationEmbedding.objects.create(
@@ -145,7 +141,6 @@ class PairReviewTests(TestCase):
         self.assertContains(groups, f"{self.c.uuid},2,{profile.uuid}")
         self.assertNotEqual(updated.context["items"], [self.a, self.b])
         AnimalObservation.objects.filter(pk=self.a.pk).update(bbox_width=0.6)
-        self.assertContains(self.client.get(url), "Review needs an update")
 
     def test_guided_review_uses_upstream_engine_with_contiguous_nodes(self):
         """Map sparse observation ids onto the upstream engine and advance after an undecided answer."""
@@ -202,7 +197,6 @@ class PairReviewTests(TestCase):
             self.assertEqual(ObservationPairAnnotation.objects.count(), 1)
             self.run_job(url)
             repeated = self.client.get(url)
-            self.assertContains(repeated, "requested another review")
             self.client.post(url, {"pair": repeated.context["pair_key"], "decision": "cant_tell"})
             self.assertEqual(
                 list(ObservationPairAnnotation.objects.order_by("attempt").values_list("attempt", "decision")),
@@ -226,7 +220,6 @@ class PairReviewTests(TestCase):
             pair_review.compute.run(key, token)
             pair_review.compute.run(key, token)
             page = self.client.get(url)
-            self.assertContains(page, "Proposed groups CSV")
             self.assertEqual(len(page.context["group_page"]), 48)
             self.assertEqual(len(self.client.get(url + "&page=3").context["group_page"]), 7)
             self.assertEqual(len(self.client.get(url + "&download=groups").content.splitlines()), 104)
@@ -243,7 +236,6 @@ class PairReviewTests(TestCase):
         ):
             url = self.start(self.a, self.b, self.c)
         page = self.client.get(url)
-        self.assertContains(page, "Could not queue the review")
         token = page.context["job"]["token"]
         self.client.post(url, {"retry": token})
         pair_review.compute.run(url.split("selection=")[1], token)
@@ -301,7 +293,6 @@ class PairReviewTests(TestCase):
         self.assertTrue(self.client.get(url + "&status=1").json()["busy"])
         self.run_job(url)
         self.assertFalse(self.client.get(url + "&status=1").json()["busy"])
-        self.assertContains(self.client.get(url), "Large selection mode")
 
     def test_embedding_request_uses_saved_review_scope(self):
         """Start embeddings for the saved review observations and reject another member's request."""

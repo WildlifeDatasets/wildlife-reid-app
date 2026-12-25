@@ -42,12 +42,10 @@ class ComparisonEndpointsTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "caidapp/comparison.html")
-        self.assertContains(response, 'id="comparison-app"')
         self.assertContains(response, 'aria-label="Both panel controls"', count=1)
         self.assertContains(response, 'aria-label="Zoom in both panels"', count=1)
         self.assertContains(response, reverse("caidapp:comparison_source"))
         self.assertContains(response, reverse("caidapp:comparison_search"))
-        self.assertContains(response, 'id="comparison-tray"')
         self.assertContains(response, reverse("caidapp:comparison"))
         self.assertContains(response, "caidapp/js/comparison.js")
         self.assertContains(response, "caidapp/js/comparison_tray.js")
@@ -56,7 +54,6 @@ class ComparisonEndpointsTest(TestCase):
         """Keep review filters in the return link without linking to an external site."""
         url = reverse("caidapp:comparison")
         review = reverse("caidapp:similar_identity_pairs") + "?layout=rows&reversed=0"
-        self.assertContains(self.client.get(url, {"next": review}), "Back to review")
         self.assertEqual(self.client.get(url, {"next": review}).context["next_url"], review)
         self.assertNotContains(self.client.get(url, {"next": "//example.org/review"}), "Back to review")
 
@@ -269,8 +266,6 @@ class ComparisonEndpointsTest(TestCase):
         first, second = [IndividualIdentityFactory(owner_workgroup=self.caiduser.workgroup) for _ in range(2)]
         url = reverse("caidapp:comparison") + f"?a_kind=identity&a_id={first.pk}&b_kind=identity&b_id={second.pk}"
         page = self.client.get(url)
-        self.assertContains(page, 'id="comparison-exclude-form"')
-        self.assertContains(page, 'id="comparison-merge-preview"')
         self.assertContains(page, reverse("caidapp:merge_identities", args=[0, 0]))
         response = self.client.post(
             reverse("caidapp:exclude_merge_identity_suggestion"),

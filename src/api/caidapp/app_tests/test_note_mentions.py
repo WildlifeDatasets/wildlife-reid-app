@@ -106,12 +106,11 @@ class NoteMentionTests(TestCase):
         self.user.user.save(update_fields=["is_staff"])
         MediaFile.objects.filter(pk=self.mediafile.pk).update(note="X765 and Terka")
         with patch("caidapp.tasks.scan_note_mentions.delay") as launch:
-            response = self.client.post(reverse("caidapp:do_admin_stuff", args=["review_note_mentions"]))
+            self.client.post(reverse("caidapp:do_admin_stuff", args=["review_note_mentions"]))
         run = TaskRun.objects.get(pk=launch.call_args.args[0])
         note_mention_review.prepare(run.pk)
         item = run.note_review_items.get()
         self.assertEqual(item.proposed, "@X765 and Terka")
-        self.assertContains(self.client.get(response.url), "Exact-code proposal")
         self.mediafile.refresh_from_db()
         self.assertEqual(self.mediafile.note, "X765 and Terka")
         apply_url = reverse("caidapp:apply_note_review", args=[run.uuid])

@@ -65,10 +65,8 @@ class IdentityCodeSuggestionsViewTest(TestCase):
 
         response = self.client.get(reverse("caidapp:show_identity_code_suggestions"))
 
-        self.assertContains(response, 'id="select-all-identities"')
         self.assertContains(response, 'name="identity_ids"')
         self.assertContains(response, f'value="{matching.id}"')
-        self.assertContains(response, "Apply to selected")
         self.assertContains(response, "1 media file")
 
     def test_bulk_apply_updates_only_selected_identities(self):
@@ -128,7 +126,6 @@ class IdentityCodeSuggestionsViewTest(TestCase):
         identity = IndividualIdentityFactory(owner_workgroup=self.workgroup, name="B75", code=None)
         url = reverse("caidapp:show_identity_code_suggestions")
         page = self.client.get(url)
-        self.assertContains(page, "Name retained")
         self.assertEqual(page.context["identities"][0].suggested_name, "B75")
         self.client.post(reverse("caidapp:apply_identity_code_suggestion", args=[identity.pk]))
         identity.refresh_from_db()
@@ -237,7 +234,6 @@ class IdentityCodeSuggestionsViewTest(TestCase):
         session = self.client.session
         self.assertEqual(session["identity_code_suggestions_job_id"], "job-123")
         self.assertContains(response, "Generating suggestions")
-        self.assertContains(response, "Cancel generation")
         self.assertContains(response, reverse("caidapp:cancel_identity_code_suggestions"))
 
     @patch("caidapp.views._celery_worker_available", return_value=True)

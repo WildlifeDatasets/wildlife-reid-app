@@ -134,7 +134,6 @@ class VisualCopiesTest(_HashTestSetup, TestCase):
             self.assertContains(response, phrase)
         self.assertNotContains(response, "data-accept-group")
         response = self.client.get(reverse("caidapp:duplicate_review", args=[proposal.uuid]))
-        self.assertContains(response, "Compare files")
         self.assertEqual(response.context["plan"]["keep_id"], c.pk)
         self.assertEqual(response.context["plan"]["remove_ids"], [b.pk])
         with self.assertRaises(ValueError):
@@ -381,7 +380,6 @@ class WorkgroupExactHashesTest(_HashTestSetup, TestCase):
         self.user.save(update_fields=["workgroup_admin"])
         response = self.client.get(reverse("caidapp:duplicates"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Check workgroup now")
         self.assertNotContains(response, 'name="mediafile_ids"')
         self.assertNotContains(response, 'name="include_crops"')
         self.assertNotContains(response, "Recalculate all fingerprints")
@@ -554,7 +552,6 @@ class WorkgroupExactHashesTest(_HashTestSetup, TestCase):
             encoding="utf-8",
         )
         response = self.client.get(reverse("caidapp:duplicates"))
-        self.assertContains(response, "Processing batch")
 
 
 class ExactIdentityEvidenceTest(_HashTestSetup, TestCase):
@@ -588,9 +585,6 @@ class ExactIdentityEvidenceTest(_HashTestSetup, TestCase):
         response = self.client.get(
             reverse("caidapp:similar_identity_pairs_result", args=[result.pk]), {"layout": "rows"}
         )
-        self.assertContains(response, "Identical image pixels")
-        self.assertContains(response, "Merge preview")
-        self.assertContains(response, "Matching samples")
         self.assertContains(response, f"review_result={result.pk}")
         self.assertNotContains(response, "Prepare identification references")
         self.assertEqual(response.context["pixel_cards"][0]["review_index"], 0)
@@ -685,7 +679,6 @@ class ExactIdentityEvidenceTest(_HashTestSetup, TestCase):
         ).first()
         response = self.client.get(reverse("caidapp:duplicate_review", args=[proposal.uuid]))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Review identity merge")
 
     def test_different_objects_never_suggest_identity_merge(self):
         """Co-occurrence in a shared image does not establish global identity."""

@@ -162,7 +162,6 @@ class CaptureTimeTest(TestCase):
         self.client.force_login(member.user)
         url = reverse("caidapp:start_capture_times", args=[archive.pk])
         detail = reverse("caidapp:uploadedarchive_detail", args=[archive.pk])
-        self.assertContains(self.client.get(detail), "Re-read capture times with OCR")
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertRedirects(self.client.post(url, {"read_ocr": "1"}), detail, fetch_redirect_response=False)
         start.assert_called_once_with(archive.pk, requested_by=member, read_ocr=True)

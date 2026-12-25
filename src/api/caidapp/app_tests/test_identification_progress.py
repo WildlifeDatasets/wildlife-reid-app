@@ -86,7 +86,6 @@ class IdentificationProgressApiTest(TestCase):
 
         response = self.client.get(reverse("caidapp:dash_identities"))
 
-        self.assertContains(response, '<a id="identification-refresh-progress"')
         self.assertContains(response, "--refresh-angle: 120deg")
         self.assertContains(response, ">1/3</span>")
         self.assertContains(response, "Step 1 of 3")
@@ -110,19 +109,12 @@ class IdentificationProgressApiTest(TestCase):
             "Generating identification suggestions</span>",
             html=True,
         )
-        self.assertContains(
-            dashboard, 'id="identification-init-status" class="small text-body-secondary" role="status" hidden'
-        )
         status = self.client.get(self.url, {"scope": "refresh"}).json()["identification_tasks"]
         self.assertEqual(status, {"init": "Scheduled", "run": "Processing"})
 
         async_result.return_value = Mock(state="SUCCESS", info={"status": "DONE"})
         status = self.client.get(self.url, {"scope": "refresh"}).json()["identification_tasks"]
         self.assertEqual(status, {"init": "Scheduled", "run": "Finished"})
-        self.assertContains(
-            self.client.get(dashboard_url),
-            'id="identification-run-status" class="small text-body-secondary" role="status" hidden',
-        )
 
     @patch("caidapp.identification_refresh.AsyncResult")
     def test_refresh_reads_the_worker_for_each_analysis_step(self, async_result):

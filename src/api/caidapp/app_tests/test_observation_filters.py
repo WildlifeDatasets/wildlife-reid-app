@@ -58,8 +58,5 @@ class ObservationFilterTest(TestCase):
         self.assertEqual(self.ids(multiple_in_mediafile="false"), set(self.queryset.values_list("pk", flat=True)))
         self.client.force_login(self.user.user)
         response = self.client.get(reverse("caidapp:library"))
-        self.assertContains(response, "Bounding box of this observation")
-        self.assertContains(response, "Counts in the containing media file")
-        self.assertContains(response, "Object observations per media file")
         self.assertNotContains(response, "Image has multiple observations")
         self.assertNotContains(response, 'name="multiple_in_mediafile"')

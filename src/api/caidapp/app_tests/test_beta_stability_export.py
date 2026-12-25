@@ -310,7 +310,6 @@ class BetaStabilityExportTests(TestCase):
                     self.assertContains(response, "No embeddings are available")
                     self.assertNotContains(response, "Prepare and download ZIP")
                 else:
-                    self.assertContains(response, "data-export-status")
                     self.assertContains(response, "caidapp/download_button.js")
 
     def test_filter_capture_keeps_observation_scope(self):

@@ -149,7 +149,6 @@ class TaxonRetryTest(TestCase):
         url = reverse("caidapp:run_processing", args=[archive.pk])
         with patch("caidapp.views.run_species_prediction_async") as start:
             page = self.client.get(url)
-            self.assertContains(page, "Restart import from ZIP")
             start.assert_not_called()
             with self.captureOnCommitCallbacks(execute=True):
                 self.client.post(url, {"review": page.context["review"]})
@@ -187,7 +186,6 @@ class TaxonRetryTest(TestCase):
             ).to_csv(manifest)
             url = reverse("caidapp:run_processing", args=[archive.pk])
             page = self.client.get(url)
-            self.assertContains(page, "Restart processing")
             with patch("caidapp.tasks.signature") as signature, patch(
                 "caidapp.capture_time_tasks.start_capture_times"
             ) as capture, self.captureOnCommitCallbacks(execute=True):

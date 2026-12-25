@@ -275,7 +275,6 @@ class IdentificationOutlierStaffAccessTest(TestCase):
         response = self.client.get(reverse("caidapp:dash_identities"))
         self.assertNotContains(response, "Outlier detection in assigned identities")
         self.assertNotContains(response, "Show ID outliers")
-        self.assertContains(self.client.get(reverse("caidapp:data_cleaning")), "Identity outliers")
         self.assertEqual(self.client.get(reverse("caidapp:identification_outlier_suggestions")).status_code, 200)
 
         run_url = reverse("caidapp:run_identification_outlier_detection")

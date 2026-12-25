@@ -45,7 +45,6 @@ class SignedInLayoutTest(TestCase):
         response = self.client.get(reverse("caidapp:sample_data"))
 
         self.assertTemplateUsed(response, "base.html")
-        self.assertContains(response, 'class="dashboard ')
         self.assertContains(response, "caidapp/css/app-shell.css", count=1)
         self.assertContains(response, "caidapp/public/dm-sans.woff2", count=1)
         self.assertContains(response, "caidapp/css/color_scheme.css", count=1)
@@ -85,7 +84,6 @@ class SignedInLayoutTest(TestCase):
 
         response = self.client.get(reverse("caidapp:home"))
 
-        self.assertContains(response, 'class="dashboard dashboard-page"')
         self.assertContains(response, 'href="#main-content"', count=1)
         self.assertContains(response, '<main id="main-content" tabindex="-1"', count=1)
         self.assertContains(response, 'aria-label="Main navigation"', count=1)

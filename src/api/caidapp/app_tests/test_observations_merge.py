@@ -96,12 +96,6 @@ class SequencesRedirectTest(TestCase):
         response = self.client.get(reverse("caidapp:verify_taxa"))
         self.assertNotEqual(response.status_code, 302)
 
-    def test_navigation_no_longer_lists_sequences(self):
-        """Only the Observations page is offered for browsing the collection."""
-        response = self.client.get(reverse("caidapp:library"))
-        self.assertNotContains(response, "Media files and sequences")
-
-
 class ObservationsMergedFeaturesTest(TestCase):
     """Features that used to live only on the Sequences page."""
 

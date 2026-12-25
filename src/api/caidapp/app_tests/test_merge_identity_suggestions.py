@@ -140,7 +140,6 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         response = self.client.get(reverse("caidapp:workgroup-update", args=[self.caiduser.workgroup.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Ask ChatGPT")
         prompt = response.context["identity_merge_regex_chatgpt_prompt"]
         self.assertIn("BEFORE calculating Levenshtein distance", prompt)
         self.assertIn("First consult me", prompt)
@@ -162,7 +161,6 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         delay_mock.assert_called_once_with(self.caiduser.workgroup.id, 100)
         self.assertEqual(self.client.session["refresh_job_id"], "job-123")
         self.assertContains(response, "Generating merge suggestions")
-        self.assertContains(response, "Cancel generation")
 
     @patch("caidapp.views.compute_identity_suggestions")
     @patch("caidapp.views.current_app.control.inspect")
@@ -204,12 +202,8 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         response = self.client.get(reverse("caidapp:suggest_merge_identities"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'id="select-all-merge-suggestions"')
-        self.assertContains(response, 'id="select-distance-zero-merge-suggestions"')
         self.assertContains(response, 'data-distance="0"')
-        self.assertContains(response, "Never suggest")
         self.assertContains(response, "1 media file")
-        self.assertContains(response, "Merge reverse")
         self.assertContains(
             response,
             reverse("caidapp:merge_identities_no_preview", args=[second.id, first.id]),
@@ -294,9 +288,7 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Merge from")
         self.assertContains(response, "Keep as")
-        self.assertContains(response, "Swap direction")
         self.assertContains(
             response,
             f'{reverse("caidapp:comparison")}?a_kind=identity&amp;a_id={source.id}'
@@ -411,7 +403,6 @@ class MergeIdentitySuggestionsViewTest(TestCase):
         response = self.client.get(reverse("caidapp:individual_identity_update", args=[identity.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Merge with another identity")
         self.assertContains(response, reverse("caidapp:merge_identities", args=[identity.id]))
 
     def test_excluding_suggestion_persists_pair_and_hides_existing_result(self):

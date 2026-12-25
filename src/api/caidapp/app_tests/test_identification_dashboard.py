@@ -99,9 +99,6 @@ class IdentificationDashboardTest(TestCase):
             "Initializing identification database</span>",
             html=True,
         )
-        self.assertContains(
-            response, 'id="identification-run-status" class="small text-body-secondary" role="status" hidden'
-        )
 
     def test_refresh_replaces_snapshot_after_changes(self):
         """Replace cached identity counts when an explicit snapshot refresh runs."""

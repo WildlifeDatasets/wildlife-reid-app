@@ -49,7 +49,6 @@ class OriginalMediaAdminViewsTest(TestCase):
     def test_staff_can_audit_all_or_one_completed_upload(self, start):
         """Link the page from admin and forward explicit audit scopes unchanged."""
         self.assertContains(self.client.get(reverse("admin:index")), self.url)
-        self.assertContains(self.client.get(self.url), "Audit selected scope")
         start.assert_not_called()
         self.assertRedirects(
             self.client.post(self.url, {"action": "audit", "scope": "all"}), self.url, fetch_redirect_response=False

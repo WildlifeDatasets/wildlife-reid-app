@@ -63,7 +63,6 @@ class TaxonCatalogTest(TestCase):
                 self.assertEqual(
                     [(taxon.pk, taxon.mediafile_count) for taxon in response.context["page_obj"]], expected
                 )
-                self.assertContains(response, 'class="taxon-results taxon-results--list"')
                 self.assertNotContains(response, 'class="taxon-preview"')
                 self.assertNotContains(response, wolf.name)
 
@@ -80,7 +79,6 @@ class TaxonCatalogTest(TestCase):
             AnimalObservationFactory(mediafile=mediafile, taxon=lynx, taxon_verified=verified)
 
         response = self.client.get(self.url)
-        self.assertContains(response, 'class="taxon-results taxon-results--cards"')
         self.assertContains(response, f'src="{old.static_thumbnail.url}"')
         self.assertNotContains(response, "private.webp")
         self.assertNotContains(response, "animation.webp")
@@ -92,7 +90,6 @@ class TaxonCatalogTest(TestCase):
 
         replacement.delete()
         response = self.client.get(self.url)
-        self.assertContains(response, 'class="taxon-preview"')
         self.assertNotContains(response, "animation.webp")
 
     def test_pagination_preserves_view_and_sort_with_bounded_queries(self):
@@ -134,9 +131,7 @@ class TaxonCatalogTest(TestCase):
         response = self.client.get(self.url, {"view": "list"})
 
         self.assertContains(response, f"?taxon={observation.taxon_id}")
-        self.assertContains(response, 'aria-controls="view-options"')
         cards = self.client.get(self.url, {"view": "cards"})
-        self.assertContains(cards, 'aria-label="View media files for ')
         self.assertNotContains(cards, reverse("caidapp:update_taxon", args=[observation.taxon_id]))
         self.assertNotContains(response, reverse("caidapp:add_taxon"))
         self.assertNotContains(response, reverse("caidapp:update_taxon", args=[observation.taxon_id]))

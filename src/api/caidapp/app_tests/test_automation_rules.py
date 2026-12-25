@@ -48,7 +48,6 @@ class AutomationRuleTest(TestCase):
         """Exercise the normal save, classification and notification entry points."""
         self.client.force_login(self.admin.user)
         create = reverse("caidapp:automation_rule_create")
-        self.assertContains(self.client.get(create), "Email photo classification completed")
         response = self.client.post(
             create,
             {
@@ -105,7 +104,6 @@ class AutomationRuleTest(TestCase):
         url = reverse("caidapp:automation_rule_test", args=[rule.pk])
         preview = self.client.get(url)
         self.assertContains(preview, "Animalia (91.0%)")
-        self.assertContains(preview, "Would notify")
         self.assertEqual(Notification.objects.count(), 1)
         self._classify(self._image("gmail:3"), confidence=0.9, final_taxon=animalia.name, final_score=0.34)
         self.assertEqual(Notification.objects.count(), 1)

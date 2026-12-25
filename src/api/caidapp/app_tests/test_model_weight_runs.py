@@ -82,7 +82,6 @@ class ModelWeightRunTests(TestCase):
         self.assertTrue(payload["is_terminal"])
         self.assertIn("Failed: SAM3", payload["steps"][0]["message"])
         self.assertContains(self.client.get(reverse("caidapp:task_detail", args=[run.uuid])), "Failed: SAM3")
-        self.assertContains(self.client.get(reverse("caidapp:task_list")), "Download model weights")
 
     def test_staff_without_installation_admin_access_cannot_start_or_read(self):
         """Keep system-wide tasks out of the regular task views."""

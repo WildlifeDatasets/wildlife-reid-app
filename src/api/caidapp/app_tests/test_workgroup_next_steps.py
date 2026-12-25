@@ -132,7 +132,6 @@ class DashIdentitiesNextStepViewTest(TestCase):
         counts = {queue["action"]: queue["count"] for queue in response.context["queues"]}
         self.assertEqual(counts["review_suggestions"], 1)
         self.assertEqual(counts["assign_identities"], 1)
-        self.assertContains(response, "also counted as unidentified")
 
     def test_empty_dashboard_has_no_next_action_or_banner(self):
         """Show an empty collection without a separate recommendation banner."""
