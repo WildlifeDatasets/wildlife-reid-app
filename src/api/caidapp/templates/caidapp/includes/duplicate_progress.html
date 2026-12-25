@@ -11,7 +11,7 @@
         <h2 id="fingerprint-heading">Scan status
             <span class="duplicate-scan-state">
                 {% if schedule.active_scan_id %}
-                    {% if worker_progress %}Scanning{% else %}Waiting for worker{% endif %}
+                    {% if worker_progress %}Scanning{% else %}Waiting to start{% endif %}
                 {% elif schedule.task_id %}Scheduled
                 {% elif copies.status == "queued" %}Comparing images
                 {% elif copies.status == "failed" %}Image comparison failed
@@ -23,17 +23,17 @@
             </span>
         </h2>
         {% if stats.total %}
-            <p><strong>{{ stats.ready }} of {{ stats.total }}</strong> files checked{% if stats.pending %} · {{ stats.pending }} pending{% endif %}{% if stats.errors %} · <strong class="text-danger">{{ stats.errors }} failed</strong>{% endif %}{% if stats.limited %} · <strong class="text-warning-emphasis">{{ stats.limited }} without visual comparison</strong>{% endif %}</p>
+            <p><strong>{{ stats.ready }} of {{ stats.total|intcomma }}</strong> files scanned{% if stats.pending %} · {{ stats.pending }} pending{% endif %}{% if stats.errors %} · <strong class="text-danger">{{ stats.errors }} failed</strong>{% endif %}{% if stats.limited %} · <strong class="text-warning-emphasis">{{ stats.limited }} without visual comparison</strong>{% endif %}</p>
         {% else %}
-            <p>Checks start automatically after your first import finishes.</p>
+            <p>Scans start automatically after your first import finishes.</p>
         {% endif %}
         {% if stats.total or pending %}
             <p class="identity-muted small">
                 {% if schedule.active_scan_id %}
-                    {% if worker_progress %}Worker processing batch · {{ worker_progress.completed }} of {{ worker_progress.total }}{% else %}Waiting for the duplicate worker to accept the batch{% endif %}
-                    · {{ schedule.active_scan.processed }} of {{ schedule.active_scan.total }} processed in this scan
+                    {% if worker_progress %}Processing batch · {{ worker_progress.completed }} of {{ worker_progress.total|intcomma }}{% else %}Waiting for the batch to start{% endif %}
+                    · {{ schedule.active_scan.processed }} of {{ schedule.active_scan.total|intcomma }} processed in this scan
                 {% elif schedule.task_id %}
-                    Automatic check queued{% if schedule.eta %} for {{ schedule.eta|date:"j M Y, H:i" }}{% endif %}
+                    Automatic scan queued{% if schedule.eta %} for {{ schedule.eta|date:"j M Y, H:i" }}{% endif %}
                 {% elif scan.finished_at %}
                     Last scan · {{ scan.finished_at|date:"j M Y, H:i" }}
                 {% else %}
@@ -46,21 +46,21 @@
     </div>
     {% if can_check and stats.total %}
         <div class="duplicate-summary-controls">
-            {% include "caidapp/includes/cleaning_launch.html" with tool="duplicates" action="Check workgroup now" title="Check for duplicates" start="caidapp:duplicate_scan_start" %}
+            {% include "caidapp/includes/cleaning_launch.html" with tool="duplicates" action="Check workgroup now" title="Scan for duplicates" start="caidapp:duplicate_scan_start" %}
         </div>
     {% endif %}
     <details class="duplicate-scan-details">
-        <summary>{% if stats.issue_count %}View {{ stats.issue_count }} file issue{{ stats.issue_count|pluralize }}{% else %}Scan details{% endif %}</summary>
+        <summary>{% if stats.issue_count %}View {{ stats.issue_count|intcomma }} file issue{{ stats.issue_count|pluralize }}{% else %}Scan details{% endif %}</summary>
         {% if stats.issue_count %}
             {% if stats.issue_count > 50 %}<p>Showing the first 50 affected media files.</p>{% endif %}
             <ul>
                 {% for media in issues %}
-                    <li><strong>{{ media.original_filename }}</strong> · {% if media.hash_status == "error" %}Check failed{% else %}Visual comparison unavailable{% endif %}{% if media.hash_message %} · {{ media.hash_message }}{% endif %}</li>
+                    <li><strong>{{ media.original_filename }}</strong> · {% if media.hash_status == "error" %}Scan failed{% else %}Visual comparison unavailable{% endif %}{% if media.hash_message %} · {{ media.hash_message }}{% endif %}</li>
                 {% endfor %}
             </ul>
         {% endif %}
         <p>Coverage counts media files in completed imports with current fingerprints. If visual comparison fails, the app can still find byte-for-byte copies. Matching video frames alone cannot establish that two recordings are identical.</p>
-        <p>Checks run automatically after imports and source changes. Checking now reuses current fingerprints. Recent failures may take up to six hours to become eligible for retry.</p>
+        <p>Scans run automatically after imports and source changes. Scanning now reuses current fingerprints. Recent failures may take up to six hours to become eligible for retry.</p>
         {% if can_check and can_force and stats.total and not pending %}
             {% include "caidapp/includes/cleaning_launch.html" with tool="recalculate" action="Recalculate all fingerprints" title="Recalculate all fingerprints" start="caidapp:duplicate_scan_start" %}
         {% endif %}

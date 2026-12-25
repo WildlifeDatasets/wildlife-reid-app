@@ -13,8 +13,8 @@
     </header>
     <section class="identity-filters identity-delete-summary" aria-labelledby="delete-summary">
         <div>
-            <h2 id="delete-summary">Delete {{ identities|length }} identit{{ identities|length|pluralize:"y,ies" }}?</h2>
-            <p>{{ assignment_count }} observation{{ assignment_count|pluralize }} will become unassigned. Media files are retained. Deletion cannot be undone.</p>
+            <h2 id="delete-summary">Delete {{ identities|length|intcomma }} identit{{ identities|length|pluralize:"y,ies" }}?</h2>
+            <p>{{ assignment_count|intcomma }} observation{{ assignment_count|pluralize }} will become unassigned. Media files are retained. Deletion cannot be undone.</p>
         </div>
     </section>
     <form method="post" action="{{ return_url }}" data-pending="Deleting…">
@@ -29,14 +29,14 @@
                 <thead><tr><th scope="col">Identity</th><th scope="col">Media files</th><th scope="col">Reference files</th><th scope="col">Last seen</th></tr></thead>
                 <tbody>
                     {% for identity in identities %}
-                        <tr><th scope="row">{{ identity }}</th><td>{{ identity.mediafile_count }}</td><td>{{ identity.representative_mediafile_count }}</td><td>{{ identity.last_seen|date:'j M Y'|default:'—' }}</td></tr>
+                        <tr><th scope="row">{{ identity }}</th><td>{{ identity.mediafile_count|intcomma }}</td><td>{{ identity.representative_mediafile_count|intcomma }}</td><td>{{ identity.last_seen|date:'j M Y'|default:'—' }}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
         <div class="identity-actions mt-3">
             <a class="identity-control" href="{{ cancel_url|default:return_url }}">Cancel</a>
-            <button type="submit" class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete {{ identities|length }} identit{{ identities|length|pluralize:"y,ies" }}</button>
+            <button type="submit" class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete {{ identities|length|intcomma }} identit{{ identities|length|pluralize:"y,ies" }}</button>
         </div>
     </form>
 </div>

@@ -10,7 +10,7 @@
     <form method="post" action="{% url 'caidapp:apply_note_review' run.uuid %}" class="mb-3">
       {% csrf_token %}
       <button class="btn btn-primary" type="submit" name="apply_exact" value="1">
-        Apply exact-code matches to {{ pending_code_count }} media file{{ pending_code_count|pluralize }}
+        Apply exact-code matches to {{ pending_code_count|intcomma }} media file{{ pending_code_count|pluralize }}
       </button>
     </form>
   {% endif %}
@@ -41,7 +41,7 @@
             {% for option in candidate.options %}<option value="{{ option.id }}">{{ option.token }} · {{ option.name }}</option>{% endfor %}
           </select>
         {% endfor %}
-        <button class="btn btn-sm btn-outline-primary" type="submit">Save review</button>
+        <button class="btn btn-sm btn-outline-primary" type="submit">Save changes</button>
       </form>
     </div></article>
   {% empty %}

@@ -90,7 +90,7 @@
             <li>
                 <a class="dropdown-item" href="{% url 'caidapp:download_init_identification_csv' %}">
                     <i class="bi bi-download"></i>
-                    Download init identification CSV
+                    Download initialization CSV
                 </a>
             </li>
             <li>
@@ -110,7 +110,7 @@
                     >
                         <i class="bi bi-trash"></i>
                         Delete identification queue
-                        <span class="text-body-secondary">({{ identity_queue_count }})</span>
+                        <span class="text-body-secondary">({{ identity_queue_count|intcomma }})</span>
                     </button>
                 </form>
             </li>

@@ -31,10 +31,10 @@
             {% endwith %}
         </div>
         {% if archive.contains_identities %}
-            <p class="check-detail"><i class="bi bi-star" aria-hidden="true"></i> Identified and representative</p>
+            <p class="check-detail"><i class="bi bi-star" aria-hidden="true"></i> Identified and reference</p>
         {% endif %}
         {% if archive.count_of_identities > 0 %}
-            <p class="check-detail">{{ archive.count_of_identities }} identified individual{{ archive.count_of_identities|pluralize }}</p>
+            <p class="check-detail">{{ archive.count_of_identities|intcomma }} identified individual{{ archive.count_of_identities|pluralize }}</p>
         {% endif %}
     </div>
 
@@ -63,10 +63,10 @@
         {% endif %}
         <div class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
-                {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
+                {{ count|intcomma }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
             {% else %}
                 <a class="check-media" href="{% url 'caidapp:library' %}?uploadedarchive={{ archive.id }}"{% if archive.taxon_for_identification %} title="{{ archive.count_of_mediafiles_with_taxon_for_identification }} with {{ archive.taxon_for_identification }}"{% endif %}>
-                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
+                    <i class="bi bi-images" aria-hidden="true"></i> {{ count|intcomma }} media file{{ count|pluralize }}{% if check_locality %} in upload{% endif %}
                 </a>
             {% endif %}
         </div>

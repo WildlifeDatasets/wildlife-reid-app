@@ -41,7 +41,7 @@
         </div>
         {% if reid_suggestion.other_matches %}
             <details class="confirmation-alternatives">
-                <summary>{{ reid_suggestion.other_matches|length }} more reference{{ reid_suggestion.other_matches|length|pluralize }}</summary>
+                <summary>{{ reid_suggestion.other_matches|length|intcomma }} more reference{{ reid_suggestion.other_matches|length|pluralize }}</summary>
                 {% for match in reid_suggestion.other_matches %}
                     <div class="confirmation-actions">
                         <a href="{% url 'caidapp:get_individual_identity_zoomed' foridentification.pk match.pk %}{{ review_query }}">

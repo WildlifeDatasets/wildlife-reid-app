@@ -11,7 +11,6 @@
 <div class="identity-catalog identity-browser">
     <header class="dashboard-title">
         <div><h1>Identities</h1>
-            {% if request.user.caiduser.workgroup %}<p><i class="bi bi-people" aria-hidden="true"></i> {{ request.user.caiduser.workgroup.name }}</p>{% endif %}
         </div>
         {% include 'caidapp/include_identities_tools.html' %}
     </header>
@@ -27,7 +26,7 @@
         </div>
         <button class="identity-control identity-search-submit" type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i></button>
         <button class="identity-control" type="button" data-bs-toggle="collapse" data-bs-target="#identity-filters" aria-controls="identity-filters" aria-expanded="{{ filter.form.errors|yesno:'true,false' }}">
-            <i class="bi bi-sliders" aria-hidden="true"></i> Filters{% if identity_filter_chips %} ({{ identity_filter_chips|length }}){% endif %}
+            <i class="bi bi-sliders" aria-hidden="true"></i> Filters{% if identity_filter_chips %} ({{ identity_filter_chips|length|intcomma }}){% endif %}
         </button>
         {% if filter.form.search.value or has_active_identity_filters %}
         <div class="identity-chips">
@@ -89,9 +88,9 @@
                             <h2 id="identity-{{ individual_identity.pk }}"><a href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a></h2>
                             <p class="identity-description">{% if individual_identity.code %}<span><strong>Code:</strong> {{ individual_identity.code }}</span> · {% endif %}{{ individual_identity.get_sex_display }}</p>
                             <div class="identity-stats">
-                                <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}">{{ individual_identity.mediafile_count }} media file{{ individual_identity.mediafile_count|pluralize }}</a>
-                                <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count }} reference{{ individual_identity.representative_mediafile_count|pluralize }}</a>
-                                <span>{{ individual_identity.locality_count }} localit{{ individual_identity.locality_count|pluralize:"y,ies" }}</span>
+                                <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}">{{ individual_identity.mediafile_count|intcomma }} media file{{ individual_identity.mediafile_count|pluralize }}</a>
+                                <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count|intcomma }} reference{{ individual_identity.representative_mediafile_count|pluralize }}</a>
+                                <span>{{ individual_identity.locality_count|intcomma }} localit{{ individual_identity.locality_count|pluralize:"y,ies" }}</span>
                             </div>
                             {% if individual_identity.last_seen %}<p class="identity-seen">Last seen {{ individual_identity.last_seen|date:'j M Y' }}</p>{% endif %}
                             <footer class="collection-actions">

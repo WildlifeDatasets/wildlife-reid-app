@@ -28,7 +28,7 @@
     {% if result %}
         <section class="identity-detail-panel review-run" aria-labelledby="outlier-run-heading">
             <div class="identity-panel-heading">
-                <h2 id="outlier-run-heading">Detection run</h2>
+                <h2 id="outlier-run-heading">Detection task</h2>
                 {% include "caidapp/includes/identity_review_status.html" with status=result.status %}
             </div>
             <p class="identity-muted">Started <time datetime="{{ result.created_at|date:'c' }}">{{ result.created_at|date:"j M Y, H:i" }}</time></p>
@@ -56,7 +56,7 @@
         <section aria-labelledby="outlier-results-heading">
             <div class="review-section-heading">
                 <h2 id="outlier-results-heading">Observations to review</h2>
-                <p class="identity-muted">{{ current_count }} current · {{ suggestion_cards|length }} flagged</p>
+                <p class="identity-muted">{{ current_count|intcomma }} current · {{ suggestion_cards|length|intcomma }} flagged</p>
             </div>
             {% include "caidapp/includes/cleaning_nav.html" with tool="outliers" unit="observation" %}
             <div class="review-stack">
@@ -146,7 +146,7 @@
                     {% csrf_token %}
                     <h2 id="correction-title">Change identity</h2>
                     <p data-target></p>
-                    <p>This clears the representative flag for this observation.</p>
+                    <p>This clears the reference flag for this observation.</p>
                     <input type="hidden" name="action" value="correct">
                     <input type="hidden" name="observation_id">
                     <input type="hidden" name="suspicious_mediafile_id">
@@ -169,8 +169,8 @@
     {% elif not result or result.status == "done" %}
         <div class="identity-empty">
             <i class="bi bi-search" aria-hidden="true"></i>
-            <h2>{% if result %}No suggestions to review{% else %}No detection runs yet{% endif %}</h2>
-            <p>{% if result %}This run has no remaining outlier suggestions.{% else %}Run detection to look for unusual assignments in this workgroup.{% endif %}</p>
+            <h2>{% if result %}No suggestions to review{% else %}No detection tasks yet{% endif %}</h2>
+            <p>{% if result %}This task has no remaining outlier suggestions.{% else %}Run detection to look for unusual assignments in this workgroup.{% endif %}</p>
         </div>
     {% endif %}
 </div>

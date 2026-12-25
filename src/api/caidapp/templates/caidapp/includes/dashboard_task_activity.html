@@ -12,7 +12,7 @@
         {% if dashboard_active_tasks %}
         <section class="identity-detail-panel" aria-labelledby="dashboard-active-task-heading">
             <div class="identity-panel-heading">
-                <h3 id="dashboard-active-task-heading">Active tasks ({{ dashboard_active_task_count }})</h3>
+                <h3 id="dashboard-active-task-heading">Active tasks ({{ dashboard_active_task_count|intcomma }})</h3>
             </div>
                 <ul role="list">
                     {% for run in dashboard_active_tasks %}

@@ -3,8 +3,8 @@
 {% block body %}
 <section class="card mx-auto p-3 p-md-4" style="max-width: 42rem" aria-labelledby="time-title">
   <h1 class="h3" id="time-title">Change date and time</h1>
-  <p>This will shift the capture time of <strong>{{ count }} media file{{ count|pluralize }}</strong> {% if filtered %}matching the filter across all pages{% else %}in your selection{% endif %}. Use negative values to move times earlier.</p>
-  {% if skipped %}<p>{{ skipped }} media file{{ skipped|pluralize }} without a capture time will be skipped.</p>{% endif %}
+  <p>This will shift the capture time of <strong>{{ count|intcomma }} media file{{ count|pluralize }}</strong> {% if filtered %}matching the filter across all pages{% else %}in your selection{% endif %}. Use negative values to move times earlier.</p>
+  {% if skipped %}<p>{{ skipped|intcomma }} media file{{ skipped|pluralize }} without a capture time will be skipped.</p>{% endif %}
   <form method="post" data-pending="Updating capture times…">
     {% csrf_token %}
     {% for name, value in selection_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
@@ -15,7 +15,7 @@
     </div>
     <div class="d-flex flex-wrap gap-2 mt-4">
       <a class="btn btn-outline-secondary" href="{{ request.get_full_path }}">Cancel</a>
-      <button class="btn btn-primary" type="submit" name="btnChangeDatetime" value="1">Update {{ count }} media file{{ count|pluralize }}</button>
+      <button class="btn btn-primary" type="submit" name="btnChangeDatetime" value="1">Update {{ count|intcomma }} media file{{ count|pluralize }}</button>
     </div>
   </form>
 </section>

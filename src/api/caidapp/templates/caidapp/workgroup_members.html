@@ -10,7 +10,7 @@
 {% if workgroup_members|length > 1 %}
     <div class="workgroup-search" hidden>
         <input type="search" class="form-control" aria-label="Find members" placeholder="Search name, username or email" aria-controls="members">
-        <span class="identity-muted" role="status">{{ workgroup_members|length }} members</span>
+        <span class="identity-muted" role="status">{{ workgroup_members|length|intcomma }} member{{ workgroup_members|length|pluralize }}</span>
     </div>
 {% endif %}
 <ul id="members" class="workspace-list" role="list">

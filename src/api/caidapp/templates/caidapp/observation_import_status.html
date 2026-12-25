@@ -24,15 +24,15 @@
             <div class="workspace-notice spreadsheet-running" role="status">
                 <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                 <div>
-                    {% if observation_import.status == "QUEUED" %}<strong>Waiting for a worker</strong><p>Import is queued and will start shortly.</p>{% else %}<strong>Validating and importing rows</strong><p>Changes will be committed when the entire spreadsheet succeeds.</p>{% endif %}
+                    {% if observation_import.status == "QUEUED" %}<strong>Waiting for the task to start</strong><p>Import is queued and will start shortly.</p>{% else %}<strong>Validating and importing rows</strong><p>Changes will be committed when the entire spreadsheet succeeds.</p>{% endif %}
                     <p class="identity-muted">Status refreshes automatically.</p>
                 </div>
             </div>
         {% elif observation_import.status == "SUCCEEDED" %}
-            <p class="workspace-notice">Imported observations: {{ observation_import.created_count }} created, {{ observation_import.updated_count }} updated.</p>
+            <p class="workspace-notice">Imported observations: {{ observation_import.created_count|intcomma }} created, {{ observation_import.updated_count|intcomma }} updated.</p>
             <dl class="spreadsheet-metrics">
-                <div><dt>Created observations</dt><dd>{{ observation_import.created_count }}</dd></div>
-                <div><dt>Updated observations</dt><dd>{{ observation_import.updated_count }}</dd></div>
+                <div><dt>Created observations</dt><dd>{{ observation_import.created_count|intcomma }}</dd></div>
+                <div><dt>Updated observations</dt><dd>{{ observation_import.updated_count|intcomma }}</dd></div>
             </dl>
             <div class="workspace-actions mt-3">
                 <a class="identity-detail-button is-primary" href="{% url 'caidapp:library' %}">View observations</a>

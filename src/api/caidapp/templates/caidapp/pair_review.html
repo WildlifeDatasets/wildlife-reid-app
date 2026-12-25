@@ -1,6 +1,6 @@
 {% extends "caidapp/task_workspace_base.html" %}
 {% load static %}
-{% block title %}Annotate pairs · Wildlife ReID{% endblock %}
+{% block title %}Review pairs · Wildlife ReID{% endblock %}
 {% block head %}
     {{ block.super }}
     <link rel="stylesheet" href="{% static 'caidapp/css/pair_review.css' %}">
@@ -9,10 +9,10 @@
 <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to selection</a>
 <header class="dashboard-title">
     <div>
-        <h1>{% if ids|length > 2 %}β-Stability review{% else %}Annotate pair{% endif %}</h1>
+        <h1>{% if ids|length > 2 %}β-Stability review{% else %}Review pair{% endif %}</h1>
         {% if scalable and profile %}<p>Large selection mode · Up to 100,000 sampled scores and 64 neighbors per observation. Groups may differ from the standard run.</p>{% endif %}
-        {% if profile %}<p>{{ ids|length }} observations · {{ groups|length }} proposed groups · {{ profile.specification.model_source|default:profile.uuid }}</p>{% endif %}
-        <p>{{ reviewed }} answer{{ reviewed|pluralize }} saved · Your answers are saved separately from identity assignments.</p>
+        {% if profile %}<p>{{ ids|length|intcomma }} observation{{ ids|length|pluralize }} · {{ groups|length|intcomma }} proposed group{{ groups|length|pluralize }} · {{ profile.specification.model_source|default:profile.uuid }}</p>{% endif %}
+        <p>{{ reviewed|intcomma }} answer{{ reviewed|pluralize }} saved · Your answers are saved separately from identity assignments.</p>
     </div>
     {% if reviewed %}
     <div class="workspace-actions">
@@ -25,7 +25,7 @@
     </div>
     {% endif %}
 </header>
-{% if skipped %}<p class="workspace-notice">Skipped {{ skipped }} selection{{ skipped|pluralize }}. Only real observations with a usable image are included.</p>{% endif %}
+{% if skipped %}<p class="workspace-notice">Skipped {{ skipped|intcomma }} selection{{ skipped|pluralize }}. Only real observations with a usable image are included.</p>{% endif %}
 {% if items %}
 <section class="identity-detail-panel pair-review">
     <h2>Do these observations show the same individual?</h2>
@@ -63,7 +63,7 @@
         </button>
         {% endfor %}
     </form>
-    <noscript>Enable JavaScript to view bounding boxes and annotate pairs.</noscript>
+    <noscript>Enable JavaScript to view bounding boxes and review pairs.</noscript>
 </section>
 {% else %}
 <section class="identity-detail-panel identity-empty">
@@ -83,11 +83,11 @@
 {% endif %}
 {% if groups %}
 <details id="groups" class="identity-detail-panel" {% if not items or request.GET.page %}open{% endif %}>
-    <summary>Proposed groups ({{ groups|length }})</summary>
+    <summary>Proposed groups ({{ groups|length|intcomma }})</summary>
     <p>β-Stability uses the newest shared embedding profile and your answers to choose uncertain pairs. The target margin is 0.5. Unsure leaves the evidence unchanged.</p>
     <a class="identity-detail-button mb-3" href="{{ review_url }}&amp;download=groups"><i class="bi bi-download" aria-hidden="true"></i> Proposed groups CSV</a>
     {% if group_page.has_other_pages %}
-    <p>Showing observations {{ group_page.start_index }}–{{ group_page.end_index }} of {{ ids|length }}. Groups can span pages.</p>
+    <p>Showing observations {{ group_page.start_index }}–{{ group_page.end_index }} of {{ ids|length|intcomma }}. Groups can span pages.</p>
     {% if group_page.has_previous %}<a class="identity-detail-button" href="{{ review_url }}&amp;page={{ group_page.previous_page_number }}#groups">Previous</a>{% endif %}
     {% if group_page.has_next %}<a class="identity-detail-button" href="{{ review_url }}&amp;page={{ group_page.next_page_number }}#groups">Next</a>{% endif %}
     {% endif %}

@@ -9,7 +9,7 @@
 {% block workspace %}
 <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Library</a>
 <header class="dashboard-title">
-    <div><h1>Beta-stability export</h1><p>{{ observation_count }} selected observation{{ observation_count|pluralize }}</p></div>
+    <div><h1>Beta-stability export</h1><p>{{ observation_count|intcomma }} selected observation{{ observation_count|pluralize }}</p></div>
     <a class="identity-detail-button" href="{% url 'caidapp:download_observations' %}?selection={{ selection }}">Standard export</a>
 </header>
 <section class="identity-detail-panel export-zip download-config">
@@ -21,7 +21,7 @@
                 <div class="form-check">
                     <input class="form-check-input beta-export-profile" type="checkbox" value="{{ profile.uuid }}" id="profile-{{ profile.uuid }}">
                     <label class="form-check-label" for="profile-{{ profile.uuid }}">
-                        {{ profile.specification.model_source }} · {{ profile.created_at|date:"Y-m-d H:i" }} · {{ profile.dimension }} dimensions
+                        {{ profile.specification.model_source }} · {{ profile.created_at|date:"j M Y, H:i" }} · {{ profile.dimension }} dimensions
                         <span class="identity-muted">({{ profile.uuid }})</span>
                     </label>
                 </div>

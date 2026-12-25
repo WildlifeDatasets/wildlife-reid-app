@@ -12,9 +12,6 @@
     <header class="dashboard-title">
         <div>
             <h1>Upload media</h1>
-            {% if user.caiduser.workgroup %}
-                <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
-            {% endif %}
         </div>
         <a class="upload-history" href="{% url 'caidapp:uploads' %}">
             <i class="bi bi-clock-history" aria-hidden="true"></i> Uploads
@@ -106,7 +103,7 @@
                                 {{ form.contains_identities|add_class:"form-check-input" }}
                                 <label for="{{ form.contains_identities.id_for_label }}" class="form-check-label"
                                        title="Use these media files as references for individual identification.">
-                                    Reference upload with known identities and representative media files
+                                    Reference upload with known identities and reference media files
                                 </label>
                             </div>
                         </div>
@@ -259,7 +256,7 @@
                 <details id="upload-guide">
                     <summary>Upload guide</summary>
                     <ul>
-                        <li><i class="bi bi-collection-play"></i><div><strong>Media files</strong><p>{% if max_upload_files %}Select up to {{ max_upload_files }} files at once, or use a ZIP for larger batches.{% else %}Choose images and videos or a ZIP archive.{% endif %}</p></div></li>
+                        <li><i class="bi bi-collection-play"></i><div><strong>Media files</strong><p>{% if max_upload_files %}Select up to {{ max_upload_files|intcomma }} file{{ max_upload_files|pluralize }} at once, or use a ZIP for larger batches.{% else %}Choose images and videos or a ZIP archive.{% endif %}</p></div></li>
                         <li><i class="bi bi-folder2"></i><div><strong>Folders</strong><p>Keep your folder structure to use names as localities, taxa or identities.</p></div></li>
                         <li><i class="bi bi-table"></i><div><strong>Optional spreadsheet</strong><p>Add one CSV or XLSX alongside your media files or inside the ZIP.</p></div></li>
                     </ul>

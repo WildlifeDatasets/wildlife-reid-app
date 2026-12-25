@@ -15,7 +15,11 @@
         <div>
             <h1>Individual identification</h1>
             {% if workgroup %}
-                <p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p>
+                {% if identity_count %}
+                    <p>{{ identity_count|intcomma }} identit{{ identity_count|pluralize:"y,ies" }}{% if reference_files != None %} · {{ reference_files|intcomma }} reference file{{ reference_files|pluralize }}{% if eligible_references != reference_files %} · {{ eligible_references }} eligible for {{ workgroup.identification_model|default:"the model" }}{% endif %}{% endif %}</p>
+                {% else %}
+                    <p>No identities yet. {% if can_upload_references %}Upload identified media files to create the first identities.{% else %}Identities appear here once observations are assigned to them.{% endif %}</p>
+                {% endif %}
             {% endif %}
         </div>
         {% if workgroup %}
@@ -23,9 +27,9 @@
                 {% if can_edit_identities %}
                     <a class="upload-link" href="{% url 'caidapp:beta_review' %}">β-Stability</a>
                 {% endif %}
-                {% if can_upload %}
-                    <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=identification">
-                        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
+                {% if can_upload and not identity_count %}
+                    <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=identification{% if can_upload_references %}&amp;contains_identities=1{% endif %}">
+                        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> {% if can_upload_references %}Upload identified media{% else %}Upload media{% endif %}
                     </a>
                 {% endif %}
                 {% if user.caiduser.workgroup_admin or user.is_staff %}
@@ -36,28 +40,6 @@
     </header>
 
     {% if workgroup %}
-        <section class="workflow identify taxon-collection" aria-label="Identity collection">
-            {% if identity_count %}
-            <div>
-                <h2>{{ identity_count }} identit{{ identity_count|pluralize:"y,ies" }}</h2>
-                {% if reference_files != None %}
-                <p>{{ reference_files }} reference file{{ reference_files|pluralize }}{% if eligible_references != reference_files %} · {{ eligible_references }} eligible for {{ workgroup.identification_model|default:"the model" }}{% endif %}</p>
-                {% endif %}
-            </div>
-            <a href="{% url 'caidapp:individual_identities' %}">Identities <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-            {% else %}
-            <div>
-                <h2>No identities yet</h2>
-                <p>{% if can_upload_references %}Upload identified media files to create the first identities.{% else %}Identities appear here once observations are assigned to them.{% endif %}</p>
-            </div>
-            {% if can_upload_references %}
-                <a href="{% url 'caidapp:new_upload' %}?upload_target=identification&amp;contains_identities=1">Upload identified media <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-            {% else %}
-                <a href="{% url 'caidapp:individual_identities' %}">Identities <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-            {% endif %}
-            {% endif %}
-        </section>
-
         <section aria-labelledby="queue-title">
             <div class="queue-heading">
                 <h2 id="queue-title">Identification queues</h2>
@@ -80,7 +62,7 @@
                                 </h3>
                                 <p>{{ queue.description }}</p>
                             </div>
-                            <div class="queue-count"><strong>{{ queue.count }}</strong> {% if queue.unit == "identity" %}identit{{ queue.count|pluralize:"y,ies" }}{% else %}{{ queue.unit }}{{ queue.count|pluralize }}{% endif %}</div>
+                            <div class="queue-count"><strong>{{ queue.count|intcomma }}</strong> {% if queue.unit == "identity" %}identit{{ queue.count|pluralize:"y,ies" }}{% else %}{{ queue.unit }}{{ queue.count|pluralize }}{% endif %}</div>
                             {% if queue.url %}<i class="bi bi-arrow-right queue-arrow" aria-hidden="true"></i>{% endif %}
                         {% if queue.url %}</a>{% else %}</div>{% endif %}
                     </li>
@@ -111,10 +93,10 @@
                    title="{% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
                    aria-label="{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }} · {% endif %}Refresh task details. {% if step %}Step {{ step }} of {{ total }} · {% endif %}{{ message }}"
                    style="--refresh-angle: {% if status == 'succeeded' or status == 'partial' %}360{% elif step %}{% widthratio step total 360 %}{% else %}0{% endif %}deg; --refresh-section: {% if total %}{% widthratio 1 total 360 %}{% else %}120{% endif %}deg">
-                    <span aria-hidden="true">{% if refresh_progress.active %}{{ step|default:0 }}/{{ total }}{% elif status == "succeeded" %}✓{% elif status == "cancelled" %}■{% else %}!{% endif %}</span>
+                    <span aria-hidden="true">{% if refresh_progress.active %}{{ step|default:0 }}/{{ total|intcomma }}{% elif status == "succeeded" %}✓{% elif status == "cancelled" %}■{% else %}!{% endif %}</span>
                 </a>
             {% endwith %}
-            <p id="identity-refresh-summary" class="small text-body-secondary" role="status">{% if refresh_progress %}Suggestions {% if refresh_progress.active %}updating{% else %}last updated{% endif %} · {% if refresh_progress.step %}Step {{ refresh_progress.step }} of {{ refresh_progress.total_steps }} · {% endif %}{{ refresh_progress.message }}{% endif %}</p>
+            <p id="identity-refresh-summary" class="small text-body-secondary" role="status">{% if refresh_progress %}Suggestions {% if refresh_progress.active %}updating{% else %}last updated{% endif %} · {% if refresh_progress.step %}Step {{ refresh_progress.step }} of {{ refresh_progress.total_steps|intcomma }} · {% endif %}{{ refresh_progress.message }}{% endif %}</p>
             <p id="identity-refresh-warning" class="small text-warning-emphasis" role="status" hidden></p>
         </div>
     {% else %}

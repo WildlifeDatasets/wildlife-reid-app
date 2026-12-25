@@ -8,7 +8,7 @@
 </header>
 {% include "caidapp/includes/integration_navigation.html" %}
 <div class="workspace-list-heading">
-    <div><h2>Your rules</h2><p class="identity-muted">{{ enabled_count }} enabled of {{ rules|length }} rule{{ rules|length|pluralize }}</p></div>
+    <div><h2>Your rules</h2><p class="identity-muted">{{ enabled_count|intcomma }} enabled of {{ rules|length|intcomma }} rule{{ rules|length|pluralize }}</p></div>
 </div>
 {% if rules %}
 <ul class="workspace-list integration-rule-list" role="list">

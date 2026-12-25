@@ -10,16 +10,16 @@
         {% with job=selection.payload.job %}
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 border-bottom">
             <div>
-                <strong>{{ selection.payload.observations|length }} observations</strong> · {% if selection.payload.scalable %}Large selection · {% endif %}
+                <strong>{{ selection.payload.observations|length|intcomma }} observation{{ selection.payload.observations|length|pluralize }}</strong> · {% if selection.payload.scalable %}Large selection · {% endif %}
                 {% if job.status == "ready" %}{% if job.pair %}Ready for review{% else %}No more questions{% endif %}
                 {% elif job.status == "missing" %}Needs embeddings{% else %}{{ job.status|capfirst }}{% endif %}
-                <div class="identity-muted">Available until {{ selection.expires_at|date:"M j, Y H:i" }} · {{ selection.pk|stringformat:"s"|slice:":8" }}</div>
+                <div class="identity-muted">Available until {{ selection.expires_at|date:"j M Y, H:i" }} · {{ selection.pk|stringformat:"s"|slice:":8" }}</div>
             </div>
             <a class="identity-detail-button" href="{% url 'caidapp:pair_review' %}?selection={{ selection.pk }}">Open review →</a>
         </div>
         {% endwith %}
     {% empty %}
-        <p>Select at least three observations and choose Annotate pairs to start a guided review.</p>
+        <p>Select at least three observations and choose Review pairs to start a guided review.</p>
     {% endfor %}
     {% if page.has_previous %}<a class="identity-detail-button" href="?history=1&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
     {% if page.has_next %}<a class="identity-detail-button" href="?history=1&amp;page={{ page.next_page_number }}">Next</a>{% endif %}

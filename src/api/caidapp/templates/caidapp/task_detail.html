@@ -28,7 +28,7 @@
         class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="request_key" value="{{ retry_key }}">
-    <button type="submit" class="identity-detail-button">Retry unfinished observations in this run</button>
+    <button type="submit" class="identity-detail-button">Retry unfinished observations in this task</button>
   </form>
   {% endif %}
   {% if run.diagnostics %}
@@ -50,8 +50,8 @@
       <dt>Computation task ID</dt><dd><code data-task-id="compute">{{ run.diagnostics.task_ids.compute|default:"—" }}</code> <span data-task-state="compute">{{ run.diagnostics.task_states.compute }}</span></dd>
       <dt>Storage task ID</dt><dd><code data-task-id="store">{{ run.diagnostics.task_ids.store|default:"—" }}</code> <span data-task-state="store">{{ run.diagnostics.task_states.store }}</span></dd>
     </dl>
-    <p id="diagnostic-last-execution" class="mb-2">{% with seen=run.diagnostics.last_execution %}{% if seen %}Last observed at {{ seen.at }} · {{ seen.label|default:seen.state }}{% if seen.total %} ({{ seen.completed }}/{{ seen.total }}){% endif %}{% endif %}{% endwith %}</p>
-    <p id="diagnostic-output" class="mb-2">{% if run.diagnostics.output_available %}Worker output file found.{% elif run.diagnostics.output_available is False %}Worker output file not found.{% endif %}</p>
+    <p id="diagnostic-last-execution" class="mb-2">{% with seen=run.diagnostics.last_execution %}{% if seen %}Last observed at {{ seen.at }} · {{ seen.label|default:seen.state }}{% if seen.total %} ({{ seen.completed }}/{{ seen.total|intcomma }}){% endif %}{% endif %}{% endwith %}</p>
+    <p id="diagnostic-output" class="mb-2">{% if run.diagnostics.output_available %}Task output file found.{% elif run.diagnostics.output_available is False %}Task output file not found.{% endif %}</p>
     <a id="diagnostic-manifest" class="btn btn-sm btn-outline-secondary"
        {% if run.diagnostics.manifest_url %}href="{{ run.diagnostics.manifest_url }}"{% else %}hidden{% endif %}>Download input.json</a>
   </details>
@@ -72,7 +72,7 @@
             {% elif run.kind == 'identification_refresh' %}
               {% with progress=step.analysis_progress %}
                 <div class="small mt-2" data-analysis-progress{% if not progress %} hidden{% endif %}>
-                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total }} {{ progress.unit }} completed{% endif %}{% if progress.estimate %} · {{ progress.estimate }}{% endif %}</div>
+                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total|intcomma }} {{ progress.unit }} completed{% endif %}{% if progress.estimate %} · {{ progress.estimate }}{% endif %}</div>
                   <progress class="w-100 d-block" aria-label="{{ step.label }} progress"{% if progress.total %} value="{{ progress.completed|unlocalize }}" max="{{ progress.total|unlocalize }}"{% endif %}></progress>
                 </div>
               {% endwith %}

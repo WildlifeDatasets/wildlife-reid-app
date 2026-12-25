@@ -10,7 +10,7 @@
 {% if not rule.enabled %}<p class="workspace-notice">This rule is disabled.</p>{% endif %}
 {% if previews %}
 <section aria-labelledby="rule-results">
-    <div class="workspace-list-heading"><h2 id="rule-results">Sample results</h2><p class="identity-muted">{{ previews|length }} photo{{ previews|length|pluralize }}</p></div>
+    <div class="workspace-list-heading"><h2 id="rule-results">Sample results</h2><p class="identity-muted">{{ previews|length|intcomma }} photo{{ previews|length|pluralize }}</p></div>
     <ul class="workspace-list integration-rule-list" role="list">
         {% for preview in previews %}
         <li class="integration-test-row">

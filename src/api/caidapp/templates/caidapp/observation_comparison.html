@@ -12,7 +12,7 @@
         <h2 id="comparison-run-heading">Progress</h2>
         <span class="task-status" id="comparison-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
     </div>
-    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }}{% if run.kind == "review_known" %} · {% if all_references %}All identified references{% else %}Representative references{% endif %}{% endif %}</p>
+    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }}{% if run.kind == "review_known" %} · {% if all_references %}All identified references{% else %}Reference observations only{% endif %}{% endif %}</p>
     <p id="comparison-progress" role="status">{{ run.message }}</p>
     {% if not run.is_terminal %}<div class="workspace-notice comparison-running"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Waiting for results. This page updates automatically.</span></div>{% endif %}
 </section>

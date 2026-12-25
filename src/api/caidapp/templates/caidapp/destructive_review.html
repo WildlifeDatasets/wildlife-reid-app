@@ -13,25 +13,25 @@
       <h3 class="h6">{% if destination %}Links to move{% else %}Records to remove{% endif %}</h3>
       <dl class="row">
         {% for label, count in effects %}
-          <dt class="col-9">{{ label }}</dt><dd class="col-3 text-end">{{ count }}</dd>
+          <dt class="col-9">{{ label }}</dt><dd class="col-3 text-end">{{ count|intcomma }}</dd>
         {% endfor %}
       </dl>
       {% if files %}
-        <details class="mb-3"><summary>View affected media files ({{ files|length }})</summary>
+        <details class="mb-3"><summary>View affected media files ({{ files|length|intcomma }})</summary>
           <ul class="overflow-auto" style="max-height: 15rem">
             {% for id, filename in files %}<li>#{{ id }} {% if not private %}{{ filename }}{% endif %}</li>{% endfor %}
           </ul>
         </details>
       {% endif %}
       {% if uploads %}
-        <details class="mb-3"><summary>View affected uploads ({{ uploads|length }})</summary>
+        <details class="mb-3"><summary>View affected uploads ({{ uploads|length|intcomma }})</summary>
           <ul class="overflow-auto" style="max-height: 15rem">
             {% for id, title, previous in uploads %}<li>#{{ id }} {% if not private %}{{ title }}{% endif %}</li>{% endfor %}
           </ul>
         </details>
       {% endif %}
       {% if observation_ids %}
-        <details class="mb-3"><summary>View affected observations ({{ observation_ids|length }})</summary>
+        <details class="mb-3"><summary>View affected observations ({{ observation_ids|length|intcomma }})</summary>
           <p class="overflow-auto" style="max-height: 15rem">#{{ observation_ids|join:", #" }}</p>
         </details>
       {% endif %}

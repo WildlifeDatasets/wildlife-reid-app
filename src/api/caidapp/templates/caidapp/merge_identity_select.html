@@ -22,7 +22,7 @@
         <section class="identity-detail-panel merge-select-source" aria-labelledby="merge-select-source">
             <span class="merge-role is-source">Merge from</span>
             <h2 id="merge-select-source"><a href="{% url 'caidapp:individual_identity_detail' individual_from.pk %}">{{ individual_from.name }}</a></h2>
-            <p class="identity-muted">{{ individual_from.code|default:"No code" }} · {{ source_mediafiles_count }} media file{{ source_mediafiles_count|pluralize }}</p>
+            <p class="identity-muted">{{ individual_from.code|default:"No code" }} · {{ source_mediafiles_count|intcomma }} media file{{ source_mediafiles_count|pluralize }}</p>
             {% if mediafile.card_image %}<img class="merge-select-cover" src="{{ mediafile.card_image.url }}" alt="Reference media for {{ individual_from.name }}">
             {% else %}<div class="identity-empty"><i class="bi bi-fingerprint" aria-hidden="true"></i><p>No preview available</p></div>{% endif %}
         </section>

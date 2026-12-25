@@ -15,7 +15,7 @@
 <div class="identity-detail identity-merge">
     <a class="identity-detail-back" href="{{ cancel_button_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
     <header class="dashboard-title">
-        <div><h1>Review identity merge</h1><p>{{ request.user.caiduser.workgroup }}{% if review_queue %} · Pair {{ review_queue.index|add:1 }} of {{ review_queue.pairs|length }}{% endif %}</p></div>
+        <div><h1>Review identity merge</h1><p>{{ request.user.caiduser.workgroup }}{% if review_queue %} · Pair {{ review_queue.index|add:1 }} of {{ review_queue.pairs|length|intcomma }}{% endif %}</p></div>
         <div class="identity-detail-actions merge-heading-actions">
             <a class="identity-detail-button" href="{% url 'caidapp:comparison' %}?a_kind=identity&amp;a_id={{ individual_from.id }}&amp;b_kind=identity&amp;b_id={{ individual_to.id }}" target="_blank" rel="noopener"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare identities</a>
             {% if can_merge %}<a class="identity-detail-button" href="#merge-record-title">Review fields <i class="bi bi-arrow-down" aria-hidden="true"></i></a>{% endif %}
@@ -23,7 +23,7 @@
     </header>
     <div class="merge-impact" role="note">
         <i class="bi bi-info-circle" aria-hidden="true"></i>
-        <p><strong>{{ individual_from.name }}</strong> will be removed. Its {{ from_observations_count }} observation{{ from_observations_count|pluralize }} will be reassigned to <strong>{{ individual_to.name }}</strong>, which will survive the merge.</p>
+        <p><strong>{{ individual_from.name }}</strong> will be removed. Its {{ from_observations_count|intcomma }} observation{{ from_observations_count|pluralize }} will be reassigned to <strong>{{ individual_to.name }}</strong>, which will survive the merge.</p>
     </div>
     {% include 'caidapp/includes/bbox_zoom_button.html' %}
     <div class="merge-preview-grid">

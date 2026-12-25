@@ -50,10 +50,10 @@
         {% include "caidapp/upload_live_status.html" with badge_class="check-status" archive_status=status compact=True %}
         <p class="check-detail">
             {% if archive.taxon_status == "C" or archive.taxon_status == "TAIP" %}
-                {{ count }} media file{{ count|pluralize }}
+                {{ count|intcomma }} media file{{ count|pluralize }}
             {% else %}
                 <a class="check-media" href="{% url 'caidapp:library' %}?uploadedarchive={{ archive.pk }}">
-                    <i class="bi bi-images" aria-hidden="true"></i> {{ count }} media file{{ count|pluralize }}
+                    <i class="bi bi-images" aria-hidden="true"></i> {{ count|intcomma }} media file{{ count|pluralize }}
                 </a>
             {% endif %}
         </p>
@@ -67,7 +67,7 @@
         {% endif %}
         {% if archive.pending_reviews %}
             {% with pending=archive.pending_reviews.count %}
-                <p class="check-detail">{{ pending }} observation{{ pending|pluralize }} to review</p>
+                <p class="check-detail">{{ pending|intcomma }} observation{{ pending|pluralize }} to review</p>
             {% endwith %}
         {% endif %}
     </div>

@@ -12,10 +12,10 @@
 </header>
 <section class="identity-detail-panel task-overview" aria-labelledby="duplicate-job-heading" id="duplicate-job">
     <div class="identity-panel-heading">
-        <h2 id="duplicate-job-heading">Job status</h2>
+        <h2 id="duplicate-job-heading">Task status</h2>
         {% include "caidapp/includes/duplicate_job_status.html" with status=run.status only %}
     </div>
     <p id="duplicate-job-message" role="status">{{ run.message }}</p>
-    {% if run.model_snapshot.groups %}<p>{{ run.model_snapshot.groups }} confirmed groups · {{ run.model_snapshot.remove_count }} media files</p>{% endif %}
+    {% if run.model_snapshot.groups %}<p>{{ run.model_snapshot.groups|intcomma }} confirmed group{{ run.model_snapshot.groups|pluralize }} · {{ run.model_snapshot.remove_count|intcomma }} media file{{ run.model_snapshot.remove_count|pluralize }}</p>{% endif %}
 </section>
 {% endblock %}

@@ -8,7 +8,7 @@
 </header>
     {% if history %}
         <details class="identity-detail-panel workspace-details">
-            <summary>Recent checks</summary>
+            <summary>Recent scans</summary>
             <ul class="workspace-list">
                 {% for label, route, key, run in history %}
                     <li><a href="{% url route key %}">{{ label }}</a>
@@ -45,7 +45,7 @@
                     </form>
                 {% endif %}
             </div>
-            <p class="mb-1">{{ entry.summary }}{% if entry.action == "merge" %} · {{ entry.details.moved }} observation{{ entry.details.moved|pluralize }} reassigned{% endif %}</p>
+            <p class="mb-1">{{ entry.summary }}{% if entry.action == "merge" %} · {{ entry.details.moved|intcomma }} observation{{ entry.details.moved|pluralize }} reassigned{% endif %}</p>
             <div class="identity-muted">
                 {{ entry.reviewer_name }} · <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"j M Y, H:i" }}</time>
                 {% if entry.run_url %} · <a href="{{ entry.run_url }}">{{ entry.run_label }} #{{ entry.run_id }}</a>

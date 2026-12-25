@@ -180,7 +180,7 @@
             }
             saving = false;
             cancel.disabled = false;
-            confirm.textContent = 'Remove copies';
+            confirm.textContent = 'Delete copies';
         }
     }
     bindQuickReview();

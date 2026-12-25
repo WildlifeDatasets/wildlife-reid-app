@@ -8,13 +8,13 @@
 {% block workspace %}
 <a class="identity-detail-back" href="{{ return_url }}">← Observations</a>
 <header class="dashboard-title">
-    <div><h1>β-Stability review</h1><p>{{ count }} observations</p></div>
+    <div><h1>β-Stability review</h1><p>{{ count|intcomma }} observation{{ count|pluralize }}</p></div>
     <a class="identity-detail-button" href="{% url 'caidapp:pair_review' %}?history=1">My reviews</a>
 </header>
 <section class="identity-detail-panel">
     {% if busy %}
         <h2 role="status" data-review-status="{{ review_url }}&amp;status=1" data-retryable="{{ retryable|yesno:'yes,no' }}"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-            {% if job.status == "queued" %}Waiting for the review worker{% else %}Updating proposed groups{% endif %}
+            {% if job.status == "queued" %}Waiting for the review task{% else %}Updating proposed groups{% endif %}
         </h2>
         <p>This page refreshes automatically. You can close it and resume from Observations → My β-Stability reviews.</p>
     {% elif missing %}

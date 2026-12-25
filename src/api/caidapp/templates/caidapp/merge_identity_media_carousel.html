@@ -4,8 +4,8 @@
         <h2 id="{{ side }}-identity-name"><a href="{% url 'caidapp:individual_identity_detail' identity.id %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h2>
         <p class="identity-muted">{{ identity.code|default:"No code" }} · {{ identity.get_sex_display }}</p>
         <div class="merge-preview-counts">
-            <a href="{% url 'caidapp:library' %}?identity={{ identity.id }}">{{ mediafiles_count }} media file{{ mediafiles_count|pluralize }}</a>
-            <a href="{% url 'caidapp:library' %}?identity={{ identity.id }}">{{ observations_count }} observation{{ observations_count|pluralize }}</a>
+            <a href="{% url 'caidapp:library' %}?identity={{ identity.id }}">{{ mediafiles_count|intcomma }} media file{{ mediafiles_count|pluralize }}</a>
+            <a href="{% url 'caidapp:library' %}?identity={{ identity.id }}">{{ observations_count|intcomma }} observation{{ observations_count|pluralize }}</a>
         </div>
     </div>
     {% if mediafiles %}
@@ -21,7 +21,7 @@
                         <div class="merge-media-caption">
                             <strong>{{ mediafile.original_filename|default:mediafile }}</strong>
                             <span>{% if mediafile.media_type == 'video' %}Video · {% endif %}{{ mediafile.captured_at|date:'j M Y'|default:'Date unknown' }}</span>
-                            <span>{{ forloop.counter }} / {{ mediafiles|length }}</span>
+                            <span>{{ forloop.counter }} / {{ mediafiles|length|intcomma }}</span>
                         </div>
                     </div>
                 {% endfor %}

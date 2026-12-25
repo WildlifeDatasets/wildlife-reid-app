@@ -9,7 +9,7 @@
 {% block workspace %}
 <a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ breadcrumb_label }}</a>
 <header class="dashboard-title">
-    <div><h1>{{ download_title }}</h1><p>Export {{ mediafile_count }} media file{{ mediafile_count|pluralize }} · {{ metadata_row_count }} metadata row{{ metadata_row_count|pluralize }}</p></div>
+    <div><h1>{{ download_title }}</h1><p>Export {{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }} · {{ metadata_row_count|intcomma }} metadata row{{ metadata_row_count|pluralize }}</p></div>
     {% if mediafile_count %}
         <div class="workspace-actions">
             {% if show_beta_stability_export %}
@@ -27,7 +27,7 @@
         {% if observation_selection %}
             Metadata includes the selected observation records. Each media file is included once in the ZIP even when multiple observations belong to it.
         {% else %}
-            Metadata includes all observations in these media files, even those outside the filter. Media files without detections retain an empty observation row.
+            Metadata includes all observations in these media files, even those outside the filter. Media files without detections retain a no-detection row.
         {% endif %}
         <details class="mt-2 text-break">
             <summary>Check selection</summary>
@@ -39,15 +39,15 @@
                     <li>Media file #{{ id }}{% if not request.session.private_mode %} {{ filename }}{% endif %}</li>
                 {% endfor %}
             </ul>
-            {% if mediafile_count > 5 %}<p>Showing 5 of {{ mediafile_count }} media files.</p>{% endif %}
-            <span>Selection expires {{ expires_at|date:"M j, H:i T" }}.</span>
+            {% if mediafile_count > 5 %}<p>Showing 5 of {{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }}.</p>{% endif %}
+            <span>Selection expires {{ expires_at|date:"j M, H:i T" }}.</span>
         </details>
     </div>
     <div class="export-grid">
         <section class="identity-detail-panel" aria-labelledby="metadata-export">
             <div class="identity-panel-heading">
                 <h2 id="metadata-export">Metadata spreadsheet</h2>
-                <span class="identity-muted" id="export-column-count" aria-live="polite">{{ default_export_columns|length }} columns selected</span>
+                <span class="identity-muted" id="export-column-count" aria-live="polite">{{ default_export_columns|length|intcomma }} columns selected</span>
             </div>
             <p class="identity-muted">For reimport, keep Media file ID, Observation ID, Record revision and Detection status selected.</p>
             <form method="get" id="sequence-download-form">

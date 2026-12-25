@@ -4,7 +4,7 @@
     <p role="status">
       <strong>{{ job.status|capfirst }}</strong> ·
       {% if job.model_snapshot.upload_id %}Upload {{ job.model_snapshot.upload_id }}{% elif job.model_snapshot.action == 'audit' %}All uploads{% else %}All completed uploads{% endif %} ·
-      Created {{ job.created_at|date:"Y-m-d H:i" }} · Updated {{ job.updated_at|date:"Y-m-d H:i" }}
+      Created {{ job.created_at|date:"j M Y, H:i" }} · Updated {{ job.updated_at|date:"j M Y, H:i" }}
     </p>
     {% if job.message %}<p>{{ job.message }}</p>{% endif %}
     {% with result=job.result %}

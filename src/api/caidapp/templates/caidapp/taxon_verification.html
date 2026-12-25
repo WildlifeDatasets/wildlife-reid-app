@@ -1,6 +1,6 @@
 {% extends 'caidapp/dashboard_base.html' %}
 {% load static custom_filters l10n %}
-{% block title %}{% if mode == 'verify' %}Verify taxa{% elif mode == 'absence' %}Check no detection{% else %}Annotate missing taxa{% endif %} · Wildlife ReID{% endblock %}
+{% block title %}{% if mode == 'verify' %}Verify taxa{% elif mode == 'absence' %}Confirm no detection{% else %}Annotate missing taxa{% endif %} · Wildlife ReID{% endblock %}
 {% block page_libraries %}<script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>{% endblock %}
 {% block head %}
     {{ block.super }}
@@ -14,15 +14,15 @@
 <div class="observations-page taxon-grid taxon-review">
     <a class="taxon-review-back" href="{% url 'caidapp:taxon_processing' %}"><i class="bi bi-arrow-left"></i> Taxon classification</a>
     <header class="dashboard-title">
-        <div><h1>{% if mode == 'verify' %}Verify taxa{% elif mode == 'absence' %}Check no detection{% else %}Annotate missing taxa{% endif %}</h1>
+        <div><h1>{% if mode == 'verify' %}Verify taxa{% elif mode == 'absence' %}Confirm no detection{% else %}Annotate missing taxa{% endif %}</h1>
             {% if archive_id %}<p>Upload #{{ archive_id }}</p>{% endif %}
         </div>
         <a class="observation-button" href="{{ library_url }}"><i class="bi bi-collection"></i> Library</a>
     </header>
     <nav class="review-tabs" aria-label="Review queues">
-        <a href="{{ annotate_url }}" {% if mode == 'annotate' %}aria-current="page"{% endif %}>Missing taxa <b>{{ missing_count }}</b></a>
-        <a href="{{ verify_url }}" {% if mode == 'verify' %}aria-current="page"{% endif %}>Verify taxa <b>{{ verify_count }}</b></a>
-        {% if absence_count or mode == 'absence' %}<a href="{{ absence_url }}" {% if mode == 'absence' %}aria-current="page"{% endif %}>No detection <b>{{ absence_count }} file{{ absence_count|pluralize }}</b></a>{% endif %}
+        <a href="{{ annotate_url }}" {% if mode == 'annotate' %}aria-current="page"{% endif %}>Missing taxa <b>{{ missing_count|intcomma }}</b></a>
+        <a href="{{ verify_url }}" {% if mode == 'verify' %}aria-current="page"{% endif %}>Verify taxa <b>{{ verify_count|intcomma }}</b></a>
+        {% if absence_count or mode == 'absence' %}<a href="{{ absence_url }}" {% if mode == 'absence' %}aria-current="page"{% endif %}>No detection <b>{{ absence_count|intcomma }} file{{ absence_count|pluralize }}</b></a>{% endif %}
     </nav>
     <form method="get" action="{{ filter_url }}" class="review-row review-filters">
         {% for key,value in scope_values %}{% if key != 'search' and key != 'uploadedarchive_id' and key != 'locality_hash' %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
@@ -30,7 +30,7 @@
         {% if mode == 'verify' and groups %}
             <label for="group">Assigned taxon</label>
             <select id="group" name="taxon" class="form-select">
-                {% for g in groups %}<option value="{{ g.taxon_id }}" {% if group == g.taxon_id %}selected{% endif %}>{{ g.taxon__name }}{% if g.taxon__common_name %} · {{ g.taxon__common_name }}{% endif %} ({{ g.total }})</option>{% endfor %}
+                {% for g in groups %}<option value="{{ g.taxon_id }}" {% if group == g.taxon_id %}selected{% endif %}>{{ g.taxon__name }}{% if g.taxon__common_name %} · {{ g.taxon__common_name }}{% endif %} ({{ g.total|intcomma }})</option>{% endfor %}
             </select>
         {% endif %}
         <select name="uploadedarchive_id" class="form-select" aria-label="Upload" onchange="this.form.requestSubmit()">
@@ -94,11 +94,11 @@
             {% endif %}
         </div>
         <div class="review-row review-stats">
-            <span>{% if retained_batch %}{{ cards|length }} remaining in batch · {% endif %}{{ page_obj.paginator.count }} {% if mode == 'absence' %}media file{% else %}observation{% endif %}{{ page_obj.paginator.count|pluralize }} pending</span>
+            <span>{% if retained_batch %}{{ cards|length|intcomma }} remaining in batch · {% endif %}{{ page_obj.paginator.count }} {% if mode == 'absence' %}media file{% else %}observation{% endif %}{{ page_obj.paginator.count|pluralize }} pending</span>
             {% if can_review and individual_count < cards|length %}<label><input id="select-page" type="checkbox"> Select page</label>{% endif %}
         </div>
         {% for individual, section in card_sections %}{% if section %}
-        {% if individual %}<h2 class="review-section-heading">Inspect individually ({{ section|length }})</h2>{% endif %}
+        {% if individual %}<h2 class="review-section-heading">Inspect individually ({{ section|length|intcomma }})</h2>{% endif %}
         <div class="review-cards">
             {% for card in section %}
             {% with media=card.media row=card.row %}
@@ -140,7 +140,7 @@
                     {% elif card.conflict %}This media file also contains animals. Review the conflicting record individually.
                     {% else %}Check the entire media file before confirming no detection.{% endif %}</p>
                     <div class="review-row">
-                        {% if media.captured_at %}<span>{{ media.captured_at|date:"Y-m-d H:i" }}</span>{% endif %}
+                        {% if media.captured_at %}<span>{{ media.captured_at|date:"j M Y, H:i" }}</span>{% endif %}
                         {% if media.sequence_id %}<a href="{% url 'caidapp:library' %}?sequence={{ media.sequence_id }}" target="_blank" rel="noopener">View sequence <i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
                         {% if can_detect and media.media_type == 'image' and media.image_file and card.single %}
                             <button type="button" class="observation-button" data-detect="{% url 'caidapp:bbox_proposal' media.pk %}" data-existing="{% if row %}yes{% endif %}">Run detection on image</button>
@@ -199,9 +199,9 @@
         {% elif mode == "verify" and verify_count %}<h2>No more observations for this taxon</h2><a href="{{ verify_url }}">Review next taxon →</a>
         {% elif scope.search %}<h2>No matches for this search</h2>
         {% elif mode == 'verify' %}<h2>No assigned taxa awaiting verification</h2>
-        {% elif mode == 'absence' %}<h2>No empty captures awaiting review</h2>
+        {% elif mode == 'absence' %}<h2>No media files awaiting a no-detection review</h2>
         {% else %}<h2>No observations need a taxon</h2>{% endif %}
-        {% if absence_count and mode != 'absence' %}<a href="{{ absence_url }}">Check no detection →</a>{% endif %}
+        {% if absence_count and mode != 'absence' %}<a href="{{ absence_url }}">Confirm no detection →</a>{% endif %}
     </section>
     {% endif %}
 </div>

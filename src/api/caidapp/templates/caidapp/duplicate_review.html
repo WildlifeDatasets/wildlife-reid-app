@@ -4,13 +4,13 @@
 {% block workspace %}
 <a class="identity-detail-back" href="{{ back_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to duplicates</a>
 <header class="dashboard-title">
-    <div><h1>{{ kind_label }}</h1><p>{{ all_members|length }} media file{{ all_members|length|pluralize }} in this group</p></div>
+    <div><h1>{{ kind_label }}</h1><p>{{ all_members|length|intcomma }} media file{{ all_members|length|pluralize }} in this group</p></div>
     {% if not queue %}{% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}{% endif %}
 </header>
 {% if queue or members|length > 1 %}
 <nav class="cleaning-nav" aria-label="Review suggestions" data-cleaning-nav data-current="{{ proposal.uuid }}">
     {% if queue.total > 1 %}
-        <strong>Group {{ queue.position }} of {{ queue.total }} pending</strong>
+        <strong>Group {{ queue.position }} of {{ queue.total|intcomma }} pending</strong>
         {% if queue.previous %}<a class="identity-detail-button" data-previous href="{% url 'caidapp:duplicate_review' queue.previous %}{% if queue_query %}?{{ queue_query }}{% endif %}">Previous</a>{% endif %}
         {% if queue.following %}<a class="identity-detail-button" data-next data-skip href="{% url 'caidapp:duplicate_review' queue.following %}{% if queue_query %}?{{ queue_query }}{% endif %}">Next</a>{% endif %}
     {% endif %}
@@ -44,7 +44,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="following" value="{{ queue.following|default:'' }}">
                 <input type="hidden" name="token" value="{{ token }}">
-                <button class="identity-detail-button is-destructive" type="submit">Keep file {{ keep_number }}, remove {{ plan.remove_ids|length }}</button>
+                <button class="identity-detail-button is-destructive" type="submit">Keep file {{ keep_number }}, remove {{ plan.remove_ids|length|intcomma }}</button>
             </form>
             {% endif %}
         </div>
@@ -126,7 +126,7 @@
     </details>
 {% endif %}
 {% if proposal.decision %}
-    {% for merge in proposal.decision.merges %}<p>Removed {{ merge.removed|length }} media file{{ merge.removed|length|pluralize }}.</p>{% endfor %}
+    {% for merge in proposal.decision.merges %}<p>Removed {{ merge.removed|length|intcomma }} media file{{ merge.removed|length|pluralize }}.</p>{% endfor %}
     {% if proposal.reviewed_at %}<small class="identity-muted">Reviewed {{ proposal.reviewed_at|date:"j M Y, H:i" }}</small>{% endif %}
     {% if proposal.decision.dismissed_by %}<p>All remaining media files were kept.</p>{% endif %}
 {% endif %}

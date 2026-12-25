@@ -75,7 +75,7 @@
     larger.disabled = !previews.length || previewScale >= 3;
     toggle.disabled = !zoomed && !previews.some(preview => preview.hasBox());
     toggle.setAttribute('aria-pressed', String(zoomed));
-    toggle.textContent = zoomed ? 'Full media' : 'Zoom to bbox';
+    toggle.textContent = zoomed ? 'Full media' : 'Zoom to bounding box';
     toggle.classList.toggle('active', zoomed);
   }
   function resizeAll(factor) {

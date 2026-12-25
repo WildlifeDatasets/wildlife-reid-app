@@ -2,7 +2,7 @@
     {% if side.identity %}
         <a href="{% url 'caidapp:individual_identity_detail' side.identity.pk %}"><strong>{{ side.identity.name }}</strong></a>
         {% if side.identity.code %}<p class="identity-muted">Code {{ side.identity.code }}</p>{% endif %}
-        <p class="identity-muted">{{ side.identity.mediafile_count }} media file{{ side.identity.mediafile_count|pluralize }}</p>
+        <p class="identity-muted">{{ side.identity.mediafile_count|intcomma }} media file{{ side.identity.mediafile_count|pluralize }}</p>
     {% else %}
         <strong>{{ side.label }}</strong>
     {% endif %}

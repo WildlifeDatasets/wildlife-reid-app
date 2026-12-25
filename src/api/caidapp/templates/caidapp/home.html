@@ -13,9 +13,6 @@
 <header class="dashboard-title">
     <div>
         <h1>Home</h1>
-        {% if profile.workgroup %}
-            <p><i class="bi bi-people" aria-hidden="true"></i> {{ profile.workgroup.name }}</p>
-        {% endif %}
     </div>
     {% if can_upload and not first_upload %}
         <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">
@@ -31,7 +28,7 @@
         {% for step in home_next_steps %}
             <a href="{{ step.url }}" data-step>
                 {{ step.label }}
-                <span class="queue-size">{{ step.count }} {{ step.unit }}{{ step.count|pluralize }}</span>
+                <span class="queue-size">{{ step.count|intcomma }} {{ step.unit }}{{ step.count|pluralize }}</span>
                 <i class="bi bi-arrow-right" aria-hidden="true"></i>
             </a>
         {% endfor %}
@@ -51,28 +48,12 @@
     </div>
 {% endif %}
 
-{% if profile.show_taxon_classification or profile.show_reid %}
+{% if profile.show_reid and not profile.workgroup %}
 <nav class="workflows" aria-label="Workflows">
-    {% if profile.show_taxon_classification %}
-        <a class="workflow classify" href="{% url 'caidapp:taxon_processing' %}">
-            <span>Taxon<br>classification</span>
-            <i class="bi bi-arrow-right" aria-hidden="true"></i>
-        </a>
-    {% endif %}
-    {% if profile.show_reid %}
-        {% if profile.workgroup %}
-            {% url 'caidapp:dash_identities' as identification_url %}
-            <a class="workflow identify" href="{{ identification_url }}">
-                <span>Individual<br>identification</span>
-                <i class="bi bi-arrow-right" aria-hidden="true"></i>
-            </a>
-        {% else %}
-            <div class="workflow identify">
-                <span>Individual identification</span>
-                <small>Ask an administrator to add you to a workgroup to start identifying individuals.</small>
-            </div>
-        {% endif %}
-    {% endif %}
+    <div class="workflow identify">
+        <span>Individual identification</span>
+        <small>Ask an administrator to add you to a workgroup to start identifying individuals.</small>
+    </div>
 </nav>
 {% endif %}
 
@@ -90,7 +71,7 @@
                 <li class="upload-list-row upload-activity-row" data-archive-id="{{ uploadedarchive.id }}">
                     <div class="upload-list-info">
                         <div class="upload-name"><a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">{{ uploadedarchive }}</a></div>
-                        <div>{{ uploadedarchive.mediafiles_at_upload }} media file{{ uploadedarchive.mediafiles_at_upload|pluralize }}</div>
+                        <div>{{ uploadedarchive.mediafiles_at_upload|intcomma }} media file{{ uploadedarchive.mediafiles_at_upload|pluralize }}</div>
                     </div>
                     <div class="upload-list-status">
                         {% include "caidapp/upload_live_status.html" %}
@@ -117,10 +98,10 @@
     </div>
     {% if archive_count or media_totals.total_mediafiles %}
     <dl class="totals">
-        <div><dt><i class="bi bi-archive" aria-hidden="true"></i>Uploads</dt><dd>{{ archive_count }}</dd></div>
-        <div><dt><i class="bi bi-collection" aria-hidden="true"></i>Media files</dt><dd>{{ media_totals.total_mediafiles }}</dd></div>
-        <div><dt><i class="bi bi-image" aria-hidden="true"></i>Images</dt><dd>{{ media_totals.images_count }}</dd></div>
-        <div><dt><i class="bi bi-camera-video" aria-hidden="true"></i>Videos</dt><dd>{{ media_totals.videos_count }}</dd></div>
+        <div><dt><i class="bi bi-archive" aria-hidden="true"></i>Uploads</dt><dd>{{ archive_count|intcomma }}</dd></div>
+        <div><dt><i class="bi bi-collection" aria-hidden="true"></i>Media files</dt><dd>{{ media_totals.total_mediafiles|intcomma }}</dd></div>
+        <div><dt><i class="bi bi-image" aria-hidden="true"></i>Images</dt><dd>{{ media_totals.images_count|intcomma }}</dd></div>
+        <div><dt><i class="bi bi-camera-video" aria-hidden="true"></i>Videos</dt><dd>{{ media_totals.videos_count|intcomma }}</dd></div>
     </dl>
     {% if monthly_uploads or top_taxa %}
     <div class="analytics">
@@ -153,7 +134,7 @@
                         <thead><tr><th>Taxon</th><th>Media files</th></tr></thead>
                         <tbody>
                         {% for row in top_taxa %}
-                            <tr><th scope="row">{{ row.taxon__name }}</th><td>{{ row.count }}</td></tr>
+                            <tr><th scope="row">{{ row.taxon__name }}</th><td>{{ row.count|intcomma }}</td></tr>
                         {% endfor %}
                         </tbody>
                     </table>

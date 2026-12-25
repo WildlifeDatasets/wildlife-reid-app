@@ -3,7 +3,7 @@
 {% block detection_heading %}Detect bounding boxes again{% endblock %}
 {% block observation_count_label %}Observations in selected files{% endblock %}
 {% block scope_notice %}
-    <p class="workspace-notice">Detection includes all {{ observation_count }} observations in the {{ mediafile_count }} selected media files, including observations outside your selection or filter.</p>
+    <p class="workspace-notice">Detection includes all {{ observation_count|intcomma }} observation{{ observation_count|pluralize }} in the {{ mediafile_count|intcomma }} selected media file{{ mediafile_count|pluralize }}, including observations outside your selection or filter.</p>
     {% if not mediafile_count %}<p class="workspace-notice">No editable images were selected for detection.</p>{% endif %}
 {% endblock %}
 {% block detection_action %}{% url 'caidapp:bbox_redetection_start' %}{% endblock %}

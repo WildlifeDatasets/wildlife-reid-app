@@ -17,7 +17,7 @@
         <div>
             <h1>Review suggestions</h1>
             {% if foridentification_count %}
-                <p>{{ foridentification_count }} observation{{ foridentification_count|pluralize }} left in the queue</p>
+                <p>{{ foridentification_count|intcomma }} observation{{ foridentification_count|pluralize }} left in the queue</p>
             {% endif %}
         </div>
         {% if foridentification and not review_return_url %}

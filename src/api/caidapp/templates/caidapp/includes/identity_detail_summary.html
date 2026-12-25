@@ -31,7 +31,7 @@
                     <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}&amp;locality={{ locality.pk }}">
                         <i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}
                     </a>
-                    <span>{{ locality.identity_media_count }} media file{{ locality.identity_media_count|pluralize }}</span>
+                    <span>{{ locality.identity_media_count|intcomma }} media file{{ locality.identity_media_count|pluralize }}</span>
                 </li>
             {% endfor %}
         </ul>

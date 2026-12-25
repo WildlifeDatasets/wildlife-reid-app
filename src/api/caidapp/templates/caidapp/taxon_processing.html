@@ -12,28 +12,18 @@
     <header class="dashboard-title">
         <div>
             <h1>Taxon classification</h1>
-            {% if user.caiduser.workgroup %}
-                <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
+            {% if total_files or archive_count %}
+                <p>{{ total_files|intcomma }} media file{{ total_files|pluralize }} · {{ archive_count|intcomma }} upload{{ archive_count|pluralize }}</p>
+            {% else %}
+                <p>{% if can_upload %}Upload media files to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
             {% endif %}
         </div>
-        {% if can_upload %}
+        {% if can_upload and not total_files and not archive_count %}
             <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=taxon_processing">
                 <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
             </a>
         {% endif %}
     </header>
-
-    <section class="workflow classify taxon-collection" aria-label="Collection overview">
-        {% if total_files or archive_count %}
-        <div>
-            <h2>{{ total_files }} media file{{ total_files|pluralize }}</h2>
-            <p>{{ archive_count }} upload{{ archive_count|pluralize }}</p>
-        </div>
-        {% else %}
-        <p>{% if can_upload %}Upload media files to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
-        {% endif %}
-        <a href="{% url 'caidapp:uploads' %}">Uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-    </section>
 
     {% if total_files or archive_count %}
     <section aria-labelledby="queue-title">
@@ -58,7 +48,7 @@
                             </h3>
                             <p>{{ queue.description }}</p>
                         </div>
-                        <div class="queue-count"><strong>{{ queue.count }}</strong> {{ queue.unit }}{{ queue.count|pluralize }}</div>
+                        <div class="queue-count"><strong>{{ queue.count|intcomma }}</strong> {{ queue.unit }}{{ queue.count|pluralize }}</div>
                         {% if queue.url %}<i class="bi bi-arrow-right queue-arrow" aria-hidden="true"></i>{% endif %}
                     {% if queue.url %}</a>{% else %}</div>{% endif %}
                 </li>

@@ -3,9 +3,6 @@
 <header class="dashboard-title">
     <div>
         <h1>Uploads</h1>
-        {% if user.caiduser.workgroup %}
-            <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
-        {% endif %}
     </div>
     {% if can_upload %}
         <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if upload_target == 'identification' %}?upload_target=identification{% if upload_type == 'references' %}&amp;contains_identities=1{% endif %}{% elif prefer_taxon_upload %}?upload_target=taxon_processing{% endif %}">

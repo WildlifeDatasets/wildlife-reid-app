@@ -20,7 +20,7 @@
         {% if page_obj %}
             <div class="check-results-heading">
                 {% with count=page_obj.paginator.count %}
-                    <h2>{% if page_obj.has_other_pages %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ count }} upload{{ count|pluralize }}</h2>
+                    <h2>{% if page_obj.has_other_pages %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ count|intcomma }} upload{{ count|pluralize }}</h2>
                 {% endwith %}
                 {% include "caidapp/includes/upload_archive_sort.html" %}
             </div>

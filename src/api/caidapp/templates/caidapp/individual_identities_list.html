@@ -14,10 +14,10 @@
                 {% if can_select_identities %}<td><input class="form-check-input js-identity-checkbox" type="checkbox" name="selected_identity_ids" value="{{ individual_identity.pk }}" aria-label="Select identity {{ individual_identity }}"></td>{% endif %}
                 <th scope="row"><a class="identity-name" href="{% url 'caidapp:individual_identity_detail' individual_identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ individual_identity }}</a>{% if individual_identity.code %}<small>{{ individual_identity.code }}</small>{% endif %}</th>
                 <td>{{ individual_identity.get_sex_display }}</td>
-                <td><a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}">{{ individual_identity.mediafile_count }}</a></td>
-                <td><a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count }}</a></td>
+                <td><a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}">{{ individual_identity.mediafile_count|intcomma }}</a></td>
+                <td><a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}&amp;identity_is_representative=true">{{ individual_identity.representative_mediafile_count|intcomma }}</a></td>
                 <td>{% with locality=individual_identity.localities.0 %}{% if request.session.private_mode %}{{ locality.visible_name|default:'—' }}{% else %}{{ locality|default:'—' }}{% endif %}{% endwith %}</td>
-                <td>{{ individual_identity.locality_count }}</td><td>{{ individual_identity.last_seen|date:'j M Y'|default:'—' }}</td>
+                <td>{{ individual_identity.locality_count|intcomma }}</td><td>{{ individual_identity.last_seen|date:'j M Y'|default:'—' }}</td>
                 <td><div class="collection-actions identity-row-actions">
                     <a href="{% url 'caidapp:library' %}?identity={{ individual_identity.pk }}">Observations</a>
                     {% if can_edit_identities %}

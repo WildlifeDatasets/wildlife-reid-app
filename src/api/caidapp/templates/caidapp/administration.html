@@ -6,7 +6,7 @@
 <section class="identity-detail-panel">
     <h1 class="h4">{{ review.title }}</h1>
     <p class="workspace-notice{% if deleting %} is-danger{% endif %}">
-        <strong>{{ count }} media file record{{ count|pluralize }} across all workgroups</strong>
+        <strong>{{ count|intcomma }} media file record{{ count|pluralize }} across all workgroups</strong>
     </p>
     {% if count %}
         <p>{{ review.description }} {% if deleting %}This cannot be undone.{% endif %}</p>
@@ -19,7 +19,7 @@
         <a class="identity-detail-button" href="{% url 'caidapp:administration' %}">Cancel</a>
         {% if count %}
         <button class="identity-detail-button{% if deleting %} is-destructive{% endif %}" type="submit">
-            {% if deleting %}Delete {{ count }} record{{ count|pluralize }}{% else %}Regenerate thumbnails{% endif %}
+            {% if deleting %}Delete {{ count|intcomma }} record{{ count|pluralize }}{% else %}Regenerate thumbnails{% endif %}
         </button>
         {% endif %}
     </form>

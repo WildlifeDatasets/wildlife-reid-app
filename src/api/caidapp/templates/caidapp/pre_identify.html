@@ -3,7 +3,7 @@
 {% block workspace %}
 <a class="identity-detail-back" href="{% url 'caidapp:dash_identities' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Individual identification</a>
 <header class="dashboard-title">
-    <div><h1>Compare observations</h1><p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p></div>
+    <div><h1>Compare observations</h1></div>
     <a class="identity-detail-button" href="{% url 'caidapp:task_list' %}"><i class="bi bi-clock-history" aria-hidden="true"></i> Task history</a>
 </header>
 {% if workgroup.identification_model %}
@@ -29,16 +29,16 @@
     </section>
     <section class="identity-detail-panel comparison-method">
         <h2>Comparison settings</h2>
-        <p class="identity-muted">Eligible image observations · {{ comparison_counts.unidentified }} unidentified · {{ comparison_counts.identified }} assigned</p>
+        <p class="identity-muted">Eligible image observations · {{ comparison_counts.unidentified|intcomma }} unidentified · {{ comparison_counts.identified|intcomma }} assigned</p>
         <fieldset class="comparison-gallery-options" id="comparison-references">
             <legend class="fs-6 fw-semibold">Reference observations</legend>
             <label class="comparison-gallery-choice">
                 <input type="radio" name="gallery" value="representatives" checked class="form-check-input">
-                <span>Representative observations ({{ reference_count }})</span>
+                <span>Reference observations ({{ reference_count|intcomma }})</span>
             </label>
             <label class="comparison-gallery-choice">
                 <input type="radio" name="gallery" value="all_identified" class="form-check-input">
-                <span>All identified observations ({{ all_reference_count }})</span>
+                <span>All identified observations ({{ all_reference_count|intcomma }})</span>
             </label>
         </fieldset>
         <p id="comparison-no-references" hidden>This task compares unidentified observations without a reference set.</p>
@@ -52,11 +52,11 @@
     {% if workgroup.identification_init_message %}<p>{{ workgroup.identification_init_message }}</p>{% endif %}
     <dl class="identity-detail-values">
         {% if workgroup.identification_init_at %}<div><dt>Last initialization</dt><dd>{{ workgroup.identification_init_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
-        <div><dt>Media files in ready archives</dt><dd>{{ workgroup.number_of_media_files_in_uploaded_archives_ready_for_identification }}</dd></div>
-        <div><dt>Ready archives</dt><dd>{{ workgroup.number_of_uploaded_archives_ready_for_identification }}</dd></div>
-        <div><dt>Media files for identification</dt><dd>{{ workgroup.number_of_media_files_with_taxon_for_identification }}</dd></div>
-        <div><dt>Representative media files</dt><dd>{{ workgroup.number_of_representative_media_files }}</dd></div>
-        <div><dt>Media files with missing identity</dt><dd>{{ workgroup.number_of_media_files_with_missing_identity }}</dd></div>
+        <div><dt>Media files in ready uploads</dt><dd>{{ workgroup.number_of_media_files_in_uploaded_archives_ready_for_identification|intcomma }}</dd></div>
+        <div><dt>Ready uploads</dt><dd>{{ workgroup.number_of_uploaded_archives_ready_for_identification|intcomma }}</dd></div>
+        <div><dt>Media files for identification</dt><dd>{{ workgroup.number_of_media_files_with_taxon_for_identification|intcomma }}</dd></div>
+        <div><dt>Reference media files</dt><dd>{{ workgroup.number_of_representative_media_files|intcomma }}</dd></div>
+        <div><dt>Media files with missing identity</dt><dd>{{ workgroup.number_of_media_files_with_missing_identity|intcomma }}</dd></div>
     </dl>
 </details>
 {% endblock %}

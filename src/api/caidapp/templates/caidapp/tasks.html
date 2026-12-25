@@ -8,9 +8,6 @@
 <header class="dashboard-title">
     <div>
         <h1>Task history</h1>
-        {% if request.user.caiduser.workgroup %}
-            <p><i class="bi bi-people" aria-hidden="true"></i> {{ request.user.caiduser.workgroup.name }}</p>
-        {% endif %}
     </div>
     {% if request.user.caiduser.workgroup_id %}
         <div class="workspace-actions">
@@ -83,7 +80,7 @@
         {% else %}
             <div class="identity-empty">
                 <i class="bi bi-list-task" aria-hidden="true"></i>
-                <h3>{% if schedule.eta and state != 'downloads' and state != 'history' %}No runs have started{% elif state == 'active' %}No active tasks{% elif state == 'history' %}No completed tasks{% elif state == 'downloads' %}No exports requested{% else %}No tasks yet{% endif %}</h3>
+                <h3>{% if schedule.eta and state != 'downloads' and state != 'history' %}No tasks have started{% elif state == 'active' %}No active tasks{% elif state == 'history' %}No completed tasks{% elif state == 'downloads' %}No exports requested{% else %}No tasks yet{% endif %}</h3>
 
             </div>
         {% endif %}

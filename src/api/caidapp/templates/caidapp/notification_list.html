@@ -19,7 +19,7 @@
 {% if notifications or unread_only %}
     <nav class="workspace-filters" aria-label="Notification filters">
         <a class="identity-detail-button" href="{% url 'caidapp:notifications' %}"{% if not unread_only %} aria-current="page"{% endif %}>All</a>
-        <a class="identity-detail-button" href="{% url 'caidapp:notifications' %}?state=unread"{% if unread_only %} aria-current="page"{% endif %}>Unread ({{ unread_count }})</a>
+        <a class="identity-detail-button" href="{% url 'caidapp:notifications' %}?state=unread"{% if unread_only %} aria-current="page"{% endif %}>Unread ({{ unread_count|intcomma }})</a>
     </nav>
 {% endif %}
 {% if notifications %}

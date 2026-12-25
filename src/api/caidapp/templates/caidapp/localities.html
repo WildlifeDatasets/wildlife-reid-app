@@ -36,7 +36,7 @@
   </form>
   {% if localities %}
     <div class="collection-toolbar locality-display">
-      <span>{{ paginator.count }} localit{{ paginator.count|pluralize:"y,ies" }}</span>
+      <span>{{ paginator.count|intcomma }} localit{{ paginator.count|pluralize:"y,ies" }}</span>
       <button class="workspace-button" type="button" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
         <i class="bi bi-sliders" aria-hidden="true"></i> View options
       </button>
@@ -60,8 +60,8 @@
               </h2>
               {% if locality.area %}<p>{{ locality.area }}</p>{% endif %}
               <div class="collection-counts">
-                <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count }} camera trap check{{ locality.check_count|pluralize }}</a>
-                <a href="{% url 'caidapp:library' %}?locality={{ locality.id }}">{{ locality.mediafile_count }} media file{{ locality.mediafile_count|pluralize }}</a>
+                <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{{ locality.check_count|intcomma }} camera trap check{{ locality.check_count|pluralize }}</a>
+                <a href="{% url 'caidapp:library' %}?locality={{ locality.id }}">{{ locality.mediafile_count|intcomma }} media file{{ locality.mediafile_count|pluralize }}</a>
               </div>
               <footer class="collection-actions">
                 <a href="{% url 'caidapp:library' %}?locality={{ locality.pk }}">Observations</a>

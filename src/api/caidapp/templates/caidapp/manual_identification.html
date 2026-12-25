@@ -80,7 +80,7 @@
         <section aria-labelledby="manual-observations-title">
             <div class="manual-section-title">
                 <h2 id="manual-observations-title">Observations</h2>
-                <p>{{ pending_observation_count }} to assign on this file</p>
+                <p>{{ pending_observation_count|intcomma }} to assign on this file</p>
             </div>
             {% if not can_assign %}
                 <p class="manual-notice">Assigning identities requires identity edit access.</p>

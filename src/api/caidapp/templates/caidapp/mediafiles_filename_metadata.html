@@ -16,7 +16,7 @@
     <header class="dashboard-title">
         <div>
             <h1>Extract metadata from filenames</h1>
-            {% if mediafile_count %}<p>{{ mediafile_count }} media file{{ mediafile_count|pluralize }} selected · Selection expires {{ expires_at|date:"M j, H:i T" }}</p>{% endif %}
+            {% if mediafile_count %}<p>{{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }} selected · Selection expires {{ expires_at|date:"j M, H:i T" }}</p>{% endif %}
         </div>
     </header>
 
@@ -86,7 +86,7 @@
                         {% endif %}
                     {% endfor %}
                     {% if manual_count %}
-                        <p class="identity-muted">{{ manual_count }} selected media file{{ manual_count|pluralize }} previously updated by hand.</p>
+                        <p class="identity-muted">{{ manual_count|intcomma }} selected media file{{ manual_count|pluralize }} previously updated by hand.</p>
                     {% endif %}
                 </fieldset>
             </section>
@@ -95,12 +95,12 @@
                 {% if preview %}
                     <h2 id="metadata-preview" tabindex="-1" data-filename-preview>Sample results</h2>
                     {% if identity_plan %}
-                        <p>Identity assignments to change: {{ identity_plan.change_count }}. New identities: {{ identity_plan.create_count }}. Existing names and codes stay unchanged.</p>
+                        <p>Identity assignments to change: {{ identity_plan.change_count|intcomma }}. New identities: {{ identity_plan.create_count|intcomma }}. Existing names and codes stay unchanged.</p>
                         {% if identity_plan.skipped %}
-                            <p role="status">Skipping identity assignment for {{ identity_plan.skipped|length }} media file{{ identity_plan.skipped|pluralize }} with unclear matches (IDs {{ identity_plan.skipped|slice:":20"|join:", " }}{% if identity_plan.skipped|length > 20 %}…{% endif %}). Other metadata can still be applied.</p>
+                            <p role="status">Skipping identity assignment for {{ identity_plan.skipped|length|intcomma }} media file{{ identity_plan.skipped|pluralize }} with unclear matches (IDs {{ identity_plan.skipped|slice:":20"|join:", " }}{% if identity_plan.skipped|length > 20 %}…{% endif %}). Other metadata can still be applied.</p>
                         {% endif %}
                     {% endif %}
-                    <p class="identity-muted">Showing {{ preview|length }} of {{ mediafile_count }} selected media files. Captures are pattern matches. Apply options and observation counts determine which fields are saved.</p>
+                    <p class="identity-muted">Showing {{ preview|length|intcomma }} of {{ mediafile_count|intcomma }} selected media file{{ mediafile_count|pluralize }}. Captures are pattern matches. Apply options and observation counts determine which fields are saved.</p>
                     <ul class="filename-sample" role="list">
                         {% for row in preview %}
                             <li>
@@ -134,7 +134,7 @@
                 {% if multiple_observation_mediafile_count == 1 %}
                     <strong>1 media file contains multiple observations.</strong>
                 {% else %}
-                    <strong>{{ multiple_observation_mediafile_count }} media files contain multiple observations.</strong>
+                    <strong>{{ multiple_observation_mediafile_count|intcomma }} media file{{ multiple_observation_mediafile_count|pluralize }} contain multiple observations.</strong>
                 {% endif %}
                 If the pattern extracts taxon or identity, those values will be skipped for these files. Locality and capture date can still be applied.
             </div>
@@ -146,7 +146,7 @@
             <button type="submit" name="action" value="preview" class="identity-detail-button{% if not preview %} is-primary{% endif %}">Preview sample</button>
             {% if preview %}
                 <button type="submit" name="action" value="apply" class="identity-detail-button is-primary" data-filename-apply>
-                    Apply to {{ mediafile_count }} media file{{ mediafile_count|pluralize }}
+                    Apply to {{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }}
                 </button>
             {% endif %}
         </div>

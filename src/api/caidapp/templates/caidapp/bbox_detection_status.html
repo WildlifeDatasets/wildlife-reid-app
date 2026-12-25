@@ -16,21 +16,21 @@
             {% if pending %}Processing{% elif review_count or issue_count %}Finished · Needs attention{% else %}Finished{% endif %}
         </span>
     </div>
-    <p role="status"><strong>{{ completed }} / {{ total }} media files finished.</strong> {% if pending %}Waiting for the detector or applying results.{% endif %}</p>
+    <p role="status"><strong>{{ completed }} / {{ total|intcomma }} media file{{ total|pluralize }} finished.</strong> {% if pending %}Waiting for the detector or applying results.{% endif %}</p>
     <progress class="bbox-progress-meter" aria-label="Media files finished" value="{{ completed|unlocalize }}" max="{{ total|unlocalize }}"></progress>
     {% if failed_count or conflict_count %}
-        <p class="identity-muted">{% if failed_count %}{{ failed_count }} failed{% endif %}{% if failed_count and conflict_count %} · {% endif %}{% if conflict_count %}{{ conflict_count }} skipped because annotations changed{% endif %}</p>
+        <p class="identity-muted">{% if failed_count %}{{ failed_count|intcomma }} failed{% endif %}{% if failed_count and conflict_count %} · {% endif %}{% if conflict_count %}{{ conflict_count|intcomma }} skipped because annotations changed{% endif %}</p>
     {% endif %}
 </section>
 <section aria-labelledby="bbox-result-heading">
     <div class="workspace-list-heading"><h2 id="bbox-result-heading">Media file results</h2><p class="identity-muted">{{ page_obj.paginator.count }} matching result{{ page_obj.paginator.count|pluralize }}</p></div>
     <nav class="workspace-filters" aria-label="Detection result filters">
-        <a class="identity-detail-button" href="?state=all"{% if state == 'all' %} aria-current="page"{% endif %}>All ({{ total }})</a>
+        <a class="identity-detail-button" href="?state=all"{% if state == 'all' %} aria-current="page"{% endif %}>All ({{ total|intcomma }})</a>
         {% if review_count or state == 'review' %}
-            <a class="identity-detail-button" href="?state=review"{% if state == 'review' %} aria-current="page"{% endif %}>Needs assignment ({{ review_count }})</a>
+            <a class="identity-detail-button" href="?state=review"{% if state == 'review' %} aria-current="page"{% endif %}>Needs assignment ({{ review_count|intcomma }})</a>
         {% endif %}
         {% if issue_count or state == 'issues' %}
-            <a class="identity-detail-button" href="?state=issues"{% if state == 'issues' %} aria-current="page"{% endif %}>Issues ({{ issue_count }})</a>
+            <a class="identity-detail-button" href="?state=issues"{% if state == 'issues' %} aria-current="page"{% endif %}>Issues ({{ issue_count|intcomma }})</a>
         {% endif %}
         {% if queued or state == 'queued' %}
             <a class="identity-detail-button" href="?state=queued"{% if state == 'queued' %} aria-current="page"{% endif %}>Waiting ({{ queued }})</a>
@@ -51,15 +51,15 @@
                         {% if job.result.counts %}
                             {% with counts=job.result.counts %}
                             <dl class="bbox-counts">
-                                {% if counts.updated %}<div><dt>Updated</dt><dd>{{ counts.updated }}</dd></div>{% endif %}
-                                {% if counts.created %}<div><dt>Created</dt><dd>{{ counts.created }}</dd></div>{% endif %}
-                                {% if counts.cleared %}<div><dt>Cleared</dt><dd>{{ counts.cleared }}</dd></div>{% endif %}
-                                {% if counts.deleted %}<div><dt>Deleted</dt><dd>{{ counts.deleted }}</dd></div>{% endif %}
-                                {% if counts.kept %}<div><dt>Kept</dt><dd>{{ counts.kept }}</dd></div>{% endif %}
-                                {% if counts.ignored %}<div><dt>New detections ignored</dt><dd>{{ counts.ignored }}</dd></div>{% endif %}
+                                {% if counts.updated %}<div><dt>Updated</dt><dd>{{ counts.updated|intcomma }}</dd></div>{% endif %}
+                                {% if counts.created %}<div><dt>Created</dt><dd>{{ counts.created|intcomma }}</dd></div>{% endif %}
+                                {% if counts.cleared %}<div><dt>Cleared</dt><dd>{{ counts.cleared|intcomma }}</dd></div>{% endif %}
+                                {% if counts.deleted %}<div><dt>Deleted</dt><dd>{{ counts.deleted|intcomma }}</dd></div>{% endif %}
+                                {% if counts.kept %}<div><dt>Kept</dt><dd>{{ counts.kept|intcomma }}</dd></div>{% endif %}
+                                {% if counts.ignored %}<div><dt>New detections ignored</dt><dd>{{ counts.ignored|intcomma }}</dd></div>{% endif %}
                             </dl>
                             {% if counts.review %}
-                                <p class="bbox-review-count"><strong>{{ counts.review }} observation{{ counts.review|pluralize }} need{{ counts.review|pluralize:"s," }} review.</strong>
+                                <p class="bbox-review-count"><strong>{{ counts.review|intcomma }} observation{{ counts.review|pluralize }} need{{ counts.review|pluralize:"s," }} review.</strong>
                                     {% for match in job.result.matches %}{% if match.review %} #{{ match.observation_id }}{% endif %}{% endfor %}
                                 </p>
                             {% endif %}

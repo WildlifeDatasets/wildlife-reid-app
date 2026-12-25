@@ -25,7 +25,7 @@
     {% if request.user.is_staff or request.session.impersonate_user_id and not base_dataset %}
         {% if archive.source_archive_available %}
             <li><a class="dropdown-item" href="{{ archive.archivefile.url }}">
-                <i class="bi bi-download" aria-hidden="true"></i> Download uploaded archive
+                <i class="bi bi-download" aria-hidden="true"></i> Download original upload
             </a></li>
         {% endif %}
     {% endif %}
@@ -33,7 +33,7 @@
         <li><hr class="dropdown-divider"></li>
         {% if archive.zip_file %}
             <li><a class="dropdown-item" href="{{ archive.zip_file.url }}">
-                <i class="bi bi-download" aria-hidden="true"></i> Download worker output
+                <i class="bi bi-download" aria-hidden="true"></i> Download task output
             </a></li>
         {% endif %}
         {% if not archive.email_import_month and archive.source_archive_available %}

@@ -44,7 +44,7 @@
             </div>
             <p id="identity-code-suggestions-status-message" role="status">{{ job_progress.message|default:"Preparing identity code suggestions…" }}</p>
             <progress id="identity-code-suggestions-progress-bar" max="100" aria-label="Identity code suggestion generation progress"></progress>
-            <p id="identity-code-suggestions-progress-meta" class="identity-muted">Waiting for worker status…</p>
+            <p id="identity-code-suggestions-progress-meta" class="identity-muted">Waiting for task status…</p>
         </section>
     {% elif identities %}
         <div class="code-results-heading">
@@ -54,7 +54,7 @@
                 {% if generated_at %}<p class="identity-muted">Generated {{ generated_at|date:'j M Y, H:i' }}</p>{% endif %}
             </div>
             {% if replacement_count %}
-                <span class="code-replacement-summary"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ replacement_count }} existing code{{ replacement_count|pluralize }} would be replaced</span>
+                <span class="code-replacement-summary"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ replacement_count|intcomma }} existing code{{ replacement_count|pluralize }} would be replaced</span>
             {% endif %}
         </div>
         {% include "caidapp/includes/identity_code_pagination.html" %}
@@ -88,7 +88,7 @@
                             <span class="code-value-label">Current identity</span>
                             <h3><a href="{% url 'caidapp:individual_identity_detail' identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h3>
                             <p class="code-card-code"><span>Code</span> <strong>{{ identity.code|default:"Not assigned" }}</strong></p>
-                            <a class="code-media-link" href="{% url 'caidapp:library' %}?identity={{ identity.pk }}">{{ identity.mediafile_count }} media file{{ identity.mediafile_count|pluralize }}</a>
+                            <a class="code-media-link" href="{% url 'caidapp:library' %}?identity={{ identity.pk }}">{{ identity.mediafile_count|intcomma }} media file{{ identity.mediafile_count|pluralize }}</a>
                         </div>
                         <i class="bi bi-arrow-right code-arrow" aria-hidden="true"></i>
                         <div class="code-proposed">

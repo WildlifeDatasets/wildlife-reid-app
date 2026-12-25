@@ -31,7 +31,7 @@
             <ul class="taxon-handoff-counts">
                 {% for taxon in taxon_choices %}
                     <li><strong>{{ taxon.taxon__name }}</strong>
-                        <span>{{ taxon.observation_count }} observation{{ taxon.observation_count|pluralize }} · {{ taxon.mediafile_count }} media file{{ taxon.mediafile_count|pluralize }}</span>
+                        <span>{{ taxon.observation_count|intcomma }} observation{{ taxon.observation_count|pluralize }} · {{ taxon.mediafile_count|intcomma }} media file{{ taxon.mediafile_count|pluralize }}</span>
                     </li>
                 {% endfor %}
             </ul>

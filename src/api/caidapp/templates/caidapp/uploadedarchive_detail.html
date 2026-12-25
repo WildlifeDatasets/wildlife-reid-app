@@ -76,7 +76,7 @@
       {% if reclassification_status %}
         <div class="alert {% if reclassification_status.state == 'failed' %}alert-danger{% elif reclassification_status.state == 'done' %}alert-success{% else %}alert-info{% endif %}" role="status">
           <strong>Taxon reclassification · <span data-state>{{ reclassification_status.state|capfirst }}</span></strong>
-          <div data-counts>{% if reclassification_status.state == 'queued' %}Preparing image observations…{% elif reclassification_status.state == 'done' and not reclassification_status.total %}No images with eligible bounding boxes were found.{% else %}{{ reclassification_status.processed }} of {{ reclassification_status.total }} observations processed · {{ reclassification_status.updated }} updated{% endif %}</div>
+          <div data-counts>{% if reclassification_status.state == 'queued' %}Preparing image observations…{% elif reclassification_status.state == 'done' and not reclassification_status.total %}No images with eligible bounding boxes were found.{% else %}{{ reclassification_status.processed }} of {{ reclassification_status.total|intcomma }} observation{{ reclassification_status.total|pluralize }} processed · {{ reclassification_status.updated }} updated{% endif %}</div>
           <div data-error>{{ reclassification_status.error }}</div>
           {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}
             <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}" class="alert-link" data-progress-url="{% url 'caidapp:reclassification_status' uploadedarchive.id %}">Refresh progress</a>
@@ -86,7 +86,7 @@
       {% if capture_time_status and not processing_active %}
         <div class="alert {% if capture_time_status.state == 'failed' %}alert-danger{% elif capture_time_status.state == 'done' %}alert-success{% else %}alert-info{% endif %}" role="status">
           <strong>Capture time extraction · {{ capture_time_status.state|capfirst }}</strong>
-          <div>{{ capture_time_status.processed }} of {{ capture_time_status.total }} media files processed · {{ capture_time_status.updated }} updated · {{ capture_time_status.failed }} unavailable or failed</div>
+          <div>{{ capture_time_status.processed }} of {{ capture_time_status.total|intcomma }} media file{{ capture_time_status.total|pluralize }} processed · {{ capture_time_status.updated }} updated · {{ capture_time_status.failed }} unavailable or failed</div>
           {% if capture_time_status.error %}<div>{{ capture_time_status.error }}</div>{% endif %}
           {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}
             <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}" class="alert-link">Refresh progress</a>
@@ -95,14 +95,14 @@
       {% endif %}
 
         <dl class="archive-counts">
-            <div><dt>Media files</dt><dd>{{ media_count }}</dd></div>
+            <div><dt>Media files</dt><dd>{{ media_count|intcomma }}</dd></div>
             {% if uploadedarchive.import_finished %}
-                <div><dt>With taxon</dt><dd>{{ classified_count }}</dd></div>
-                <div><dt>Missing taxon</dt><dd>{{ missing_taxon_count }}</dd></div>
-                <div><dt>With verified taxa</dt><dd>{{ verified_count }}</dd></div>
-                <div><dt>Taxa</dt><dd>{{ taxon_count }}</dd></div>
-                <div><dt>Identities</dt><dd>{{ identity_count }}</dd></div>
-                <div><dt>Representative media files</dt><dd>{{ reference_count }}</dd></div>
+                <div><dt>With taxon</dt><dd>{{ classified_count|intcomma }}</dd></div>
+                <div><dt>Missing taxon</dt><dd>{{ missing_taxon_count|intcomma }}</dd></div>
+                <div><dt>With verified taxa</dt><dd>{{ verified_count|intcomma }}</dd></div>
+                <div><dt>Taxa</dt><dd>{{ taxon_count|intcomma }}</dd></div>
+                <div><dt>Identities</dt><dd>{{ identity_count|intcomma }}</dd></div>
+                <div><dt>Reference media files</dt><dd>{{ reference_count|intcomma }}</dd></div>
             {% endif %}
         </dl>
     </section>

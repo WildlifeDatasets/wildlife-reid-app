@@ -6,7 +6,7 @@
 <header class="dashboard-title">
     <div>
         <h1>{% if exclude %}Review exclusions{% else %}Review identity merges{% endif %}</h1>
-        <p>{{ request.user.caiduser.workgroup.name }} · {{ rows|length }} distinct pair{{ rows|length|pluralize }}{% if not exclude %} · {{ moving }} observation{{ moving|pluralize }} to reassign{% endif %}</p>
+        <p>{{ request.user.caiduser.workgroup.name }} · {{ rows|length|intcomma }} distinct pair{{ rows|length|pluralize }}{% if not exclude %} · {{ moving|intcomma }} observation{{ moving|pluralize }} to reassign{% endif %}</p>
     </div>
 </header>
 <section class="identity-detail-panel">
@@ -25,8 +25,8 @@
             <tbody>
                 {% for source, target, moved, existing in rows %}
                     <tr>
-                        <td>{{ source.name }} (#{{ source.pk }}){% if source.code %} · {{ source.code }}{% endif %}<br><small>{{ moved }} observation{{ moved|pluralize }}</small></td>
-                        <td>{{ target.name }} (#{{ target.pk }}){% if target.code %} · {{ target.code }}{% endif %}<br><small>{{ existing }} observation{{ existing|pluralize }}</small></td>
+                        <td>{{ source.name }} (#{{ source.pk }}){% if source.code %} · {{ source.code }}{% endif %}<br><small>{{ moved|intcomma }} observation{{ moved|pluralize }}</small></td>
+                        <td>{{ target.name }} (#{{ target.pk }}){% if target.code %} · {{ target.code }}{% endif %}<br><small>{{ existing|intcomma }} observation{{ existing|pluralize }}</small></td>
                         {% if not exclude %}<td>{{ moved|add:existing }}</td>{% endif %}
                     </tr>
                 {% endfor %}
@@ -41,7 +41,7 @@
         <input type="hidden" name="batch_review" value="{{ batch_review }}">
         <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
         <button type="submit" class="identity-detail-button {% if exclude %}is-primary{% else %}task-danger is-destructive{% endif %}">
-            {% if exclude %}Exclude{% else %}Permanently merge{% endif %} {{ rows|length }} pair{{ rows|length|pluralize }}
+            {% if exclude %}Exclude{% else %}Permanently merge{% endif %} {{ rows|length|intcomma }} pair{{ rows|length|pluralize }}
         </button>
     </form>
 </section>

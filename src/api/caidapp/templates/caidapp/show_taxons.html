@@ -13,9 +13,6 @@
     <header class="dashboard-title">
         <div>
             <h1>Taxa</h1>
-            {% if user.caiduser.workgroup %}
-                <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
-            {% endif %}
         </div>
         {% if can_edit_taxa %}
             <a class="upload-link" href="{% url 'caidapp:add_taxon' %}?next={{ request.get_full_path|urlencode }}">
@@ -36,7 +33,7 @@
     {% if page_obj %}
         <div class="taxon-toolbar">
             {% with total=page_obj.paginator.count %}
-                <p>{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total }} {% if total == 1 %}taxon{% else %}taxa{% endif %}<span class="taxon-sort-label"> · {{ sort_label }}</span></p>
+                <p>{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total|intcomma }} {% if total == 1 %}taxon{% else %}taxa{% endif %}<span class="taxon-sort-label"> · {{ sort_label }}</span></p>
             {% endwith %}
             <button type="button" class="taxon-control taxon-options" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
                 <i class="bi bi-sliders" aria-hidden="true"></i> View options
@@ -89,7 +86,7 @@
                             </small>
                         </div>
                         <a class="taxon-media-link" href="{% url 'caidapp:library' %}?taxon={{ taxon.pk }}">
-                            {{ taxon.mediafile_count }} media file{{ taxon.mediafile_count|pluralize }}
+                            {{ taxon.mediafile_count|intcomma }} media file{{ taxon.mediafile_count|pluralize }}
                         </a>
                         <div class="taxon-links">
                             {% if can_edit_taxa %}

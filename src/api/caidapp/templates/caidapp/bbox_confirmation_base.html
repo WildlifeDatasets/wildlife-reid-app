@@ -7,10 +7,10 @@
     <div><h1>{% block detection_heading %}{% endblock %}</h1></div>
 </header>
 <dl class="bbox-summary">
-    <div><dt>Eligible media files</dt><dd>{{ mediafile_count }}</dd></div>
-    <div><dt>{% block observation_count_label %}Observations{% endblock %}</dt><dd>{{ observation_count }}</dd></div>
-    {% if empty_count %}<div><dt>Files without observations</dt><dd>{{ empty_count }}</dd></div>{% endif %}
-    {% if video_count %}<div><dt>Videos skipped</dt><dd>{{ video_count }}</dd></div>{% endif %}
+    <div><dt>Eligible media files</dt><dd>{{ mediafile_count|intcomma }}</dd></div>
+    <div><dt>{% block observation_count_label %}Observations{% endblock %}</dt><dd>{{ observation_count|intcomma }}</dd></div>
+    {% if empty_count %}<div><dt>Files without observations</dt><dd>{{ empty_count|intcomma }}</dd></div>{% endif %}
+    {% if video_count %}<div><dt>Videos skipped</dt><dd>{{ video_count|intcomma }}</dd></div>{% endif %}
 </dl>
 {% block scope_notice %}{% endblock %}
 

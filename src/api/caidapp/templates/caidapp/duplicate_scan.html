@@ -16,18 +16,18 @@
             <span class="task-status" data-status="{% if scan.status == 'done' %}succeeded{% else %}{{ scan.status }}{% endif %}">{{ scan.status|capfirst }}</span>
         </div>
         {% if scan.purpose == "exact" %}
-            <p>{{ scan.processed }} / {{ scan.total }} media files processed</p>
+            <p>{{ scan.processed }} / {{ scan.total|intcomma }} media file{{ scan.total|pluralize }} processed</p>
             {% if scan.total %}<progress aria-label="Media files processed" value="{{ scan.processed|unlocalize }}" max="{{ scan.total|unlocalize }}"></progress>{% endif %}
         {% else %}
-            <p>{{ scan.items|length }} media file{{ scan.items|length|pluralize }} in this scan</p>
+            <p>{{ scan.items|length|intcomma }} media file{{ scan.items|length|pluralize }} in this scan</p>
         {% endif %}
         {% if scan.message %}<p>{{ scan.message }}</p>{% endif %}
-        {% if scan.status == 'queued' %}<p class="identity-muted">Waiting for the duplicate worker. The scan status refreshes automatically.</p>{% endif %}
+        {% if scan.status == 'queued' %}<p class="identity-muted">Waiting for the scan to start. The scan status refreshes automatically.</p>{% endif %}
     </section>
     {% include "caidapp/duplicate_proposals.html" %}
     {% if issues %}
         <details class="identity-detail-panel workspace-details">
-            <summary>Skipped or limited inputs ({{ issues|length }})</summary>
+            <summary>Skipped or limited inputs ({{ issues|length|intcomma }})</summary>
             <ul>{% for item in issues %}<li>{{ item.name }}: {{ item.error }} {{ item.pixel_error }}</li>{% endfor %}</ul>
         </details>
     {% endif %}

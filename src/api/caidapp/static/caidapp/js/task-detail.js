@@ -89,7 +89,7 @@
           : "";
         const available = data.diagnostics.output_available;
         document.getElementById("diagnostic-output").textContent =
-          available === undefined ? "" : (available ? "Worker output file found." : "Worker output file not found.");
+          available === undefined ? "" : (available ? "Task output file found." : "Task output file not found.");
         const manifest = document.getElementById("diagnostic-manifest");
         manifest.hidden = !data.diagnostics.manifest_url;
         if (data.diagnostics.manifest_url) manifest.href = data.diagnostics.manifest_url;

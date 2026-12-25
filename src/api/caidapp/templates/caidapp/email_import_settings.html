@@ -36,7 +36,7 @@
             </section>
             <div class="identity-detail-save">
                 <a class="identity-detail-button" href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup_id %}">Cancel</a>
-                <button type="submit" class="identity-detail-button is-primary">Save settings</button>
+                <button type="submit" class="identity-detail-button is-primary">Save changes</button>
             </div>
         </form>
         <section class="identity-detail-panel workgroup-fields" aria-labelledby="email-preview-title">
@@ -63,7 +63,7 @@
                 <div><dt>Last successful check</dt><dd>{% if config.last_checked_at %}{{ config.last_checked_at|date:"j M Y, H:i:s T" }}{% else %}No successful check recorded{% endif %}</dd></div>
             </dl>
             {% if config.last_error %}<div class="workspace-notice is-danger"><strong>Last error</strong><p>{{ config.last_error }}</p></div>{% endif %}
-            {% if config.last_rejection %}<div class="workspace-notice"><p>Last skipped message ({{ config.last_rejection_at|date:"Y-m-d H:i:s T"|default:"check time unavailable" }}): {{ config.last_rejection }}</p></div>{% endif %}
+            {% if config.last_rejection %}<div class="workspace-notice"><p>Last skipped message ({{ config.last_rejection_at|date:"j M Y, H:i:s T"|default:"check time unavailable" }}): {{ config.last_rejection }}</p></div>{% endif %}
         </section>
         <section class="identity-detail-panel workgroup-fields" aria-labelledby="email-older-title">
             <h2 id="email-older-title">Import older emails</h2>

@@ -21,7 +21,7 @@
             <p><a href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent_id %}">{{ mediafile.parent }}</a></p>
         </div>
         <div class="manual-actions">
-            <span class="manual-muted">{{ pending_file_count }} media file{{ pending_file_count|pluralize }} awaiting review</span>
+            <span class="manual-muted">{{ pending_file_count|intcomma }} media file{{ pending_file_count|pluralize }} awaiting review</span>
             {% if skip_url %}<a class="manual-button" href="{{ skip_url }}">Skip file <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
         </div>
     </header>
@@ -56,9 +56,9 @@
             <div class="manual-card-body">
                 <h2 id="taxon-media-title">{% if request.session.private_mode %}Media file #{{ mediafile.pk }}{% else %}{{ mediafile.original_filename|default:mediafile }}{% endif %}</h2>
                 {% if mediafile.sequence_id %}
-                    <p class="manual-muted">Sequence {{ mediafile.sequence.local_id|default_if_none:mediafile.sequence_id }} · {{ sequence_size }} media file{{ sequence_size|pluralize }}</p>
+                    <p class="manual-muted">Sequence {{ mediafile.sequence.local_id|default_if_none:mediafile.sequence_id }} · {{ sequence_size|intcomma }} media file{{ sequence_size|pluralize }}</p>
                 {% endif %}
-                {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'Y-m-d H:i' }}</time></p>{% endif %}
+                {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'j M Y, H:i' }}</time></p>{% endif %}
             </div>
         </section>
 

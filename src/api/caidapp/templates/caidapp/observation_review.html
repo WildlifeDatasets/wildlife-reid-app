@@ -6,15 +6,15 @@
     <h1 class="h4">Confirm no detection?</h1>
     <p>Media file #{{ media.pk }} {% if not request.session.private_mode %}{{ media.original_filename }}{% endif %}</p>
     {% if rows %}
-    <p role="alert">This replaces {{ rows|length }} saved observation{{ rows|length|pluralize }} with one verified no-detection record. Bounding boxes, taxa and identity assignments will be removed. The media file and identities will remain.</p>
+    <p role="alert">This replaces {{ rows|length|intcomma }} saved observation{{ rows|length|pluralize }} with one verified no-detection record. Bounding boxes, taxa and identity assignments will be removed. The media file and identities will remain.</p>
     <p>This cannot be undone.</p>
     {% else %}
     <p>No saved detections will be removed. This media file will be marked reviewed with no detection.</p>
     {% endif %}
     <p>Continuing discards any unsaved editor changes.</p>
   {% else %}
-    <h1 class="h4">{{ verb }} {{ rows|length }} observation{{ rows|length|pluralize }}?</h1>
-    <p>Only the assignments below across {{ file_count }} media file{{ file_count|pluralize }} will be {% if verify %}marked verified{% else %}returned to the verification queue{% endif %}. Check each taxon before continuing.</p>
+    <h1 class="h4">{{ verb }} {{ rows|length|intcomma }} observation{{ rows|length|pluralize }}?</h1>
+    <p>Only the assignments below across {{ file_count|intcomma }} media file{{ file_count|pluralize }} will be {% if verify %}marked verified{% else %}returned to the verification queue{% endif %}. Check each taxon before continuing.</p>
   {% endif %}
   {% if rows %}
   <ul aria-label="Affected observations" tabindex="0" class="list-group overflow-auto mb-3" style="max-height: 45vh">
@@ -37,7 +37,7 @@
     {% elif absence %}
       <button class="btn btn-primary" type="submit">Confirm no detection</button>
     {% else %}
-      <button class="btn btn-primary" type="submit">{{ verb }} {{ rows|length }} observation{{ rows|length|pluralize }}</button>
+      <button class="btn btn-primary" type="submit">{{ verb }} {{ rows|length|intcomma }} observation{{ rows|length|pluralize }}</button>
     {% endif %}
   </form>
 </section>

@@ -23,7 +23,7 @@
             {% for proposal in page_obj %}
                 <article data-endpoint="{{ proposal.review_url }}" class="identity-detail-panel duplicate-proposal" id="group-{{ proposal.uuid }}">
                     <div class="duplicate-proposal-heading">
-                        <h3>{{ proposal.kind_label }} <span class="identity-muted">· {{ proposal.summary.members|length }} files</span></h3>
+                        <h3>{{ proposal.kind_label }} <span class="identity-muted">· {{ proposal.summary.members|length|intcomma }} file{{ proposal.summary.members|length|pluralize }}</span></h3>
                         {% if status_filter == 'all' %}
                             {% include "caidapp/includes/duplicate_proposal_status.html" with status=proposal.status only %}
                         {% endif %}
@@ -62,7 +62,7 @@
                             {% endif %}
                             {% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}
                                 <button type="button" class="identity-detail-button is-primary" data-accept-group hidden>
-                                    Keep 1, remove {{ proposal.summary.remove_count }}
+                                    Keep 1, remove {{ proposal.summary.remove_count|intcomma }}
                                 </button>
                             {% endif %}
                         </div>
@@ -107,7 +107,7 @@
     <p data-confirm-error role="alert" hidden></p>
     <div class="workspace-actions">
         <button type="button" class="identity-detail-button" data-cancel>Cancel</button>
-        <button type="button" class="identity-detail-button is-destructive" data-confirm-remove disabled>Remove copies</button>
+        <button type="button" class="identity-detail-button is-destructive" data-confirm-remove disabled>Delete copies</button>
     </div>
 </dialog>
 {% endif %}

@@ -7,7 +7,7 @@
         <h2 id="launch-title-{{ tool }}">{{ title }}</h2>
         <p class="identity-muted">{{ user.caiduser.workgroup.name }}</p>
         {% if tool == "duplicates" %}
-            <p>Check completed imports for duplicates. This reuses current fingerprints and keeps all media files.</p>
+            <p>Scan completed imports for duplicates. This reuses current fingerprints and keeps all media files.</p>
         {% elif tool == "recalculate" %}
             <input type="hidden" name="force" value="on">
             <p>This marks pending duplicate suggestions as obsolete and rebuilds fingerprints for every media file in the workgroup. No files will be deleted.</p>
@@ -20,7 +20,7 @@
             <fieldset class="outlier-methods">
                 <legend class="fs-6 fw-bold">Detection method</legend>
                 <label><input type="radio" name="method" value="both" checked>
-                    <span>Both methods<small>Review each flagged observation once, even when both checks flag it.</small></span>
+                    <span>Both methods<small>Review each flagged observation once, even when both methods flag it.</small></span>
                 </label>
                 <label><input type="radio" name="method" value="average">
                     <span>Identity average<small>Compare typical appearances. Requires at least three observations per identity.</small></span>
@@ -33,16 +33,16 @@
                 <label for="outlier-gallery">Closest match references</label>
                 <select id="outlier-gallery" class="form-select" name="gallery">
                     <option value="all_identified">All assigned observations</option>
-                    <option value="representatives">Representative observations only</option>
+                    <option value="representatives">Reference observations only</option>
                 </select>
             </div>
         {% elif tool == "assignments" %}
-            <p>Compare each eligible observation with examples of its assigned identity and other identities. A positive score means another identity matched more closely. The check leaves assignments unchanged.</p>
+            <p>Compare each eligible observation with examples of its assigned identity and other identities. A positive score means another identity matched more closely. The scan leaves assignments unchanged.</p>
             {% if user.caiduser.workgroup.identification_model %}
                 <input type="hidden" name="mode" value="review_known">
                 <label for="cleaning-gallery">Compare against</label>
                 <select id="cleaning-gallery" class="form-select" name="gallery">
-                    <option value="representatives">Representative observations</option>
+                    <option value="representatives">Reference observations</option>
                     <option value="all_identified">All assigned observations</option>
                 </select>
             {% else %}
@@ -52,7 +52,7 @@
         <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
             <button type="button" class="identity-detail-button" autofocus onclick="this.closest('dialog').close()">Cancel</button>
             {% if tool != 'assignments' or user.caiduser.workgroup.identification_model %}
-                <button type="submit" class="identity-detail-button is-primary">{% if tool == "recalculate" %}Recalculate all{% else %}Start check{% endif %}</button>
+                <button type="submit" class="identity-detail-button is-primary">{% if tool == "recalculate" %}Recalculate all{% else %}Start scan{% endif %}</button>
             {% endif %}
         </div>
     </form>

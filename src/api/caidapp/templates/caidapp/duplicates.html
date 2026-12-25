@@ -6,7 +6,7 @@
 {% block workspace %}
 {% include "caidapp/includes/cleaning_navigation.html" %}
 <header class="dashboard-title">
-    <div><h1>Duplicates</h1><p><i class="bi bi-people" aria-hidden="true"></i> {{ workgroup.name }}</p></div>
+    <div><h1>Duplicates</h1></div>
 </header>
 <p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
 <div id="duplicate-list-content"{% if pending %} data-workspace-refresh="5000" data-refresh-error="The duplicate list could not be refreshed. Retrying shortly."{% endif %}>

@@ -6,6 +6,6 @@
     <div>
         <span class="merge-role {% if side == 'from' %}is-source{% else %}is-target{% endif %}">{% if side == 'from' %}Merge from{% else %}Keep as{% endif %}</span>
         <h3><a href="{% url 'caidapp:individual_identity_detail' identity.pk %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h3>
-        <p>{{ identity.code|default:"No code" }} · {{ identity.mediafile_count }} media file{{ identity.mediafile_count|pluralize }}</p>
+        <p>{{ identity.code|default:"No code" }} · {{ identity.mediafile_count|intcomma }} media file{{ identity.mediafile_count|pluralize }}</p>
     </div>
 </div>

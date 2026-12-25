@@ -38,7 +38,7 @@
                 </tr>
             </tbody>
         </table>
-        <p class="small text-body-secondary mb-0">Automatic comparison uses images from completed uploads with saved bounding boxes. Suggestion counts cover the current model and use the latest successful run for each comparison. An observation can have suggestions in more than one row.</p>
+        <p class="small text-body-secondary mb-0">Automatic comparison uses images from completed uploads with saved bounding boxes. Suggestion counts cover the current model and use the latest successful task for each comparison. An observation can have suggestions in more than one row.</p>
     </div>
 </div>
 
@@ -67,7 +67,7 @@
                             {% if current_model.public %}<span class="badge text-bg-secondary">Public</span>{% endif %}
                         </dd>
                         <dt class="col-sm-4">Created</dt>
-                        <dd class="col-sm-8">{{ current_model.created_at|date:'Y-m-d H:i:s'|default:'Unknown' }}</dd>
+                        <dd class="col-sm-8">{{ current_model.created_at|date:'j M Y, H:i:s'|default:'Unknown' }}</dd>
                         <dt class="col-sm-4">Model source</dt>
                         <dd class="col-sm-8 text-break"><code>{{ current_model.model_path|default:'—' }}</code></dd>
                         <dt class="col-sm-4">Base model</dt>
@@ -92,7 +92,7 @@
                         <dt class="col-sm-4">Name</dt>
                         <dd class="col-sm-8">{{ initialized_model.name }}</dd>
                         <dt class="col-sm-4">Created</dt>
-                        <dd class="col-sm-8">{{ initialized_model.created_at|date:'Y-m-d H:i:s'|default:'Unknown' }}</dd>
+                        <dd class="col-sm-8">{{ initialized_model.created_at|date:'j M Y, H:i:s'|default:'Unknown' }}</dd>
                         <dt class="col-sm-4">Model source</dt>
                         <dd class="col-sm-8 text-break"><code>{{ initialized_model.model_path|default:'—' }}</code></dd>
                         <dt class="col-sm-4">Legacy recorded path</dt>
@@ -115,20 +115,20 @@
                     <span class="badge text-bg-{{ init_status_style }}">{{ workgroup.identification_init_status }}</span>
                 </div>
                 <dl class="row">
-                    <dt class="col-sm-5">Latest run started</dt>
-                    <dd class="col-sm-7">{{ latest_init_run.created_at|date:'Y-m-d H:i:s'|default:'Never' }}</dd>
-                    <dt class="col-sm-5">Latest run finished</dt>
-                    <dd class="col-sm-7">{{ latest_init_run.finished_at|date:'Y-m-d H:i:s'|default:'—' }}</dd>
+                    <dt class="col-sm-5">Latest task started</dt>
+                    <dd class="col-sm-7">{{ latest_init_run.created_at|date:'j M Y, H:i:s'|default:'Never' }}</dd>
+                    <dt class="col-sm-5">Latest task finished</dt>
+                    <dd class="col-sm-7">{{ latest_init_run.finished_at|date:'j M Y, H:i:s'|default:'—' }}</dd>
                     <dt class="col-sm-5">Duration</dt>
                     <dd class="col-sm-7">
                         {% if latest_init_run.duration_seconds is not None %}{{ latest_init_run.duration_seconds|floatformat:1 }} s{% else %}—{% endif %}
                     </dd>
                     <dt class="col-sm-5">Input</dt>
                     <dd class="col-sm-7">
-                        {% if latest_init_run %}{{ latest_init_run.image_number }} images, {{ latest_init_run.video_number }} videos{% else %}—{% endif %}
+                        {% if latest_init_run %}{{ latest_init_run.image_number|intcomma }} image{{ latest_init_run.image_number|pluralize }}, {{ latest_init_run.video_number|intcomma }} video{{ latest_init_run.video_number|pluralize }}{% else %}—{% endif %}
                     </dd>
                     <dt class="col-sm-5">Scheduled for</dt>
-                    <dd class="col-sm-7">{{ workgroup.identification_scheduled_init_eta|date:'Y-m-d H:i:s'|default:'—' }}</dd>
+                    <dd class="col-sm-7">{{ workgroup.identification_scheduled_init_eta|date:'j M Y, H:i:s'|default:'—' }}</dd>
                     <dt class="col-sm-5">Task ID</dt>
                     <dd class="col-sm-7 text-break"><code>{% if workgroup.identification_scheduled_init_task_id %}{{ workgroup.identification_scheduled_init_task_id }}{% elif latest_init_run %}{{ latest_init_run.task_id|default:'—' }}{% else %}—{% endif %}</code></dd>
                 </dl>
@@ -145,20 +145,20 @@
                     <span class="badge text-bg-{{ identify_status_style }}">{{ workgroup.identification_reid_status }}</span>
                 </div>
                 <dl class="row">
-                    <dt class="col-sm-5">Latest run started</dt>
-                    <dd class="col-sm-7">{{ latest_identify_run.created_at|date:'Y-m-d H:i:s'|default:'Never' }}</dd>
-                    <dt class="col-sm-5">Latest run finished</dt>
-                    <dd class="col-sm-7">{{ latest_identify_run.finished_at|date:'Y-m-d H:i:s'|default:'—' }}</dd>
+                    <dt class="col-sm-5">Latest task started</dt>
+                    <dd class="col-sm-7">{{ latest_identify_run.created_at|date:'j M Y, H:i:s'|default:'Never' }}</dd>
+                    <dt class="col-sm-5">Latest task finished</dt>
+                    <dd class="col-sm-7">{{ latest_identify_run.finished_at|date:'j M Y, H:i:s'|default:'—' }}</dd>
                     <dt class="col-sm-5">Duration</dt>
                     <dd class="col-sm-7">
                         {% if latest_identify_run.duration_seconds is not None %}{{ latest_identify_run.duration_seconds|floatformat:1 }} s{% else %}—{% endif %}
                     </dd>
                     <dt class="col-sm-5">Input</dt>
                     <dd class="col-sm-7">
-                        {% if latest_identify_run %}{{ latest_identify_run.image_number }} images, {{ latest_identify_run.video_number }} videos{% else %}—{% endif %}
+                        {% if latest_identify_run %}{{ latest_identify_run.image_number|intcomma }} image{{ latest_identify_run.image_number|pluralize }}, {{ latest_identify_run.video_number|intcomma }} video{{ latest_identify_run.video_number|pluralize }}{% else %}—{% endif %}
                     </dd>
                     <dt class="col-sm-5">Scheduled for</dt>
-                    <dd class="col-sm-7">{{ workgroup.identification_scheduled_run_eta|date:'Y-m-d H:i:s'|default:'—' }}</dd>
+                    <dd class="col-sm-7">{{ workgroup.identification_scheduled_run_eta|date:'j M Y, H:i:s'|default:'—' }}</dd>
                     <dt class="col-sm-5">Task ID</dt>
                     <dd class="col-sm-7 text-break"><code>{% if workgroup.identification_scheduled_run_task_id %}{{ workgroup.identification_scheduled_run_task_id }}{% elif latest_identify_run %}{{ latest_identify_run.task_id|default:'—' }}{% else %}—{% endif %}</code></dd>
                 </dl>
@@ -173,20 +173,20 @@
     <div class="card-body">
         <h2 class="card-title">Identification data</h2>
         <div class="row g-3 text-center">
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.identities }}</div><div class="text-body-secondary">Identities</div></div>
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.mediafiles }}</div><div class="text-body-secondary">Media files</div></div>
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.identified_mediafiles }}</div><div class="text-body-secondary">Identified</div></div>
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.representative_mediafiles }}</div><div class="text-body-secondary">Representative</div></div>
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.initialized_reference_mediafiles }}</div><div class="text-body-secondary">Used by latest init</div></div>
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.identification_uploads }}</div><div class="text-body-secondary">Uploads</div></div>
-            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.queued_mediafiles }}</div><div class="text-body-secondary">In confirmation queue</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.identities|intcomma }}</div><div class="text-body-secondary">Identities</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.mediafiles|intcomma }}</div><div class="text-body-secondary">Media files</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.identified_mediafiles|intcomma }}</div><div class="text-body-secondary">Identified</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.representative_mediafiles|intcomma }}</div><div class="text-body-secondary">Reference</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.initialized_reference_mediafiles|intcomma }}</div><div class="text-body-secondary">Used by latest initialization</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.identification_uploads|intcomma }}</div><div class="text-body-secondary">Uploads</div></div>
+            <div class="col-6 col-md"><div class="fs-4 fw-semibold">{{ counts.queued_mediafiles|intcomma }}</div><div class="text-body-secondary">In confirmation queue</div></div>
         </div>
     </div>
 </div>
 
 <div class="card">
     <div class="card-body">
-        <h2 class="card-title">Recent runs</h2>
+        <h2 class="card-title">Recent tasks</h2>
         <div class="table-responsive">
             <table class="table table-sm table-hover align-middle">
                 <thead>
@@ -201,15 +201,15 @@
                     <tr>
                         <td>{{ run.get_operation_display }}</td>
                         <td><span class="badge text-bg-{{ run.status_style }}">{{ run.status }}</span></td>
-                        <td>{{ run.created_at|date:'Y-m-d H:i:s' }}</td>
-                        <td>{{ run.finished_at|date:'Y-m-d H:i:s'|default:'—' }}</td>
+                        <td>{{ run.created_at|date:'j M Y, H:i:s' }}</td>
+                        <td>{{ run.finished_at|date:'j M Y, H:i:s'|default:'—' }}</td>
                         <td class="text-end">{% if run.duration_seconds is not None %}{{ run.duration_seconds|floatformat:1 }} s{% else %}—{% endif %}</td>
-                        <td class="text-end">{{ run.image_number }}</td>
-                        <td class="text-end">{{ run.video_number }}</td>
+                        <td class="text-end">{{ run.image_number|intcomma }}</td>
+                        <td class="text-end">{{ run.video_number|intcomma }}</td>
                         <td class="text-break"><code>{{ run.task_id|default:'—' }}</code></td>
                     </tr>
                 {% empty %}
-                    <tr><td colspan="8" class="text-center text-body-secondary py-4">No identification runs recorded yet.</td></tr>
+                    <tr><td colspan="8" class="text-center text-body-secondary py-4">No identification tasks recorded yet.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>

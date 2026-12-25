@@ -32,7 +32,7 @@
             </div>
             <p id="merge-suggestions-status-message" role="status">{{ job_progress.message|default:"Preparing merge suggestions…" }}</p>
             <progress id="merge-suggestions-progress-bar" max="100" aria-label="Merge suggestion generation progress"></progress>
-            <p id="merge-suggestions-progress-meta" class="identity-muted">Waiting for worker status…</p>
+            <p id="merge-suggestions-progress-meta" class="identity-muted">Waiting for task status…</p>
         </section>
     {% elif suggestions %}
         <div class="merge-results-heading">
