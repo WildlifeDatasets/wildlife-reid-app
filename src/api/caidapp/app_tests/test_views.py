@@ -2183,16 +2183,13 @@ class SequenceViewTest(TestCase):
             {"show_overview_button": "true", "taxon_verified": "false"},
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "caidapp/taxon_verification.html")
-        groups = response.context["verification_groups"]
-        self.assertCountEqual([sequence.pk for sequence, _ in groups], [wolf_sequence.pk, lynx_sequence.pk])
-        self.assertContains(response, "Verify selected observations")
-        self.assertContains(response, "Media files view")
-        self.assertNotContains(response, "wolf-b.jpg")
-        self.assertEqual(
-            set(self.client.session["mediafile_ids_page"]), {wolf_first.id, wolf_second.id, lynx_mediafile.id}
-        )
+        self.assertRedirects(response, reverse("caidapp:verify_taxa"))
+        grid = self.client.get(response.url)
+        self.assertCountEqual([group["taxon_id"] for group in grid.context["groups"]], [taxon_wolf.pk, taxon_lynx.pk])
+        self.assertContains(grid, "Verify selected")
+        self.assertContains(grid, "Library")
+        self.assertNotContains(grid, "wolf-b.jpg")
+        self.assertEqual(len(grid.context["cards"]), 1)
 
     def test_sequence_verification_empty_state_links_taxon_processing(self):
         """Link back to Taxon classification when the verification queue is empty."""
@@ -2207,9 +2204,10 @@ class SequenceViewTest(TestCase):
             {"show_overview_button": "true", "taxon_verified": "false"},
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "No media files match this review queue")
-        self.assertContains(response, reverse("caidapp:taxon_processing"))
+        self.assertRedirects(response, reverse("caidapp:verify_taxa"))
+        grid = self.client.get(response.url)
+        self.assertContains(grid, "No assigned taxa awaiting verification")
+        self.assertContains(grid, reverse("caidapp:taxon_processing"))
 
     def test_verify_taxa_url_uses_taxon_verification_view(self):
         """Route the legacy taxon verification URL through the sequence verification view."""
@@ -2223,7 +2221,7 @@ class SequenceViewTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "caidapp/taxon_verification.html")
-        self.assertContains(response, "Media files view")
+        self.assertContains(response, "Library")
         self.assertContains(response, "bear.jpg")
 
     def test_media_export_requires_explicit_matching_scope(self):
@@ -3347,8 +3345,11 @@ class ObservationViewTest(TestCase):
         self.assertNotContains(response, "Observation fields")
         self.assertContains(response, 'title="2 observations grouped by Sequence 22 · 1 media file"')
         self.assertContains(response, 'class="observation-group-controls"', count=1)
-        self.assertContains(response, 'class="observation-group-show">1 media file · 2 detections')
-        self.assertContains(response, 'class="observation-group-hide">Collapse')
+        self.assertContains(response, 'class="observation-group-counts">1 media file · 2 detections')
+        html = response.content.decode()
+        toggle = html.index("js-toggle-observation-group")
+        self.assertLess(html.index('class="observation-preview'), toggle)
+        self.assertLess(toggle, html.index("observation-cover-body", toggle))
         self.assertContains(response, "caidapp/css/observations.css")
 
     def test_view_switch_detections_and_media_files(self):
@@ -4791,9 +4792,9 @@ class IdentificationUploadsViewTest(TestCase):
             response,
             f'href="{reverse("caidapp:uploads_ready_for_identification")}" class="queue-row" aria-current="step"',
         )
-        self.assertEqual(response.context["queues"][2]["count"], 1)
+        self.assertEqual(response.context["queues"][3]["count"], 1)
 
-    def test_taxon_dashboard_counts_media_files_once_and_scopes_queues(self):
+    def test_taxon_dashboard_counts_observations_and_scopes_queues(self):
         """Keep multiple observations in one media file and exclude other workgroups."""
         archive = UploadedArchiveFactory(owner=self.caiduser, contains_single_taxon=False)
         mediafile = MediaFileFactory(parent=archive)
@@ -4804,8 +4805,8 @@ class IdentificationUploadsViewTest(TestCase):
         response = self.client.get(reverse("caidapp:taxon_processing"))
         self.assertEqual(response.context["total_files"], 2)
         self.assertEqual(response.context["archive_count"], 1)
-        self.assertEqual(response.context["queues"][0]["count"], 1)
-        self.assertEqual(response.context["next_action"], "annotate_missing_taxa")
+        self.assertEqual([queue["count"] for queue in response.context["queues"][:3]], [0, 2, 1])
+        self.assertEqual(response.context["next_action"], "verify_taxa")
         self.assertContains(response, 'aria-current="step"', count=1)
 
     def test_taxon_dashboard_observer_can_browse_without_edit_prompts(self):

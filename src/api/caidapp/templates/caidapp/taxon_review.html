@@ -54,12 +54,11 @@
                 </div>
             {% endif %}
             <div class="manual-card-body">
-                <h2 id="taxon-media-title">{{ mediafile.original_filename|default:mediafile }}</h2>
+                <h2 id="taxon-media-title">{% if request.session.private_mode %}Media file #{{ mediafile.pk }}{% else %}{{ mediafile.original_filename|default:mediafile }}{% endif %}</h2>
                 {% if mediafile.sequence_id %}
                     <p class="manual-muted">Sequence {{ mediafile.sequence.local_id|default_if_none:mediafile.sequence_id }} · {{ sequence_size }} media file{{ sequence_size|pluralize }}</p>
                 {% endif %}
                 {% if mediafile.captured_at %}<p class="manual-muted"><time datetime="{{ mediafile.captured_at|date:'c' }}">{{ mediafile.captured_at|date:'Y-m-d H:i' }}</time></p>{% endif %}
-                <a class="manual-button" href="{% url 'caidapp:media_file_update' mediafile.pk %}?next={{ request.get_full_path|urlencode }}">{% if can_review %}Edit bounding boxes{% else %}Open media detail{% endif %}</a>
             </div>
         </section>
 
@@ -111,11 +110,13 @@
                                         </div>
                                     {% endif %}
                                     {% if not form.taxon.field.disabled %}
-                                        <label class="taxon-check" data-verify>{{ form.taxon_verified }} {% if form.was_verified %}Verify replacement taxon{% else %}Verify this taxon{% endif %}</label>
+                                        <button class="manual-button is-primary" type="submit" name="verify_row" value="{{ observation.pk }}" data-verify data-independent="{{ form.independent|yesno:'yes,no' }}" data-own="{{ form.own_assignment|yesno:'yes,no' }}">Verify and continue</button>
                                         {{ form.taxon_verified.errors }}
                                     {% endif %}
-                                    {% if form.no_detection %}
-                                        <label class="taxon-check" data-empty>{{ form.confirm_no_detection }} Confirm no detection</label>
+                                    {% if form.conflict %}
+                                        <p>Other observations exist. Correct this legacy record or clear its taxon for annotation.</p>
+                                    {% elif form.no_detection %}
+                                        <button type="submit" class="manual-button" data-empty name="{{ form.confirm_no_detection.html_name }}" value="on">Confirm no detection</button>
                                         {{ form.confirm_no_detection.errors }}
                                     {% endif %}
                                 </div>
@@ -129,7 +130,7 @@
                 {% if can_review %}
                     <footer class="manual-save-bar">
                         {% if observation_rows %}
-                            <button class="manual-button is-primary" type="submit">Save and continue <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+                            <button class="manual-button" type="submit">Save changes for review</button>
                         {% else %}
                             <button class="manual-button is-primary" type="submit" name="confirm_empty_file" value="1">Confirm no detection</button>
                         {% endif %}
@@ -143,5 +144,5 @@
 
 {% block script %}
     <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
-    <script defer src="{% static 'caidapp/js/taxon_review.js' %}"></script>
+    <script>{% include 'caidapp/includes/taxon_review.js' %}</script>
 {% endblock %}

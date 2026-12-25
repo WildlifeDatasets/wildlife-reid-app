@@ -311,7 +311,7 @@ def propose_bbox(request, mediafile_id):
             purpose="suggest",
         )
         job = jobs[0]
-    return JsonResponse({"url": reverse("caidapp:bbox_proposal_status", args=[job.pk])})
+    return JsonResponse({"job": job.pk, "url": reverse("caidapp:bbox_proposal_status", args=[job.pk])})
 
 
 @login_required

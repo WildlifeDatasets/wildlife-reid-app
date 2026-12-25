@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taxon classification · Wildlife ReID design preview</title>
+<style>
+@font-face{font-family:DM;src:url(../../src/api/caidapp/static/caidapp/public/dm-sans.woff2)}
+:root{--ink:#11271e;--muted:#51655c;--line:#d6dfd5;--green:#215840;--tint:#e7f2e2;--lime:#d2f594}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f6f8f3;font:15px/1.45 DM,system-ui,sans-serif}
+header,.row,.brand,nav,.tools,.foot,.segment{display:flex;align-items:center;gap:12px}
+header{background:#10241b;color:white;padding:13px max(4%,(100% - 1140px)/2);justify-content:space-between}
+.brand{font-size:20px;letter-spacing:-.8px;font-weight:650;gap:9px}
+header button{background:transparent;color:var(--lime);border-color:#486354;min-height:34px}
+main{width:min(92%,1140px);margin:28px auto 50px}
+.row,.tools,.foot{flex-wrap:wrap}
+.between,.foot{justify-content:space-between}
+h1,h2,p{margin:0}
+h1{font-size:clamp(28px,4vw,39px);letter-spacing:-1.6px;line-height:1.16}
+h2{font-size:21px;letter-spacing:-.6px}
+small,p,.muted,label{font-size:14px;color:var(--muted)}
+button,select{cursor:pointer;background:white;font:inherit;font-weight:600;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+button:hover:not(:disabled),select:hover{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #3475ce;outline-offset:3px}
+nav{margin:22px 0 16px;gap:24px;border-bottom:1px solid var(--line)}
+nav button{display:flex;align-items:center;justify-content:center;gap:8px;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--muted);padding:10px 0}
+nav button[aria-pressed=true]{border-bottom-color:var(--green);color:var(--green)}
+nav b{border-radius:20px;background:#e6ebe4;padding:1px 9px;font-size:13px}
+nav [aria-pressed=true] b{background:#d7eacb}
+.panel,.card,.foot{border-radius:13px;background:white;border:1px solid var(--line)}
+.panel{padding:16px 19px}
+.panel select{background:#f4f8f1;max-width:100%}
+.panel p{margin-top:4px}
+.tools{margin:15px 0;font-size:14px}
+.tools label{display:flex;align-items:center;gap:7px;min-height:40px;font-weight:600;color:var(--ink)}
+input{accent-color:var(--green);width:18px;height:18px;margin:0}
+.segment{gap:0;border:1px solid var(--line);border-radius:8px;background:white;padding:3px}
+.segment button{min-height:32px;font-size:13px;border:0;padding:5px 12px;border-radius:6px}
+.segment [aria-pressed=true]{background:var(--tint);color:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card{position:relative;min-width:0}
+.card.selected{outline:3px solid var(--green);outline-offset:-1px;background:var(--tint)}
+.tile{display:block;width:100%;padding:0;border:0;border-radius:12px;background:none;text-align:left;overflow:hidden}
+.photo{position:relative;display:grid;place-items:center;overflow:hidden;background:#14291e;aspect-ratio:1.54}
+.photo img{display:block;width:100%;height:100%;object-fit:contain;position:absolute;transform:scale(var(--zoom,1));transform-origin:var(--origin,center)}
+.check{display:grid;place-items:center;width:25px;height:25px;position:absolute;top:11px;right:11px;background:white;border:2px solid white;box-shadow:0 1px 6px #0005;border-radius:6px;color:white;font-size:18px;line-height:1}
+.selected .check{background:var(--green)}
+.selected .check:before{content:'✓'}
+.caption{display:block;padding:11px 47px 11px 12px;min-height:65px;font-size:14px}
+.caption small{display:block;font-weight:400;font-size:13px}
+.inspect{position:absolute;bottom:10px;right:7px;display:grid;place-items:center;background:transparent;border:0;padding:0;width:40px;color:var(--green)}
+.primary{color:white;background:var(--green);border-color:var(--green)}
+.primary:hover:not(:disabled){background:#163e2d}
+.link{border:0;color:var(--green);background:transparent;padding:5px 9px}
+.foot{position:sticky;bottom:12px;padding:12px 16px;margin-top:18px;box-shadow:0 6px 26px #10241b14;z-index:2}
+.notice{display:flex;align-items:center;gap:12px;margin:12px 0;padding:8px 14px;background:var(--tint);border-radius:9px}
+.empty{text-align:center;padding:50px 16px;background:white;border-radius:12px}
+dialog{width:min(92%,790px);padding:20px;border:0;border-radius:15px;color:var(--ink)}
+dialog::backdrop{background:#0b211bb8}
+dialog .photo{margin:16px 0;border-radius:9px;aspect-ratio:auto;width:100%}
+dialog .photo img{position:static;max-height:52vh;width:auto;height:auto;min-height:0}
+.frame{position:relative;max-height:52vh;display:flex;max-width:100%}
+.frame img{max-width:100%;object-fit:contain}
+.box.saved{border:2px solid #f9db74}
+.box{position:absolute;border:2px dashed #93e8ff;box-shadow:0 0 0 1px #1237}
+dialog p{margin:10px 0 14px}
+dialog select{max-width:100%}
+#feedback:empty{display:none}
+@media(min-width:1051px) and (max-height:900px){main{margin-top:18px}nav{margin:12px 0}.tools{margin:10px 0}.photo{aspect-ratio:1.78}}
+@media(max-width:1050px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:740px){
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+ main{margin-top:19px}
+ .brand{font-size:17px}
+ header small{display:none}
+ nav{gap:16px;margin-top:12px}
+ nav button{font-size:14px;gap:5px}
+ .panel{padding:12px}
+ .panel h2{font-size:18px}
+ .panel .row,.tools,.foot,.foot .row{gap:7px}
+ .tools .row{justify-content:space-between;width:100%}
+ .photo{aspect-ratio:1.25}
+ .caption{padding:8px 35px 9px 9px;font-size:13px;min-height:70px}
+ .caption small{font-size:12px}
+ .inspect{right:1px;bottom:6px;width:34px}
+ .foot{bottom:6px;padding:10px;font-size:14px}
+ .foot .row{width:100%;justify-content:space-between}
+ .foot .primary{flex:1}
+ .foot select{max-width:100%}
+ button,select{font-size:14px;padding:8px}
+ .check{top:7px;right:7px;width:22px;height:22px}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><img src="../../src/api/caidapp/static/caidapp/public/mark.svg" width="32" alt="">Wildlife ReID</div>
+ <div class="row"><small style="color:#dce9dc">Design preview · Sample data</small><button id="reset">Reset demo</button></div>
+</header>
+<main>
+ <div class="row between"><h1>Taxon classification</h1><p>Bohemian Forest · Sample survey</p></div>
+ <nav aria-label="Review queues" id="tabs"></nav>
+ <div id="feedback" aria-live="polite"></div>
+ <section id="workspace" aria-label="Review"></section>
+</main>
+<dialog id="detail" aria-labelledby="fileTitle"></dialog>
+<script>
+const assets = '../../src/api/caidapp/static/caidapp/public/';
+const taxa = ['Fire salamander','Eurasian lynx','Brown bear'];
+const photos = ['salamander','lynx-small','bear','candidate-2','observation','candidate','candidate-3'];
+const zoom = [1.32,1.52,1.34,1.5,1.26,1.5,1.5];
+const $ = id => document.getElementById(id);
+const detail = $('detail');
+const icon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>';
+let data, mode, target, group, cropped, previous, message, correcting;
+const selected = new Set();
+function reset(){
+ // One sample observation per tile. The same public photos illustrate separate sample records.
+ data = [0,1,3,4,2,6,5].map((photo,id)=>({photo,id,stage:'annotate',suggestion:[0,0,0,0,2,0,null][id]}));
+ [3,0,1,4,6,2,1].forEach((photo,i)=>data.push({photo,id:7+i,stage:'verify',taxon:[0,0,0,0,0,2,1][i]}));
+ data.push({id:14,photo:2,stage:'absence',taxon:null});
+ mode='annotate';target=0;group=0;cropped=true;previous=null;message='';correcting=false;
+ selected.clear();render();
+}
+function rows(stage){return data.filter(r=>r.stage===stage)}
+function shown(){
+ return rows(mode).filter(r=>mode!=='verify'||r.taxon===group);
+}
+function options(value,values=[0,1,2],counts=false){
+ return values.map(i=>'<option value="'+i+'" '+(i===value?'selected':'')+'>'+taxa[i]+
+ (counts?' ('+rows('verify').filter(r=>r.taxon===i).length+')':'')+'</option>').join('');
+}
+function file(r){return 'CAM_'+(1041+r.id)}
+function picture(r){return '<img src="'+assets+photos[r.photo]+'.webp" alt="Sample from '+file(r)+'" draggable="false">'}
+function card(r){
+ const name=mode==='verify'?taxa[r.taxon]:mode==='absence'?'No detection':r.suggestion==null?'No suggestion':taxa[r.suggestion];
+ const caption=(r.box?'Box added · ':'')+file(r);
+ const on=selected.has(r.id);
+ return '<article class="card '+(on?'selected':'')+'">'+
+ '<button class="tile" data-pick="'+r.id+'" aria-pressed="'+on+'"><span class="photo" style="--zoom:'+
+ (cropped&&mode!=='absence'?zoom[r.photo]:1)+'">'+picture(r)+'<span class="check" aria-hidden="true"></span></span>'+
+ '<span class="caption">'+(mode==='annotate'&&r.suggestion!=null?'Suggested · ':'')+name+'<small>'+caption+'</small></span></button>'+
+ '<button class="inspect" data-inspect="'+r.id+'" aria-label="Inspect '+file(r)+'" title="Inspect media file">'+icon+'</button></article>';
+}
+function render(){
+ const verify=mode==='verify', absence=mode==='absence';
+ const groups=[0,1,2].filter(i=>rows('verify').some(r=>r.taxon===i));
+ if(!groups.includes(group))group=groups[0]??0;
+ const visible=shown(), n=visible.length;
+ $('tabs').innerHTML=[['annotate','Annotate missing taxa'],['verify','Verify taxa']].map(([key,title])=>
+ '<button data-mode="'+key+'" aria-pressed="'+(mode===key || (absence && key==='annotate'))+'">'+title+' <b>'+rows(key).length+'</b></button>').join('');
+ $('feedback').innerHTML=message?'<div class="notice">'+message+'<button class="link" id="undo">Undo</button></div>':'';
+ let prompt, hint, extra='';
+ if(absence){
+  prompt='Select media files with no visible animals';
+  hint='If an animal is visible, inspect the image to run detection.';
+  extra='<button class="link" data-mode="annotate">Back to observations</button>';
+ }else if(verify){
+  prompt='Which observations are correctly labeled?';
+  hint='Select the matches to verify them. To fix mistakes, select just the exceptions and choose Change taxon.';
+  extra='<select id="group" aria-label="Assigned taxon">'+options(group,groups,true)+'</select>';
+ }else{
+  prompt='Select every observation showing';
+  hint='Choose a taxon, then select the animals that match. Suggestions can be wrong.';
+  extra='<select id="target" aria-label="Taxon to assign">'+options(target)+'</select>';
+ }
+ const count=n+' '+(absence?'media file':'observation')+(n===1?'':'s');
+ $('workspace').innerHTML=(n?'<div class="panel"><div class="row"><h2>'+prompt+'</h2>'+extra+'</div><p>'+hint+'</p></div>':'')+
+ '<div class="tools row between"><div class="row"><span class="muted">'+count+'</span>'+
+ (!verify&&!absence&&rows('absence').length?'<button class="link" data-mode="absence">Check no detection ('+rows('absence').length+') →</button>':'')+
+ '</div><div class="row">'+(n&&!absence?'<div class="segment" role="group" aria-label="Preview"><button data-crop="true" aria-pressed="'+cropped+'">Crops</button><button data-crop="false" aria-pressed="'+!cropped+'">Full</button></div>':'')+
+ (n?'<label><input id="page" type="checkbox">Select page</label>':'')+'</div></div>'+
+ (n?'<div class="grid">'+visible.map(card).join('')+'</div><div class="foot" id="actions"></div>':
+ '<div class="empty"><h2>'+(absence?'No more files to check':verify?'All assigned taxa reviewed':'No missing labels')+'</h2><button class="link" data-mode="'+(verify||absence?'annotate':'verify')+'">'+(verify||absence?'Back to annotation':'Go to verification')+' →</button></div>');
+ updateActions();
+}
+function updateActions(){
+ if(!$('page'))return;
+ const n=selected.size;
+ const replacement=$('replacement')?.value??'';
+ $('page').checked=n===shown().length;
+ $('page').indeterminate=n>0&&!$('page').checked;
+ if(!n)correcting=false;
+ let secondary='', primary='';
+ if(mode==='verify'){
+  if(correcting){
+   secondary='<button class="link" id="cancel">Cancel</button><select id="replacement" aria-label="Correct taxon">'+'<option value="" disabled '+(replacement===''?'selected':'')+'>Choose taxon</option>'+options(Number(replacement || -1),[0,1,2].filter(i=>i!==group))+'</select>';
+   primary='Correct and verify';
+  }else{
+   if(n)secondary='<button id="change">Change taxon</button>';
+   primary='Verify';
+  }
+ }else if(mode==='absence')primary='Confirm no detection';
+ else{
+  if(n)secondary='<button class="link" id="defer" title="Assign the chosen taxon and send to Verify taxa">Assign for review</button>';
+  primary='Assign and verify';
+ }
+ $('actions').innerHTML='<div class="row"><strong role="status">'+n+' selected'+(n&&mode==='annotate'?' · '+taxa[target]:'')+'</strong>'+
+ (n?'<button class="link" id="clear">Clear</button>':'')+'</div><div class="row">'+secondary+
+ '<button id="apply" class="primary" '+(n&&(!correcting||replacement!=='')?'':'disabled')+'>'+primary+(n?' ('+n+')':'')+'</button></div>';
+}
+function commit(items,stage,taxon,description){
+ previous={data:structuredClone(data),mode,group,target,ids:[...selected]};
+ for(const r of items){r.stage=stage;if(taxon!=null)r.taxon=taxon}
+ message=description;
+ selected.clear();correcting=false;
+ if(mode==='absence'&&!rows('absence').length)mode='annotate';
+ render();
+}
+function chooseMode(next){
+ mode=next;selected.clear();correcting=false;render();
+}
+function inspect(id,proposal=false){
+ const r=data.find(r=>r.id===id);
+ const absence=r.stage==='absence';
+ const coords=[[8,18,85,70],[31,14,46,80],[17,11,74,87]][r.photo]??[4,3,92,94];
+ const [x,y,w,h]=coords;
+ const outline='<span class="box '+(proposal?'':'saved')+'" style="left:'+x+'%;top:'+y+'%;width:'+w+'%;height:'+h+'%"></span>';
+ detail.innerHTML='<div class="row between"><h2 id="fileTitle">'+file(r)+' · Full image</h2><button id="close">Close</button></div>'+
+ '<div class="photo"><div class="frame">'+picture(r)+(proposal||r.box?outline:'')+'</div></div>'+
+ (proposal?'<p>Demo detection · One suggested box. The saved observations are unchanged.</p><div class="row between"><button data-inspect="'+id+'">Discard</button>'+
+ '<button class="primary" id="use">'+(absence?'Use box and annotate':'Use for this observation')+'</button></div>':
+ '<p>'+(absence?'No object was detected. Check the full image before confirming.':r.stage==='verify'?'Assigned taxon · '+taxa[r.taxon]:'Needs a taxon')+'</p>'+
+ '<div class="row between"><button id="detect">Run detection on image</button><button class="primary" id="focusAction">'+
+ (absence?'Confirm no detection':selected.has(id)?'Remove from selection':'Select observation')+'</button></div>');
+ if(!detail.open)detail.showModal();
+ $('close').onclick=()=>detail.close();
+ if(!proposal){
+  $('detect').onclick=()=>inspect(id,true);
+  $('focusAction').onclick=()=>{
+   detail.close();
+   if(absence)commit([r],'done',null,'Confirmed no detection for '+file(r)+'.');
+   else document.querySelector('[data-pick="'+id+'"]').click();
+  };
+ }else $('use').onclick=()=>{
+  detail.close();
+  commit([r],absence?'annotate':r.stage,null,absence?'Detection added to '+file(r)+'. Assign a taxon below.':'Box updated for '+file(r)+'. Taxon unchanged.');
+  r.box=true;
+  if(absence){mode='annotate';r.suggestion=null}
+  render();
+ };
+}
+document.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.id==='page'){
+  selected.clear();
+  if(el.checked)shown().forEach(r=>selected.add(r.id));
+  render();$('page').focus();
+ }
+ if(el.id==='replacement')$('apply').disabled=!el.value;
+ if(el.id==='target'){target=Number(el.value);updateActions()}
+ if(el.id==='group'){group=Number(el.value);chooseMode('verify');$('group').focus()}
+});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');
+ if(!b)return;
+ const d=b.dataset;
+ if(d.mode)return d.mode===mode?undefined:chooseMode(d.mode);
+ if(d.crop){cropped=d.crop==='true';render();document.querySelector('[data-crop="'+d.crop+'"]').focus();return}
+ if(d.inspect!=null)return inspect(Number(d.inspect));
+ if(d.pick!=null){
+  const id=Number(d.pick);
+  if(selected.has(id))selected.delete(id);else selected.add(id);
+  b.setAttribute('aria-pressed',selected.has(id));
+  b.parentElement.classList.toggle('selected',selected.has(id));
+  updateActions();return;
+ }
+ switch(b.id){
+  case 'reset':reset();break;
+  case 'clear':selected.clear();render();break;
+  case 'change':correcting=true;updateActions();$('replacement').focus();break;
+  case 'cancel':correcting=false;updateActions();break;
+  case 'undo':
+   ({data,mode,group,target}=previous);
+   selected.clear();previous.ids.forEach(id=>selected.add(id));
+   previous=null;message='';correcting=false;render();break;
+  case 'defer':
+  case 'apply':{
+   const items=shown().filter(r=>selected.has(r.id)),n=items.length;
+   if(!n||(correcting&&!$('replacement').value))return;
+   const deferred=b.id==='defer';
+   const taxon=mode==='annotate'?target:correcting?Number($('replacement').value):null;
+   const result=mode==='absence'?'Confirmed no detection for '+n+' media file'+(n===1?'':'s')+'.':
+    (deferred?'Sent to verification':correcting?'Corrected and verified':'Verified')+' · '+(taxa[taxon??group])+' × '+n;
+   commit(items,deferred?'verify':'done',taxon,result);break;
+  }
+ }
+});
+reset();
+</script>
+</body>
+</html>

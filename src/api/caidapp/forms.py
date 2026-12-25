@@ -108,6 +108,7 @@ class WorkgroupForm(forms.ModelForm):
             "default_taxon_for_identification",
             "sequence_time_limit",
             "check_taxon_before_identification",
+            "require_independent_taxon_review",
             "identity_code_regex",
             "identity_merge_distinguishing_regex",
             "identification_model",
@@ -155,7 +156,7 @@ class WorkgroupForm(forms.ModelForm):
 class TaxonForm(forms.ModelForm):
     class Meta:
         model = models.Taxon
-        fields = ("name", "rank", "parent")
+        fields = ("name", "common_name", "rank", "parent")
 
 
 # class CaIDForm(forms.ModelForm):
@@ -1189,22 +1190,26 @@ class TaxonReviewForm(forms.ModelForm):
             "taxon_verified": forms.CheckboxInput(attrs={"class": "form-check-input"}),
         }
 
-    def __init__(self, *args, can_edit, **kwargs):
+    def __init__(self, *args, can_edit, reviewer=None, has_objects=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.independent = bool(reviewer and models.independent_taxon_review(reviewer))
+        self.own_assignment = bool(reviewer and self.instance.taxon_assigned_by_id == reviewer.pk)
         self.was_verified = self.instance.taxon_verified
         self.original_taxon_id = self.instance.taxon_id
         self.fields["taxon"].queryset = models.Taxon.objects.exclude(name="Nothing").order_by("name")
         self.fields["taxon"].empty_label = "Choose a taxon"
+        self.fields["taxon"].label_from_instance = lambda taxon: taxon.review_label
         self.no_detection = self.instance.is_no_detection_placeholder or (
             self.instance.taxon_id and self.instance.taxon.name == "Nothing"
         )
+        self.conflict = self.no_detection and has_objects
         self.can_review = can_edit and not (self.no_detection and self.instance.taxon_verified)
         if self.can_review and self.was_verified:
             self.initial["taxon_verified"] = False
-        self.fields["confirm_no_detection"].disabled = not self.can_review or not self.no_detection
+        self.fields["confirm_no_detection"].disabled = self.conflict or not self.can_review or not self.no_detection
         if self.no_detection and self.instance.taxon_id:
             self.fields["taxon"].queryset = models.Taxon.objects.all().order_by("name")
-            self.fields["taxon"].disabled = True
+            self.fields["taxon"].disabled = not self.conflict
         if not self.can_review:
             for field in self.fields.values():
                 field.disabled = True
@@ -1215,6 +1220,9 @@ class TaxonReviewForm(forms.ModelForm):
         if not self.can_review:
             return data
         taxon = data.get("taxon")
+        if (self.independent and data.get("taxon_verified") and
+                (self.own_assignment or "taxon" in self.changed_data)):
+            self.add_error("taxon_verified", "A different reviewer must verify this taxon.")
         if data.get("confirm_no_detection"):
             if taxon and taxon.name != "Nothing":
                 self.add_error("confirm_no_detection", "Clear the taxon to confirm no detection.")

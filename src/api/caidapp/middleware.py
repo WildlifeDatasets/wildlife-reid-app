@@ -164,7 +164,7 @@ class RecordEditPermissionMiddleware(MiddlewareMixin):
         if route_name in {"sequences", "verify_taxa"} and request.method == "POST":
             if "btnBulkProcessing_set_taxon_verified" in request.POST or "btnVerifyTaxonObservations" in request.POST:
                 explicit_area = "taxon"
-            elif route_name == "verify_taxa":
+            elif route_name == "verify_taxa" and "grid_action" not in request.POST:
                 explicit_area = "other"
         if route_name == "individual_identities" and request.method == "POST":
             if request.POST.get("bulk_action") in {"confirm_delete", "delete_selected"}:

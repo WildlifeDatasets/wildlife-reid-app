@@ -397,12 +397,12 @@ class EmbeddingRunViewsTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(models.TaskRun.objects.exists())
 
-    def test_observations_page_explains_empty_selection_scope(self):
-        """An empty selection explicitly uses all filtered observations."""
-        response = self.client.get(reverse("caidapp:library"))
-        self.assertContains(response, 'data-empty-scope="filtered_observations"')
-        self.assertContains(response, 'data-filtered-scope="filtered_observations"')
-        self.assertContains(response, "Generate embeddings for all filtered observations")
+    def test_library_and_media_detail_hide_manual_embedding_actions(self):
+        for url in (reverse("caidapp:library"), reverse("caidapp:media_file_update", args=[self.mediafile.pk])):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertNotContains(response, "data-embedding-start")
+                self.assertNotContains(response, "embedding_runs.js")
 
     def test_double_click_key_reuses_run_but_fresh_key_allows_another_run(self):
         """Suppress a repeated request without forbidding an intentional independent computation."""

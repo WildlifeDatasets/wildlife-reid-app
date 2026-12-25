@@ -1,6 +1,7 @@
 """Guard list pages against database queries repeated for every visible card."""
 
 from datetime import datetime
+from unittest.mock import patch
 
 from caidapp import models, views_uploads
 from caidapp.app_tests.factories import (
@@ -67,6 +68,34 @@ class ReviewListQueryTest(TestCase):
     def test_observation_cards_do_not_add_per_card_queries(self):
         """Showing the editor's name must not fetch a user for each observation."""
         self.assert_query_count_stays_bounded("library")
+
+    def test_long_sequence_loads_only_drawn_observations_but_summarizes_all(self):
+        """The group summary counts every member while full rows are built only for drawn cards."""
+        other_taxon = TaxonFactory()
+        self.add_mediafiles(4)
+        last = MediaFileFactory(parent=self.archive, sequence=self.sequence)
+        AnimalObservationFactory(mediafile=last, taxon=other_taxon, identity=None)
+        built = []
+        original_from_db = models.AnimalObservation.from_db.__func__
+
+        def counting_from_db(cls, db, field_names, values):
+            built.append(values[field_names.index("id")])
+            return original_from_db(cls, db, field_names, values)
+
+        with (
+            patch("caidapp.views.OBSERVATION_GROUP_RENDER_LIMIT", 2),
+            patch.object(models.AnimalObservation, "from_db", classmethod(counting_from_db)),
+        ):
+            response = self.client.get(reverse("caidapp:library"), {"group": "sequence"})
+        self.assertEqual(response.status_code, 200)
+        (group,) = response.context["observation_groups"]
+        self.assertEqual(group["observation_count"], 5)
+        self.assertEqual(group["mediafile_count"], 5)
+        self.assertEqual(len(group["visible_observations"]), 2)
+        self.assertEqual(group["hidden_observation_count"], 3)
+        # The undrawn last member still contributes its taxon to the summary.
+        self.assertIn(other_taxon, group["taxons"])
+        self.assertEqual(len(set(built)), 2)
 
 
 class CameraTrapCheckQueryTest(TestCase):

@@ -228,6 +228,7 @@ urlpatterns = [
     # Media Files
     path("media_files/", views.legacy_media_files_redirect, name="media_files"),
     path("sequences/", views.sequences, name="sequences"),
+    path("identification/beta-stability/", views.observations, {"beta_review": True}, name="beta_review"),
     path("library/", views.observations, name="library"),
     path("observations/", views.legacy_library_redirect, name="observations_legacy"),
     path("observations/annotate-pairs/", views_pair_review.review, name="pair_review"),

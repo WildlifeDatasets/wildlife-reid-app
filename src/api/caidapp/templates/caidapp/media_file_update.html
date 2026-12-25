@@ -10,7 +10,6 @@
 {% endblock %}
 {% block head %}
     {{ block.super }}
-    <script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
     <script src="{% static 'caidapp/js/saved-identity-review.js' %}" defer></script>
     <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
     <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
@@ -282,14 +281,6 @@
                         <h2 id="media-observations-heading" tabindex="-1">Observations</h2>
                         <a class="media-section-jump" href="#media-preview-heading">Preview <i class="bi bi-arrow-up" aria-hidden="true"></i></a>
                     </div>
-                    <div id="embedding-start-message" class="alert alert-info" role="status" hidden></div>
-                    {% if mediafile.media_type == 'image' %}
-                        <details class="mb-2">
-                            <summary>Identification features</summary>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="mediafiles" data-target-id="{{ mediafile.id }}" data-check-unsaved="true">Generate embeddings for all observations</button>
-                            <p class="form-text">Uses saved observations and the workgroup model. No-detection records are skipped.</p>
-                        </details>
-                    {% endif %}
                     {% if request.GET.bbox_job %}
                         <p class="form-text">Choose Show detections on the observation that needs a box. Preview a detection, apply it and save your changes.</p>
                     {% endif %}
@@ -330,9 +321,6 @@
 
                                                 <ul class="dropdown-menu">
                                                     {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=obs_form.instance.pk label=mediafile.original_filename %}
-                                                    {% if not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
-                                                        <li><button type="button" class="dropdown-item" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-target-id="{{ obs_form.instance.pk }}" data-check-unsaved="true">Generate this observation's embedding</button></li>
-                                                    {% endif %}
                                                     {% if request.user.is_staff %}
 
                                                         <li>

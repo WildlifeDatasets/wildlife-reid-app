@@ -118,6 +118,8 @@ def review_absence(request, media, observations):
 def review_verification(request, observations, action, verify):
     """Return a review response or the exact locked IDs approved for verification."""
     eligible = models.bulk_verifiable_taxon_observations(observations).filter(taxon_verified=not verify)
+    if verify and models.independent_taxon_review(request.user.caiduser):
+        eligible = eligible.exclude(taxon_assigned_by=request.user.caiduser)
     rows = models.AnimalObservation.objects.filter(pk__in=eligible.order_by().values("pk")).order_by("pk")
     if "verification_review" in request.POST:
         # Follow the editor's parent-before-observation lock order.

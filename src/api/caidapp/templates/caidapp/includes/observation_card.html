@@ -21,7 +21,13 @@
       <span class="observation-preview-placeholder"><i class="bi bi-image" aria-hidden="true"></i>Preview unavailable</span>
     {% endif %}
   </a>
-  {% if group_lead and group.is_collapsible and group.observations|length > 1 %}
+  {% if group_lead and group.is_collapsible and group.observation_count > 1 %}
+    <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
+            title="{{ group.observation_count }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}">
+      <span class="observation-group-counts">{{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} · {% if group.object_count %}{{ group.object_count }} detection{{ group.object_count|pluralize }}{% else %}no detections{% endif %}{% if groups_may_be_partial %} on this page{% endif %}</span>
+      <span class="visually-hidden"> grouped by {{ group.label }}</span>
+      <i class="bi bi-chevron-down" aria-hidden="true"></i>
+    </button>
     <div class="card-body observation-cover-body">
       {% include 'caidapp/includes/observation_group_caption.html' with group=group request=request only %}
       {% if group_by != "identity" %}<div class="observation-context text-truncate" title="{{ group.label }}">{{ group.label }}</div>{% endif %}

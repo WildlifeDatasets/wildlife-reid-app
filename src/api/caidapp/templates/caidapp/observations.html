@@ -2,7 +2,7 @@
 {% load custom_filters widget_tweaks %}
 {% load static %}
 
-{% block title %}Library · Wildlife ReID{% endblock %}
+{% block title %}{{ page_title }} · Wildlife ReID{% endblock %}
 
 {% block head %}
 {{ block.super }}
@@ -10,9 +10,32 @@
 <link href="{% static 'caidapp/css/observations.css' %}?v=actions-width" rel="stylesheet">
 <link href="{% static 'caidapp/css/group-summary.css' %}" rel="stylesheet">
 <link href="{% static 'caidapp/css/tags.css' %}" rel="stylesheet">
-<script src="{% static 'caidapp/embedding_runs.js' %}" defer></script>
 <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
 <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
+<style>
+@media (min-width: 641px) {
+    #observation-actions-menu {
+        width: max-content;
+        max-width: min(40rem, calc(100vw - 2rem));
+    }
+}
+.observation-card > .observation-group-toggle {
+    width: 100%;
+    justify-content: space-between;
+    padding: .48rem .9rem;
+    background: var(--tint);
+    color: var(--accent);
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+    text-align: left;
+    font-size: .86rem;
+}
+.observation-card > .observation-group-toggle:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--accent) 12%, var(--tint));
+}
+.observation-card > .observation-cover-body { padding-block: .5rem .35rem; gap: .08rem }
+</style>
 {% endblock %}
 
 {% block body %}
@@ -21,7 +44,9 @@
 <div class="observations-page">
   <header class="dashboard-title">
     <div>
+      {% if beta_review %}<a href="{% url 'caidapp:dash_identities' %}">← Individual identification</a>{% endif %}
       <h1>{{ page_title }}</h1>
+      {% if beta_review %}<p>Select at least two observations to review whether they show the same individual.</p>{% endif %}
       {% if scope_tag %}
         <p class="observation-scope"><span class="tag-chip tag-{{ scope_tag.color }}"><i class="bi bi-tag-fill" aria-hidden="true"></i> {{ scope_tag.name }}</span>
           {% if scope_tag.description %}{{ scope_tag.description }}{% endif %}
@@ -34,7 +59,7 @@
         <p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>
       {% endif %}
     </div>
-    {% if can_annotate_pairs %}
+    {% if beta_review %}
       <a class="observation-checks" href="{% url 'caidapp:pair_review' %}?history=1"><i class="bi bi-clock-history" aria-hidden="true"></i> My β-Stability reviews</a>
     {% endif %}
     {% if user.caiduser.show_taxon_classification %}
@@ -67,9 +92,9 @@
     {% if has_observation_query %}
       <div class="observation-filter-chips">
         {% for label, remaining in observation_filter_chips %}
-          <a href="{% url 'caidapp:library' %}{% querystring remaining %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x" aria-hidden="true"></i></a>
+          <a href="{{ request.path }}{% querystring remaining %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x" aria-hidden="true"></i></a>
         {% endfor %}
-        <a class="observation-clear-filters" href="{% url 'caidapp:library' %}{% querystring observation_display_query %}">Clear filters</a>
+        <a class="observation-clear-filters" href="{{ request.path }}{% querystring observation_display_query %}">Clear filters</a>
       </div>
     {% endif %}
     <div id="observation-filters" class="collapse{% if filter.form.errors %} show{% endif %}">
@@ -109,23 +134,22 @@
           <button type="button" class="observation-button browse-all browse-selected" id="select-filtered-observations">Select all matching ({{ number_of_editable_observations }})</button>
           {% endif %}
           <button type="button" class="observation-button browse-selected" id="clear-observations">Clear selection</button>
-          {% if can_annotate_pairs %}
+          {% if beta_review %}
           <button type="submit" class="observation-button browse-selected js-observation-requires-selection" name="btnAnnotatePairs" title="Review selected observations in pairs and save same, different or unsure judgments"><i class="bi bi-person-check" aria-hidden="true"></i> Annotate pairs · β-Stability</button>
           {% endif %}
-          <div class="dropdown{% if not can_use_observation_bulk_actions %} browse-selected{% endif %}">
+          <div class="dropdown browse-selected">
             <button id="observation-actions-toggle" class="observation-button dropdown-toggle" type="button" data-bs-toggle="dropdown"><i class="bi bi-lightning" aria-hidden="true"></i> Actions</button>
             <ul id="observation-actions-menu" class="dropdown-menu dropdown-menu-start">
               <li class="action-sheet-header">
                 <strong id="action-selection"></strong>
                 <button type="button" class="btn-close" aria-label="Close actions"></button>
               </li>
-              {% if can_annotate_pairs %}
+              {% if beta_review %}
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" type="submit" name="btnAnnotatePairs" value="large" title="Use a sampled threshold, up to 64 nearest neighbors per observation and an extra check for uncertain links"><i class="bi bi-diagram-3"></i> Annotate pairs · β-Stability for large selections</button></li>
               {% endif %}
               <li class="browse-selected"><button class="dropdown-item" type="button" id="comparison-selected-observations" disabled aria-describedby="comparison-selection-message"><i class="bi bi-layout-split"></i> Compare 2 selected observations</button></li>
               {% if can_use_observation_bulk_actions %}
               <li><hr class="dropdown-divider"></li>
-              <li><button class="dropdown-item" type="button" data-embedding-start="{% url 'caidapp:embedding_run_start' %}" data-scope="observations" data-empty-scope="filtered_observations" data-filtered-scope="filtered_observations" data-filter-query="{{ request.GET.urlencode }}" title="Use the selected observations, or all editable observations matching the current filter across all pages when nothing is selected. Existing current embeddings are reused."><i class="bi bi-cpu"></i> <span data-embedding-label>Generate embeddings for all filtered observations</span></button></li>
               <li class="browse-selected"><h6 class="dropdown-header">Edit observations</h6></li>
               <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-bulk-fields" data-bs-toggle-tooltip="true" aria-expanded="false" aria-controls="observation-bulk-fields" title="Edit taxon, identity, verification, or representative status on the exact selected observations."><i class="bi bi-tags"></i> Edit metadata…</button></li>
               <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_set_full_image_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Changes only the selected observations; sibling observations in the same media file are not changed."><i class="bi bi-bounding-box"></i> Set selected observation bounding boxes to full image</button></li>
@@ -151,7 +175,9 @@
               {% if can_use_observation_bulk_actions %}
               <li class="browse-selected"><h6 class="dropdown-header" id="export-selection-label">Current selection</h6></li>
               <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Selected observations only</button></li>
+              {% if beta_review %}
               <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="beta_selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
+              {% endif %}
               <li class="browse-selected"><button class="dropdown-item" name="btnDownloadObservations" type="submit">All observations in selected media files</button></li>
               <li class="browse-selected"><button class="dropdown-item" name="btnDownloadSequences" value="selected" type="submit">Sequence export of selected media files…</button></li>
               <li class="browse-selected"><hr class="dropdown-divider"></li>
@@ -160,7 +186,9 @@
               <li><a class="dropdown-item" href="{% url 'caidapp:download_csv_for_observations' %}{% querystring request.GET export_scope=None %}">Quick CSV</a></li>
               <li><a class="dropdown-item" href="{% url 'caidapp:download_xlsx_for_observations' %}{% querystring request.GET export_scope=None %}">Quick XLSX</a></li>
               {% if can_use_observation_bulk_actions %}
+              {% if beta_review %}
               <li><button class="dropdown-item" type="submit" name="export_scope" value="beta_matching" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
+              {% endif %}
               <li><hr class="dropdown-divider"></li>
               {% endif %}
               <li><h6 class="dropdown-header">All {{ number_of_mediafiles }} matching media file{{ number_of_mediafiles|pluralize }}</h6></li>
@@ -229,7 +257,6 @@
       {% endif %}
     </section>
     <div id="comparison-selection-message" class="observation-feedback" role="status"></div>
-    <div id="embedding-start-message" class="alert alert-info" role="status" hidden></div>
     {% if can_use_observation_bulk_actions %}
     <div class="collapse observation-bulk-fields" id="observation-bulk-fields">
       <h2>Edit metadata</h2>
@@ -299,7 +326,7 @@
     <table class="table table-sm align-middle observation-list-table" aria-label="Observations">
       {% include 'caidapp/includes/observation_table_head.html' %}
       {% for group in observation_groups %}
-        {% if group.is_collapsible and group.observations|length > 1 %}
+        {% if group.is_collapsible and group.observation_count > 1 %}
         <tbody>
         <tr class="observation-list-group-shell" data-group-id="{{ group.id }}">
           <td colspan="8" class="p-0">
@@ -311,7 +338,7 @@
                 {% endwith %}
                 <div class="observation-list-group-main flex-grow-1">
                   <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observations|length }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observations|length }} observations{% if groups_may_be_partial %} on this page{% endif %}</button>
+                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observation_count }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observation_count }} observations{% if groups_may_be_partial %} on this page{% endif %}</button>
                   </div>
                   {% include 'caidapp/includes/group_tag_chips.html' with group=group only %}
                   {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
@@ -341,32 +368,25 @@
           {% if group.hidden_observation_count %}{% include 'caidapp/includes/observation_group_more.html' with group=group only %}{% endif %}
         </section>
         {% else %}
-        <section id="observation-group-{{ group.id }}" class="observation-group{% if group.kind == 'sequence' and group.observations|length > 1 and group.is_collapsible %} observation-group-sequence{% endif %} {% if group.observations|length > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
-          {% if group.observations|length > 1 and group.is_collapsible %}
+        <section id="observation-group-{{ group.id }}" class="observation-group{% if group.kind == 'sequence' and group.observation_count > 1 and group.is_collapsible %} observation-group-sequence{% endif %} {% if group.observation_count > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
+          {% if group.observation_count > 1 and group.is_collapsible %}
             <div class="observation-group-controls">
-              <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
-                      title="{{ group.observations|length }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}">
-                <span class="observation-group-show">{% if group.kind == 'sequence' %}{{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }} · {% if group.object_count %}{{ group.object_count }} detection{{ group.object_count|pluralize }}{% else %}no detections{% endif %}{% else %}Show {{ group.observations|length }} observations{% endif %}{% if groups_may_be_partial %} on this page{% endif %}</span>
-                <span class="observation-group-hide">Collapse</span>
-                <span class="visually-hidden"> grouped by {{ group.label }}</span>
-                <i class="bi bi-chevron-down" aria-hidden="true"></i>
-              </button>
-              <strong class="observation-group-name">{{ group.label }} · {{ group.observations|length }} observations</strong>
+              <strong class="observation-group-name">{{ group.label }} · {{ group.observation_count }} observations</strong>
               <label class="observation-group-select" title="Select all editable observations in this group on this page">
                 <input class="form-check-input js-observation-group-checkbox" type="checkbox" data-group-id="{{ group.id }}" aria-label="Select all editable observations in {{ group.label }} on this page"> Select group
               </label>
             </div>
             {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
           {% endif %}
-          {% if group.kind == 'sequence' and group.observations|length > 1 and group.is_collapsible %}
+          {% if group.kind == 'sequence' and group.observation_count > 1 and group.is_collapsible %}
             <div class="observation-group-member observation-group-lead observation-group-collapsed-card sequence-cover" data-group-id="{{ group.id }}">
-              {% include 'caidapp/includes/observation_card.html' with observation=group.observations.0 request=request group_id=group.id preview_mode=preview_mode group=group group_lead=True sort_by=sort_by group_by=group_by cover_only=True only %}
+              {% include 'caidapp/includes/observation_card.html' with observation=group.observations.0 request=request group_id=group.id preview_mode=preview_mode group=group group_lead=True groups_may_be_partial=groups_may_be_partial sort_by=sort_by group_by=group_by cover_only=True only %}
             </div>
             {% include 'caidapp/includes/observation_sequence_strip.html' with group=group request=request only %}
           {% else %}
           {% for observation in group.visible_observations %}
-            <div class="observation-group-member {% if forloop.first %}observation-group-lead{% if group.observations|length > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% endif %}" data-group-id="{{ group.id }}">
-              {% include 'caidapp/includes/observation_card.html' with observation=observation request=request group_id=group.id preview_mode=preview_mode group=group group_lead=forloop.first sort_by=sort_by group_by=group_by only %}
+            <div class="observation-group-member {% if forloop.first %}observation-group-lead{% if group.observation_count > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% endif %}" data-group-id="{{ group.id }}">
+              {% include 'caidapp/includes/observation_card.html' with observation=observation request=request group_id=group.id preview_mode=preview_mode group=group group_lead=forloop.first groups_may_be_partial=groups_may_be_partial sort_by=sort_by group_by=group_by only %}
             </div>
           {% endfor %}
           {% if group.hidden_observation_count %}<div class="observation-group-member observation-group-extra observation-group-more" data-group-id="{{ group.id }}">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
@@ -419,69 +439,7 @@ document.addEventListener("DOMContentLoaded", function() {
   const observationInfoModal = observationInfoModalElement && window.bootstrap ? bootstrap.Modal.getOrCreateInstance(observationInfoModalElement) : null;
   const observationInfoModalTitle = document.getElementById("observation-info-modal-title");
   const observationInfoModalBody = document.getElementById("observation-info-modal-body");
-  function observationBbox(frame) {
-    const x = Number.parseFloat(frame.dataset.bboxX);
-    const y = Number.parseFloat(frame.dataset.bboxY);
-    const width = Number.parseFloat(frame.dataset.bboxWidth);
-    const height = Number.parseFloat(frame.dataset.bboxHeight);
-    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null;
-    if (x + width / 2 <= 0 || x - width / 2 >= 1 || y + height / 2 <= 0 || y - height / 2 >= 1) return null;
-    return {x: x, y: y, width: width, height: height};
-  }
-  function syncObservationMediaPreview(frame) {
-    const stage = frame.querySelector(".observation-media-stage");
-    const image = stage && stage.querySelector("img");
-    if (!stage || !image || !image.naturalWidth || !image.naturalHeight) return;
-    const frameWidth = frame.clientWidth;
-    const frameHeight = frame.clientHeight;
-    if (!frameWidth || !frameHeight) return;
-
-    const bbox = observationBbox(frame);
-    if (frame.classList.contains("observation-preview-crop") && !bbox) {
-      frame.classList.remove("observation-preview-crop");
-      const cropBadge = frame.querySelector(".observation-preview-crop-badge");
-      if (cropBadge) cropBadge.remove();
-      const invalidBboxElement = stage.querySelector(".observation-bbox");
-      if (invalidBboxElement) invalidBboxElement.remove();
-      if ((frame.getAttribute("title") || "").startsWith("Bounding box zoom:")) frame.removeAttribute("title");
-    }
-    const useCrop = frame.classList.contains("observation-preview-crop") && bbox;
-    let cropLeft = 0;
-    let cropTop = 0;
-    let cropWidth = 1;
-    let cropHeight = 1;
-    if (useCrop) {
-      // Keep four percentage points of the original media on every available side.
-      cropLeft = Math.max(0, bbox.x - bbox.width / 2 - .04);
-      cropTop = Math.max(0, bbox.y - bbox.height / 2 - .04);
-      const cropRight = Math.min(1, bbox.x + bbox.width / 2 + .04);
-      const cropBottom = Math.min(1, bbox.y + bbox.height / 2 + .04);
-      cropWidth = cropRight - cropLeft;
-      cropHeight = cropBottom - cropTop;
-      if (cropWidth <= 0 || cropHeight <= 0) return;
-    }
-
-    const cropAspect = (image.naturalWidth * cropWidth) / (image.naturalHeight * cropHeight);
-    const frameAspect = frameWidth / frameHeight;
-    const stageWidth = frameAspect > cropAspect ? frameHeight * cropAspect : frameWidth;
-    const stageHeight = frameAspect > cropAspect ? frameHeight : frameWidth / cropAspect;
-    stage.style.left = `${(frameWidth - stageWidth) / 2}px`;
-    stage.style.top = `${(frameHeight - stageHeight) / 2}px`;
-    stage.style.width = `${stageWidth}px`;
-    stage.style.height = `${stageHeight}px`;
-    image.style.width = `${stageWidth / cropWidth}px`;
-    image.style.height = `${stageHeight / cropHeight}px`;
-    image.style.left = `${-cropLeft * stageWidth / cropWidth}px`;
-    image.style.top = `${-cropTop * stageHeight / cropHeight}px`;
-
-    const bboxElement = stage.querySelector(".observation-bbox");
-    if (bboxElement && bbox) {
-      bboxElement.style.left = `${(bbox.x - bbox.width / 2 - cropLeft) / cropWidth * 100}%`;
-      bboxElement.style.top = `${(bbox.y - bbox.height / 2 - cropTop) / cropHeight * 100}%`;
-      bboxElement.style.width = `${bbox.width / cropWidth * 100}%`;
-      bboxElement.style.height = `${bbox.height / cropHeight * 100}%`;
-    }
-  }
+  {% include 'caidapp/includes/observation_preview.js' %}
   const previewFrames = observationWorkbenchForm.querySelectorAll(".js-observation-media-preview");
   const previewObserver = window.ResizeObserver && new ResizeObserver(entries => {
     entries.forEach(entry => syncObservationMediaPreview(entry.target));
@@ -632,6 +590,14 @@ document.addEventListener("DOMContentLoaded", function() {
       }
     });
     group.querySelectorAll(".js-toggle-observation-group").forEach(function(button) {
+      // Keep one keyboard-accessible toggle when the cover gives way to the members.
+      const parent = group.querySelector(expanded ? ".observation-group-controls" : ".observation-card");
+      if (button.parentElement !== parent) {
+        const focused = document.activeElement === button;
+        if (expanded) parent.prepend(button);
+        else parent.querySelector(".observation-cover-body").before(button);
+        if (focused) button.focus({preventScroll: true});
+      }
       button.setAttribute("aria-expanded", expanded ? "true" : "false");
     });
     updateObservationGroupCheckbox(groupId);

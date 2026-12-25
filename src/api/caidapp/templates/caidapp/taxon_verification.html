@@ -1,129 +1,213 @@
 {% extends 'caidapp/dashboard_base.html' %}
-{% load static widget_tweaks custom_filters %}
-{% block title %}Verify taxa · Wildlife ReID{% endblock %}
+{% load static custom_filters l10n %}
+{% block title %}{% if mode == 'verify' %}Verify taxa{% elif mode == 'absence' %}Check no detection{% else %}Annotate missing taxa{% endif %} · Wildlife ReID{% endblock %}
+{% block page_libraries %}<script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>{% endblock %}
 {% block head %}
     {{ block.super }}
+    <link rel="stylesheet" href="{% static 'admin/css/vendor/select2/select2.min.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/browser-toolbar.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/observations.css' %}">
     <link rel="stylesheet" href="{% static 'caidapp/css/taxon_review.css' %}">
+    <style>{% include 'caidapp/includes/taxon_grid.css' %}</style>
 {% endblock %}
 {% block body %}
-<div class="taxon-verification">
-    <a class="taxon-review-back" href="{% url 'caidapp:taxon_processing' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Taxon classification</a>
+<div class="observations-page taxon-grid taxon-review">
+    <a class="taxon-review-back" href="{% url 'caidapp:taxon_processing' %}"><i class="bi bi-arrow-left"></i> Taxon classification</a>
     <header class="dashboard-title">
-        <div><h1>Verify taxa</h1>
-            {% if active_uploadedarchive %}
-                <p><a href="{% url 'caidapp:uploadedarchive_detail' active_uploadedarchive.pk %}">{{ active_uploadedarchive }}</a></p>
+        <div><h1>{% if mode == 'verify' %}Verify taxa{% elif mode == 'absence' %}Check no detection{% else %}Annotate missing taxa{% endif %}</h1>
+            {% if archive_id %}<p>Upload #{{ archive_id }}</p>{% endif %}
+        </div>
+        <a class="observation-button" href="{{ library_url }}"><i class="bi bi-collection"></i> Library</a>
+    </header>
+    <nav class="review-tabs" aria-label="Review queues">
+        <a href="{{ annotate_url }}" {% if mode == 'annotate' %}aria-current="page"{% endif %}>Missing taxa <b>{{ missing_count }}</b></a>
+        <a href="{{ verify_url }}" {% if mode == 'verify' %}aria-current="page"{% endif %}>Verify taxa <b>{{ verify_count }}</b></a>
+        {% if absence_count or mode == 'absence' %}<a href="{{ absence_url }}" {% if mode == 'absence' %}aria-current="page"{% endif %}>No detection <b>{{ absence_count }} file{{ absence_count|pluralize }}</b></a>{% endif %}
+    </nav>
+    <form method="get" action="{{ filter_url }}" class="review-row review-filters">
+        {% for key,value in scope_values %}{% if key != 'search' and key != 'uploadedarchive_id' and key != 'locality_hash' %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+        {% if mode == 'absence' %}<input type="hidden" name="check" value="absence">{% endif %}
+        {% if mode == 'verify' and groups %}
+            <label for="group">Assigned taxon</label>
+            <select id="group" name="taxon" class="form-select">
+                {% for g in groups %}<option value="{{ g.taxon_id }}" {% if group == g.taxon_id %}selected{% endif %}>{{ g.taxon__name }}{% if g.taxon__common_name %} · {{ g.taxon__common_name }}{% endif %} ({{ g.total }})</option>{% endfor %}
+            </select>
+        {% endif %}
+        <select name="uploadedarchive_id" class="form-select" aria-label="Upload" onchange="this.form.requestSubmit()">
+            <option value="">All uploads</option>
+            {% for pk,label in archives %}<option value="{{ pk }}" {% if pk == archive_id|stringformat:'s' %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <select name="locality_hash" class="form-select" aria-label="Locality" onchange="this.form.requestSubmit()">
+            <option value="">All localities</option>
+            {% for value,label in localities %}<option value="{{ value }}" {% if value == scope.locality_hash %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {% if mode != 'absence' %}<select name="order" class="form-select" aria-label="Batch ordering" onchange="this.form.requestSubmit()">
+            <option value="">{% if mode == 'verify' %}Capture date{% else %}Model suggestions{% endif %}</option>
+            {% if mode == 'verify' %}<option value="disagreement" {% if order == 'disagreement' %}selected{% endif %}>Model disagreement</option>
+            {% else %}<option value="unpredicted" {% if order == 'unpredicted' %}selected{% endif %}>Without prediction</option>{% endif %}
+        </select>{% endif %}
+        <input type="search" class="form-control" name="search" aria-label="Search media files" placeholder="Search media files" value="{{ scope.search }}">
+        <button class="observation-button" type="submit"><i class="bi bi-search"></i> Search</button>
+        {% if scope.search %}<a href="{% querystring request.GET search=None page=None %}">Clear search</a>{% endif %}
+    </form>
+    {% if chips %}<div class="observation-filter-chips">{% for label,url in chips %}<a href="{{ url }}">{{ label }} <i class="bi bi-x" aria-label="Remove filter"></i></a>{% endfor %}</div>{% endif %}
+    {% if independent and mode != 'absence' %}<p>A different reviewer must verify each assignment. Your own assignments appear in their queue.</p>{% endif %}
+    {% if not can_review %}<p>You have read-only access to this queue.</p>{% endif %}
+    {% if undo_token and can_review %}
+        <form method="post" class="review-undo">{% csrf_token %}
+            <input type="hidden" name="undo_token" value="{{ undo_token }}">
+            <button type="submit" class="observation-button" name="grid_action" value="undo"><i class="bi bi-arrow-counterclockwise"></i> Undo last review</button>
+        </form>
+    {% endif %}
+    {% if cards %}
+    <form method="post" id="taxon-grid" data-mode="{{ mode }}" data-independent="{{ independent|yesno:'yes,no' }}" data-reviewer="{{ request.user.pk }}" autocomplete="off">
+        {% csrf_token %}
+        <input type="hidden" name="snapshot" value="{{ snapshot }}">
+        <div class="review-row review-task">
+            {% if can_review %}
+                {% if mode == 'annotate' %}<label for="target" id="target-label">Select every observation showing</label>
+                {% elif mode == 'verify' %}<strong>Select correctly labeled animals</strong>
+                {% else %}<strong>Select only media files with no visible animals</strong>{% endif %}
+                {% if mode != 'absence' %}
+                <div id="target-wrap" {% if mode == 'verify' %}hidden{% endif %}>
+                    {% if mode == 'verify' %}<label id="target-label" for="target">Replacement taxon</label>{% endif %}
+                    <select class="form-select" id="target" name="target">
+                        <option value="">Choose a taxon</option>
+                        {% for taxon in taxa %}<option value="{{ taxon.pk }}" {% if mode == 'annotate' and taxon == suggestions.0 %}selected{% endif %}>{{ taxon.review_label }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+            {% endif %}
+            {% if suggestions and can_review %}
+            <div class="review-suggestions">Suggested
+                {% for taxon in suggestions %}<button type="button" data-suggest="{{ taxon.pk }}">{{ taxon }}</button>{% endfor %}
+            </div>
+            {% endif %}
+            {% if recent_taxa %}<div class="review-suggestions">Recent
+                {% for taxon in recent_taxa %}<button type="button" data-suggest="{{ taxon.pk }}">{{ taxon }}</button>{% endfor %}
+            </div>{% endif %}
+            {% if mode != 'absence' %}
+            <div class="observation-segmented" role="group" aria-label="Preview">
+                <button class="observation-button is-current" type="button" data-crop="yes" aria-pressed="true">Crops</button>
+                <button class="observation-button" type="button" data-crop="no" aria-pressed="false">Full</button>
+            </div>
             {% endif %}
         </div>
-        <a class="taxon-review-button" href="{{ verification_mediafiles_url }}">Media files view</a>
-    </header>
-    <form method="get" class="taxon-review-panel taxon-review-actions" aria-label="Filter verification queue">
-        {% for key,value in request.GET.items %}
-            {% if key != 'page' and key != 'search' and key != 'taxon' %}
-                <input type="hidden" name="{{ key }}" value="{{ value }}">
+        <div class="review-row review-stats">
+            <span>{% if retained_batch %}{{ cards|length }} remaining in batch · {% endif %}{{ page_obj.paginator.count }} {% if mode == 'absence' %}media file{% else %}observation{% endif %}{{ page_obj.paginator.count|pluralize }} pending</span>
+            {% if can_review and individual_count < cards|length %}<label><input id="select-page" type="checkbox"> Select page</label>{% endif %}
+        </div>
+        {% for individual, section in card_sections %}{% if section %}
+        {% if individual %}<h2 class="review-section-heading">Inspect individually ({{ section|length }})</h2>{% endif %}
+        <div class="review-cards">
+            {% for card in section %}
+            {% with media=card.media row=card.row %}
+            <article class="review-card" data-key="{{ card.key }}">
+                <label class="review-tile">
+                    {% if can_review and not card.individual %}<input type="checkbox" name="selected" value="{{ card.key }}" aria-label="Select {% if row %}observation #{{ row.pk }}{% else %}media file #{{ media.pk }}{% endif %}">{% endif %}
+                    <span class="review-image {% if card.box %}observation-preview-crop{% endif %}" {% if card.box %}data-bbox-x="{{ row.bbox_x_center|unlocalize }}" data-bbox-y="{{ row.bbox_y_center|unlocalize }}" data-bbox-width="{{ row.bbox_width|unlocalize }}" data-bbox-height="{{ row.bbox_height|unlocalize }}"{% endif %}>
+                        {% if media.card_image %}
+                            <span class="observation-media-stage"><img src="{{ media.card_image.url }}" alt="Preview of media file #{{ media.pk }}" decoding="async">{% if card.box %}<span class="observation-bbox"></span>{% endif %}</span>
+                        {% else %}Preview unavailable{% endif %}
+                        {% if media.media_type == 'video' %}<span class="review-badge"><i class="bi bi-play-fill"></i> Video</span>{% elif card.multiple and row %}<span class="review-badge">#{{ card.number }}</span>{% endif %}
+                    </span>
+                    <span class="review-caption">
+                        <strong>{% if mode == 'verify' %}{{ row.taxon }}{% elif card.conflict %}Conflicting records{% elif mode == 'absence' %}No detection{% elif row.predicted_taxon %}Suggested · {{ row.predicted_taxon }}{% else %}No suggestion{% endif %}</strong>
+                        <small>{% if card.individual %}Inspect individually{% elif request.session.private_mode or not media.original_filename %}Media file #{{ media.pk }}{% else %}{{ media.original_filename }}{% endif %}</small>
+                    </span>
+                </label>
+                <button type="button" class="review-inspect observation-button" aria-label="Inspect media file #{{ media.pk }}{% if row %}, observation {{ card.number }}{% endif %}"><i class="bi bi-zoom-in"></i></button>
+                <template>
+                    <div class="review-row">
+                        <h2 id="inspect-title">{% if request.session.private_mode or not media.original_filename %}Media file #{{ media.pk }}{% else %}{{ media.original_filename }}{% endif %}</h2>
+                        <button class="observation-button" type="button" data-close>Close</button>
+                    </div>
+                    {% if media.media_type == 'video' %}
+                        <video controls preload="metadata" src="{% url 'caidapp:stream_video' media.pk %}"></video>
+                        <p>Use playback to review the video. Boxes have no frame timestamps.</p>
+                    {% else %}
+                        {% with image=media.image_file|default:media.card_image %}
+                        {% if image %}
+                            <div class="inspector-image">
+                                <img src="{{ image.url }}" alt="Full image">
+                                {% for box in card.boxes %}{% if box.coords %}<span class="review-box {% if box.active %}active{% endif %}" data-coords="{{ box.coords|join:',' }}">{{ box.number }}</span>{% endif %}{% endfor %}
+                            </div>
+                        {% else %}<p>Image unavailable</p>{% endif %}
+                        {% endwith %}
+                    {% endif %}
+                    <p>{% if row %}<strong>Observation {{ card.number }} · {{ row.taxon|default:"No taxon assigned" }}</strong>
+                    {% if row.predicted_taxon %} · Suggested {{ row.predicted_taxon }}{% if row.predicted_taxon_confidence != None %} ({{ row.predicted_taxon_confidence|mul:100|floatformat:0 }}%){% endif %}{% endif %}
+                    {% elif card.conflict %}This media file also contains animals. Review the conflicting record individually.
+                    {% else %}Check the entire media file before confirming no detection.{% endif %}</p>
+                    <div class="review-row">
+                        {% if media.captured_at %}<span>{{ media.captured_at|date:"Y-m-d H:i" }}</span>{% endif %}
+                        {% if media.sequence_id %}<a href="{% url 'caidapp:library' %}?sequence={{ media.sequence_id }}" target="_blank" rel="noopener">View sequence <i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
+                        {% if can_detect and media.media_type == 'image' and media.image_file and card.single %}
+                            <button type="button" class="observation-button" data-detect="{% url 'caidapp:bbox_proposal' media.pk %}" data-existing="{% if row %}yes{% endif %}">Run detection on image</button>
+                        {% endif %}
+                        {% if can_detect %}<a href="{% url 'caidapp:media_file_update' media.pk %}" target="_blank" rel="noopener">Edit media file <i class="bi bi-box-arrow-up-right"></i></a>{% endif %}
+                        {% if can_review %}
+                            {% if mode == 'verify' %}{% url 'caidapp:verify_taxon_mediafile' media.pk as focus_url %}{% else %}{% url 'caidapp:missing_taxon_annotation_for_mediafile' media.pk as focus_url %}{% endif %}
+                            <a class="observation-button" data-individual-review {% if not card.individual %}hidden{% endif %} href="{{ focus_url }}?{% if archive_id %}uploadedarchive_id={{ archive_id }}&amp;{% endif %}grid=1&amp;next={{ request.get_full_path|urlencode }}{% if row %}#taxon-observation-{{ row.pk }}{% endif %}">Review individually</a>
+                            {% if not card.individual %}<button class="observation-button" type="button" data-pick>Select</button>{% endif %}
+                            {% if card.single %}<button class="observation-button is-primary" type="button" data-decide>{% if mode == 'verify' %}Verify this observation{% elif mode == 'absence' %}Confirm no detection{% elif independent %}Assign for review{% else %}Assign and verify{% endif %}</button>{% endif %}
+                        {% endif %}
+                    </div>
+                    {% if card.neighbors %}<div class="review-neighbors" aria-label="Neighboring media files">
+                        <strong>Neighboring media files</strong>
+                        {% for neighbor in card.neighbors %}<a href="{% url 'caidapp:library' %}?sequence={{ media.sequence_id }}" aria-label="View sequence with media file #{{ neighbor.pk }}" target="_blank" rel="noopener">{% if neighbor.card_image %}<img src="{{ neighbor.card_image.url }}" alt="Media file #{{ neighbor.pk }}" loading="lazy">{% else %}Media file #{{ neighbor.pk }}{% endif %}</a>{% endfor %}
+                    </div>{% endif %}
+                    <div data-results aria-live="polite"></div>
+                </template>
+            </article>
+            {% endwith %}
+            {% endfor %}
+        </div>
+        {% endif %}{% endfor %}
+        {% if can_review and individual_count < cards|length %}
+        <div class="review-row review-bar">
+            <strong id="selection" role="status">0 selected</strong>
+            <button class="observation-button" type="button" id="clear" hidden>Clear</button>
+            {% if mode == 'annotate' %}
+                <button class="observation-button" type="submit" name="grid_action" value="defer">Assign for review</button>
+                {% if not independent %}<button class="observation-button is-primary" type="submit" name="grid_action" value="assign">Assign and verify</button>{% endif %}
+            {% elif mode == 'verify' %}
+                <button class="observation-button" type="button" id="change">Change taxon</button>
+                <button class="observation-button" type="submit" name="grid_action" value="return" hidden>Return to annotation</button>
+                {% if independent %}<button class="observation-button is-primary" type="submit" name="grid_action" value="correct_pending" hidden>Correct for review</button>
+                {% else %}<button class="observation-button is-primary" type="submit" name="grid_action" value="correct" hidden>Correct and verify</button>{% endif %}
+                <button class="observation-button is-primary" type="submit" name="grid_action" value="verify">Verify selected</button>
+            {% else %}
+                <button class="observation-button is-primary" type="submit" name="grid_action" value="empty">Confirm no detection</button>
             {% endif %}
-        {% endfor %}
-        <div><label for="{{ filter.form.search.id_for_label }}">Search media files</label>
-            {% render_field filter.form.search type="search" class="form-control" %}</div>
-        <div><label for="{{ filter.form.taxon.id_for_label }}">Taxon</label>{% render_field filter.form.taxon class="form-select" %}</div>
-        <button class="taxon-review-button" type="submit">Apply filters</button>
-        {% if request.GET.search or request.GET.taxon %}
-            <a class="taxon-review-back" href="{% querystring request.GET search=None taxon=None page=None %}">Clear filters</a>
+        </div>
         {% endif %}
     </form>
-    {% if verification_groups %}
-        <form method="post" id="taxon-verification-form">
-            {% csrf_token %}
-            <div class="taxon-review-panel taxon-review-toolbar">
-                <div>
-                    <h2>{{ number_of_mediafiles }} media file{{ number_of_mediafiles|pluralize }} awaiting review</h2>
-                    <p class="taxon-review-muted">{% if can_verify_taxa %}Select assigned taxa to verify them together. Open a media file to correct a detection.{% else %}You have read-only access to this queue.{% endif %}</p>
-                </div>
-                {% if can_verify_taxa %}
-                    <div class="taxon-review-actions">
-                        <label class="taxon-check" hidden for="taxon-select-page"><input id="taxon-select-page" class="form-check-input" type="checkbox"> Select eligible on page</label>
-                        <button class="taxon-review-button is-primary" type="submit" name="btnVerifyTaxonObservations" value="1">Verify selected observations</button>
-                        <button class="taxon-review-button" type="button" id="taxon-clear-selection" hidden>Clear</button>
-                        <span id="taxon-selected-count" class="taxon-review-muted" role="status"></span>
-                    </div>
-                {% endif %}
-            </div>
-            {% for sequence, files in verification_groups %}
-                <section class="taxon-verify-group" aria-labelledby="taxon-group-{{ forloop.counter }}">
-                    <h2 id="taxon-group-{{ forloop.counter }}">
-                        {% if sequence %}Sequence {{ sequence.local_id|default_if_none:sequence.pk }} · {{ files|length }} to review{% else %}Standalone media file{{ files|length|pluralize }}{% endif %}
-                    </h2>
-                    <div class="taxon-verify-grid">
-                        {% for file in files %}
-                            <article class="taxon-verify-card">
-                                {% url 'caidapp:verify_taxon_mediafile' file.pk as review_url %}
-                                <div class="taxon-verify-preview">
-                                    {% if file.card_image %}
-                                        <span class="taxon-verify-image">
-                                            <img src="{{ file.card_image.url }}" alt="" loading="lazy">
-                                            {% for observation in file.verification_observations %}
-                                                {% with bbox=observation.review_bbox %}
-                                                    {% if bbox %}
-                                                        <span class="taxon-verify-box" data-review-box="{{ forloop.counter }}" aria-hidden="true"
-                                                              style="--box-x:{{ bbox.0|mul:100|floatformat:'3u' }}%; --box-y:{{ bbox.1|mul:100|floatformat:'3u' }}%; --box-width:{{ bbox.2|mul:100|floatformat:'3u' }}%; --box-height:{{ bbox.3|mul:100|floatformat:'3u' }}%;">
-                                                            <span>{{ forloop.counter }}</span>
-                                                        </span>
-                                                    {% endif %}
-                                                {% endwith %}
-                                            {% endfor %}
-                                        </span>
-                                    {% else %}<i class="bi bi-image" aria-hidden="true"></i> Preview unavailable{% endif %}
-                                    {% if file.media_type == 'video' %}<span class="taxon-verify-video"><i class="bi bi-play-fill" aria-hidden="true"></i> Video</span>{% endif %}
-                                    <a class="taxon-verify-preview-link" href="{{ review_url }}?{% if active_uploadedarchive %}uploadedarchive_id={{ active_uploadedarchive.pk }}&amp;{% endif %}next={{ request.get_full_path|urlencode }}" aria-label="Review {{ file.original_filename|default:'media file' }}"></a>
-                                </div>
-                                <div class="taxon-verify-card-body">
-                                    <h3>{{ file.original_filename|default:file }}</h3>
-                                    {% if not active_uploadedarchive %}<p class="taxon-review-muted">{{ file.parent }}</p>{% endif %}
-                                    <ul>
-                                        {% for observation in file.verification_observations %}
-                                            <li data-review-row="{{ forloop.counter }}">
-                                                {% if can_verify_taxa and observation.can_bulk_verify and not observation.needs_focused_review %}
-                                                    <label class="taxon-check">
-                                                        <input class="form-check-input js-verify-taxon-observation" type="checkbox" name="selected_taxon_observation_ids" value="{{ observation.pk }}">
-                                                        <span>Observation {{ forloop.counter }} · {{ observation.taxon }}<span class="visually-hidden"> in {{ file.original_filename|default:'this media file' }}</span></span>
-                                                    </label>
-                                                {% else %}
-                                                    <span>Observation {{ forloop.counter }} · {% if observation.is_no_detection_placeholder or observation.taxon.name == 'Nothing' %}No detection{% else %}{{ observation.taxon|default:"No taxon assigned" }}{% endif %}</span>
-                                                {% endif %}
-                                                <span class="taxon-review-muted">
-                                                    {% if observation.is_no_detection_placeholder or observation.taxon.name == 'Nothing' %}
-                                                        {% if observation.taxon_verified %}Verified{% else %}Needs confirmation{% endif %}
-                                                    {% elif not observation.taxon or observation.taxon.name == 'Not Classified' or observation.taxon.name == 'Animalia' and not observation.taxon_verified %}Needs a taxon
-                                                    {% elif observation.taxon_verified %}Verified
-                                                    {% elif observation.needs_focused_review and can_verify_taxa %}Review individually
-                                                    {% else %}Unverified{% endif %}
-                                                </span>
-                                            </li>
-                                        {% empty %}<li>No observations recorded</li>{% endfor %}
-                                    </ul>
-                                    <a class="taxon-review-button" href="{{ review_url }}?{% if active_uploadedarchive %}uploadedarchive_id={{ active_uploadedarchive.pk }}&amp;{% endif %}next={{ request.get_full_path|urlencode }}">{% if can_verify_taxa %}Review observations{% else %}View observations{% endif %}</a>
-                                </div>
-                            </article>
-                        {% endfor %}
-                    </div>
-                </section>
-            {% endfor %}
-        </form>
-        {% if page_obj.has_other_pages %}
-            <nav class="taxon-review-pagination" aria-label="Taxon verification pages">
-                {% if page_obj.has_previous %}<a class="taxon-review-button" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a>{% endif %}
-                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-                {% if page_obj.has_next %}<a class="taxon-review-button" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a>{% endif %}
-            </nav>
-        {% endif %}
+    {% if retained_batch %}
+    <nav class="review-row review-pages"><a class="observation-button" href="{% querystring request.GET next_batch=1 %}">Next batch</a></nav>
+    {% elif page_obj.has_other_pages %}
+    <nav class="review-row review-pages" aria-label="Review pages">
+        {% if page_obj.has_previous %}<a class="observation-button" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a>{% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a class="observation-button" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+    <dialog id="inspector" aria-labelledby="inspect-title"></dialog>
     {% else %}
-        <section class="taxon-review-panel">
-            <h2>No media files match this review queue</h2>
-
-        </section>
+    <section class="observation-empty">
+        {% if retained_batch %}<h2>Batch complete</h2><a class="observation-button" href="{% querystring request.GET next_batch=1 %}">Next batch</a>
+        {% elif mode == "verify" and verify_count %}<h2>No more observations for this taxon</h2><a href="{{ verify_url }}">Review next taxon →</a>
+        {% elif scope.search %}<h2>No matches for this search</h2>
+        {% elif mode == 'verify' %}<h2>No assigned taxa awaiting verification</h2>
+        {% elif mode == 'absence' %}<h2>No empty captures awaiting review</h2>
+        {% else %}<h2>No observations need a taxon</h2>{% endif %}
+        {% if absence_count and mode != 'absence' %}<a href="{{ absence_url }}">Check no detection →</a>{% endif %}
+    </section>
     {% endif %}
 </div>
 {% endblock %}
-
 {% block script %}
-    <script defer src="{% static 'caidapp/js/taxon_review.js' %}"></script>
+<script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
+<script>{% include 'caidapp/includes/observation_preview.js' %}</script>
+<script>{% include 'caidapp/includes/taxon_grid.js' %}</script>
 {% endblock %}

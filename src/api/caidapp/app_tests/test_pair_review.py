@@ -33,7 +33,7 @@ class PairReviewTests(TestCase):
             bbox_width=0.3,
             bbox_height=0.2,
         )
-        self.url = reverse("caidapp:library")
+        self.url = reverse("caidapp:beta_review")
 
     def start(self, *items):
         """Start a pair review for the given observations and return its URL."""
@@ -57,6 +57,9 @@ class PairReviewTests(TestCase):
 
     def test_decide_resume_correct_and_download_without_assigning_identities(self):
         """Save one answer per pair, allow revising it and export it without assigning identities."""
+        library = self.client.get(reverse("caidapp:library"))
+        self.assertNotContains(library, "β-Stability")
+        self.assertNotContains(library, "btnAnnotatePairs")
         self.assertContains(self.client.get(self.url), "Annotate pairs")
         url = self.start(self.b, self.a)
         page = self.client.get(url)

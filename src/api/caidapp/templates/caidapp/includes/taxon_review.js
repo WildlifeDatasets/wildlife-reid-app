@@ -19,8 +19,8 @@ if (taxonForm) {
         const select = row.querySelector("select");
         const badge = row.querySelector("[data-status]");
         const savedStatus = badge.textContent.trim();
-        const verify = row.querySelector("[data-verify] input");
-        const empty = row.querySelector("[data-empty] input");
+        const verify = row.querySelector("[data-verify]");
+        const empty = row.querySelector("[data-empty]");
         const prediction = row.querySelector("[data-prediction]");
         const hasPrediction = select && prediction && [...select.options].some(option => option.value === prediction.dataset.prediction);
         const original = row.dataset.originalTaxon;
@@ -29,23 +29,21 @@ if (taxonForm) {
         function updateRow() {
             const changed = select && select.value !== original;
             if (verify) {
-                verify.closest("label").hidden = !select.value || (wasVerified && !changed);
+                verify.hidden = (verify.dataset.independent === "yes" && (changed || verify.dataset.own === "yes")) ||
+                    select.selectedOptions[0]?.text === "Nothing" || !select.value || (wasVerified && !changed) || select.selectedOptions[0]?.text === "Not Classified";
+                verify.textContent = changed ? "Assign and verify" : "Verify and continue";
             }
-            if (empty && select) empty.closest("label").hidden = !!select.value;
+            if (empty && select) empty.hidden = !!select.value;
             if (hasPrediction) prediction.hidden = select.value === prediction.dataset.prediction;
-            if (changed || verify?.checked || empty?.checked) changes.add(row);
+            if (changed) changes.add(row);
             else changes.delete(row);
             badge.textContent = !changes.has(row) ? savedStatus
-                : empty?.checked ? "Confirm on save"
-                : verify?.checked ? "Verify on save"
                 : select?.value ? "Unverified" : "Needs a taxon";
             row.classList.toggle("has-changes", changes.has(row));
             if (counter) counter.textContent = changes.size ? changes.size + " changed" : "";
         }
 
         function onTaxonChange() {
-            if (verify) verify.checked = false;
-            if (empty) empty.checked = false;
             updateRow();
         }
         if (select && window.jQuery?.fn.select2) {
@@ -78,40 +76,4 @@ if (taxonForm) {
             event.returnValue = "";
         }
     });
-}
-
-const verificationForm = document.getElementById("taxon-verification-form");
-const selectTaxonPage = document.getElementById("taxon-select-page");
-
-if (verificationForm && selectTaxonPage) {
-    const observations = Array.from(verificationForm.querySelectorAll(".js-verify-taxon-observation"));
-    const status = document.getElementById("taxon-selected-count");
-    const submit = verificationForm.querySelector("button[type=submit]");
-    const clear = document.getElementById("taxon-clear-selection");
-    selectTaxonPage.closest(".taxon-review-actions").hidden = observations.length === 0;
-    selectTaxonPage.closest("label").hidden = false;
-    clear.addEventListener("click", () => {
-        observations.forEach(input => { input.checked = false; });
-        updateVerificationSelection();
-        selectTaxonPage.focus();
-    });
-    function updateVerificationSelection() {
-        const selected = observations.filter(observation => observation.checked).length;
-        status.textContent = selected ? `${selected} selected` : "";
-        submit.disabled = submit.hidden = clear.hidden = selected === 0;
-        observations.forEach(input => {
-            const row = input.closest("[data-review-row]");
-            row.classList.toggle("is-selected", input.checked);
-            const box = row.closest("article").querySelector('[data-review-box="' + row.dataset.reviewRow + '"]');
-            box?.classList.toggle("is-selected", input.checked);
-        });
-        selectTaxonPage.checked = selected > 0 && selected === observations.length;
-        selectTaxonPage.indeterminate = selected > 0 && selected < observations.length;
-    }
-    selectTaxonPage.addEventListener("change", () => {
-        observations.forEach(observation => { observation.checked = selectTaxonPage.checked; });
-    });
-    verificationForm.addEventListener("change", updateVerificationSelection);
-    window.addEventListener("pageshow", updateVerificationSelection);
-    updateVerificationSelection();
 }

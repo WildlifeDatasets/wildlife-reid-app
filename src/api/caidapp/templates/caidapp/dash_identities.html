@@ -20,6 +20,9 @@
         </div>
         {% if workgroup %}
             <div class="identity-header-actions">
+                {% if can_edit_identities %}
+                    <a class="upload-link" href="{% url 'caidapp:beta_review' %}">β-Stability</a>
+                {% endif %}
                 {% if can_upload %}
                     <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=identification">
                         <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media

@@ -1,7 +1,7 @@
 <div class="small group-summary-fields">
   <div class="media-metadata-field"><i class="bi bi-images" role="img" aria-label="Media files" title="Media files"></i><span>{{ summary.mediafile_count }} media file{{ summary.mediafile_count|pluralize }}</span></div>
   {% if show_observation_counts %}
-    <div class="media-metadata-field"><i class="bi bi-bounding-box" role="img" aria-label="Observations and bounding boxes" title="Observations and bounding boxes"></i><span>{{ summary.observations|length }} observation{{ summary.observations|length|pluralize }} · {{ summary.bbox_count }} bounding box{{ summary.bbox_count|pluralize:",es" }}</span></div>
+    <div class="media-metadata-field"><i class="bi bi-bounding-box" role="img" aria-label="Observations and bounding boxes" title="Observations and bounding boxes"></i><span>{{ summary.observation_count }} observation{{ summary.observation_count|pluralize }} · {{ summary.bbox_count }} bounding box{{ summary.bbox_count|pluralize:",es" }}</span></div>
     {% if summary.sequence_count %}<div class="media-metadata-field"><i class="bi bi-collection" role="img" aria-label="Sequences" title="Sequences"></i><span>{{ summary.sequence_count }} sequence{{ summary.sequence_count|pluralize }}</span></div>{% endif %}
   {% endif %}
   {% with individuals=summary.individuals_summary %}

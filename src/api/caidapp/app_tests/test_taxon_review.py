@@ -78,7 +78,7 @@ class TaxonReviewTest(TestCase):
         queue = self.client.get(queue_url)
         self.assertEqual(queue.status_code, 200)
         self.assertEqual(
-            [file.pk for _, files in queue.context["verification_groups"] for file in files], [new.pk, old.pk]
+            [card["media"].pk for card in queue.context["cards"]], [new.pk, old.pk]
         )
         query = urlencode({"uploadedarchive_id": self.archive.pk, "next": queue_url})
         review_url = reverse("caidapp:verify_taxon_mediafile", args=[new.pk]) + "?" + query
@@ -119,7 +119,9 @@ class TaxonReviewTest(TestCase):
         self.assertEqual(list(models.get_mediafiles_with_missing_taxon(self.member)), [media])
         response = self.client.get(reverse("caidapp:verify_taxa"))
         self.assertTemplateUsed(response, "caidapp/taxon_verification.html")
-        self.assertContains(response, reverse("caidapp:verify_taxon_mediafile", args=[media.pk]))
+        self.assertEqual(response.context["verify_count"], 0)
+        self.assertEqual(response.context["missing_count"], 1)
+        self.assertEqual(response.context["absence_count"], 0)
         self.assertNotContains(response, reverse("caidapp:verify_taxon_mediafile", args=[in_progress.pk]))
         foreign = MediaFileFactory()
         self.assertEqual(
@@ -146,7 +148,7 @@ class TaxonReviewTest(TestCase):
         self.assertFalse(empty.observations.get().taxon_verified)
         self.assertTrue(models.get_mediafiles_with_missing_verification(self.member).filter(pk=media.pk).exists())
 
-    def test_review_links_editor_and_scopes_suggestion_to_its_observation(self):
+    def test_review_keeps_suggestion_local_and_omits_editor(self):
         """Keep two independent assignments and offer a suggestion only for its own row."""
         media = MediaFileFactory(parent=self.archive)
         AnimalObservationFactory(mediafile=media, taxon=self.taxon, taxon_verified=True)
@@ -155,8 +157,9 @@ class TaxonReviewTest(TestCase):
         response = self.client.get(url)
         self.assertContains(response, f'id="taxon-observation-{target.pk}"')
         self.assertContains(response, f'data-prediction="{self.taxon.pk}"', count=1)
-        self.assertContains(response, f'{reverse("caidapp:media_file_update", args=[media.pk])}?next={url}')
-        self.assertContains(response, "Edit bounding boxes")
+        self.assertNotContains(response, "Edit bounding boxes")
+        self.assertNotContains(response, "Verify this taxon")
+        self.assertContains(response, 'name="verify_row"')
         self.assertContains(response, "select2.full.js")
 
     def test_annotation_confirms_placeholder_without_creating_an_object(self):

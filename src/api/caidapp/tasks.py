@@ -2022,6 +2022,7 @@ def _sync_observations_from_detection_results_atomic(
 
     if not detection_results:
         first_observation.taxon = None
+        first_observation.taxon_assigned_by = None
         first_observation.taxon_verified = False
         first_observation.taxon_verified_at = None
         first_observation.predicted_taxon = None
@@ -2064,6 +2065,7 @@ def _sync_observations_from_detection_results_atomic(
             observation.identity_is_representative = identity_is_representative
 
         observation.taxon = taxon
+        observation.taxon_assigned_by = None
         observation.predicted_taxon = predicted_taxon
         observation.predicted_taxon_confidence = predicted_taxon_confidence
         confidence = taxon_confidence
@@ -2344,6 +2346,7 @@ def _update_database_by_one_row_of_metadata(
                 observation.identity = identity
                 observation.identity_is_representative = identity_is_representative
                 observation.taxon = taxon
+                observation.taxon_assigned_by = None
                 observation.predicted_taxon = predicted_taxon
                 observation.predicted_taxon_confidence = predicted_taxon_confidence
                 observation.save(taxon_confidence=taxon_confidence)

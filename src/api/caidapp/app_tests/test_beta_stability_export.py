@@ -280,7 +280,10 @@ class BetaStabilityExportTests(TestCase):
     def test_observations_menu_opens_beta_export_for_checked_or_matching_rows(self):
         """Offer beta export scopes in the observations menu and open the export for checked or matching rows."""
         self.client.force_login(self.user.user)
-        menu = self.client.get(reverse("caidapp:library"))
+        library = self.client.get(reverse("caidapp:library"))
+        self.assertNotContains(library, 'value="beta_selected"')
+        self.assertNotContains(library, 'value="beta_matching"')
+        menu = self.client.get(reverse("caidapp:beta_review"))
         self.assertContains(menu, 'value="beta_selected"')
         self.assertContains(menu, 'value="beta_matching"')
         prepare = reverse("caidapp:prepare_observation_download")

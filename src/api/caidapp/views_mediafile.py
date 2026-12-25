@@ -142,6 +142,7 @@ def _set_taxon_for_sequence(mediafile: MediaFile, taxon, caiduser, commit=True, 
     with transaction.atomic():
         return observations.update(
             taxon=taxon,
+            taxon_assigned_by=caiduser,
             taxon_confidence=None,
             taxon_verified=False,
             taxon_verified_at=None,
@@ -171,6 +172,7 @@ def _confirm_no_detection_in_full_editor(mediafile: MediaFile, caiduser):
         observations.exclude(pk=observation.pk).delete()
 
         observation.taxon = None
+        observation.taxon_assigned_by = None
         observation.taxon_confidence = None
         observation.taxon_verified = True
         observation.taxon_verified_at = now
@@ -326,6 +328,18 @@ class MediaFileUpdateView(
     @transaction.atomic
     def forms_valid(self, form, inlines):
         """Apply taxon changes and refresh the archive after saving observation inlines."""
+        member = self.request.user.caiduser
+        independent = models.independent_taxon_review(member)
+        for inline in inlines:
+            for row in inline.forms:
+                if not row.has_changed() or row.cleaned_data.get("DELETE"):
+                    continue
+                observation = row.instance
+                if "taxon" in row.changed_data:
+                    observation.taxon_assigned_by = member if observation.taxon_id else None
+                if (independent and observation.taxon_verified and observation.taxon_assigned_by_id == member.pk
+                        and {"taxon", "taxon_verified"}.intersection(row.changed_data)):
+                    raise PermissionDenied("A different reviewer must verify this taxon.")
         response = super().forms_valid(form, inlines)
         if self.request.POST.get("save_set_taxon_sequence"):
             taxon = self._get_taxon_from_inline_observations()
@@ -653,7 +667,7 @@ class MediaFileGetMissingTaxonView(LoginRequiredMixin, observation_review.Editor
     def queue_url(self):
         """Return to the filtered queue or the Taxon classification dashboard."""
         next_url = self.request.GET.get("next")
-        if self.verifying and url_has_allowed_host_and_scheme(
+        if url_has_allowed_host_and_scheme(
             next_url, {self.request.get_host()}, require_https=self.request.is_secure()
         ):
             return next_url
@@ -670,7 +684,11 @@ class MediaFileGetMissingTaxonView(LoginRequiredMixin, observation_review.Editor
             instance=self.object,
             prefix="taxa",
             queryset=rows.select_for_update() if lock else rows.select_related("taxon", "predicted_taxon"),
-            form_kwargs={"can_edit": self.request.user.caiduser.can_edit("taxon")},
+            form_kwargs={
+                "can_edit": self.request.user.caiduser.can_edit("taxon"),
+                "reviewer": self.request.user.caiduser,
+                "has_objects": rows.filter(is_no_detection_placeholder=False).exclude(taxon__name="Nothing").exists(),
+            },
         )
 
     def get_context_data(self, **kwargs):
@@ -719,8 +737,19 @@ class MediaFileGetMissingTaxonView(LoginRequiredMixin, observation_review.Editor
             self.object.parent.update_status()
             if legacy_empty_action:
                 return redirect(self.review_url(self.object.pk))
+            if request.GET.get("grid") == "1":
+                return redirect(self.queue_url())
             return redirect(self.review_url(next_file_id) if next_file_id else self.queue_url())
-        formset = self.get_formset(request.POST, lock=True)
+        data = request.POST.copy()
+        verify_row = data.get("verify_row")
+        if verify_row:
+            for index in range(self.object.observations.count()):
+                if data.get(f"taxa-{index}-id") == verify_row:
+                    data[f"taxa-{index}-taxon_verified"] = "on"
+                    break
+            else:
+                raise PermissionDenied
+        formset = self.get_formset(data, lock=True)
         if not formset.is_valid():
             return self.render_to_response(self.get_context_data(review_formset=formset))
         member = request.user.caiduser
@@ -728,16 +757,24 @@ class MediaFileGetMissingTaxonView(LoginRequiredMixin, observation_review.Editor
         queue = self.pending_files()
         next_file_id = self.next_file_id(queue)
         changed = formset.save(commit=False)
+        for review_form in formset.initial_forms:
+            if "taxon" in review_form.changed_data:
+                review_form.instance.taxon_assigned_by = member if review_form.instance.taxon_id else None
         for observation in changed:
+            if observation.is_no_detection_placeholder and observation.taxon_id and observation.taxon.name != "Nothing":
+                # A deliberate new label is a fresh decision, independent of any previous absence.
+                observation.is_no_detection_placeholder = False
             observation.updated_by = member
             observation.updated_at = now
             observation.taxon_verified_at = now if observation.taxon_verified else None
-            observation.save(update_fields=["taxon", "taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
+            observation.save(update_fields=["taxon", "taxon_assigned_by", "is_no_detection_placeholder", "taxon_verified", "taxon_verified_at", "updated_by", "updated_at"])
         if changed:
             self.object.updated_by = member
             self.object.updated_at = now
             self.object.save(update_fields=["updated_by", "updated_at"])
             self.object.parent.update_status()
+        if request.GET.get("grid") == "1":
+            return redirect(self.queue_url())
         if queue.filter(pk=self.object.pk).exists():
             messages.info(request, "This media file still has observations awaiting review.")
             return redirect(self.review_url(self.object.pk))
@@ -773,32 +810,23 @@ def start_missing_taxon_annotation(
     uploaded_archive_id: Optional[int] = None,
     # prev_mediafile_id: Optional[int] = None
 ):
-    """Entry point for missing taxon annotation - redirect to first mediafile."""
-    uploadedarchive = None
-    if uploaded_archive_id is not None:
-        uploadedarchive = get_object_or_404(
-            models.UploadedArchive,
-            pk=uploaded_archive_id,
-            **models.user_has_access_filter_params(request.user.caiduser, "owner"),
-        )
-    next_file = get_next_missing_taxon_mediafile(request.user.caiduser, uploadedarchive)
-    if next_file is None:
-        messages.info(request, "No media files are awaiting taxon annotation.")
-        return redirect("caidapp:taxon_processing")
-    url = reverse("caidapp:missing_taxon_annotation_for_mediafile", args=[next_file.pk])
-    return redirect(f"{url}?uploadedarchive_id={uploadedarchive.pk}" if uploadedarchive else url)
+    """Review missing classifications or no-detection records."""
+    from .taxon_grid import review_grid
+
+    return review_grid(request, uploaded_archive_id, verifying=False)
 
 
 @login_required
 def verify_taxa_view(request, uploaded_archive_id: Optional[int] = None):
-    """See media files for verification."""
-    return sequences(
-        request,
-        show_overview_button=True,
-        taxon_verified=False,
-        uploadedarchive_id=uploaded_archive_id,
-        parent__contains_single_taxon=False,
-    )
+    """Keep signed submissions from already-open legacy pages working."""
+    if request.method == "POST" and "grid_action" not in request.POST:
+        return sequences(
+            request, show_overview_button=True, taxon_verified=False,
+            uploadedarchive_id=uploaded_archive_id, parent__contains_single_taxon=False,
+        )
+    from .taxon_grid import review_grid
+
+    return review_grid(request, uploaded_archive_id, verifying=True)
 
 
 @login_required

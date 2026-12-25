@@ -188,6 +188,12 @@ class TaxonRank(models.Model):
 
 
 class Taxon(models.Model):
+    common_name = models.CharField(max_length=150, blank=True, default="")
+
+    @property
+    def review_label(self):
+        return f"{self.name} ({self.common_name})" if self.common_name else self.name
+
     name = models.CharField(max_length=50)
     parent = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True)
     rank = models.ForeignKey(TaxonRank, on_delete=models.PROTECT, null=True, blank=True)
@@ -396,6 +402,9 @@ class WorkGroup(models.Model):
     identification_scheduled_init_eta = models.DateTimeField(null=True, blank=True)
     identification_scheduled_run_task_id = models.CharField(max_length=255, null=True, blank=True)
     identification_scheduled_run_eta = models.DateTimeField(null=True, blank=True)
+    require_independent_taxon_review = models.BooleanField(
+        "Require a different reviewer for taxon assignments", default=False
+    )
     check_taxon_before_identification = models.BooleanField(
         "Check taxon before identification",
         default=True,
@@ -1450,21 +1459,26 @@ class UploadedArchive(models.Model):
             self.save()
         return counts
 
+    def _review_status(self):
+        if self.taxon_status not in ("TV", "TKN", "TAID"):
+            return self.taxon_status
+        if self.count_of_mediafiles_with_missing_taxon():
+            return "TAID"
+        return "TKN" if self.count_of_mediafiles_with_unverified_taxon() else "TV"
+
     def update_status(self):
-        """Update status with respect to manual annotations."""
-        status = self.taxon_status
+        """Use cached counts only to skip unchanged upload cards."""
+        if hasattr(self, "_card_counts") and self._review_status() == self.taxon_status:
+            return
+        with transaction.atomic():
+            locked = type(self).objects.select_for_update(no_key=True).get(pk=self.pk)
+            locked._save_review_status()
+            self.taxon_status = locked.taxon_status
+            self.status_message = locked.status_message
 
-        if status in ("TV", "TKN", "TAID"):
-            n_missing_taxon = self.count_of_mediafiles_with_missing_taxon()
-            n_unverified_taxon = self.count_of_mediafiles_with_unverified_taxon()
-            if n_missing_taxon == 0:
-                if n_unverified_taxon == 0:
-                    status = "TV"
-                else:
-                    status = "TKN"
-            else:
-                status = "TAID"
-
+    def _save_review_status(self):
+        """Count after locking so concurrent decisions in the same upload are visible."""
+        status = self._review_status()
         if status in UA_STATUS_CHOICES_DICT:
             if status != self.taxon_status:
                 logger.debug(f"Status of {self} is changed: {self.taxon_status} -> {status}")
@@ -1897,6 +1911,7 @@ class MediaFile(models.Model):
 
     class Meta:
         ordering = ["captured_at", "id"]
+        indexes = [models.Index(fields=["sequence", "captured_at", "id"], name="media_sequence_time_idx")]
         constraints = [
             models.UniqueConstraint(fields=["parent", "added_directory"], name="unique_added_media_directory"),
             models.UniqueConstraint(fields=["parent", "addition_key"], name="unique_media_addition_key"),
@@ -2334,6 +2349,9 @@ class AnimalObservation(models.Model):
         # null=True, blank=True
     )
     taxon = models.ForeignKey(Taxon, on_delete=models.SET_NULL, null=True, blank=True)
+    taxon_assigned_by = models.ForeignKey(
+        CaIDUser, on_delete=models.SET_NULL, null=True, editable=False, related_name="+"
+    )
     taxon_confidence = models.FloatField(null=True, editable=False)
     taxon_verified = models.BooleanField("Taxon verified", default=False)
     taxon_verified_at = models.DateTimeField("Taxon verified at", blank=True, null=True)
@@ -2829,6 +2847,27 @@ def verifiable_taxon_observations(queryset):
 def bulk_verifiable_taxon_observations(queryset):
     """Exclude unresolved taxa from file-wide verification."""
     return verifiable_taxon_observations(queryset).exclude(taxon__name="Animalia", taxon_verified=False)
+
+
+def independent_taxon_review(member):
+    return bool(member.workgroup_id and member.workgroup.require_independent_taxon_review)
+
+
+def taxon_review_queues(mediafiles, member=None):
+    """Split ready files into two observation queues and a separate absence check."""
+    files = taxon_review_ready_mediafiles(mediafiles)
+    objects = AnimalObservation.objects.filter(mediafile__in=files.order_by().values("pk"))
+    missing = objects.filter(missing_taxon_observation_q(), is_no_detection_placeholder=False)
+    assigned = bulk_verifiable_taxon_observations(objects).filter(taxon_verified=False)
+    if member and independent_taxon_review(member):
+        assigned = assigned.exclude(taxon_assigned_by=member)
+    siblings = AnimalObservation.objects.filter(mediafile_id=OuterRef("pk"))
+    absence = files.filter(
+        ~Exists(siblings) | Exists(siblings.filter(
+            Q(is_no_detection_placeholder=True) | Q(taxon__name="Nothing"), taxon_verified=False
+        ))
+    )
+    return missing, assigned, absence
 
 
 def filter_observations_for_identification(

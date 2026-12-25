@@ -229,6 +229,7 @@ class MediaFileFilter(django_filters.FilterSet):
         return queryset.filter(
             Q(locality__name__icontains=value)
             | Q(observations__taxon__name__icontains=value)
+            | Q(observations__taxon__common_name__icontains=value)
             | Q(observations__identity__name__icontains=value)
             | Q(original_filename__icontains=value)
             | Q(mediafile__icontains=value)
@@ -259,6 +260,7 @@ class MediaFileFilter(django_filters.FilterSet):
         return queryset.filter(
             Q(locality__name__iregex=db_regex)
             | Q(observations__taxon__name__iregex=db_regex)
+            | Q(observations__taxon__common_name__iregex=db_regex)
             | Q(observations__identity__name__iregex=db_regex)
             | Q(original_filename__iregex=db_regex)
             | Q(mediafile__iregex=db_regex)
@@ -581,6 +583,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
             return queryset
         return queryset.filter(
             Q(taxon__name__icontains=value)
+            | Q(taxon__common_name__icontains=value)
             | Q(identity__name__icontains=value)
             | Q(mediafile__original_filename__icontains=value)
             | Q(mediafile__locality__name__icontains=value)
@@ -599,6 +602,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
         db_regex = _normalize_postgres_regex(search_value)
         return queryset.filter(
             Q(taxon__name__iregex=db_regex)
+            | Q(taxon__common_name__iregex=db_regex)
             | Q(identity__name__iregex=db_regex)
             | Q(mediafile__original_filename__iregex=db_regex)
             | Q(mediafile__locality__name__iregex=db_regex)

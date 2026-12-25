@@ -21,6 +21,7 @@
             <h2 id="workgroup-identification">Individual identification</h2>
             {% include "caidapp/includes/workgroup_field.html" with field=form.default_taxon_for_identification %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.check_taxon_before_identification %}
+            {% include "caidapp/includes/workgroup_field.html" with field=form.require_independent_taxon_review %}
             {% include "caidapp/includes/workgroup_field.html" with field=form.identification_model %}
             <p class="workspace-notice" id="model-change" role="status">Saving a different model schedules an identification refresh. Existing embeddings stay with the previous model.</p>
             {% if request.user.is_staff %}

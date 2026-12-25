@@ -100,26 +100,34 @@ def taxon_processing(request):
     profile = request.user.caiduser
     state = views._taxon_workflow_state(profile)
     can_annotate = profile.show_taxon_classification and profile.can_edit("taxon")
-    # An empty annotation queue has no first file to open.
     start_annotation = can_annotate and state["missing_taxa_count"] > 0
     queues = [
         {
             "action": "annotate_missing_taxa",
             "label": "Annotate missing taxa" if start_annotation else "Missing taxa",
-            "description": "Assign taxa one file at a time." if start_annotation else "Files without a taxon.",
+            "description": "Select matching observations and assign a taxon." if start_annotation else "Observations without a taxon.",
             "icon": "bi-tags",
             "count": state["missing_taxa_count"],
-            "unit": "media file",
+            "unit": "observation",
             "url": reverse("caidapp:missing_taxon_annotation") if start_annotation else None,
         },
         {
             "action": "verify_taxa",
             "label": "Verify taxa" if can_annotate else "Unverified taxa",
-            "description": "Review media files with unverified classifications.",
+            "description": "Check assigned labels one taxon at a time.",
             "icon": "bi-check2-circle",
             "count": state["missing_verification_count"],
-            "unit": "media file",
+            "unit": "observation",
             "url": reverse("caidapp:verify_taxa"),
+        },
+        {
+            "action": "check_absence",
+            "label": "Check no detection" if can_annotate else "No detection",
+            "description": "Confirm empty captures or find missed animals.",
+            "icon": "bi-image",
+            "count": state["absence_count"],
+            "unit": "media file",
+            "url": reverse("caidapp:missing_taxon_annotation") + "?check=absence" if can_annotate else None,
         },
     ]
     if profile.workgroup_id and profile.show_reid:

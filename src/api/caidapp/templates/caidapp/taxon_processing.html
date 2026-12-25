@@ -39,9 +39,9 @@
     <section aria-labelledby="queue-title">
         <div class="queue-heading">
             <h2 id="queue-title">Processing queues</h2>
-            <a href="{% url 'caidapp:library' %}">Observations <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            <a href="{% url 'caidapp:library' %}">Library <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
-        {% if queues.0.count or queues.1.count or queues.2.count %}
+        {% if queues.0.count or queues.1.count or queues.2.count or queues.3.count %}
         <ul class="taxon-queues">
             {% for queue in queues %}
                 {% if queue.count %}
@@ -65,9 +65,6 @@
                 {% endif %}
             {% endfor %}
         </ul>
-        {% if queues.0.count and queues.1.count %}
-            <p class="queue-note">A media file can appear in both annotation and verification queues.</p>
-        {% endif %}
         {% else %}
             <p class="queue-note">No media files or uploads are awaiting review.</p>
         {% endif %}

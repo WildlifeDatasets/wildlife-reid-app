@@ -432,3 +432,20 @@ def reconcile(mediafile, observations, detections, job):
         mediafile.updated_at, mediafile.updated_by = timestamp, job.requested_by
         mediafile.save(update_fields=["updated_at", "updated_by", "used_for_init_identification", "metadata_json"])
     return {"counts": counts, "matches": audit, "detections": detections, "provenance": "automatic", "options": options}
+
+
+def apply_reviewed_boxes(mediafile, siblings, member, choices):
+    """Apply explicit image proposals to locked rows without reconciling unmatched boxes."""
+    now = timezone.now()
+    placeholder = next((row for row in siblings if row.is_no_detection_placeholder), None)
+    affected = []
+    for target, box in choices:
+        if target is None:
+            target = placeholder or models.AnimalObservation(mediafile=mediafile)
+            placeholder = None
+        _set_box(target, box, member, now)
+        affected.append(target)
+    _invalidate_reid(mediafile, affected, observation_ids={row.pk for row in affected})
+    mediafile.updated_at, mediafile.updated_by = now, member
+    mediafile.save(update_fields=["updated_at", "updated_by", "used_for_init_identification", "metadata_json"])
+    mediafile.parent.update_status()

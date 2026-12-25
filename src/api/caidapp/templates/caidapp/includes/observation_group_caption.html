@@ -5,7 +5,7 @@
 <div class="observation-identity">
   {% if group.identities|length > 1 %}{{ group.identities|length }} identities{% elif group.identities %}{{ group.identities.0 }}{% elif group.object_count %}No identity{% endif %}
   {% if group.identities and group.individuals_summary.unidentified_observations %} · {{ group.individuals_summary.unidentified_observations }} unassigned{% endif %}
-  {% if group.placeholder_count and group.object_count %} · {{ group.placeholder_count }} with no detection{% endif %}
+  {% if group.empty_mediafile_count and group.object_count %} · {{ group.empty_mediafile_count }} empty media file{{ group.empty_mediafile_count|pluralize }}{% endif %}
 </div>
 <div class="observation-context">
   {% if group.additional_localities %}<span>{{ group.localities|length }} localities</span>{% elif group.primary_locality %}<span>{% if request.session.private_mode %}{{ group.primary_locality.visible_name }}{% else %}{{ group.primary_locality.name }}{% endif %}</span>{% endif %}
