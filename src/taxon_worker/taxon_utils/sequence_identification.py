@@ -4,7 +4,7 @@ import traceback
 import typing
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
 import cv2
 import exiftool
@@ -15,14 +15,28 @@ import scipy.stats
 import skimage
 import skimage.color
 from joblib import Parallel, delayed
-from PIL import Image, UnidentifiedImageError
+
+# from PIL import Image, UnidentifiedImageError
+from PIL import Image
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-logger = logging.getLogger(__name__)
+from .datetime_identification_ocr import (
+    OCRDataset,
+    _process_datetime_without_spaces,
+    get_english_ocr_reader,
+    is_correct_datetime_format,
+    process_datetime_from_ocr,
+)
+
+# logger = logging.getLogger(__name__)
+logger = logging.getLogger("app")
+logger.setLevel(logging.INFO)
 
 
 # EXIFTOOL_EXECUTABLE = "/webapps/piglegsurgery/Image-ExifTool-13.00/exiftool"
 EXIFTOOL_EXECUTABLE = None
+EASYREADER = None
 
 DATETIME_BLACKLIST = [
     # "0000-00-00 00:00:00",
@@ -197,7 +211,8 @@ def get_datetime_using_exif_or_ocr(
     if read_error == "":
         if dt_str == "":
             try:
-                dt_str, dt_source = get_datetime_from_ocr(filename)
+                dt_str, dt_source = get_datetime_from_ocr_tesseract(filename)
+                # dt_str, dt_source = get_datetime_from_easyocr(filename)
                 read_error = ""
                 opened_sucessfully = True
             except Exception as e:
@@ -293,7 +308,7 @@ def get_datetime_exiftool(video_pth: Path, checked_keys: Optional[list] = None) 
     return "", False, ""
 
 
-def get_datetime_from_ocr(filename: Path) -> typing.Tuple[str, str]:
+def get_datetime_from_ocr_tesseract(filename: Path) -> typing.Tuple[str, str]:
     """Get datetime from image using OCR."""
     import cv2
 
@@ -319,6 +334,46 @@ def get_datetime_from_ocr(filename: Path) -> typing.Tuple[str, str]:
 
     # remove non printable characters
     ocr_result = "".join([c for c in ocr_result if c.isprintable()])
+    return date_str, f"OCR: {ocr_result}"
+
+
+def get_datetime_from_easyocr(file: Union[Path, np.ndarray]) -> typing.Tuple[str, str]:
+    """Get datetime from image using OCR."""
+    global EASYREADER
+
+    if EASYREADER is None:
+        EASYREADER = get_english_ocr_reader()
+
+    if isinstance(file, (str, Path)):
+        if file.suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"):
+            frame_bgr = cv2.imread(str(file))
+        else:
+            # read video frame
+            cap = cv2.VideoCapture(str(file))
+            ret, frame_bgr = cap.read()
+            cap.release()
+        image_gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    elif isinstance(file, np.ndarray):
+        image_gray = file
+    else:
+        raise ValueError(f"Invalid filename: {file}")
+
+    # read text from image
+    batch = [image_gray]
+    text_raw = EASYREADER.readtext_batched(batch, detail=0)  # [EASYREADER.readtext(image_gray, detail=0)]
+    results = [r["datetime"] for r in process_datetime_from_ocr(text_raw)]
+    results = [r if is_correct_datetime_format(r) else None for r in results]
+
+    # backup - run processing again but remove spaces before processing
+    results = _process_datetime_without_spaces(text_raw, results)
+    results = [r if is_correct_datetime_format(r) else None for r in results]
+
+    if isinstance(results[0], datetime):
+        date_str = results[0].strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        date_str = ""
+
+    ocr_result = " ".join(text_raw[0])
     return date_str, f"OCR: {ocr_result}"
 
 
@@ -411,47 +466,47 @@ def _check_if_it_is_cuddleback_corner(frame_bgr: np.array) -> Tuple[str, bool, s
 
 
 # TODO update to use with the exiftool
-def get_datetime_from_exif(filename: Path) -> typing.Tuple[str, str]:
-    """Extract datetime from EXIF in file and check if image is ok.
+# def get_datetime_from_exif(filename: Path) -> typing.Tuple[str, str]:
+#     """Extract datetime from EXIF in file and check if image is ok.
 
-    Parameters
-    ----------
-    filename : name of the file
+#     Parameters
+#     ----------
+#     filename : name of the file
 
-    Returns
-    -------
-    str1:
-        String with datetime or zero length string if no EXIF is available.
+#     Returns
+#     -------
+#     str1:
+#         String with datetime or zero length string if no EXIF is available.
 
-    str2:
-        Error type or zero length string if file is ok.
+#     str2:
+#         Error type or zero length string if file is ok.
 
 
-    """
-    if filename.exists() and filename.suffix.lower() in (".jpg", ".jpeg", ".png"):
-        try:
-            image = Image.open(filename)
-            image.verify()
-            if filename.suffix.lower() in (".jpg", ".jpeg"):
-                exifdata = image.getexif()
-                tag_id = 306  # DateTimeOriginal
-                dt_str = str(exifdata.get(tag_id))
-            else:
-                dt_str = ""
-            read_error = ""
-        except UnidentifiedImageError:
-            dt_str = ""
-            read_error = "UnidentifiedImageError"
-        except OSError:
-            dt_str = ""
-            read_error = "OSError"
-    #             logger.warning(traceback.format_exc())
-    else:
-        dt_str = ""
-        read_error = ""
+#     """
+#     if filename.exists() and filename.suffix.lower() in (".jpg", ".jpeg", ".png"):
+#         try:
+#             image = Image.open(filename)
+#             image.verify()
+#             if filename.suffix.lower() in (".jpg", ".jpeg"):
+#                 exifdata = image.getexif()
+#                 tag_id = 306  # DateTimeOriginal
+#                 dt_str = str(exifdata.get(tag_id))
+#             else:
+#                 dt_str = ""
+#             read_error = ""
+#         except UnidentifiedImageError:
+#             dt_str = ""
+#             read_error = "UnidentifiedImageError"
+#         except OSError:
+#             dt_str = ""
+#             read_error = "OSError"
+#     #             logger.warning(traceback.format_exc())
+#     else:
+#         dt_str = ""
+#         read_error = ""
 
-    dt_str = replace_colon_in_exif_datetime(dt_str)
-    return dt_str, read_error
+#     dt_str = replace_colon_in_exif_datetime(dt_str)
+#     return dt_str, read_error
 
 
 def extend_df_with_datetime(df: pd.DataFrame, exiftool_executable=None) -> pd.DataFrame:
@@ -511,6 +566,12 @@ def add_datetime_from_exif_in_parallel(
     """Get list of datetimes from EXIF.
 
     The EXIF information is extracted in single-core way but with the help of ExifTool.
+
+    return:
+       datetime_list:
+       error_list: str describing the error
+       source_list: list with description of the source of the date time information (EXIF, OCR, file system)
+       exifs: dicts with the original EXIF data
     """
     logger.debug(f"Getting EXIFs from {len(original_paths)} files.")
     # Collect EXIF info
@@ -559,4 +620,231 @@ def add_datetime_from_exif_in_parallel(
         ]
 
     datetime_list, error_list, source_list = zip(*datetime_list)
+    return datetime_list, error_list, source_list, exifs
+
+
+def get_datetime_from_exif(
+    original_paths: List[Path],
+    dataset_basedir: Optional[Path] = None,
+    exiftool_executable=None,
+) -> Tuple[list, list, list]:
+    """Extract datetimes from EXIF metadata for a list of files.
+
+    Returns
+    -------
+    datetime_list : list of str
+        Datetime strings in YYYY-MM-DD HH:MM:SS format, or empty string if unavailable.
+    error_list : list of str
+        Error descriptions, or empty string if no error.
+    source_list : list of str
+        EXIF key used as datetime source, or empty string if unavailable.
+    """
+    logger.info(f"Getting datetimes from EXIF for {len(original_paths)} files.")
+
+    checked_keys = [
+        "QuickTime:MediaCreateDate",
+        "QuickTime:CreateDate",
+        "EXIF:CreateDate",
+        "EXIF:ModifyDate",
+        "EXIF:DateTimeOriginal",
+        "EXIF:DateTimeCreated",
+    ]
+
+    # get full paths
+    if dataset_basedir:
+        full_paths = [dataset_basedir / original_path for original_path in original_paths]
+    else:
+        full_paths = original_paths
+
+    # get exif metadata
+    try:
+        with exiftool.ExifToolHelper(executable=exiftool_executable) as et:
+            exifs = et.get_metadata(full_paths)
+    except exiftool.exceptions.ExifToolExecuteError:
+        exifs = []
+        for path in full_paths:
+            try:
+                with exiftool.ExifToolHelper(executable=exiftool_executable) as et:
+                    exif = et.get_metadata(path)
+                exifs.extend(exif)
+            except exiftool.exceptions.ExifToolExecuteError:
+                logger.warning(f"Error while reading EXIF from {str(path)}\n{traceback.format_exc()}")
+                exifs.append({})
+
+    # process exif metadata
+    datetime_list = []
+    error_list = []
+    source_list = []
+    for path, exif_metadata in zip(full_paths, exifs):
+        dt_str = ""
+        dt_source = ""
+        error = ""
+        try:
+            for k in checked_keys:
+                if k in exif_metadata:
+                    dt_str = exif_metadata[k]
+                    dt_source = k
+                    break
+
+            dt_str = replace_colon_in_exif_datetime(dt_str)
+            if dt_str in DATETIME_BLACKLIST:
+                logger.debug(f"blacklisted datetime for {path}")
+                dt_str = ""
+                dt_source = ""
+        except Exception as e:
+            dt_str = ""
+            dt_source = ""
+            error = str(e)
+            logger.warning(f"Error while processing EXIF from {path}\n{traceback.format_exc()}")
+
+        datetime_list.append(dt_str)
+        error_list.append(error)
+        source_list.append(dt_source)
+
+    logger.info(
+        "Embedded timestamps found for %d/%d files (%d read errors).",
+        sum(bool(value) for value in datetime_list),
+        len(datetime_list),
+        sum(bool(error) for error in error_list),
+    )
+    return datetime_list, error_list, source_list, exifs
+
+
+def get_datetime_from_ocr(
+    original_paths: List[Path],
+    dataset_basedir: Optional[Path] = None,
+    use_loader: bool = False,
+    num_workers: int = 4,
+    *,
+    progress=None,
+) -> Tuple[list, list, list]:
+    """Extract datetimes from images using OCR for a list of files.
+
+    Returns
+    -------
+    datetime_list : list of str
+        Datetime strings in YYYY-MM-DD HH:MM:SS format, or empty string if unavailable.
+    error_list : list of str
+        Error descriptions, or empty string if no error.
+    source_list : list of str
+        OCR source description, or empty string if unavailable.
+    """
+    logger.info(f"Getting datetimes from OCR for {len(original_paths)} files.")
+
+    # get full paths
+    if dataset_basedir:
+        full_paths = [dataset_basedir / original_path for original_path in original_paths]
+    else:
+        full_paths = original_paths
+
+    if use_loader:
+        dataset = OCRDataset(full_paths)
+        dataloader = DataLoader(
+            dataset, batch_size=1, shuffle=False, num_workers=num_workers, collate_fn=lambda x: x, prefetch_factor=8
+        )
+
+    # process ocr
+    datetime_list = []
+    error_list = []
+    source_list = []
+
+    iterator = dataloader if use_loader else full_paths
+    for completed, file in enumerate(tqdm(iterator, desc="OCR")):
+        if progress is not None:
+            progress.update(
+                completed, len(full_paths), current_file=Path(full_paths[completed]).name, force=completed == 0
+            )
+        if use_loader:
+            file = file[0]
+
+        dt_str = ""
+        dt_source = ""
+        error = ""
+        try:
+            dt_str, dt_source = get_datetime_from_easyocr(file)
+        except Exception as e:
+            dt_str = ""
+            dt_source = ""
+            error = "OCR failed"
+            logger.warning(f"Error while reading OCR from \n{traceback.format_exc()}")
+            logger.warning(e)
+
+        datetime_list.append(dt_str)
+        error_list.append(error)
+        source_list.append(dt_source)
+
+    if progress is not None:
+        progress.update(len(full_paths), len(full_paths), force=True)
+    logger.info(
+        "OCR timestamps found for %d/%d files (%d read errors).",
+        sum(bool(value) for value in datetime_list),
+        len(datetime_list),
+        sum(bool(error) for error in error_list),
+    )
+    return datetime_list, error_list, source_list
+
+
+def add_datetime(
+    original_paths: List[Path],
+    dataset_basedir: Optional[Path] = None,
+    exiftool_executable=None,
+    num_cores: int = 1,
+    *,
+    progress=None,
+    ocr_suffixes=None,
+) -> Tuple[list, list, list, list]:
+    # get full paths
+    """Collect and reconcile EXIF and OCR capture times for the supplied media files."""
+    if dataset_basedir:
+        full_paths = [dataset_basedir / original_path for original_path in original_paths]
+    else:
+        full_paths = original_paths
+
+    if progress is not None:
+        progress.stage("read_exif", "Reading embedded timestamps")
+    exif_datetime_list, exif_error_list, exif_source_list, exifs = get_datetime_from_exif(
+        original_paths, dataset_basedir, exiftool_executable
+    )
+    ocr_indexes = [
+        index
+        for index, path in enumerate(full_paths)
+        if ocr_suffixes is None or Path(path).suffix.lower() in ocr_suffixes
+    ]
+    ocr_results = {}
+    if ocr_indexes:
+        if progress is not None:
+            progress.stage("read_ocr", "Reading timestamps with OCR")
+        ocr_dates, ocr_errors, ocr_sources = get_datetime_from_ocr(
+            [full_paths[index] for index in ocr_indexes], progress=progress
+        )
+        ocr_results = dict(zip(ocr_indexes, zip(ocr_dates, ocr_errors, ocr_sources)))
+    if progress is not None:
+        progress.stage("normalize_media", "Preparing media and grouping sequences")
+
+    # Prepare final output lists
+    datetime_list = []
+    error_list = []
+    source_list = []
+
+    # Iterate over results and combine: prefer OCR, then EXIF, else file system
+    for index, (path, exif_dt, exif_err, exif_src) in enumerate(
+        zip(full_paths, exif_datetime_list, exif_error_list, exif_source_list)
+    ):
+        ocr_dt, ocr_err, ocr_src = ocr_results.get(index, ("", "", ""))
+        if ocr_dt:
+            datetime_list.append(ocr_dt)
+            error_list.append(ocr_err)
+            source_list.append(ocr_src)
+        elif exif_dt:
+            datetime_list.append(exif_dt)
+            error_list.append(ocr_err or exif_err)
+            source_list.append(exif_src)
+        else:
+            dtm = min(path.stat().st_mtime, path.stat().st_ctime, path.stat().st_atime)
+            dt_str = datetime.fromtimestamp(dtm).strftime("%Y-%m-%d %H:%M:%S")
+
+            datetime_list.append(dt_str)
+            error_list.append(ocr_err or exif_err)
+            source_list.append("File system")
+
     return datetime_list, error_list, source_list, exifs

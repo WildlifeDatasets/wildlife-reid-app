@@ -1,0 +1,91 @@
+<article{% if not cover_only %} data-browse-item="o{{ observation.id }}" id="observation-{{ observation.id }}"{% endif %} class="card observation-card">
+  {% if cover_only %}
+  {% elif observation.bulk_editable %}
+  <label class="observation-image-select" title="Select this observation">
+    {% include 'caidapp/includes/observation_checkbox_input.html' with observation=observation group_id=group_id only %}
+  </label>
+  {% else %}
+  <span class="observation-image-readonly" title="Bulk and sequence actions are unavailable for this shared media file"><i class="bi bi-slash-circle"></i></span>
+  {% endif %}
+  <a class="observation-preview js-observation-media-preview{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if observation.bbox_x_center is not None %} data-bbox-x="{{ observation.bbox_x_center }}" data-bbox-y="{{ observation.bbox_y_center }}" data-bbox-width="{{ observation.bbox_width }}" data-bbox-height="{{ observation.bbox_height }}"{% endif %}{% if preview_mode == 'bbox' and observation.bbox_x_center is not None %} title="Bounding box zoom: bounding box with surrounding context. Click to open the full media file."{% endif %} href="{% url 'caidapp:media_file_update' observation.mediafile_id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.id }}#observation-{{ observation.id }}">
+    {% if observation.mediafile.card_image %}
+      <span class="observation-media-stage">
+        <img class="{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ observation.mediafile.card_image.url }}"{% if observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="{{ observation.mediafile.original_filename|default:'Media file' }}">
+        {% if observation.bbox_x_center is not None %}
+          <span class="observation-bbox"></span>
+        {% endif %}
+      </span>
+      {% if preview_mode == 'bbox' and observation.bbox_x_center is not None %}<span class="observation-preview-crop-badge" title="Bounding box zoom: bounding box with surrounding context. Click to open the full media file."><i class="bi bi-crop" aria-hidden="true"></i><span class="observation-preview-crop-label">Bounding box zoom</span></span>{% endif %}
+      {% if observation.mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}
+    {% else %}
+      <span class="observation-preview-placeholder"><i class="bi bi-image" aria-hidden="true"></i>Preview unavailable</span>
+    {% endif %}
+  </a>
+  {% if group_lead and group.is_collapsible and group.observation_count > 1 %}
+    <button type="button" class="observation-group-toggle js-toggle-observation-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-group-{{ group.id }}"
+            title="{{ group.observation_count }} observations grouped by {{ group.label }} · {{ group.mediafile_count }} media file{{ group.mediafile_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}">
+      <span class="observation-group-counts">{{ group.mediafile_count|intcomma }} media file{{ group.mediafile_count|pluralize }} · {% if group.object_count %}{{ group.object_count|intcomma }} detection{{ group.object_count|pluralize }}{% else %}no detections{% endif %}{% if groups_may_be_partial %} on this page{% endif %}</span>
+      <span class="visually-hidden"> grouped by {{ group.label }}</span>
+      <i class="bi bi-chevron-down" aria-hidden="true"></i>
+    </button>
+    <div class="card-body observation-cover-body">
+      {% include 'caidapp/includes/observation_group_caption.html' with group=group request=request only %}
+      {% if group_by != "identity" %}<div class="observation-context text-truncate" title="{{ group.label }}">{{ group.label }}</div>{% endif %}
+    </div>
+  {% endif %}
+  <div class="card-body observation-individual">
+    {% if observation.is_no_detection_placeholder %}
+      <div class="observation-taxon">No detection</div>
+      <div class="observation-identity">{% if observation.taxon_verified %}Confirmed{% else %}Awaiting confirmation{% endif %}</div>
+    {% else %}
+      <div class="observation-taxon">
+        {% if observation.taxon %}<a href="{% url 'caidapp:library' %}?taxon={{ observation.taxon_id }}">{{ observation.taxon }}</a>{% else %}No taxon{% endif %}
+        {% if observation.bbox_x_center is None %}<span class="observation-missing-box">No bounding box</span>{% endif %}
+      </div>
+      <div class="observation-identity">
+        {% if observation.identity %}<a href="{% url 'caidapp:library' %}?identity={{ observation.identity_id }}">{{ observation.identity }}</a>{% else %}No identity{% endif %}
+      </div>
+    {% endif %}
+    <div class="observation-context">
+      {% if observation.mediafile.locality %}<a href="{% url 'caidapp:library' %}?locality={{ observation.mediafile.locality_id }}">{% if request.session.private_mode %}{{ observation.mediafile.locality.visible_name }}{% else %}{{ observation.mediafile.locality.name }}{% endif %}</a>{% endif %}
+      {% if observation.mediafile.captured_at %}<time datetime="{{ observation.mediafile.captured_at|date:'c' }}">{{ observation.mediafile.captured_at|date:'j M Y, H:i' }}</time>{% endif %}
+    </div>
+    {% if observation.containing_mediafile_object_count > 1 %}
+      <div class="observation-context" title="All object observations in this media file">Media file #{{ observation.mediafile_id }} · {{ observation.containing_mediafile_object_count|intcomma }} detection{{ observation.containing_mediafile_object_count|pluralize }}</div>
+    {% endif %}
+    {% include 'caidapp/includes/tag_chips.html' with mediafile=observation.mediafile only %}
+    {% if sort_by == 'filename' %}<div class="observation-context text-truncate" title="{{ observation.mediafile.original_filename }}">{{ observation.mediafile.original_filename|default:observation.mediafile_id }}</div>{% endif %}
+    <div class="observation-card-actions">
+      {% if observation.bulk_editable %}{% include 'caidapp/includes/identity_candidate_button.html' with observation_anchor='observation-' card=True %}{% endif %}
+      <a class="observation-edit" href="{% url 'caidapp:media_file_update' observation.mediafile_id %}?next={{ request.get_full_path|urlencode }}%23observation-{{ observation.id }}#observation-{{ observation.id }}">Edit</a>
+      <div class="dropdown">
+        <button type="button" class="btn btn-sm js-comparison-actions-toggle" data-bs-toggle="dropdown" aria-label="More actions" title="More actions"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li><button type="button" class="dropdown-item js-observation-info" data-observation-info-template="observation-info-template-{{ observation.id }}" data-observation-info-title="{{ observation.mediafile.original_filename|default:'Observation details' }}">Observation details</button></li>
+          {% if observation.mediafile.sequence_id %}<li><a class="dropdown-item" href="{% url 'caidapp:library' %}?sequence={{ observation.mediafile.sequence_id }}">Show sequence</a></li>{% endif %}
+          {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=observation.id label=observation.mediafile.original_filename %}
+        </ul>
+      </div>
+    </div>
+  </div>
+  <template id="observation-info-template-{{ observation.id }}">
+    <dl class="row mb-0 observation-info-details user-select-text">
+      <dt class="col-sm-4">Observation ID</dt><dd class="col-sm-8">{{ observation.id }}</dd>
+      <dt class="col-sm-4">Media file ID</dt><dd class="col-sm-8">{{ observation.mediafile_id }}</dd>
+      <dt class="col-sm-4">Media file</dt><dd class="col-sm-8 text-break">{{ observation.mediafile.original_filename|default:'-' }}</dd>
+      <dt class="col-sm-4">Taxon</dt><dd class="col-sm-8">{% if observation.is_no_detection_placeholder %}No object detected{% else %}{{ observation.taxon|default:'-' }}{% endif %}</dd>
+      <dt class="col-sm-4">Predicted taxon</dt><dd class="col-sm-8">{{ observation.predicted_taxon|default:'-' }}{% if observation.predicted_taxon_confidence is not None %} ({{ observation.predicted_taxon_confidence|floatformat:4 }}){% endif %}</dd>
+      <dt class="col-sm-4">Taxon verified</dt><dd class="col-sm-8">{{ observation.taxon_verified|yesno:'Yes,No' }}</dd>
+      <dt class="col-sm-4">Identity</dt><dd class="col-sm-8">{{ observation.identity|default:'-' }}</dd>
+      <dt class="col-sm-4">Reference</dt><dd class="col-sm-8">{{ observation.identity_is_representative|yesno:'Yes,No' }}</dd>
+      <dt class="col-sm-4">Locality</dt><dd class="col-sm-8">{% if observation.mediafile.locality %}{% if request.session.private_mode %}{{ observation.mediafile.locality.visible_name }}{% else %}{{ observation.mediafile.locality.name }}{% endif %}{% else %}-{% endif %}</dd>
+      <dt class="col-sm-4">Captured</dt><dd class="col-sm-8">{% if observation.mediafile.captured_at %}{{ observation.mediafile.captured_at|date:'j M Y, H:i:s T' }}{% else %}-{% endif %}</dd>
+      <dt class="col-sm-4">Upload</dt><dd class="col-sm-8">{{ observation.mediafile.parent|default:'-' }}</dd>
+      <dt class="col-sm-4">Sequence ID</dt><dd class="col-sm-8">{{ observation.mediafile.sequence_id|default:'-' }}</dd>
+      <dt class="col-sm-4">Orientation</dt><dd class="col-sm-8">{{ observation.get_orientation_display }}</dd>
+      <dt class="col-sm-4">Bounding box (cx, cy, w, h)</dt><dd class="col-sm-8 font-monospace">{% if observation.bbox_x_center is not None %}{{ observation.bbox_x_center }}, {{ observation.bbox_y_center }}, {{ observation.bbox_width }}, {{ observation.bbox_height }}{% else %}-{% endif %}</dd>
+      <dt class="col-sm-4">No-detection placeholder</dt><dd class="col-sm-8">{{ observation.is_no_detection_placeholder|yesno:'Yes,No' }}</dd>
+      <dt class="col-sm-4">Updated</dt><dd class="col-sm-8">{% if observation.updated_at %}{{ observation.updated_at|date:'j M Y, H:i:s T' }}{% else %}-{% endif %}{% if observation.updated_by %} · {{ observation.updated_by }}{% endif %}</dd>
+    </dl>
+  </template>
+</article>

@@ -29,6 +29,9 @@ loggers:
     handlers: [console, file_handler]
     propagate: no
 
+  app.celery:
+    level: INFO
+
   database:
     level: DEBUG
     handlers: [ console, file_handler ]

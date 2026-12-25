@@ -1,0 +1,44 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static widget_tweaks %}
+
+{% block title %}Send to identification · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/taxon_review.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="taxon-handoff">
+    <a class="manual-back" href="{{ next_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
+    <header class="dashboard-title">
+        <div><h1>Send to identification</h1>
+            <p><a href="{% url 'caidapp:uploadedarchive_detail' archive.pk %}">{{ archive }}</a></p>
+        </div>
+    </header>
+    <section class="taxon-review-panel" aria-label="Recorded taxa">
+        {% if taxon_choices %}
+            <p>Choose a recorded taxon to send its observations to identification.</p>
+            <form method="post" class="taxon-review-actions">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ next_url }}">
+                <div>
+                    {{ form.taxon_for_identification.label_tag }}
+                    {% render_field form.taxon_for_identification class="form-select" %}
+                    {{ form.taxon_for_identification.errors }}
+                </div>
+                <button class="taxon-review-button is-primary" type="submit">Send to identification</button>
+            </form>
+            <ul class="taxon-handoff-counts">
+                {% for taxon in taxon_choices %}
+                    <li><strong>{{ taxon.taxon__name }}</strong>
+                        <span>{{ taxon.observation_count|intcomma }} observation{{ taxon.observation_count|pluralize }} · {{ taxon.mediafile_count|intcomma }} media file{{ taxon.mediafile_count|pluralize }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <h2>No eligible taxa recorded</h2>
+            <p>Assign a taxon to an observation in this upload before sending it to identification.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

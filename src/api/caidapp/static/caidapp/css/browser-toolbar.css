@@ -1,0 +1,97 @@
+/* Shared results toolbar. The expanded display settings occupy their own row. */
+.browse-controls:not(.d-none) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .55rem 1rem;
+    padding: .75rem;
+}
+.browse-controls :is(.media-results-header, .observation-results-header, .observation-action-toolbar, .media-selection-toolbar) {
+    padding: 0;
+    border: 0;
+    align-items: center;
+    gap: .6rem;
+}
+.browse-controls :is(.media-results-header, .observation-results-header) { flex: 1 1 auto; flex-direction: row-reverse }
+.browse-controls :is(.media-selection-actions, .observation-selection-actions) { gap: .45rem }
+.browse-controls > :is(#view-options, .media-mode-note, .observation-control-note) { flex-basis: 100%; min-width: 0 }
+.browse-controls :is(.media-display-controls, .observation-display-controls) {
+    border-top: 1px solid var(--rule);
+    padding: .75rem 0 0;
+}
+.browse-controls [aria-controls="view-options"][aria-expanded="true"] { background: var(--tint); color: var(--accent) }
+form:not(.has-selection) .browse-selected, form.all-matching .browse-all { display: none !important }
+form.has-selection .browse-controls { background: var(--tint) }
+form.has-selection .browse-controls :is(.observation-action-toolbar, .media-selection-toolbar) { flex-basis: 100% }
+.browse-controls .browse-export { width: min(21rem, calc(100vw - 2rem)) }
+.browse-controls .dropdown-menu :is(.dropdown-item, .dropdown-header) { white-space: normal }
+.browse-controls .browse-export .dropdown-item { padding-block: .6rem; font-weight: 600 }
+.browse-controls .browse-export .dropdown-header { color: var(--accent); font-weight: 700 }
+.browse-controls .browse-export .dropdown-item-text { padding-bottom: .6rem }
+@media (max-width: 600px) {
+    .browse-controls :is(.media-selection-actions, .observation-selection-actions) { gap: .35rem }
+    .browse-controls :is(.media-browser-button, .observation-button, .observation-page-select) {
+        font-size: .82rem;
+        padding-inline: .55rem;
+        min-height: 40px;
+    }
+    .browse-controls .dropdown-toggle > i { display: none }
+}
+
+@media (max-width: 1199.98px), (pointer: coarse) {
+    .dashboard :is(.observation-image-select, .observation-group-select, .observation-group-toggle,
+        .sequence-select-target, button.sequence-overlay-badge, .media-browser .sequence-mediafile-checkbox-overlay > .form-check) {
+        min-width: 44px;
+        min-height: 44px;
+        cursor: pointer;
+    }
+    .dashboard :is(.observation-image-select, .observation-group-select, .sequence-mediafile-checkbox-overlay)
+        .form-check-input { width: 1.2rem; height: 1.2rem }
+    .browse-controls .dropdown-menu { overscroll-behavior: contain }
+}
+
+@media (max-width: 767.98px) {
+    .dashboard :is(.observation-controls, .media-browser-controls) { margin-block: .75rem }
+    .browse-controls :is(.media-results-header, .observation-results-header) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        width: 100%;
+        flex-basis: 100%;
+    }
+    .browse-controls :is(.media-results-header, .observation-results-header) p {
+        grid-column: 1;
+        grid-row: 1;
+    }
+    .browse-controls :is(.media-selection-toolbar, .observation-action-toolbar,
+        .media-selection-actions, .observation-selection-actions) { width: 100%; min-width: 0 }
+    .browse-controls :is(.media-selection-actions, .observation-selection-actions) > * { flex: 1 1 auto }
+    .browse-controls .dropdown > .dropdown-toggle { width: 100% }
+    .browse-controls :is(.media-browser-button, .observation-button, .observation-page-select) {
+        min-height: 44px;
+        justify-content: center;
+    }
+    .browse-controls :is(.media-selection-count, .observation-selection-scope) { order: -1 }
+    .browse-controls :is(.observation-display-controls, .media-display-controls) > div { max-width: 100% }
+    .browse-controls :is(.observation-segmented, .media-view-switch) { flex-wrap: wrap }
+}
+@media (max-width: 575.98px) {
+    .dashboard :is(.media-search-bar, .observation-search-bar) { padding: .65rem; gap: .5rem }
+    .dashboard :is(.media-search-field, .observation-search-field) { flex-basis: 100% }
+    .dashboard :is(.media-search-bar, .observation-search-bar) > button { flex: 1; min-height: 44px }
+    .dashboard :is(.media-clear-filters, .observation-clear-filters) { display: grid; align-items: center; min-height: 44px }
+}
+
+@media (max-width: 1199.98px) {
+    .browse-controls .dropdown-menu { width: min(21rem, calc(100vw - 2rem)) }
+    .browse-controls .dropdown-item { overflow-wrap: anywhere }
+}
+@media (max-width: 460px) {
+    .browse-controls .media-selection-actions > button { flex-basis: 45% }
+    .browse-controls .observation-selection-actions .observation-page-select { padding-inline: .15rem; gap: .3rem }
+    .browse-controls .observation-selection-actions .dropdown-toggle { padding-inline: .35rem; gap: .2rem }
+    .browse-controls .observation-selection-actions > .dropdown { flex: 1 1 4.25rem }
+    .browse-controls .media-selection-actions > .dropdown { flex: 1 1 4.5rem }
+    .browse-controls .observation-selection-actions > button { flex: 1 1 45%; order: 1 }
+    .browse-controls .observation-selection-actions .dropdown-toggle::after { margin-left: .1rem }
+}

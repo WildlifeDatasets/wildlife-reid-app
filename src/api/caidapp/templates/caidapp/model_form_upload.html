@@ -34,7 +34,7 @@
             </nav>
         </div><!-- End Page Title -->
         <div class="section">
-            <p class="text-danger">{{ error_text }}</p>
+            <p class="text-danger" id="legacy-upload-error" role="alert">{{ error_text }}</p>
             <p class="text"> {{ text_note }}</p>
 
             <form method="post" enctype="multipart/form-data" id="upload_form">
@@ -93,6 +93,7 @@
         const uploadForm = document.getElementById('upload_form');
         const input_file = document.getElementById('id_archivefile');
         const progress_bar = document.getElementById('progress');
+        const uploadError = document.getElementById('legacy-upload-error');
 
         var src = [
             {%  for locality in localities %}
@@ -116,6 +117,7 @@
         });
         $("#upload_form").submit(function (e) {
             e.preventDefault();
+            uploadError.textContent = "";
             $form = $(this)
             var formData = new FormData(this);
             const media_data = input_file.files[0];
@@ -155,11 +157,11 @@
                     container.innerHTML = response.html;
                 },
                 error: function (response) {
-                    console.log(response);
-                    isUploading = false;  // Reset uploading flag to false on error
-                    const container = document.getElementById('appbody');
-                    container.innerHTML = response.html;
-
+                    isUploading = false;
+                    progress_bar.classList.add('not-visible');
+                    const message = new DOMParser().parseFromString(response.responseJSON?.html || "", "text/html");
+                    uploadError.textContent = message.querySelector("p")?.textContent.trim()
+                        || "Upload failed. Check your files and try again.";
                 },
                 cache: false,
                 contentType: false,
@@ -312,14 +314,9 @@
 
         /* Optional nicer scrollbars */
         .autocomplete-menu {
-            --scroller-color: 0, 0%;
-            --scroller-color-lightness: 80%;
-            --scroller-bg-lightness: 90%;
-            --scroller-hover-factor: 0.8;
-            --scroller-thumb: hsl(var(--scroller-color), var(--scroller-color-lightness));
-            /* Replicate hover for webkit */
-            --scroller-thumb-hover: hsl(var(--scroller-color), calc(var(--scroller-color-lightness) * var(--scroller-hover-factor)));
-            --scroller-background: hsl(var(--scroller-color), calc(var(--scroller-bg-lightness)));
+            --scroller-thumb: var(--muted);
+            --scroller-thumb-hover: var(--accent);
+            --scroller-background: var(--paper);
             scrollbar-color: var(--scroller-thumb) var(--scroller-background);
             scrollbar-width: thin;
         }

@@ -1,0 +1,14 @@
+<div class="observation-taxon">
+  {% if not group.object_count %}No detection{% elif group.taxons|length > 1 %}{{ group.taxons|length|intcomma }} taxa{% elif group.taxons %}{{ group.taxons.0 }}{% else %}No taxon{% endif %}
+  {% if group.taxons and group.missing_taxon %} · some without taxon{% endif %}
+</div>
+<div class="observation-identity">
+  {% if group.identities|length > 1 %}{{ group.identities|length|intcomma }} identit{{ group.identities|length|pluralize:"y,ies" }}{% elif group.identities %}{{ group.identities.0 }}{% elif group.object_count %}No identity{% endif %}
+  {% if group.identities and group.individuals_summary.unidentified_observations %} · {{ group.individuals_summary.unidentified_observations }} unassigned{% endif %}
+  {% if group.empty_mediafile_count and group.object_count %} · {{ group.empty_mediafile_count|intcomma }} media file{{ group.empty_mediafile_count|pluralize }} with no detection{% endif %}
+</div>
+<div class="observation-context">
+  {% if group.additional_localities %}<span>{{ group.localities|length|intcomma }} localit{{ group.localities|length|pluralize:"y,ies" }}</span>{% elif group.primary_locality %}<span>{% if request.session.private_mode %}{{ group.primary_locality.visible_name }}{% else %}{{ group.primary_locality.name }}{% endif %}</span>{% endif %}
+  {% if group.captured_at_start %}<span>{{ group.captured_at_start|date:'j M Y, H:i' }}{% if group.captured_at_end != group.captured_at_start %} – {{ group.captured_at_end|date:'j M Y, H:i' }}{% endif %}</span>{% endif %}
+</div>
+{% include 'caidapp/includes/group_tag_chips.html' with group=group only %}

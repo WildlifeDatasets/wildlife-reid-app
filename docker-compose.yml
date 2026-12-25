@@ -1,8 +1,10 @@
+# One file for every server environment. Each checkout has its own .env that sets
+# COMPOSE_PROJECT_NAME, HTTP_PORT, SFTP_CMD and the secrets, so prod and staging
+# get separate containers, volumes and networks. See docs/deployment.md.
 services:
 
   broker:
     image: rabbitmq:3.8.34-management-alpine
-    container_name: carnivoreid-app-message-broker
     restart: always
     environment:
       RABBITMQ_DEFAULT_USER: user
@@ -17,7 +19,6 @@ services:
 
   redis:
     image: redis:7.0.11-alpine
-    container_name: carnivoreid-app-redis
     restart: always
     command: >
       --loglevel warning
@@ -37,7 +38,6 @@ services:
 
   db:
     image: postgres:14.4-alpine
-    container_name: carnivoreid-app-db
     restart: always
 
 
@@ -60,11 +60,11 @@ services:
       - db-data:/var/lib/postgresql/data
 
   api:
-    container_name: carnivoreid-app-api
     image: ${API_IMAGE:-api}${TAG:-:latest}
     build:
       context: .
       dockerfile: ./src/api/Dockerfile
+      target: production
     restart: always
     env_file:
       - "src/variables.env"
@@ -77,8 +77,8 @@ services:
       # - shared-data:/shared_data  # shared data with API, Workers, and Nginx
       # - shared_data_external:/shared_data_external
       - api-data:/data  # data used only by API
+      - operations-data:/operations:ro
       - private-data:/private_data  # private keys that should not be automatically backed up
-      - ${CAID_IMPORT:-./caid_import}:/caid_import
 #      - shared_data_external:/shared_data_external
       - shared_data_external:/shared_data
     expose:
@@ -86,10 +86,33 @@ services:
     depends_on:
       - taxon_worker
       - identification_worker
+      - duplicate_worker
     labels:
       com.piva-ai.group: "applications"
     networks:
       - frontend
+      - backend
+
+  operations_monitor:
+    image: ${API_IMAGE:-api}${TAG:-:latest}
+    restart: always
+    # Keep caidapp/celery.py from shadowing the installed Celery package.
+    command: ["python", "-P", "caidapp/operations_monitor.py"]
+    env_file:
+      - "src/variables.env"
+      - "src/variables.prod.env"
+      - ".env"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+    volumes:
+      - operations-data:/operations
+    networks:
       - backend
 
   taxon_worker:
@@ -98,7 +121,6 @@ services:
     build:
       context: .
       dockerfile: src/taxon_worker/Dockerfile
-    container_name: carnivoreid-app-taxon-worker
     restart: always
     env_file:
       - "src/variables.env"
@@ -124,21 +146,53 @@ services:
     networks:
       - backend
 
+  duplicate_worker:
+    platform: linux/amd64
+    # Reuse the taxon image without loading classifiers or reserving a GPU.
+    image: ${TAXON_WORKER_IMAGE:-taxon_worker}${TAG:-:latest}
+    restart: always
+    working_dir: /taxon_worker
+    command: ["celery", "-A", "duplicate_worker.duplicate_worker", "worker", "--pool=prefork", "--concurrency=1", "--hostname=duplicates@%h", "--loglevel=info", "--queues=duplicate_worker", "--max-tasks-per-child=1"]
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      NVIDIA_VISIBLE_DEVICES: void
+      PYTHONPATH: /taxon_worker:/opt/wildlife
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    env_file:
+      - src/variables.env
+      - src/variables.prod.env
+      - .env
+    volumes:
+      - shared_data_external:/shared_data
+    depends_on:
+      - broker
+      - redis
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A duplicate_worker.duplicate_worker inspect ping --destination=duplicates@$$HOSTNAME --timeout=5"]
+      interval: 30s
+      timeout: 15s
+      start_period: 45s
+      retries: 3
+    labels:
+      com.piva-ai.group: "applications"
+    networks:
+      - backend
+
   identification_worker:
     platform: linux/amd64
+    # PyTorch DataLoader workers use /dev/shm to exchange batch tensors.
+    shm_size: 1gb
     image: ${IDENTIFICATION_WORKER_IMAGE:-identification_worker}${TAG:-:latest}
     build:
       context: .
       dockerfile: src/identification_worker/Dockerfile
-    container_name: carnivoreid-app-identification-worker
     restart: always
     environment:
-      POSTGRES_DB: identification_worker
-      POSTGRES_HOST: identification_worker_db
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
       TZ: Europe/Prague
+      # Hugging Face snapshots use symlinks. Keep this cache on the worker's local volume.
+      HF_HUB_CACHE: /data/huggingface/hub
       RABBITMQ_HOST: broker
       RABBITMQ_URL: "amqp://user:22pmDB%c@broker:5672"
       REDIS_HOST: redis
@@ -159,29 +213,6 @@ services:
     depends_on:
       - broker
       - redis
-      - identification_worker_db
-    #      - identification-worker
-    labels:
-      com.piva-ai.group: "applications"
-    networks:
-      - backend
-
-  identification_worker_db:
-    image: postgres:14.4-alpine
-    container_name: carnivoreid-app-identification-worker-db
-    restart: always
-    environment:
-      TZ: Europe/Prague
-      POSTGRES_DB: identification_worker
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - identification-worker-db-data:/var/lib/postgresql/data
-#      - shared_data_external:/shared_data_external
-#  - shared_data_external:/shared_data
-    expose:
-      - 5432
     #      - identification-worker
     labels:
       com.piva-ai.group: "applications"
@@ -192,7 +223,6 @@ services:
     image: nginx:latest
 #    image: ${NGINX_IMAGE:-custom_nginx}${TAG:-:latest}
 #    build: src/nginx we use the original build
-    container_name: carnivoreid-app-nginx
     volumes:
      # - shared-data:/shared_data  # shared data with API, Workers, and Nginx
      # - shared_data_external:/shared_data_external
@@ -202,7 +232,9 @@ services:
     depends_on:
       - api
     ports:
-      - "13580:8080"  # this should be input point from the outer nginx. Inner nginx will redirect static files
+      # Entry point for the host nginx. Each environment sets its own port in .env;
+      # bind to 127.0.0.1 once the host nginx proxies to localhost (see docs/deployment.md).
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-13580}:8080"
     labels:
       com.piva-ai.group: "applications"
     environment:
@@ -212,6 +244,7 @@ services:
 
 
 volumes:
+  operations-data:
   # The SSHFS docker plugin is required on host machine
   # docker plugin install vieux/sshfs
   shared_data_external:
@@ -232,10 +265,6 @@ volumes:
       com.piva-ai.group: "applications"
       com.piva-ai.backup: "yes"
   identification-worker-data:  # mame
-    labels:
-      com.piva-ai.group: "applications"
-      com.piva-ai.backup: "yes"
-  identification-worker-db-data: # mame
     labels:
       com.piva-ai.group: "applications"
       com.piva-ai.backup: "yes"

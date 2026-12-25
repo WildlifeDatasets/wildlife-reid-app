@@ -107,12 +107,12 @@ class MatchPairs:
         self.num_workers = num_workers
         self.tqdm_kwargs = {"mininterval": 1, "ncols": 100, "disable": tqdm_silent}
 
-    def __call__(self, dataset0, dataset1, pairs=None):
+    def __call__(self, dataset0, dataset1, pairs=None, *, checkpoint=None):
         """Match pairs of images."""
         dataset_pairs = PairDataset(dataset0, dataset1, pairs=pairs)
-        return self.match_pairs(dataset_pairs)
+        return self.match_pairs(dataset_pairs, checkpoint=checkpoint)
 
-    def match_pairs(self, dataset_pairs):
+    def match_pairs(self, dataset_pairs, *, checkpoint=None):
         """Match pairs of images."""
         loader_length = int(np.ceil(len(dataset_pairs) / self.batch_size))
         loader = torch.utils.data.DataLoader(
@@ -123,9 +123,15 @@ class MatchPairs:
         )
 
         self.collector.init_store(grid_shape=dataset_pairs.grid_shape)
+        if checkpoint is not None:
+            completed = 0
+            checkpoint(completed, len(dataset_pairs))
         for batch in tqdm(loader, total=loader_length, **self.tqdm_kwargs):
             matches = self.get_matches(batch)
             self.collector.add(matches)
+            if checkpoint is not None:
+                completed += len(matches)
+                checkpoint(completed, len(dataset_pairs))
 
         results = self.collector.process_results()
         return results

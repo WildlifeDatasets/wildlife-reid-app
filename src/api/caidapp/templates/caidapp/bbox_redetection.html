@@ -1,0 +1,29 @@
+{% extends "caidapp/bbox_confirmation_base.html" %}
+{% block detection_title %}Detect bounding boxes again{% endblock %}
+{% block detection_heading %}Detect bounding boxes again{% endblock %}
+{% block observation_count_label %}Observations in selected files{% endblock %}
+{% block scope_notice %}
+    <p class="workspace-notice">Detection includes all {{ observation_count|intcomma }} observation{{ observation_count|pluralize }} in the {{ mediafile_count|intcomma }} selected media file{{ mediafile_count|pluralize }}, including observations outside your selection or filter.</p>
+    {% if not mediafile_count %}<p class="workspace-notice">No editable images were selected for detection.</p>{% endif %}
+{% endblock %}
+{% block detection_action %}{% url 'caidapp:bbox_redetection_start' %}{% endblock %}
+{% block reconciliation_settings %}
+<section class="identity-detail-panel workgroup-fields" aria-labelledby="bbox-matching-settings">
+    <h2 id="bbox-matching-settings">Match existing observations</h2>
+    {% include "caidapp/includes/workgroup_field.html" with field=form.min_iou %}
+    <p class="identity-muted">Intersection over Union (IoU) measures overlap between existing and detected bounding boxes, from 0 to 1.</p>
+    {% include "caidapp/includes/workgroup_field.html" with field=form.create_new %}
+    {% include "caidapp/includes/workgroup_field.html" with field=form.unmatched %}
+    <div class="workspace-notice is-danger" id="bbox-delete-notice">
+        Choosing Delete removes unmatched observations and their annotations.
+    </div>
+</section>
+{% endblock %}
+{% block submit_label %}Start detection{% endblock %}
+{% block behavior %}
+<dl class="bbox-behavior-list">
+    <div><dt>Matched observations</dt><dd>Keep identity, taxon and other annotations.</dd></div>
+    <div><dt>Observations already without a bounding box</dt><dd>Preserved.</dd></div>
+    <div><dt>New detections</dt><dd>Create observations if enabled, without inherited identities.</dd></div>
+</dl>
+{% endblock %}

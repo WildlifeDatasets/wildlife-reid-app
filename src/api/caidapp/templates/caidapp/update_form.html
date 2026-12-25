@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load widget_tweaks %}
+{% load static %}
 
 {% block head %}
 {#    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>#}
@@ -8,13 +9,24 @@
 {#        integrity="sha384-ka7Sk0Gln4gmtz2MlQnikT1wXgYsOg+OMhuP+IlRH9sENBO0LRn5q+8nbTov4+1p"#}
 {#        crossorigin="anonymous"></script>#}
     {{ form.media }}
+    {% if select2_enabled %}
+    <link href="{% static 'admin/css/vendor/select2/select2.min.css' %}" rel="stylesheet">
+    <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
+    <script src="{% static 'admin/js/vendor/select2/i18n/cs.js' %}"></script>
+    {% endif %}
     <!-- Include jQuery -->
         <script>
         $(document).ready(function() {
-            console.log('document is ready');
-            $('#myForm').on('submit', function() {
-                console.log('form is submitted');
-                $('#loadingModal').modal('show');
+            const modelSelect = document.getElementById('id_identification_model');
+            const initialModel = modelSelect ? modelSelect.value : null;
+            $('#myForm').on('submit', function(event) {
+                {% if embedding_model_change_warning %}
+                if (modelSelect && modelSelect.value !== initialModel && !window.confirm('Changing the identification model schedules automatic embedding generation and a new identification initialization. Existing embeddings remain available for their original model. Continue?')) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return false;
+                }
+                {% endif %}
             });
         });
     </script>
@@ -26,6 +38,7 @@
     {% if user.is_authenticated %}
         <div class="pagetitle">
             <h1>{{ headline }}</h1>
+            {% if individual_identity.pk %}{% include 'caidapp/includes/comparison_button.html' with kind='identity' source_id=individual_identity.id label=individual_identity.name %}{% endif %}
         {% include "caidapp/include_breadcrumb_nav.html" %}
         </div><!-- End Page Title -->
         <div class="section">
@@ -36,8 +49,14 @@
 {#                        <div class="card-body">#}
 
 
-                            <form id="myForm" method="post" enctype="multipart/form-data">
+                            <form id="myForm" method="post" data-pending="Saving changes…" enctype="multipart/form-data">
                                 {% csrf_token %}
+
+                                {% if form.non_field_errors %}
+                                    <div class="alert alert-danger" role="alert">
+                                        {{ form.non_field_errors }}
+                                    </div>
+                                {% endif %}
 
                                 {# this is passing th nex page from GET to POST to be applicable when the form is ok  #}
                                 <input type="hidden" name="next" value="{{ request.GET.next }}">
@@ -52,6 +71,20 @@
                                         {% else %}
                                             {{ field|add_class:"form-control" }}
                                         {% endif %}
+                                        {% if field.help_text %}
+                                            <div class="form-text">{{ field.help_text }}</div>
+                                        {% endif %}
+                                        {% if embedding_model_change_warning and field.name == 'identification_model' %}
+                                            <div class="form-text">Changing the model schedules embedding generation and a new identification initialization. Existing vectors are retained for their original model.</div>
+                                        {% endif %}
+                                        {% if field.name == "identity_merge_distinguishing_regex" and identity_merge_regex_chatgpt_url %}
+                                            <a class="btn btn-sm btn-outline-primary mt-2"
+                                               href="{{ identity_merge_regex_chatgpt_url }}"
+                                               target="_blank"
+                                               rel="noopener">
+                                                Ask ChatGPT
+                                            </a>
+                                        {% endif %}
 
                                     </div>
                                 {% endfor %}
@@ -59,6 +92,11 @@
                                 <button class="btn btn-primary mt-2" id="btnUpload" type="submit">
                                     {{ button }}
                                 </button>
+                                {% if merge_button_url %}
+                                    <a class="btn btn-outline-secondary mt-2" href="{{ merge_button_url }}">
+                                        <i class="bi bi-union"></i> Merge with another identity
+                                    </a>
+                                {% endif %}
                                 {% if cancel_button_url %}
                                     <a class="btn btn-secondary mt-2"
                                        href="{{ cancel_button_url }}">
@@ -92,7 +130,13 @@
                 {% if mediafile or right_col_raw_html or right_col_links or mediafiles %}
                 <div class="col-md-6">
                 {% if mediafile %}
+                    {% if mediafile.thumbnail %}
                         <img src="{{ mediafile.thumbnail.url }}" alt="{{ mediafile.name }}" class="img-thumbnail">
+                    {% else %}
+                        <div class="d-flex align-items-center justify-content-center rounded bg-body-secondary text-body-secondary" style="min-height: 12rem;" role="img" aria-label="Media file has no thumbnail">
+                            <i class="bi bi-image fs-1" aria-hidden="true"></i>
+                        </div>
+                    {% endif %}
 {#                    <div class="card">#}
 {#                        <div class="card-body">#}
 {#                        </div>#}
@@ -100,7 +144,11 @@
 
                 {% endif %}
                     {% if mediafiles %}
-{#                        carousel of with three mediafiles mediafiles#}
+                        <div class="mb-2">
+                            <a class="link-secondary" href="{{ mediafiles_url }}">
+                                <i class="bi bi-images"></i> Media Files: {{ mediafiles_count|intcomma }}
+                            </a>
+                        </div>
 
                         <div id="mediafileCarousel" class="carousel slide" data-bs-ride="carousel">
                             <div class="carousel-inner">
@@ -111,7 +159,13 @@
                                             href="{{ mediafiles_url }}"
                                             {% endif %}
                                     >
+                                        {% if mf.thumbnail %}
                                         <img src="{{ mf.thumbnail.url }}" class="d-block w-100 img-thumbnail" alt="{{ mf.name }}">
+                                        {% else %}
+                                        <div class="d-flex align-items-center justify-content-center rounded bg-body-secondary text-body-secondary" style="min-height: 12rem;" role="img" aria-label="Media file has no thumbnail">
+                                            <i class="bi bi-image fs-1" aria-hidden="true"></i>
+                                        </div>
+                                        {% endif %}
                                     </a>
                                     </div>
                                 {% endfor %}
@@ -153,4 +207,35 @@
         </div>
     {% endif %}
     {#</div>#}
+{% endblock %}
+
+{% block script %}
+    {{ block.super }}
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
+                window.jQuery("select.js-searchable-select").select2({
+                    width: "100%",
+                    language: "cs"
+                });
+            }
+            const observer = document.getElementById("id_is_observer");
+            if (!observer) return;
+            const editPermissionIds = [
+                "id_can_edit_taxon_data",
+                "id_can_edit_identity_data",
+                "id_can_edit_other_records"
+            ];
+            function syncObserverPermissions() {
+                editPermissionIds.forEach(function (id) {
+                    const checkbox = document.getElementById(id);
+                    if (!checkbox) return;
+                    if (observer.checked) checkbox.checked = false;
+                    checkbox.disabled = observer.checked;
+                });
+            }
+            observer.addEventListener("change", syncObserverPermissions);
+            syncObserverPermissions();
+        });
+    </script>
 {% endblock %}

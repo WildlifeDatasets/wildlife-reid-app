@@ -1,0 +1,49 @@
+{% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}
+<input class="visually-hidden" type="radio" name="keep-{{ proposal.uuid }}" value="{{ media.pk }}"
+       aria-label="Keep {{ member.name }} from {{ media.parent.name }}, copy {{ forloop.counter }}"
+       id="keep-{{ proposal.uuid }}-{{ media.pk }}" data-original-note="{{ media.note|default_if_none:'' }}" data-keeper {% if member.role == "keep" %}checked{% endif %}>
+<label class="position-relative d-block duplicate-keep-preview" for="keep-{{ proposal.uuid }}-{{ media.pk }}">
+{% else %}
+<div class="position-relative d-block">
+{% endif %}
+    {% with image=media.card_image %}
+        {% if image or media.media_type == 'image' and media.mediafile %}
+            <img class="duplicate-image" loading="lazy" decoding="async" alt="{{ member.name|default:'Review media file' }}"
+                 {% if media.media_type == "image" and media.mediafile %}data-full-src="{{ media.mediafile.url }}"{% endif %}
+                 src="{% if image %}{{ image.url }}{% else %}{{ media.mediafile.url }}{% endif %}" data-boxes="{{ member.boxes }}">
+            <canvas class="duplicate-canvas" aria-hidden="true"></canvas>
+        {% else %}
+            <span class="duplicate-image-empty">Preview unavailable</span>
+        {% endif %}
+    {% endwith %}
+{% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}</label>{% else %}</div>{% endif %}
+<div class="duplicate-file-name" title="{{ member.name }}">
+    <strong data-filename>{{ member.name }}</strong>
+    {% include "caidapp/includes/duplicate_image_info.html" with item=member only %}
+    <div class="identity-muted">Upload: {{ media.parent.name|default:'—' }}</div>
+</div>
+{% if member.differences %}
+<dl class="duplicate-list-differences">
+    {% for fact in member.differences %}
+        <div data-field="{{ fact.field }}"{% if fact.reason %} title="{{ fact.reason }}"{% endif %}>
+            <dt>{{ fact.label }}</dt>
+            <dd>
+                {% if can_review and proposal.scan.workgroup_id and fact.key %}
+                    <input type="radio" class="visually-hidden"
+                           name="pick-{{ fact.field }}-{{ proposal.uuid }}" value="{{ media.pk }}"
+                           id="pick-{{ proposal.uuid }}-{{ media.pk }}-{{ fact.field }}"
+                           data-pick="{{ fact.field }}" data-key="{{ fact.key }}" {% if fact.copyable %}data-copyable{% endif %}
+                           {% if member.role == "keep" %}checked{% endif %} disabled>
+                    <label for="pick-{{ proposal.uuid }}-{{ media.pk }}-{{ fact.field }}">
+                        <span class="visually-hidden">{{ fact.label }} from {{ member.name }}, copy {{ forloop.parentloop.counter }}</span>
+                {% endif %}
+                <span class="duplicate-fact-value">{% if fact.field == "captured_at" %}{{ fact.value|date:"j M Y, H:i:s"|default:"—" }}{% else %}{{ fact.value|default_if_none:"—" }}{% endif %}</span>
+                {% if can_review and proposal.scan.workgroup_id and fact.key %}</label>{% endif %}
+                {% if can_review and proposal.summary.eligible and proposal.scan.workgroup_id %}
+                    <small class="duplicate-reason visually-hidden">{{ fact.reason }}</small>
+                {% endif %}
+            </dd>
+        </div>
+    {% endfor %}
+</dl>
+{% endif %}

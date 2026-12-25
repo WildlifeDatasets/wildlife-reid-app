@@ -1,0 +1,56 @@
+<section class="identity-detail-panel comparison-panel" id="comparison-side-{{ slot }}" data-slot="{{ slot }}" aria-labelledby="comparison-heading-{{ slot }}">
+    <div class="identity-panel-heading comparison-panel-heading">
+        <h2 id="comparison-heading-{{ slot }}">Side {{ side }}</h2>
+        <div class="review-actions">
+            <button type="button" class="identity-detail-button js-change-source" aria-expanded="false" aria-controls="comparison-picker-{{ slot }}" hidden>Change</button>
+            <button type="button" class="identity-detail-button js-clear-source" aria-label="Clear source {{ side }}" hidden>Clear</button>
+        </div>
+    </div>
+    <div class="comparison-source-form" id="comparison-picker-{{ slot }}">
+        <div>
+            <label for="comparison-kind-{{ slot }}">Source type</label>
+            <select id="comparison-kind-{{ slot }}" class="form-select js-kind" aria-label="Source type {{ side }}">
+                <option value="observation">Observation</option>
+                <option value="mediafile">Media file</option>
+                <option value="identity">Identity</option>
+                <option value="tag">Tag</option>
+            </select>
+        </div>
+        <div class="comparison-search-wrap">
+            <label for="comparison-search-{{ slot }}">Find a source</label>
+            <input id="comparison-search-{{ slot }}" class="form-control js-search" type="search" autocomplete="off"
+                   aria-label="Search source {{ side }}" placeholder="Name, code, filename or ID">
+            <div class="comparison-search-results d-none" id="comparison-matches-{{ slot }}" aria-label="Search results"></div>
+            <span class="visually-hidden comparison-search-status" role="status"></span>
+        </div>
+    </div>
+
+    <div class="comparison-mode">
+        <label for="comparison-mode-{{ slot }}">Tag contents</label>
+        <select id="comparison-mode-{{ slot }}" class="form-select form-select-sm js-mode">
+            <option value="mediafiles">Media files</option>
+            <option value="observations">Observations</option>
+        </select>
+    </div>
+
+    <div class="comparison-viewer" tabindex="0" role="region" aria-label="Media viewer {{ side }}"></div>
+    <div class="comparison-viewer-controls">
+        <div class="comparison-item-meta"></div>
+        <div class="dropdown">
+            <button type="button" class="identity-detail-button dropdown-toggle js-item-actions-toggle" data-bs-toggle="dropdown" aria-expanded="false" disabled>Actions</button>
+            <ul class="dropdown-menu dropdown-menu-end js-item-actions"></ul>
+        </div>
+    </div>
+    <div class="comparison-pagination" hidden>
+        <button type="button" class="identity-detail-button js-prev-item"><i class="bi bi-chevron-left" aria-hidden="true"></i> <span>Previous</span></button>
+        <span class="comparison-position" role="status"></span>
+        <button type="button" class="identity-detail-button js-next-item"><span>Next</span> <i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+    </div>
+    <div class="comparison-gallery" aria-label="Source items" role="group" hidden></div>
+    <div class="comparison-source-meta identity-muted"></div>
+    <div class="comparison-status identity-muted" role="status"></div>
+    <details class="comparison-related" hidden>
+        <summary>Related sources</summary>
+        <div class="comparison-related-sources identity-muted"></div>
+    </details>
+</section>

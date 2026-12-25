@@ -1,0 +1,51 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% block title %}Review · {{ action }}{% endblock %}
+{% block body %}
+<section class="container py-4">
+  <div class="card mx-auto" style="max-width: 42rem">
+    <div class="card-body p-4 text-break">
+      <h1 class="h4">Review before continuing</h1>
+      <h2 class="h5">{% if destination %}Merge locality{% else %}{{ action }}{% endif %} {% if not private %}{{ name }}{% else %}{{ target.visible_name }}{% endif %} #{{ target.pk }}</h2>
+      {% if destination %}
+        <p>Move links to <strong>{% if private %}{{ destination.visible_name }}{% else %}{{ destination.name }}{% endif %} #{{ destination.pk }}</strong>, then delete the source locality. Media files and observations stay intact.</p>
+      {% endif %}
+      <p>{{ detail }}</p>
+      <h3 class="h6">{% if destination %}Links to move{% else %}Records to remove{% endif %}</h3>
+      <dl class="row">
+        {% for label, count in effects %}
+          <dt class="col-9">{{ label }}</dt><dd class="col-3 text-end">{{ count|intcomma }}</dd>
+        {% endfor %}
+      </dl>
+      {% if files %}
+        <details class="mb-3"><summary>View affected media files ({{ files|length|intcomma }})</summary>
+          <ul class="overflow-auto" style="max-height: 15rem">
+            {% for id, filename in files %}<li>#{{ id }} {% if not private %}{{ filename }}{% endif %}</li>{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+      {% if uploads %}
+        <details class="mb-3"><summary>View affected uploads ({{ uploads|length|intcomma }})</summary>
+          <ul class="overflow-auto" style="max-height: 15rem">
+            {% for id, title, previous in uploads %}<li>#{{ id }} {% if not private %}{{ title }}{% endif %}</li>{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+      {% if observation_ids %}
+        <details class="mb-3"><summary>View affected observations ({{ observation_ids|length|intcomma }})</summary>
+          <p class="overflow-auto" style="max-height: 15rem">#{{ observation_ids|join:", #" }}</p>
+        </details>
+      {% endif %}
+      {% if notes and not private %}
+        <details class="mb-3"><summary>Combined notes</summary>{{ notes|linebreaksbr }}</details>
+      {% endif %}
+      <p class="fw-semibold">This action cannot be undone.</p>
+      <form method="post" data-pending="Applying…" class="d-flex flex-wrap gap-2 justify-content-end">
+        {% csrf_token %}
+        <input type="hidden" name="delete_review" value="{{ delete_review }}">
+        <a class="btn btn-outline-secondary" href="{{ cancel }}" rel="noreferrer">Cancel</a>
+        <button class="btn btn-danger" type="submit">{{ action }}</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

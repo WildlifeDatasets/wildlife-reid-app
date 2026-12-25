@@ -1,0 +1,14 @@
+{% if review_token and can_confirm %}
+    <form method="post" action="{% url 'caidapp:set_individual_identity' foridentification.id candidate_identity.id %}" class="confirmation-actions confirmation-select">
+        {% csrf_token %}
+        <input type="hidden" name="review" value="{{ review_token }}">
+        <label class="confirmation-reference">
+            <input type="checkbox" class="form-check-input" name="representative" value="1" autocomplete="off">
+            Also use this observation as a reference
+            {% if representative_candidate %}<span class="confirmation-muted">(suggested)</span>{% endif %}
+        </label>
+        <button type="submit" class="confirmation-button is-primary" aria-label="Confirm identity {{ candidate_identity.name }}">
+            <i class="bi bi-check2" aria-hidden="true"></i> Confirm identity
+        </button>
+    </form>
+{% endif %}

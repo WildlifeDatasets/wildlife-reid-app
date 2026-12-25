@@ -1,0 +1,140 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block title %}{% if sample_observations %}Observation #{{ sample_observations.0 }} · {% elif sample_files %}Media file #{{ sample_files.0.0 }} · {% endif %}{{ download_title }} · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/export_workspace.css' %}">
+{% endblock %}
+{% block workspace_class %}export-workspace{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ breadcrumb_label }}</a>
+<header class="dashboard-title">
+    <div><h1>{{ download_title }}</h1><p>Export {{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }} · {{ metadata_row_count|intcomma }} metadata row{{ metadata_row_count|pluralize }}</p></div>
+    {% if mediafile_count %}
+        <div class="workspace-actions">
+            {% if show_beta_stability_export %}
+                <a class="identity-detail-button" href="{% url 'caidapp:beta_stability_export' %}?selection={{ selection }}">Export for beta-stability <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            {% endif %}
+            {% if show_import_link %}
+                <a class="identity-detail-button" href="{% url 'caidapp:import_observations' %}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> Import observation metadata</a>
+            {% endif %}
+        </div>
+    {% endif %}
+</header>
+
+{% if mediafile_count %}
+    <div class="workspace-notice">
+        {% if observation_selection %}
+            Metadata includes the selected observation records. Each media file is included once in the ZIP even when multiple observations belong to it.
+        {% else %}
+            Metadata includes all observations in these media files, even those outside the filter. Media files without detections retain a no-detection row.
+        {% endif %}
+        <details class="mt-2 text-break">
+            <summary>Check selection</summary>
+            {% if sample_observations %}
+                <p>Observation IDs{% if metadata_row_count > 5 %} (first 5){% endif %} · #{{ sample_observations|join:", #" }}</p>
+            {% endif %}
+            <ul class="mb-1">
+                {% for id, filename in sample_files %}
+                    <li>Media file #{{ id }}{% if not request.session.private_mode %} {{ filename }}{% endif %}</li>
+                {% endfor %}
+            </ul>
+            {% if mediafile_count > 5 %}<p>Showing 5 of {{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }}.</p>{% endif %}
+            <span>Selection expires {{ expires_at|date:"j M, H:i T" }}.</span>
+        </details>
+    </div>
+    <div class="export-grid">
+        <section class="identity-detail-panel" aria-labelledby="metadata-export">
+            <div class="identity-panel-heading">
+                <h2 id="metadata-export">Metadata spreadsheet</h2>
+                <span class="identity-muted" id="export-column-count" aria-live="polite">{{ default_export_columns|length|intcomma }} columns selected</span>
+            </div>
+            <p class="identity-muted">For reimport, keep Media file ID, Observation ID, Record revision and Detection status selected.</p>
+            <form method="get" id="sequence-download-form">
+                <input type="hidden" name="selection" value="{{ selection }}">
+                <div class="export-column-actions workspace-actions">
+                    <button class="identity-detail-button" type="button" data-export-columns="all">Select all</button>
+                    <button class="identity-detail-button" type="button" data-export-columns="defaults">Restore defaults</button>
+                    <button class="identity-detail-button" type="button" data-export-columns="none">Clear selection</button>
+                </div>
+                <p class="identity-muted export-column-warning" id="export-column-warning" hidden>Select at least one column to download a spreadsheet.</p>
+                <div class="export-download-actions workspace-actions">
+                    <button class="identity-detail-button is-primary" type="submit" formaction="{% url download_csv_url_name %}" data-export-metadata>
+                        <i class="bi bi-table" aria-hidden="true"></i> Download CSV
+                    </button>
+                    <button class="identity-detail-button" type="submit" formaction="{% url download_xlsx_url_name %}" data-export-metadata>
+                        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Download XLSX
+                    </button>
+                </div>
+                <div class="export-column-groups">
+                    {% for group, columns in export_column_groups %}
+                        <fieldset class="export-column-group">
+                            <legend>{{ group }}</legend>
+                            <div class="export-checkboxes">
+                                {% for column, label in columns %}
+                                    <div class="form-check">
+                                        <input class="form-check-input download-export-column" type="checkbox" name="columns"
+                                               value="{{ column }}" id="export-column-{{ forloop.parentloop.counter }}-{{ forloop.counter }}"
+                                               {% if column in default_export_columns %}checked data-default-column{% endif %}>
+                                        <label class="form-check-label" for="export-column-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">{{ label }}</label>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </fieldset>
+                    {% endfor %}
+                </div>
+            </form>
+        </section>
+
+        <section class="identity-detail-panel download-config export-zip" aria-labelledby="zip-export">
+            <h2 id="zip-export">Media files ZIP</h2>
+            <p class="identity-muted">Include the selected media files and metadata.csv and metadata.xlsx with the standard metadata columns.</p>
+            <div class="identity-form-field">
+                <label for="downloadExportScheme">Folder and filename layout</label>
+                <select id="downloadExportScheme" class="form-select">
+                    <option value="species_identity">Species / identity folders</option>
+                    <option value="identity_dirs">Identity folders</option>
+                    <option value="flat">Flat files</option>
+                    <option value="custom">Custom template</option>
+                </select>
+            </div>
+            {{ export_schemas|json_script:"export-path-schemas" }}
+            <div class="export-path-example" id="export-path-example">
+                <span class="identity-muted">Path template</span>
+                <code id="export-path-pattern"></code>
+            </div>
+            <div class="identity-form-field" id="export-custom-template" hidden>
+                <label for="downloadExportTemplate">Custom path template</label>
+                <input id="downloadExportTemplate" class="form-control font-monospace" type="text"
+                       placeholder="{species}/{identity}/{hash:8}_{species}_{identity}{.ext}" aria-describedby="export-placeholder-help">
+                <details id="export-placeholder-help">
+                    <summary>Available placeholders</summary>
+                    <div class="export-placeholders">
+                        <code>{hash}</code><code>{hash:8}</code><code>{species}</code><code>{identity}</code><code>{species_list}</code><code>{species_list:2}</code><code>{identity_list}</code><code>{identity_list:3}</code><code>{original_name}</code><code>{locality}</code><code>{date}</code><code>{mediafile_id}</code><code>{.ext}</code>
+                    </div>
+                    <p class="identity-muted">Use a positive number after a colon to shorten the hash or limit the number of species or identities in a list. A shortened list ends with +Nmore.</p>
+                </details>
+            </div>
+            <button type="button" class="identity-detail-button is-primary download-mediafiles-button"
+                    data-base-url="{% url download_zip_url_name %}" data-query-string="selection={{ selection }}">
+                <i class="bi bi-file-earmark-zip" aria-hidden="true"></i> Prepare and download ZIP
+            </button>
+            <p class="identity-muted">ZIP preparation runs in the background. You can also find the completed download in Task history.</p>
+            <div data-export-status role="status" hidden></div>
+        </section>
+    </div>
+{% else %}
+    <section class="identity-detail-panel identity-empty">
+        <i class="bi bi-inbox" aria-hidden="true"></i>
+        <h2>No media files were selected for download</h2>
+        <a class="identity-detail-button mt-3" href="{{ return_url }}">Back to {{ breadcrumb_label|lower }}</a>
+    </section>
+{% endif %}
+{% endblock %}
+{% block script %}
+    {% if mediafile_count %}
+        <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+        <script src="{% static 'caidapp/download_button.js' %}"></script>
+        <script src="{% static 'caidapp/js/export-workspace.js' %}"></script>
+    {% endif %}
+{% endblock %}

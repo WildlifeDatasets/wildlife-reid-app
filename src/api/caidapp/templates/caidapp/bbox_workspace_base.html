@@ -1,0 +1,8 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/workgroup.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/bbox_workspace.css' %}">
+{% endblock %}
+{% block workspace_class %}bbox-workspace{% endblock %}

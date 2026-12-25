@@ -1,0 +1,44 @@
+{% extends "caidapp/dashboard_base.html" %}
+{% block title %}Review observations · Wildlife ReID{% endblock %}
+{% block body %}
+<section class="card mx-auto p-4 text-break" style="max-width: 44rem">
+  {% if absence %}
+    <h1 class="h4">Confirm no detection?</h1>
+    <p>Media file #{{ media.pk }} {% if not request.session.private_mode %}{{ media.original_filename }}{% endif %}</p>
+    {% if rows %}
+    <p role="alert">This replaces {{ rows|length|intcomma }} saved observation{{ rows|length|pluralize }} with one verified no-detection record. Bounding boxes, taxa and identity assignments will be removed. The media file and identities will remain.</p>
+    <p>This cannot be undone.</p>
+    {% else %}
+    <p>No saved detections will be removed. This media file will be marked reviewed with no detection.</p>
+    {% endif %}
+    <p>Continuing discards any unsaved editor changes.</p>
+  {% else %}
+    <h1 class="h4">{{ verb }} {{ rows|length|intcomma }} observation{{ rows|length|pluralize }}?</h1>
+    <p>Only the assignments below across {{ file_count|intcomma }} media file{{ file_count|pluralize }} will be {% if verify %}marked verified{% else %}returned to the verification queue{% endif %}. Check each taxon before continuing.</p>
+  {% endif %}
+  {% if rows %}
+  <ul aria-label="Affected observations" tabindex="0" class="list-group overflow-auto mb-3" style="max-height: 45vh">
+    {% for row in rows %}
+      <li class="list-group-item">
+        <strong>Observation #{{ row.pk }}</strong> · {{ row.taxon|default:"No taxon" }}
+        {% if row.taxon_verified %} (verified){% endif %}
+        {% if absence and row.identity_id %} · Identity #{{ row.identity_id }}{% if not request.session.private_mode %} {{ row.identity.name }}{% endif %}{% endif %}
+        {% if not absence %}<div>Media file #{{ row.mediafile_id }} {% if not request.session.private_mode %}{{ row.mediafile.original_filename }}{% endif %}</div>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" class="d-flex flex-wrap gap-2 justify-content-end" data-pending="Saving…">
+    {% csrf_token %}
+    {% for name, value in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <a class="btn btn-outline-secondary" rel="noreferrer" href="{{ request.get_full_path }}">Cancel</a>
+    {% if absence and rows %}
+      <button class="btn btn-danger" type="submit">Replace observations</button>
+    {% elif absence %}
+      <button class="btn btn-primary" type="submit">Confirm no detection</button>
+    {% else %}
+      <button class="btn btn-primary" type="submit">{{ verb }} {{ rows|length|intcomma }} observation{{ rows|length|pluralize }}</button>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

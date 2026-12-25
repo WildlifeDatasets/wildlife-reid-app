@@ -1,27 +1,16 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'caidapp/public_base.html' %}
 
-{%block content%}
-    <div class="container">
-            <form method="post" class="m-4" novalidate>
-                {% csrf_token %}
-                <h2 class="text-center">Log in to  your account</h2>
-                {% for field in form %}
-                    <div class="text-center mb-3">
-                        {{ field.label_tag }}
-                        {{ field }}
-                        {% if field.errors %}
-                            <small>{{ field.errors|striptags }}</small>
-                        {% endif %}
-                    </div>
-                {% endfor %}
-
-            <div class="text-center">
-                <input type="submit" value="Login" class="btn btn-primary">
-            </div>
-{#                <hr>#}
-{#                <p class="text-center">Forgot your password <a href="#">Reset Password</a></p>#}
-{#                <p class="text-center">Don't have a account? <a href="#">Join Now</a></p>#}
-            </form>
-    </div>
-{%endblock content%}
+{% block title %}Password sign-in · Wildlife ReID{% endblock %}
+{% block login %}
+<h1>Sign in with password</h1>
+<form method="post">
+    {% csrf_token %}
+    {% for field in form %}
+        {{ field.label_tag }}
+        {{ field }}
+        {{ field.errors }}
+    {% endfor %}
+    <button class="button" type="submit">Sign in</button>
+</form>
+<a href="{% url 'account_login' %}">Other sign-in options</a>
+{% endblock %}

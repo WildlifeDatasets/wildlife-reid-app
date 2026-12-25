@@ -1,0 +1,60 @@
+.taxon-page { max-width: 1180px; margin: auto }
+.queue-heading, .queue-detail h3 { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap }
+.queue-heading { justify-content: space-between; margin-bottom: 1rem }
+.queue-heading h2 { font-size: clamp(1.4rem, 2vw, 1.7rem) }
+.queue-heading a { color: var(--accent); font-weight: 600; font-size: .93rem; text-decoration: none }
+.queue-heading a:hover { text-decoration: underline; text-underline-offset: .25rem }
+.queue-heading i { margin-left: .35rem }
+.taxon-queues {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+}
+.taxon-queues li + li { border-top: 1px solid var(--rule) }
+.queue-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto 40px;
+    gap: 1.3rem;
+    align-items: center;
+    padding: 1.45rem clamp(20px, 2vw, 32px);
+    color: var(--ink);
+    text-decoration: none;
+}
+.taxon-queues li:first-child .queue-row { border-radius: 15px 15px 0 0 }
+.taxon-queues li:last-child .queue-row { border-radius: 0 0 15px 15px }
+.queue-icon, .queue-arrow { display: grid; place-items: center; color: var(--accent) }
+.queue-icon { width: 48px; height: 48px; font-size: 1.4rem; border-radius: 14px; background: var(--tint) }
+.queue-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--rule); font-size: 1.15rem }
+.queue-detail h3 { font-size: 1.22rem }
+.queue-detail p, .queue-count, .queue-note { font-size: .92rem; color: var(--muted) }
+.queue-detail p { padding-top: .3rem }
+.queue-count { text-align: right }
+.queue-count strong { display: block; color: var(--ink); font-size: 1.55rem; font-weight: 600; line-height: 1.2 }
+.queue-row[aria-current] { background: var(--tint) }
+.queue-row[aria-current] .queue-icon { background: var(--surface) }
+.queue-detail span {
+    font-size: .76rem;
+    letter-spacing: normal;
+    color: #10271c;
+    background: var(--leaf);
+    padding: .3rem .6rem;
+    border-radius: 1rem;
+}
+.queue-row[aria-current] .queue-arrow, a.queue-row:hover .queue-arrow { background: var(--ink); color: var(--surface); border-color: transparent }
+a.queue-row:hover h3 { text-decoration: underline; text-underline-offset: .25rem }
+.queue-note { padding: .85rem 0; font-size: .86rem }
+@media (max-width: 680px) {
+    .taxon-page .dashboard-title { flex-wrap: wrap; gap: .9rem }
+    .queue-heading { gap: .5rem }
+    .queue-heading a { font-size: .84rem }
+    .queue-row { grid-template-columns: auto 1fr 32px; gap: .5rem .75rem; padding: 1.1rem .95rem; align-items: start }
+    .queue-icon { width: 34px; height: 34px; border-radius: 10px; font-size: 1.12rem }
+    .queue-arrow { grid-column: 3; grid-row: 1; width: 32px; height: 32px; font-size: 1rem }
+    .queue-detail h3 { font-size: 1.05rem; gap: .4rem }
+    .queue-detail p { font-size: .85rem }
+    .queue-count { grid-column: 2 / -1; text-align: left; font-size: .85rem }
+    .queue-count strong { display: inline; font-size: 1rem }
+}

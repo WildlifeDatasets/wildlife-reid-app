@@ -1,0 +1,33 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Sign in · Wildlife ReID{% endblock %}</title>
+    <meta name="theme-color" content="#10241c">
+    <link rel="icon" href="{% static 'caidapp/public/mark.svg' %}">
+    <link rel="preload" href="{% static 'caidapp/public/dm-sans.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{% static 'caidapp/public/site.css' %}">
+    {% block head %}<meta name="robots" content="noindex">{% endblock %}
+</head>
+<body>
+    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
+        <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    </svg>
+    <a class="skip" href="#main">Skip to content</a>
+    {% block body %}
+    <main class="auth" id="main">
+        <div>
+            {% include 'caidapp/brand.html' %}
+            <div class="panel">
+                {% for message in messages %}<p role="alert">{{ message }}</p>{% endfor %}
+                {% block login %}{% endblock %}
+            </div>
+            <a href="{% url 'landing' %}">Back to Wildlife ReID</a>
+        </div>
+    </main>
+    {% endblock %}
+</body>
+</html>

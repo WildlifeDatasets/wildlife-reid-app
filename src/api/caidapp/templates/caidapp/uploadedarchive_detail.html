@@ -1,145 +1,200 @@
-{% extends 'base.html' %}
-{% load static %}
-{% block head %}
-    <!--refresh every 120 s-->
-    {#<meta http-equiv="refresh" content="120">#}
-{% endblock %}
-{% block body %}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>{{ page_title }}</h1>
-            <nav>
-                <ol class="breadcrumb">
+{% extends 'caidapp/archive_base.html' %}
+{% load static custom_filters %}
 
-                    {% if page_title.contains_single_taxon %}
-                        <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities Uploads </a></li>
-                    {% else %}
-                        <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Taxon Uploads</a></li>
-                    {%  endif %}
-                </ol>
-            </nav>
-        </div><!-- End Page Title -->
-        <section class="section">
-            <div class="row">
-                {% if page_obj %}
-                    {% for mediafile in page_obj %}
-                        <div class="col-lg-3">
-                            <div class="card">
-                                <img class="card-img-top" src="{{ mediafile.thumbnail.url }}" alt="Cameratrap image">
-                                <div class="card-body">
-                                    {#                                <h5 class="card-title">{{ mediafile }}</h5>#}
-                                    {% if mediafile.identity_is_representative %}
-                                        <i class="bi bi-check-circle-fill"></i>
-                                    {% endif %}
-                                    <p class="card-text"> Category: {{ mediafile.taxon }}</p>
-                                    <p class="card-text"> Locality: {{ mediafile.locality }}</p>
-                                    <p class="card-text"> Identity: {{ mediafile.identity}}</p>
-                                    <p class="card-text"> Captured at: {{ mediafile.captured_at|date:'Y-m-d H:i' }}</p>
+{% block title %}{{ archive_name }} · Wildlife ReID{% endblock %}
 
+{% block archive_content %}
+{% taxon_archive_actions request.user.caiduser uploadedarchive as taxon_actions %}
+{% url collection_route as collection_url %}
+<a class="identity-detail-back" href="{{ collection_url }}">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> {{ collection_title }}
+</a>
+<header class="dashboard-title archive-heading">
+    <div>
+        <h1>{{ archive_name }}</h1>
+        {% if uploadedarchive.owner.workgroup %}
+            <p><i class="bi bi-people" aria-hidden="true"></i> {{ uploadedarchive.owner.workgroup.name }}</p>
+        {% endif %}
+    </div>
+    {% include "caidapp/includes/archive_detail_actions.html" %}
+</header>
 
-                                    <a class="btn btn-primary"
-                                       href="{% url 'caidapp:media_file_update' mediafile.id %}">
-                                       Detail
-                                    </a>
+<nav class="archive-links" aria-label="Browse this upload">
+    <a class="identity-detail-button{% if not taxon_actions.next_step %} is-primary{% endif %}"
+       href="{% url 'caidapp:library' %}?uploadedarchive={{ uploadedarchive.pk }}">
+        <i class="bi bi-images" aria-hidden="true"></i> Open media and observations
+    </a>
+</nav>
 
-                                    <div class="dropdown d-inline-block">
-                                        <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                                           data-bs-toggle="dropdown" aria-expanded="false">
-                                            <i class="bi bi-three-dots"></i>
-                                        </a>
-
-                                        <ul class="dropdown-menu">
-                                            {% if request.user.is_staff %}
-
-                                                <li>
-                                                    <a class="dropdown-item"
-                                                       href="{% url 'admin:caidapp_mediafile_change' mediafile.id %}">
-                                                        <i class="bi bi-lock"></i>
-                                                        Edit in admin
-                                                    </a>
-                                                </li>
-                                                <li>
-                                                    <hr class="dropdown-divider">
-                                                </li>
-                                            {% endif %}
-                                            <li>
-                                                <a class="dropdown-item text-danger"
-                                                   href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
-                                                   onclick="return confirm('Delete file {{ mediafile }}?')">
-                                                    <i class="bi bi-trash"></i> Delete
-                                                </a>
-                                            </a>
-
-                                            </li>
-                                        </ul>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                    {% endfor %}
-                    {#                    Pagination       #}
-                    <ul class="pagination">
-                        {#                            <span class="step-links">#}
-                        {% if page_obj.has_previous %}
-                            <li class="page-item">
-                                <a class="page-link" href="?page=1">First </a>
-                            </li>
-                            <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.previous_page_number }}">
-                                    <i class="bi-chevron-left"></i>
-                                </a>
-                            </li>
-                        {% else %}
-                            <li class="page-item disabled">
-                                <a class="page-link" href="#">First</a>
-                            </li>
-                            <li class="page-item disabled">
-                                <a class="page-link" href="#">
-                                    <i class="bi-chevron-left"></i>
-                                </a>
-                            </li>
-                        {% endif %}
-
-                        <li class="page-item">
-                            {#                                <span class="current">#}
-                            <a class="page-link" href="#">
-                                Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}.
-                            </a>
-                            {#                                </span>#}
-                        </li>
-
-                        {% if page_obj.has_next %}
-                            <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.next_page_number }}">
-                                    <i class="bi-chevron-right"></i>
-                                </a>
-                            </li>
-                            <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}">Last</a>
-                            </li>
-
-                        {% else %}
-                            <li class="page-item disabled">
-                                <a class="page-link" href="#">
-                                    <i class="bi-chevron-right"></i>
-                                </a>
-                            </li>
-                            <li class="page-item disabled">
-                                <a class="page-link" href="#">
-                                    Last
-                                    {#                                            <i class="bi-chevron-bar-right"></i>#}
-                                </a>
-                            </li>
-                        {% endif %}
-                        {#                            </span>#}
-                    </ul>
-
-                {% else %}
-                    <p>No data available.</p>
+<div class="archive-layout">
+    <section class="identity-detail-panel archive-processing"
+             aria-labelledby="archive-processing-heading"
+             {% if processing_active %}data-upload-status-url="{% url 'caidapp:uploads_status_api' status_group %}" data-active-only{% endif %}>
+        <div class="identity-panel-heading">
+            <h2 id="archive-processing-heading">Processing</h2>
+            {% if can_start_reclassification and uploadedarchive.taxon_status == "F" and not uploadedarchive.email_import_month and not processing_active %}
+                {% if uploadedarchive.source_archive_available or media_count %}
+                    <a class="identity-detail-button is-primary" href="{% url 'caidapp:run_processing' uploadedarchive.pk %}">
+                        {% if uploadedarchive.import_finished %}Re-run automatic classification…{% elif media_count %}Import recovery options…{% else %}Restart import…{% endif %}
+                    </a>
                 {% endif %}
+            {% elif taxon_actions.next_step and not processing_active %}
+                <a class="identity-detail-button is-primary" href="{{ taxon_actions.next_step.1 }}">
+                    {{ taxon_actions.next_step.0 }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </a>
+            {% endif %}
+        </div>
+        <div data-archive-id="{{ uploadedarchive.pk }}">
+            {% include "caidapp/upload_live_status.html" with archive_status=processing_status expanded=True %}
+        </div>
+        {% if not processing_active and uploadedarchive.processing_status_message %}
+            {% if "Traceback (most recent call last)" in uploadedarchive.processing_status_message %}
+                <p class="archive-status-message">An error interrupted automatic processing.</p>
+                {% if can_start_reclassification %}
+                    <details><summary>Technical error details</summary><pre class="text-wrap">{{ uploadedarchive.processing_status_message }}</pre></details>
+                {% endif %}
+            {% else %}
+                <p class="archive-status-message identity-muted">{{ uploadedarchive.processing_status_message }}</p>
+            {% endif %}
+        {% endif %}
+        {% if not processing_active %}
+            <p class="archive-status-message identity-muted">
+                {% if not uploadedarchive.import_finished %}Media import incomplete{% elif capture_time_status.initial and capture_time_status.state == 'failed' %}Media import requires attention{% else %}Media import complete{% endif %}
+                {% if uploadedarchive.is_for_identification %} · {{ uploadedarchive.get_taxon_status_display }}{% endif %}
+            </p>
+        {% endif %}
+        {% if processing_active %}
+            <p class="identity-muted" role="status" data-upload-refresh>Progress updates automatically. You can leave this page.</p>
+        {% endif %}
+      {% if not uploadedarchive.source_archive_available and not uploadedarchive.email_import_month %}
+        {% if uploadedarchive.import_finished %}
+          <p class="text-body-secondary small">The source ZIP is unavailable. Registered media files and observations remain accessible, including export of stored originals. Force initialization requires the source ZIP.</p>
+        {% else %}
+          <p class="text-warning small">The source ZIP is unavailable. Restarting from the beginning requires the ZIP. If media registration finished, processing may be recovered using the prepared files.</p>
+        {% endif %}
+      {% endif %}
+      {% if reclassification_status %}
+        <div class="alert {% if reclassification_status.state == 'failed' %}alert-danger{% elif reclassification_status.state == 'done' %}alert-success{% else %}alert-info{% endif %}" role="status">
+          <strong>Taxon reclassification · <span data-state>{{ reclassification_status.state|capfirst }}</span></strong>
+          <div data-counts>{% if reclassification_status.state == 'queued' %}Preparing image observations…{% elif reclassification_status.state == 'done' and not reclassification_status.total %}No images with eligible bounding boxes were found.{% else %}{{ reclassification_status.processed }} of {{ reclassification_status.total|intcomma }} observation{{ reclassification_status.total|pluralize }} processed · {{ reclassification_status.updated }} updated{% endif %}</div>
+          <div data-error>{{ reclassification_status.error }}</div>
+          {% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}
+            <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}" class="alert-link" data-progress-url="{% url 'caidapp:reclassification_status' uploadedarchive.id %}">Refresh progress</a>
+          {% endif %}
+        </div>
+      {% endif %}
+      {% if capture_time_status and not processing_active %}
+        <div class="alert {% if capture_time_status.state == 'failed' %}alert-danger{% elif capture_time_status.state == 'done' %}alert-success{% else %}alert-info{% endif %}" role="status">
+          <strong>Capture time extraction · {{ capture_time_status.state|capfirst }}</strong>
+          <div>{{ capture_time_status.processed }} of {{ capture_time_status.total|intcomma }} media file{{ capture_time_status.total|pluralize }} processed · {{ capture_time_status.updated }} updated · {{ capture_time_status.failed }} unavailable or failed</div>
+          {% if capture_time_status.error %}<div>{{ capture_time_status.error }}</div>{% endif %}
+          {% if capture_time_status.state == 'queued' or capture_time_status.state == 'running' %}
+            <a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}" class="alert-link">Refresh progress</a>
+          {% endif %}
+        </div>
+      {% endif %}
+
+        <dl class="archive-counts">
+            <div><dt>Media files</dt><dd>{{ media_count|intcomma }}</dd></div>
+            {% if uploadedarchive.import_finished %}
+                <div><dt>With taxon</dt><dd>{{ classified_count|intcomma }}</dd></div>
+                <div><dt>Missing taxon</dt><dd>{{ missing_taxon_count|intcomma }}</dd></div>
+                <div><dt>With verified taxa</dt><dd>{{ verified_count|intcomma }}</dd></div>
+                <div><dt>Taxa</dt><dd>{{ taxon_count|intcomma }}</dd></div>
+                <div><dt>Identities</dt><dd>{{ identity_count|intcomma }}</dd></div>
+                <div><dt>Reference media files</dt><dd>{{ reference_count|intcomma }}</dd></div>
+            {% endif %}
+        </dl>
+    </section>
+
+    <section class="identity-detail-panel" aria-labelledby="archive-details-heading">
+        <h2 id="archive-details-heading">Upload details</h2>
+        {% if cover %}
+            <img class="archive-cover" src="{{ cover.url }}" alt="Preview from this upload" decoding="async"
+                 {% if uploadedarchive.thumbnail and cover != uploadedarchive.thumbnail %}data-fallback-src="{{ uploadedarchive.thumbnail.url }}"{% endif %}>
+        {% endif %}
+        <dl class="identity-detail-values">
+            <div>
+                <dt>Uploaded</dt>
+                <dd><time datetime="{{ uploadedarchive.uploaded_at|date:'c' }}">{{ uploadedarchive.uploaded_at|date:"j M Y, H:i" }}</time></dd>
             </div>
+            <div>
+                <dt>Check date</dt>
+                <dd>{% if uploadedarchive.locality_check_at %}<time datetime="{{ uploadedarchive.locality_check_at|date:'c' }}">{{ uploadedarchive.locality_check_at|date:"j M Y, H:i" }}</time>{% else %}Not recorded{% endif %}</dd>
             </div>
-        </section>
+            {% if uploadedarchive.earliest_captured_at %}
+                <div>
+                    <dt>Captured</dt>
+                    <dd>
+                        <time datetime="{{ uploadedarchive.earliest_captured_at|date:'Y-m-d' }}">{{ uploadedarchive.earliest_captured_at|date:"j M Y" }}</time>
+                        {% if uploadedarchive.latest_captured_at and uploadedarchive.earliest_captured_at|date:"Y-m-d" != uploadedarchive.latest_captured_at|date:"Y-m-d" %}
+                            – <time datetime="{{ uploadedarchive.latest_captured_at|date:'Y-m-d' }}">{{ uploadedarchive.latest_captured_at|date:"j M Y" }}</time>
+                        {% endif %}
+                    </dd>
+                </div>
+            {% endif %}
+            <div><dt>Uploaded by</dt><dd>{{ uploadedarchive.owner|default:"Not recorded" }}</dd></div>
+            <div class="archive-localities">
+                <dt>Localities</dt>
+                <dd>
+                    {% for locality in localities %}
+                        <a href="{% url 'caidapp:uploads_of_locality' locality.hash %}">{% if request.session.private_mode %}{{ locality.visible_name }}{% else %}{{ locality.name }}{% endif %}</a>{% if not forloop.last %}, {% endif %}
+                    {% empty %}Not recorded{% endfor %}
+                </dd>
+            </div>
+            {% if uploadedarchive.contains_single_taxon or uploadedarchive.taxon_for_identification %}
+                <div class="archive-localities">
+                    <dt>Taxon for identification</dt>
+                    <dd>{{ uploadedarchive.taxon_for_identification|default:"Not assigned" }}</dd>
+                </div>
+            {% endif %}
+        </dl>
+    </section>
+</div>
+{% endblock %}
+
+{% block script %}
+    {{ block.super }}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+    <script src="{% static 'caidapp/download_button.js' %}"></script>
+    {% if cover %}
+        <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
     {% endif %}
+    {% if processing_active %}
+        <script src="{% static 'caidapp/uploads.js' %}"></script>
+    {% endif %}
+{% if reclassification_status.state == 'queued' or reclassification_status.state == 'running' %}
+<script>
+(() => {
+  const link = document.querySelector('[data-progress-url]');
+  const panel = link.closest('[role="status"]');
+  async function poll() {
+    try {
+      const response = await fetch(link.dataset.progressUrl, {cache: 'no-store'});
+      if (!response.ok || response.redirected) return;
+      const {state, processed, total, updated, error} = await response.json();
+      if (!state) return;
+      panel.querySelector('[data-state]').textContent = state[0].toUpperCase() + state.slice(1);
+      if (state !== 'queued') {
+        panel.querySelector('[data-counts]').textContent = state === 'done' && !total
+          ? 'No images with eligible bounding boxes were found.'
+          : `${processed} of ${total} observations processed · ${updated} updated`;
+      }
+      if (state === 'done' || state === 'failed') {
+        panel.classList.replace('alert-info', state === 'done' ? 'alert-success' : 'alert-danger');
+        panel.querySelector('[data-error]').textContent = error || '';
+        const start = document.getElementById('reclassify-upload');
+        if (start) start.disabled = false;
+        link.remove();
+        return;
+      }
+    } catch {
+      // Keep the manual refresh link available on a transient connection failure.
+    }
+    setTimeout(poll, 5000);
+  }
+  setTimeout(poll, 3000);
+})();
+</script>
+{% endif %}
 {% endblock %}

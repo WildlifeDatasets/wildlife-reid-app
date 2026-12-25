@@ -1,0 +1,9 @@
+<div class="similar-pair-row-direction">
+    {% if not card.is_resolved %}
+        <input type="checkbox" class="btn-check js-pair-direction" id="reverse-pair-{{ card.review_index }}" name="reverse_pairs" value="{{ card.review_index }}" form="bulk-similar-merge-form" autocomplete="off" aria-label="Reverse merge direction for {{ card.a.identity.name }} and {{ card.b.identity.name }}"{% if card.is_reversed %} checked{% endif %}>
+        <label class="identity-detail-button" for="reverse-pair-{{ card.review_index }}" title="Merge {{ card.merge_source.identity.name }} into {{ card.merge_target.identity.name }}. Click to reverse.">
+            <span class="js-pair-arrow" aria-hidden="true">{% if card.is_reversed %}&larr;{% else %}&rarr;{% endif %}</span>
+            <span class="visually-hidden">Reverse merge direction</span>
+        </label>
+    {% endif %}
+</div>

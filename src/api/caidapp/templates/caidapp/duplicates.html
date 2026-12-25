@@ -1,0 +1,23 @@
+{% extends "caidapp/duplicates_base.html" %}
+{% load static %}
+
+{% block title %}Duplicates · Wildlife ReID{% endblock %}
+
+{% block workspace %}
+{% include "caidapp/includes/cleaning_navigation.html" %}
+<header class="dashboard-title">
+    <div><h1>Duplicates</h1></div>
+</header>
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+<div id="duplicate-list-content"{% if pending %} data-workspace-refresh="5000" data-refresh-error="The duplicate list could not be refreshed. Retrying shortly."{% endif %}>
+    {% include "caidapp/includes/duplicate_progress.html" with stats=summary_stats %}
+    {% include "caidapp/duplicate_proposals.html" %}
+</div>
+{% include "caidapp/includes/duplicate_zoom.html" %}
+{% endblock %}
+
+{% block script %}
+<script src="{% static 'caidapp/js/duplicate-previews.js' %}"></script>
+<script src="{% static 'caidapp/js/duplicate-selection.js' %}"></script>
+{% if pending %}<script src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>{% endif %}
+{% endblock %}

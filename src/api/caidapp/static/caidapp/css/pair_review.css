@@ -1,0 +1,18 @@
+.pair-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.pair-grid figure { margin: 0; }
+.pair-frame { position: relative; overflow: hidden; background: #10191b; border-radius: .75rem; height: clamp(16rem, 45svh, 42rem); }
+.pair-frame img, .pair-frame span { position: absolute; max-width: none; max-height: none; }
+.pair-frame span { outline: 3px solid #61ffb0; box-shadow: 0 0 0 4px #10271a, 0 0 0 100vmax #0004; }
+.pair-grid figcaption, .pair-review form { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.pair-grid figcaption { justify-content: space-between; padding-block: .75rem; }
+.pair-review form { justify-content: center; }
+.pair-review form button { padding: .8rem 1.2rem; }
+.pair-review form kbd { background: var(--paper); color: var(--ink); border: 1px solid var(--rule); }
+.pair-review [role=status] { text-align: center; }
+.pair-review [role=status]:empty { display: none; }
+@media (max-width: 700px) {
+    .pair-grid { grid-template-columns: 1fr; gap: .25rem; }
+    .pair-frame { height: 27svh; }
+    .pair-review form button { flex: 1; padding: .5rem; }
+    .pair-review kbd { display: none; }
+}

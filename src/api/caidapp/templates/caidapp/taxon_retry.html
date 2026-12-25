@@ -1,0 +1,38 @@
+{% extends "caidapp/dashboard_base.html" %}
+{% block title %}Automatic processing · Wildlife ReID{% endblock %}
+{% block body %}
+<section class="card mx-auto p-4 text-break" style="max-width: 44rem">
+    <h1 class="h4">Automatic processing</h1>
+    <p>{{ archive.name }} · Upload #{{ archive.pk }}</p>
+    {% if initial %}
+    <p>Process the uploaded file and register its media files. There are no existing media files in this upload.</p>
+    {% elif recovery %}
+    <p>Resume processing from the registered media. The saved preparation manifest matches all {{ count|intcomma }} media file{{ count|pluralize }}. Existing original files and media IDs will be reused.</p>
+    {% else %}
+    <p>Only media files with one unreviewed no-detection record are eligible. New detections will replace that placeholder. Existing objects, confirmed absences and manually edited records are preserved.</p>
+    <p><strong>{{ count|intcomma }} eligible</strong> · {{ protected }} excluded</p>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="review" value="{{ review }}">
+        {% if archive.taxon_status == "TAIP" %}
+            <p>Wait for upload processing to finish before retrying.</p>
+        {% elif initial %}
+            <button type="submit" class="btn btn-primary">Restart import from ZIP</button>
+        {% elif recovery %}
+            <p>Restart both classification and capture-time extraction with the original OCR setting. You can also repeat either processing branch independently.</p>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button type="submit" name="action" value="all" class="btn btn-primary">Restart processing</button>
+                <button type="submit" name="action" value="classification" class="btn btn-outline-secondary">Retry classification only</button>
+                <button type="submit" name="action" value="times" class="btn btn-outline-secondary">Re-read capture times</button>
+                <button type="submit" name="action" value="times_ocr" class="btn btn-outline-secondary">Re-read capture times with OCR</button>
+            </div>
+        {% elif not archive.import_finished %}
+            <p>The import stopped after media registration. Automatic recovery from this stage is currently unavailable. An administrator can investigate the processing error in the upload details.</p>
+        {% elif count %}
+            <button type="submit" class="btn btn-primary">Run automatic classification on {{ count|intcomma }} media file{{ count|pluralize }}</button>
+        {% endif %}
+        <a href="{{ detail }}" class="btn btn-outline-secondary">Cancel</a>
+    </form>
+</section>
+{% endblock %}

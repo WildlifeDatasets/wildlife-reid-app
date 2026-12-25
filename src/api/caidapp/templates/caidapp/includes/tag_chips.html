@@ -1,0 +1,1 @@
+{% if mediafile.page_tags %}<div class="tag-chips">{% for tag in mediafile.page_tags %}<a class="tag-chip tag-{{ tag.color }}" href="{% url 'caidapp:library' %}?tag={{ tag.hash }}" title="Show media files tagged {{ tag.name }}"><i class="bi bi-tag-fill" aria-hidden="true"></i> {{ tag.name }}</a>{% endfor %}</div>{% endif %}

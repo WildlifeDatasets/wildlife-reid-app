@@ -1,0 +1,21 @@
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}Workgroup invitation · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% if received %}{% url 'caidapp:workgroup_invitations_for_user' %}{% else %}{% url 'caidapp:workgroup_invitations' %}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {% if received %}Your invitations{% else %}Sent invitations{% endif %}</a>
+<header class="dashboard-title"><div><h1>Workgroup invitation</h1><p>{{ workgroup_invitation.target_workgroup }}</p></div>{% include "caidapp/includes/workgroup_invitation_status.html" with invitation=workgroup_invitation %}</header>
+<section class="identity-detail-panel workgroup-narrow" aria-labelledby="invitation-details">
+    <h2 id="invitation-details">Invitation details</h2>
+    <dl class="workspace-facts">
+        <dt>Recipient</dt><dd>{{ workgroup_invitation.invited_user }}</dd>
+        <dt>Invited by</dt><dd>{{ workgroup_invitation.invited_by|default:"Unavailable" }}</dd>
+        <dt>Sent</dt><dd>{{ workgroup_invitation.created_at|date:"j M Y, H:i" }}</dd>
+        {% if workgroup_invitation.responded_at %}<dt>Responded</dt><dd>{{ workgroup_invitation.responded_at|date:"j M Y, H:i" }}</dd>{% endif %}
+    </dl>
+    {% if can_respond %}
+        <div class="workspace-actions">
+            <a class="identity-detail-button is-primary" href="{% url 'caidapp:workgroup_invitation_accept' workgroup_invitation.pk %}">Accept invitation</a>
+            <a class="identity-detail-button task-danger" href="{% url 'caidapp:workgroup_invitation_decline' workgroup_invitation.pk %}">Decline invitation</a>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,8 @@
+<div class="confirmation-preview{% if review_bbox %} bbox-preview-frame{% endif %}">
+    {% if preview %}
+        <img src="{{ preview.url }}" alt="{{ preview_label }}" loading="lazy" decoding="async">
+        {% include "caidapp/includes/identification_bbox_overlay.html" %}
+    {% else %}
+        <span class="confirmation-preview-empty"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>
+    {% endif %}
+</div>

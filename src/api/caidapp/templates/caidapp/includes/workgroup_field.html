@@ -1,0 +1,16 @@
+{% load custom_filters %}
+{% if field.field.widget.input_type == "checkbox" %}
+    <div class="workgroup-check">
+        {% form_control field %}
+        <div>
+            {{ field.label_tag }}
+            {% include "caidapp/includes/field_feedback.html" %}
+        </div>
+    </div>
+{% else %}
+    <div class="identity-form-field">
+        {{ field.label_tag }}
+        {% form_control field %}
+        {% include "caidapp/includes/field_feedback.html" %}
+    </div>
+{% endif %}

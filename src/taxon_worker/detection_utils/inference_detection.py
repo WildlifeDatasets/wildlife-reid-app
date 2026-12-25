@@ -2,6 +2,7 @@ import logging
 import os
 import traceback
 from pathlib import Path
+from threading import RLock
 from typing import Any, Dict, List, Optional, Union
 
 import cv2
@@ -14,6 +15,17 @@ from PIL import Image
 from torch.nn import functional as F
 from tqdm import tqdm
 
+from wildlife_model_cache import download_sam3_checkpoint_if_missing, log_model_operation
+
+from .errors import DetectorUnavailableError
+from .model_cache import (
+    MEGADETECTOR_CONFIDENCE,
+    MEGADETECTOR_IMAGE_SIZE,
+    MEGADETECTOR_MODEL,
+    TORCH_HUB_CACHE_DIR,
+    get_megadetector_checkpoint,
+)
+
 try:
     from ..infrastructure_utils import mem
 except ImportError:
@@ -21,7 +33,6 @@ except ImportError:
 
 # import infrastructure_utils from local directory
 
-# from fgvc.taxon_utils.taxon_utils import set_cuda_device
 # DEVICE = torch.device(0 if torch.cuda.is_available() else "cpu")
 DEVICE = mem.get_torch_cuda_device_if_available(0)
 
@@ -32,42 +43,23 @@ logger.info("Initializing MegaDetector model and loading pre-trained checkpoint.
 
 MEDIA_DIR = Path("/shared_data/media")
 DETECTION_MODEL = None
+DETECTION_MODEL_LOCK = RLock()
+DETECTION_MODEL_WARMED_UP = False
 ORIENTATION_MODEL = None
+ORIENTATION_MODEL_SOURCE = "hf-hub:strakajk/Lynx-Orientation-ResNet10t-176"
+
+SAM3 = None
+SAM3_PREDICTOR: Any | None = None
 
 CLS_TO_ORIENTATION = {0: "back", 1: "front", 2: "left", 3: "right"}
-
-
-def download_file(url: str, output_file: str):
-    """Download file from url."""
-    import requests
-
-    # r = requests.get(url, allow_redirects=True)
-    # with open(output_file, "wb") as f:
-    #     f.write(r.content)
-    # download file from url with tqdm progressbar
-    # https://stackoverflow.com/a/37573701/4419811
-    # Streaming, so we can iterate over the response.
-    r = requests.get(url, stream=True)
-    # Total size in bytes.
-    total_size = int(r.headers.get("content-length", 0))
-    block_size = 1024  # 1 Kibibyte
-    t = tqdm(total=total_size, unit="iB", unit_scale=True)
-    with open(output_file, "wb") as f:
-        for data in r.iter_content(block_size):
-            t.update(len(data))
-            f.write(data)
-    t.close()
-    if total_size != 0 and t.n != total_size:
-        logger.error("ERROR, something went wrong")
-
-
-def download_file_if_does_not_exists(url: str, output_file: str):
-    """Download file from url."""
-    logger.debug(f"Checking if file ({output_file}) does not exists.")
-    if not os.path.exists(output_file):
-        logger.debug(f"File does not exists. Downloading from url: {url} to {output_file}.")
-        Path(output_file).parent.mkdir(parents=True, exist_ok=True)
-        download_file(url, output_file)
+KEEP_DETECTION_MODEL_LOADED = os.getenv("TAXON_KEEP_DETECTION_MODEL_LOADED", "").lower() in ("1", "true", "yes")
+WARM_UP_DETECTION_MODEL_ON_START = os.getenv("TAXON_WARM_UP_DETECTION_MODEL_ON_START", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+SAM3_FALLBACK_CONF = float(os.getenv("TAXON_SAM3_FALLBACK_CONF", "0.5"))
+SAM3_ENABLED = os.getenv("TAXON_SAM3_ENABLED", "true").lower() in ("1", "true", "yes")
 
 
 def pad_image(image: np.ndarray, bbox: Union[list, np.ndarray], border: float = 0.25) -> np.ndarray:
@@ -107,70 +99,172 @@ def get_detection_model(force_reload: bool = False):
     logger.debug("Before detection model.")
     logger.debug(f"{mem.get_vram(DEVICE)}     {mem.get_ram()}")
     if DETECTION_MODEL is None:
-        model_url = r"https://github.com/ecologize/CameraTraps/releases/download/v5.0/md_v5a.0.0.pt"
-        filename = model_url.split("/")[-1]
-        model_file = Path("/root/resources/") / filename
-        download_file_if_does_not_exists(model_url, model_file)
-
+        model_file = get_megadetector_checkpoint()
         logger.debug(f"Loading model from file: {model_file}. {model_file.exists()=}")
 
-        torch.hub._validate_not_a_forked_repo = lambda a, b, c: True
-        DETECTION_MODEL = torch.hub.load(
-            "ultralytics/yolov5:915bbf2",  # repo_or_dir tag v7.0
-            "custom",  # model
-            str(model_file.expanduser()),  # args for callable model
-            # force_reload=True,
-            force_reload=force_reload,
-            trust_repo=True,
-            device=DEVICE,
-        )
-        DETECTION_MODEL.conf = 0.05
+        with log_model_operation("MegaDetector model load", model_file.name):
+            if MEGADETECTOR_MODEL == "cedar":
+                from . import cedar_checkpoint
+
+                checkpoint = torch.load(
+                    model_file, map_location=DEVICE, weights_only=False, pickle_module=cedar_checkpoint
+                )
+                DETECTION_MODEL = cedar_checkpoint.CedarDetector(checkpoint, DEVICE)
+            else:
+                TORCH_HUB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                torch.hub.set_dir(str(TORCH_HUB_CACHE_DIR))
+                torch.hub._validate_not_a_forked_repo = lambda a, b, c: True
+                DETECTION_MODEL = torch.hub.load(
+                    "ultralytics/yolov5:915bbf2",
+                    "custom",
+                    str(model_file.expanduser()),
+                    force_reload=force_reload,
+                    trust_repo=True,
+                    device=DEVICE,
+                )
+        DETECTION_MODEL.conf = MEGADETECTOR_CONFIDENCE
+        warm_up_detection_model(DETECTION_MODEL)
 
     logger.debug("After detection model.")
     logger.debug(f"{mem.get_vram(DEVICE)}     {mem.get_ram()}")
     return DETECTION_MODEL
 
 
-def get_orientation_model(model_name="resnet10t", model_checkpoint=""):
+def warm_up_detection_model(model):
+    """Run one tiny inference so CUDA kernels are initialized before the first real image."""
+    global DETECTION_MODEL_WARMED_UP
+
+    if DETECTION_MODEL_WARMED_UP:
+        return
+
+    logger.debug("Warming up detection model.")
+    try:
+        dummy_image = np.zeros((MEGADETECTOR_IMAGE_SIZE, MEGADETECTOR_IMAGE_SIZE, 3), dtype=np.uint8)
+        with torch.inference_mode():
+            model(dummy_image, size=MEGADETECTOR_IMAGE_SIZE)
+        if DEVICE.type == "cuda":
+            torch.cuda.synchronize(DEVICE)
+        DETECTION_MODEL_WARMED_UP = True
+        logger.debug("Detection model warm-up finished.")
+    except Exception:
+        logger.warning(f"Detection model warm-up failed: {traceback.format_exc()}")
+
+
+def get_orientation_model(model_name="resnet10t", model_checkpoint="", *, device=DEVICE):
     """Load the orientation classification model."""
     # create model
-    model = timm.create_model(model_name, num_classes=4, pretrained=True)
+    with log_model_operation("timm model load", model_name):
+        model = timm.create_model(model_name, num_classes=4, pretrained=True)
 
     # load model checkpoint
     if model_checkpoint:
         model_ckpt = torch.load(model_checkpoint)["model"]
         model.load_state_dict(model_ckpt)
 
-    model = model.to(DEVICE).eval()
+    model = model.to(device).eval()
     return model
 
 
 def del_detection_model():
     """Release the detection model."""
-    global DETECTION_MODEL
+    global DETECTION_MODEL, DETECTION_MODEL_WARMED_UP
     DETECTION_MODEL = None
+    DETECTION_MODEL_WARMED_UP = False
     torch.cuda.empty_cache()
 
 
-# TODO remove this line
-DETECTION_MODEL = get_detection_model(force_reload=True)
-del_detection_model()
+def _load_sam3_model(*, strict=False, on_download=None) -> Any | None:
+    """Load SAM3 once and move the cached CPU model to the inference device."""
+    global SAM3
+    global SAM3_PREDICTOR
 
+    if not SAM3_ENABLED:
+        if strict:
+            raise DetectorUnavailableError("SAM3 is disabled for this worker. Select MegaDetector for CPU detection.")
+        return None
 
-def detect_animals_in_one_image(image_rgb: np.ndarray) -> Optional[List[Dict[str, Any]]]:
-    """Detect an animal in a given image.
+    if SAM3_PREDICTOR is not None:
+        return SAM3_PREDICTOR
 
-    Expected classes are: {0: 'animal', 1: 'person', 2: 'vehicle'}
-    """
-    global DETECTION_MODEL
+    try:
+        from sam3.model.sam3_image_processor import Sam3Processor
+        from sam3.model_builder import build_sam3_image_model
+    except ImportError as exc:
+        logger.warning("SAM3 package unavailable: %s", exc)
+        if strict:
+            raise DetectorUnavailableError(
+                "SAM3 package is unavailable. Rebuild the taxon worker with SAM3 installed."
+            ) from exc
+        return None
 
-    if DETECTION_MODEL is None:
-        logger.debug("Detection model is not loaded. Loading the model.")
-        DETECTION_MODEL = get_detection_model()
-        results = DETECTION_MODEL(image_rgb)
-        logger.debug("Model loaded for the first time.")
+    logger.debug(f"Before SAM3 model: {mem.get_vram(DEVICE)}     {mem.get_ram()}")
+    if SAM3 is None:
+        try:
+            checkpoint_path = download_sam3_checkpoint_if_missing(on_download=on_download)
+        except Exception as exc:
+            logger.warning("SAM3 weights unavailable: %s", exc)
+            if strict:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if status in (401, 403):
+                    raise DetectorUnavailableError(
+                        "SAM3 weights are unavailable: Hugging Face denied access. "
+                        "Request access to facebook/sam3 at https://huggingface.co/facebook/sam3 "
+                        "and configure HF_TOKEN for the approved account in the taxon worker."
+                    ) from exc
+                raise DetectorUnavailableError(
+                    "SAM3 weights could not be downloaded. Check the taxon worker's network access "
+                    "and Hugging Face configuration."
+                ) from exc
+            return None
+
+        try:
+            logger.info("Initializing SAM3 model and loading pre-trained checkpoint.")
+            SAM3 = build_sam3_image_model(
+                checkpoint_path=str(checkpoint_path),
+                load_from_HF=False,
+                device="cpu",
+            )
+        except Exception as exc:
+            logger.warning("Failed to load SAM3 model: %s", exc)
+            SAM3 = None
+            torch.cuda.empty_cache()
+            if strict:
+                raise DetectorUnavailableError(
+                    "SAM3 model could not be loaded. Check its checkpoint and the taxon worker's package versions."
+                ) from exc
+            return None
     else:
-        results = DETECTION_MODEL(image_rgb)
+        logger.info("Reusing cached SAM3 model from CPU memory.")
+
+    mem.wait_for_gpu_memory(0.5)
+    SAM3.to(device=DEVICE)
+    SAM3_PREDICTOR = Sam3Processor(SAM3, device=str(DEVICE))
+    logger.debug(f"After SAM3 model: {mem.get_vram(DEVICE)}     {mem.get_ram()}")
+    return SAM3_PREDICTOR
+
+
+def del_sam3_model():
+    """Release SAM3 GPU memory while retaining weights in CPU memory."""
+    global SAM3_PREDICTOR
+
+    SAM3_PREDICTOR = None
+    if SAM3 is not None:
+        SAM3.to(device="cpu")
+    torch.cuda.empty_cache()
+
+
+def detect_animals_with_megadetector(
+    image_rgb: np.ndarray, *, confidence: float = MEGADETECTOR_CONFIDENCE
+) -> Optional[List[Dict[str, Any]]]:
+    """Detect animals/person/vehicle with MegaDetector. Returns detection_results dicts or None."""
+    with DETECTION_MODEL_LOCK:
+        model = DETECTION_MODEL if DETECTION_MODEL is not None else get_detection_model()
+        previous_confidence = model.conf
+        try:
+            model.conf = confidence
+            results = model(image_rgb, size=MEGADETECTOR_IMAGE_SIZE)
+        finally:
+            model.conf = previous_confidence
     id2label = results.names
 
     batch_idx = 0
@@ -179,25 +273,111 @@ def detect_animals_in_one_image(image_rgb: np.ndarray) -> Optional[List[Dict[str
     if len(results) == 0:
         return None
 
-    # results_list = [None] * len(results)
-    # for i in range(len(results)):
-    results_list = [
+    return [
         {
             "bbox": list(int(_) for _ in results[i][:4].tolist()),
-            "confidence": results[i][4],
+            "confidence": float(results[i][4]),
             "class": id2label[results[i][5]],
             "size": image_rgb.shape[:2],
         }
         for i in range(len(results))
     ]
-    # results_list[i] = {
-    #     "bbox": list(int(_) for _ in results[i][:4].tolist()),
-    #     "confidence": results[i][4],
-    #     "class": id2label[results[i][5]],
-    #     "size": image_rgb.shape[:2]
-    # }
 
-    return results_list
+
+def detect_animals_with_sam3(
+    image_rgb: np.ndarray, *, strict=False, on_download=None
+) -> Optional[List[Dict[str, Any]]]:
+    """Detect animals with SAM3 text prompt. Returns MegaDetector-compatible detection dicts."""
+    predictor = _load_sam3_model(strict=strict, on_download=on_download)
+    if predictor is None:
+        if strict:
+            raise DetectorUnavailableError("SAM3 is unavailable. Check its package, checkpoint and GPU configuration.")
+        return None
+
+    height, width = image_rgb.shape[:2]
+    image = Image.fromarray(image_rgb)
+
+    try:
+        with torch.autocast(dtype=torch.bfloat16, device_type=DEVICE.type):
+            inference_state = predictor.set_image(image)
+            output = predictor.set_text_prompt(state=inference_state, prompt="animal")
+            boxes, scores = output["boxes"], output["scores"]
+
+            if len(scores) == 0:
+                logger.debug("SAM3 text prompt returned no detections.")
+                return None
+
+            boxes = boxes.detach().cpu().numpy()
+            scores = scores.float().detach().cpu().numpy()
+
+            results_list: List[Dict[str, Any]] = []
+            for i in range(len(scores)):
+                bbox = boxes[i]
+                x0 = max(0, min(int(bbox[0]), width - 1))
+                y0 = max(0, min(int(bbox[1]), height - 1))
+                x1 = max(0, min(int(bbox[2]), width))
+                y1 = max(0, min(int(bbox[3]), height))
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                results_list.append(
+                    {
+                        "bbox": [x0, y0, x1, y1],
+                        "confidence": float(scores[i]),
+                        "class": "animal",
+                        "size": image_rgb.shape[:2],
+                    }
+                )
+
+            if not results_list:
+                return None
+
+            results_list.sort(key=lambda det: det["confidence"], reverse=True)
+            return results_list
+    except Exception:
+        if strict:
+            raise
+        logger.warning(f"SAM3 detection failed: {traceback.format_exc()}")
+        return None
+
+
+def warm_up_detection_model_on_start():
+    """Warm up MegaDetector on worker start and release it again unless configured otherwise."""
+    global DETECTION_MODEL
+
+    if not WARM_UP_DETECTION_MODEL_ON_START:
+        return
+
+    DETECTION_MODEL = get_detection_model()
+    if not KEEP_DETECTION_MODEL_LOADED:
+        del_detection_model()
+
+
+warm_up_detection_model_on_start()
+
+
+def detect_animals_in_one_image(image_rgb: np.ndarray, *, on_sam3_download=None) -> Optional[List[Dict[str, Any]]]:
+    """Detect an animal in a given image.
+
+    Expected classes are: {0: 'animal', 1: 'person', 2: 'vehicle'}
+    Falls back to SAM3 text-prompt detection when MegaDetector is empty or low-confidence.
+    """
+    megadetector_results = detect_animals_with_megadetector(image_rgb)
+
+    # SAM3 fallback when MegaDetector finds nothing or only low-confidence boxes
+    max_conf = max(float(det["confidence"]) for det in megadetector_results) if megadetector_results else None
+    if SAM3_ENABLED and (max_conf is None or max_conf < SAM3_FALLBACK_CONF):
+        logger.info(
+            "MegaDetector empty or low-confidence (max_conf=%s, threshold=%s); trying SAM3 fallback.",
+            max_conf,
+            SAM3_FALLBACK_CONF,
+        )
+        sam3_results = detect_animals_with_sam3(image_rgb, on_download=on_sam3_download)
+        if sam3_results:
+            logger.info("SAM3 fallback returned %s detection(s).", len(sam3_results))
+            return sam3_results
+        logger.debug("SAM3 fallback unavailable or empty; keeping MegaDetector results.")
+
+    return megadetector_results
 
 
 def detect_animals_in_images(
@@ -220,7 +400,8 @@ def detect_animals_in_images(
         # logger.debug(f"{batch.shape=}")
 
         # here is the problem, because
-        results = DETECTION_MODEL(batch)
+        with DETECTION_MODEL_LOCK:
+            results = DETECTION_MODEL(batch, size=MEGADETECTOR_IMAGE_SIZE)
         id2label = results.names
         if pbar is not None:
             pbar.update(float(len(batch)) / len(images_rgb))
@@ -296,10 +477,7 @@ def detect_animal_orientation(image_rgb: np.array, image_size: int = 176):
     global ORIENTATION_MODEL
 
     if ORIENTATION_MODEL is None:
-        ORIENTATION_MODEL = get_orientation_model(
-            "hf-hub:strakajk/Lynx-Orientation-ResNet10t-176"
-            # "resnet10t", "resources/resnet10_02-b-13-02_19-08-16_orientation.pth"
-        )
+        ORIENTATION_MODEL = get_orientation_model(ORIENTATION_MODEL_SOURCE)
 
     transforms = T.Compose(
         [
@@ -323,15 +501,19 @@ def detect_animal_orientation(image_rgb: np.array, image_size: int = 176):
     return CLS_TO_ORIENTATION[cls_idx], score
 
 
-def detect_animal_on_metadata(metadata: pd.DataFrame, border=0.0) -> pd.DataFrame:
+def detect_animal_on_metadata(
+    metadata: pd.DataFrame, border=0.0, progress_callback=None, *, save_detection_images=True, on_sam3_download=None
+) -> pd.DataFrame:
     """Do the detection and segmentation on images in metadata.
 
     Returns:
         pd.DataFrame: metadata with added detection results.
     """
     assert "full_image_path" in metadata
-    logger.info("Running detection inference.")
-    for row_idx, row in tqdm(metadata.iterrows(), total=len(metadata), desc="Animal detection"):
+    logger.info("Detection stage: starting for %s media files.", len(metadata))
+    for position, (row_idx, row) in enumerate(tqdm(metadata.iterrows(), total=len(metadata), desc="Animal detection")):
+        if progress_callback is not None:
+            progress_callback(position, len(metadata))
         image_abs_path = row["full_image_path"]
         try:
             if row["media_type"] == "video" and row["full_image_path"] == row["absolute_media_path"]:
@@ -341,7 +523,7 @@ def detect_animal_on_metadata(metadata: pd.DataFrame, border=0.0) -> pd.DataFram
             image = cv2.imread(str(image_abs_path))
             image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
             # logger.debug(f"{image.shape=}")
-            results = detect_animals_in_one_image(image_rgb=image)
+            results = detect_animals_in_one_image(image_rgb=image, on_sam3_download=on_sam3_download)
 
             # "bbox": list(int(_) for _ in results[i][:4].tolist()),
 
@@ -354,13 +536,15 @@ def detect_animal_on_metadata(metadata: pd.DataFrame, border=0.0) -> pd.DataFram
 
             row["detection_results"] = results
             for ii, result in enumerate(results):
-                # if result["class"] == "animal":
-                base_path = Path(image_abs_path).parent.parent / "detection_images"
-                save_path = base_path / (Path(image_abs_path).stem + f".{ii}" + Path(image_abs_path).suffix)
-                base_path.mkdir(exist_ok=True, parents=True)
-
                 padded_image = pad_image(image, result["bbox"], border=border)
-                Image.fromarray(padded_image).convert("RGB").save(save_path)
+                if save_detection_images:
+                    image_path = Path(image_abs_path)
+                    base_path = image_path.parent.parent / "detection_images"
+                    base_path.mkdir(exist_ok=True, parents=True)
+                    crop = Image.fromarray(padded_image).convert("RGB")
+                    crop.save(base_path / f"{image_path.stem}.{ii}{image_path.suffix}")
+                    if ii == 0:
+                        crop.save(base_path / image_path.name)
 
                 # predict the orientation
                 try:
@@ -371,13 +555,13 @@ def detect_animal_on_metadata(metadata: pd.DataFrame, border=0.0) -> pd.DataFram
                     row["detection_results"][ii]["orientation"] = "unknown"
                     row["detection_results"][ii]["orientation_score"] = -1.0
 
-                if ii == 0:
-                    # if there is at least one detection save the very first one as the main image
-                    save_path = base_path / (Path(image_abs_path).name)
-                    Image.fromarray(padded_image).convert("RGB").save(save_path)
-
             metadata.loc[row_idx] = row
         except Exception:
             logger.warning(f"Cannot process image '{image_abs_path}'. Exception: {traceback.format_exc()}")
-    del_detection_model()
+    if progress_callback is not None:
+        progress_callback(len(metadata), len(metadata))
+    if not KEEP_DETECTION_MODEL_LOADED:
+        del_detection_model()
+    del_sam3_model()
+    logger.info("Detection stage: finished for %s media files.", len(metadata))
     return metadata

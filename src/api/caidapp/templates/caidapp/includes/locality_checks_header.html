@@ -1,0 +1,23 @@
+<a class="check-back" href="{% url 'caidapp:localities' %}">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Localities
+</a>
+<header class="dashboard-title">
+    <div>
+        <h1>Camera trap checks</h1>
+        <p><i class="bi bi-geo-alt" aria-hidden="true"></i> {% if request.session.private_mode %}{{ check_locality.visible_name }}{% else %}{{ check_locality.name }}{% endif %}</p>
+    </div>
+</header>
+<nav class="check-filters" aria-label="Locality checks">
+    <a class="check-button" href="{% url 'caidapp:uploads' %}">All checks</a>
+    {% if page_obj.paginator.count %}
+        <div class="dropdown">
+            <button type="button" class="check-button dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-download" aria-hidden="true"></i> Export locality checks
+            </button>
+            <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="{% url 'caidapp:download_records_from_locality_csv' check_locality.hash %}">Download CSV</a></li>
+                <li><a class="dropdown-item" href="{% url 'caidapp:download_records_from_locality_xls' check_locality.hash %}">Download XLSX</a></li>
+            </ul>
+        </div>
+    {% endif %}
+</nav>

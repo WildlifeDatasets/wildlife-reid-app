@@ -1,0 +1,184 @@
+{% extends "caidapp/dashboard_base.html" %}
+{% load static %}
+
+{% block cleaning_section %} data-current-section="true"{% endblock %}
+
+{% block title %}Identity outliers · Wildlife ReID{% endblock %}
+{% block head %}
+    {% if result.status == "processing" or result.status == "pending" %}<meta http-equiv="refresh" content="10">{% endif %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/data_cleaning.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_review.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="identity-detail identity-review outlier-review">
+    {% include "caidapp/includes/cleaning_navigation.html" %}
+    <header class="dashboard-title">
+        <div>
+            <h1>Identity outliers</h1>
+            <p>Review observations whose saved identity may be incorrect.</p>
+        </div>
+        {% if can_start and result.status != "processing" and result.status != "pending" %}
+            {% include "caidapp/includes/cleaning_launch.html" with tool="outliers" action="Find outliers" title="Identity outliers" start="caidapp:run_identification_outlier_detection" primary=True %}
+        {% endif %}
+    </header>
+
+    {% if result %}
+        <section class="identity-detail-panel review-run" aria-labelledby="outlier-run-heading">
+            <div class="identity-panel-heading">
+                <h2 id="outlier-run-heading">Detection task</h2>
+                {% include "caidapp/includes/identity_review_status.html" with status=result.status %}
+            </div>
+            <p class="identity-muted">Started <time datetime="{{ result.created_at|date:'c' }}">{{ result.created_at|date:"j M Y, H:i" }}</time></p>
+            {% if result.message %}<p class="review-run-message">{{ result.message }}</p>{% endif %}
+            <div class="review-actions">
+                {% if result.status == "processing" %}<a class="identity-detail-button" href="{{ request.get_full_path }}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh status</a>{% endif %}
+                {% if csv_url %}<a class="identity-detail-button" href="{{ csv_url }}">Input CSV</a>{% endif %}
+                {% if extended_csv_url %}<a class="identity-detail-button" href="{{ extended_csv_url }}">Extended CSV</a>{% endif %}
+            </div>
+        </section>
+
+        {% if similarity_plot_html or tsne_plot_html or umap_plot_html %}
+            <details class="identity-detail-panel review-graphs" id="outlier-graphs">
+                <summary>Identity average diagnostics</summary>
+                <div class="review-graph-grid">
+                    {% if similarity_plot_html %}<div>{{ similarity_plot_html|safe }}</div>{% endif %}
+                    {% if tsne_plot_html %}<div>{{ tsne_plot_html|safe }}</div>{% endif %}
+                    {% if umap_plot_html %}<div>{{ umap_plot_html|safe }}</div>{% endif %}
+                </div>
+            </details>
+        {% endif %}
+    {% endif %}
+
+    {% if suggestion_cards %}
+        <section aria-labelledby="outlier-results-heading">
+            <div class="review-section-heading">
+                <h2 id="outlier-results-heading">Observations to review</h2>
+                <p class="identity-muted">{{ current_count|intcomma }} current · {{ suggestion_cards|length|intcomma }} flagged</p>
+            </div>
+            {% include "caidapp/includes/cleaning_nav.html" with tool="outliers" unit="observation" %}
+            <div class="review-stack">
+                {% for card in suggestion_cards %}
+                    <article class="identity-detail-panel outlier-result" {% if card.is_current %}data-review-key="{{ card.observation.pk }}"{% endif %} aria-labelledby="outlier-heading-{{ forloop.counter }}">
+                        <div class="identity-panel-heading">
+                            <h3 id="outlier-heading-{{ forloop.counter }}">
+                                {% if card.observation %}Observation #{{ card.observation.pk }}{% elif card.suspicious_mediafile %}{{ card.suspicious_mediafile.display_name }}{% else %}Unavailable observation{% endif %}
+                            </h3>
+                            {% if card.both_methods %}<span class="cleaning-state">Flagged by both methods</span>{% endif %}
+                            {% if result.status == "done" and not card.is_current %}<span class="review-status is-error">Review needs refresh</span>{% endif %}
+                        </div>
+                        {% if card.reason %}<p class="identity-muted review-evidence">{{ card.reason }}</p>{% endif %}
+                        {% if result.status == "done" and not card.is_current %}<p class="identity-muted review-evidence">The observation changed or is unavailable. Run detection again to refresh this suggestion.</p>{% endif %}
+                        <div class="outlier-assignment-grid">
+                            <section class="outlier-original" aria-label="{% if card.is_current %}Current assignment{% else %}Saved assignment{% endif %}">
+                                <p class="review-eyebrow">{% if card.is_current %}Current assignment{% else %}Saved assignment{% endif %}</p>
+                                {% include "caidapp/includes/outlier_media.html" with media=card.suspicious_mediafile observation=card.observation %}
+                                <div class="outlier-side-content">
+                                    {% if card.current_identity %}
+                                        <h4><a href="{% url 'caidapp:individual_identity_detail' card.current_identity.pk %}">{{ card.current_identity }}</a></h4>
+                                    {% else %}<h4>Identity unavailable</h4>{% endif %}
+                                    {% if card.suspicious_mediafile %}<p class="identity-muted" title="{{ card.suspicious_mediafile.full_name }}">{{ card.suspicious_mediafile.display_name }}</p>{% endif %}
+                                </div>
+                                {% if card.can_accept %}
+                                    <form method="post" class="cleaning-correction" action="{% url 'caidapp:accept_identification_outlier_suggestion' %}">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="result_id" value="{{ result.pk }}">
+                                        <input type="hidden" name="suspicious_mediafile_id" value="{{ card.suspicious_mediafile.object.pk }}">
+                                        {% if card.posted_observation_id %}<input type="hidden" name="observation_id" value="{{ card.posted_observation_id }}">{% endif %}
+                                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                        <button class="identity-detail-button" name="action" value="keep" type="submit">Keep current identity</button>
+                                        <button class="identity-detail-button mt-2" type="button" data-correct="{{ card.observation.pk }}" hidden>Assign another identity</button>
+                                    </form>
+                                {% endif %}
+                            </section>
+                            <section class="outlier-alternatives" aria-label="Suggested alternatives">
+                                <p class="review-eyebrow">Suggested alternatives</p>
+                                {% if card.candidates %}
+                                    <div class="outlier-candidates">
+                                        {% for candidate in card.candidates %}
+                                            <div class="outlier-candidate">
+                                                {% include "caidapp/includes/outlier_media.html" with media=candidate.mediafile observation=candidate.observation %}
+                                                <div class="outlier-side-content">
+                                                    {% if candidate.identity %}
+                                                        <h4><a href="{% url 'caidapp:individual_identity_detail' candidate.identity.pk %}">{{ candidate.identity }}</a></h4>
+                                                    {% else %}<h4>Identity unavailable</h4>{% endif %}
+                                                    {% if candidate.mediafile %}<p class="identity-muted" title="{{ candidate.mediafile.full_name }}">{{ candidate.mediafile.display_name }}</p>{% endif %}
+                                                    {% for evidence in candidate.evidence %}
+                                                        <p class="outlier-score">{{ evidence.method }} · similarity difference <strong>+{{ evidence.margin|floatformat:3 }}</strong></p>
+                                                    {% endfor %}
+                                                    {% if candidate.score != None %}<p class="outlier-score">Match score <strong>{{ candidate.score|floatformat:3 }}</strong></p>{% endif %}
+                                                    {% if candidate.reason %}<p class="identity-muted">{{ candidate.reason }}</p>{% endif %}
+                                                    <div class="review-actions">
+                                                        {% if card.suspicious_mediafile and candidate.mediafile %}
+                                                            <a class="identity-detail-button" href="{% url 'caidapp:comparison' %}?{% if card.observation %}a_kind=observation&amp;a_id={{ card.observation.pk }}{% else %}a_kind=mediafile&amp;a_id={{ card.suspicious_mediafile.object.pk }}{% endif %}&amp;{% if candidate.observation %}b_kind=observation&amp;b_id={{ candidate.observation.pk }}{% else %}b_kind=mediafile&amp;b_id={{ candidate.mediafile.object.pk }}{% endif %}&amp;next={{ request.get_full_path|urlencode }}">
+                                                                <i class="bi bi-layout-split" aria-hidden="true"></i> Compare
+                                                            </a>
+                                                        {% endif %}
+                                                        {% if card.can_accept and candidate.identity and candidate.mediafile %}
+                                                            <form method="post" action="{% url 'caidapp:accept_identification_outlier_suggestion' %}" onsubmit="return confirm('Reassign this observation to the suggested identity? Its representative flag will be cleared.');">
+                                                                {% csrf_token %}
+                                                                <input type="hidden" name="suspicious_mediafile_id" value="{{ card.suspicious_mediafile.object.pk }}">
+                                                                {% if card.posted_observation_id %}<input type="hidden" name="observation_id" value="{{ card.posted_observation_id }}">{% endif %}
+                                                                <input type="hidden" name="suggested_identity_id" value="{{ candidate.identity.pk }}">
+                                                                <input type="hidden" name="result_id" value="{{ result.pk }}">
+                                                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                                                <button class="identity-detail-button is-primary" type="submit">Accept suggestion</button>
+                                                            </form>
+                                                        {% endif %}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <p class="identity-empty">No candidate alternatives were saved.</p>
+                                {% endif %}
+                            </section>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+            {% if correction_choices and current_count %}
+            <dialog id="cleaning-correction" aria-labelledby="correction-title">
+                <form method="post" action="{% url 'caidapp:accept_identification_outlier_suggestion' %}">
+                    {% csrf_token %}
+                    <h2 id="correction-title">Change identity</h2>
+                    <p data-target></p>
+                    <p>This clears the reference flag for this observation.</p>
+                    <input type="hidden" name="action" value="correct">
+                    <input type="hidden" name="observation_id">
+                    <input type="hidden" name="suspicious_mediafile_id">
+                    <input type="hidden" name="result_id" value="{{ result.pk }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <label class="d-block mb-3">Existing identity
+                        <select class="form-select" name="suggested_identity_id" required>
+                            <option value="">Choose an identity</option>
+                            {% for identity in correction_choices %}<option value="{{ identity.pk }}">{{ identity.name }}{% if identity.code %} · {{ identity.code }}{% endif %} (#{{ identity.pk }})</option>{% endfor %}
+                        </select>
+                    </label>
+                    <div class="review-actions">
+                        <button class="identity-detail-button" type="button" data-close>Cancel</button>
+                        <button class="identity-detail-button is-primary" type="submit">Change identity</button>
+                    </div>
+                </form>
+            </dialog>
+            {% endif %}
+        </section>
+    {% elif not result or result.status == "done" %}
+        <div class="identity-empty">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <h2>{% if result %}No suggestions to review{% else %}No detection tasks yet{% endif %}</h2>
+            <p>{% if result %}This task has no remaining outlier suggestions.{% else %}Run detection to look for unusual assignments in this workgroup.{% endif %}</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block script %}
+    <script defer src="{% static 'caidapp/js/cleaning-review.js' %}"></script>
+    {% if similarity_plot_html or tsne_plot_html or umap_plot_html %}
+        <script src="{% static 'caidapp/js/outlier_graphs.js' %}"></script>
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,186 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+
+{% block cleaning_section %} data-current-section="true"{% endblock %}
+
+{% block title %}Similar identity pairs · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/data_cleaning.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_review.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_merge.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/similar_identity_pairs.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/bbox_preview.css' %}">
+    {% if result.status == 'processing' %}<meta http-equiv="refresh" content="10">{% endif %}
+{% endblock %}
+
+{% block body %}
+<div class="identity-detail identity-review identity-merge similar-pairs">
+    {% include "caidapp/includes/cleaning_navigation.html" %}
+    <header class="dashboard-title">
+        <div>
+            <h1>Similar identity pairs</h1>
+            <p>Review possible matches before merging identities.</p>
+        </div>
+    </header>
+
+    <details class="identity-detail-panel review-disclosure">
+        <summary>How pairs are found</summary>
+        <ul>
+            <li>Visual search uses stored reference embeddings. Observations without a matching embedding are skipped.</li>
+            <li>MegaDescriptor ranks pairs by cosine similarity. Local feature matching scores a shortlist by the number of matched points.</li>
+            <li>Name matches compare identity names and codes. Exact-image search checks matching pixels and bounding boxes.</li>
+            <li>Observations in the same media file may share a stored embedding. Check the visible objects before merging.</li>
+        </ul>
+    </details>
+
+{% if not result or result.input_csv_filename or not result.pixel_status %}
+{% with workgroup=request.user.caiduser.workgroup %}
+    {% if workgroup.identification_init_status == 'Scheduled' or workgroup.identification_init_status == 'Processing' %}
+        <div class="identity-detail-panel review-notice" role="status">
+            Identification reference preparation is {{ workgroup.identification_init_status|lower }} for this workgroup.
+            Wait for it to finish before running a visual search.
+            <a href="{% url 'caidapp:task_list' %}">View preparation progress</a>
+        </div>
+    {% elif not workgroup.identification_model_is_initialized or 'No reference embeddings' in result.message or "KeyError: 'embedding'" in result.message %}
+        <div class="identity-detail-panel review-notice">
+            <p class="mb-2">Visual merge suggestions need identification reference embeddings for this workgroup.
+                Name and exact-image checks can still run. Reference preparation is managed separately in Individual identification.</p>
+        </div>
+    {% endif %}
+{% endwith %}
+{% endif %}
+
+<div class="identity-detail-panel review-run">
+    <div class="identity-panel-heading">
+        <h2>Search identity pairs</h2>
+    </div>
+    <div class="review-actions">
+        {% if can_start %}
+            {% if result.status != 'processing' and result.pixel_status != 'processing' %}
+                {% include "caidapp/includes/cleaning_launch.html" with tool="pairs" action="Run search" title="Similar identities" start="caidapp:run_similar_identity_pairs" primary=True %}
+                {% include "caidapp/includes/cleaning_launch.html" with tool="pixels" action="Find identical images" title="Find identical images" start="caidapp:run_similar_identity_pairs" %}
+            {% endif %}
+        {% endif %}
+        <a class="identity-detail-button" href="{% url 'caidapp:duplicates' %}">Fingerprint preparation</a>
+    </div>
+</div>
+
+{% if not result %}
+    <div class="identity-empty"><i class="bi bi-search" aria-hidden="true"></i><h2>No searches yet</h2><p>Run a search to find pairs to review.</p></div>
+{% else %}
+    <section class="identity-detail-panel review-run" aria-labelledby="similar-run-heading">
+        <div class="identity-panel-heading">
+            <h2 id="similar-run-heading">Search results</h2>
+            {% include "caidapp/includes/identity_review_status.html" with status=result.status %}
+        </div>
+        <p class="identity-muted">Started {{ result.created_at|date:'j M Y, H:i' }}{% if result.finished_at %} · Finished {{ result.finished_at|date:'j M Y, H:i' }}{% endif %}</p>
+        {% if result.message %}<p class="review-run-message">{{ result.message }}</p>{% endif %}
+        {% if result.pixel_status %}
+            <div class="review-actions">
+                <strong>Identical image pixels</strong>
+                {% include "caidapp/includes/identity_review_status.html" with status=result.pixel_status %}
+            </div>
+            {% if result.pixel_message %}<p class="identity-muted">{{ result.pixel_message }}</p>{% endif %}
+        {% endif %}
+        {% if result.status == 'processing' or result.pixel_status == 'processing' or input_csv_available or output_csv_available %}
+            <div class="review-actions">
+                {% if result.status == 'processing' or result.pixel_status == 'processing' %}
+                    <a class="identity-detail-button" href="{{ request.get_full_path }}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh status</a>
+                {% endif %}
+                {% if input_csv_available %}<a class="identity-detail-button" href="{% url 'caidapp:download_similar_identity_pairs_csv' result.id 'input' %}">Input CSV</a>{% endif %}
+                {% if output_csv_available %}<a class="identity-detail-button" href="{% url 'caidapp:download_similar_identity_pairs_csv' result.id 'output' %}">Pairs CSV</a>{% endif %}
+            </div>
+        {% endif %}
+    </section>
+
+    {% if result.status == 'done' or result.status == 'error' and name_cards or result.status == 'error' and pixel_cards %}
+        {% if result.status == 'error' and name_cards %}<p class="text-body-secondary">The visual search did not finish. Name-based suggestions are available below.</p>{% endif %}
+        {% include "caidapp/includes/cleaning_nav.html" with tool="pairs" unit="pair" %}
+        <div class="identity-detail-panel similar-review-toolbar">
+            <div class="review-actions">
+                <div class="review-actions" role="group" aria-label="Suggestion layout">
+                    <a class="identity-detail-button js-pairs-layout{% if layout != 'rows' %} active{% endif %}" href="{{ cards_layout_url }}"{% if layout != 'rows' %} aria-current="true"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
+                    <a class="identity-detail-button js-pairs-layout{% if layout == 'rows' %} active{% endif %}" href="{{ rows_layout_url }}"{% if layout == 'rows' %} aria-current="true"{% endif %}><i class="bi bi-list" aria-hidden="true"></i> Rows</a>
+                </div>
+            </div>
+            {% include 'caidapp/includes/bbox_zoom_button.html' %}
+            <form method="get" id="similar-pairs-filter-form">
+                {% for key, value in request.GET.items %}
+                    {% if key != 'show_resolved' and key != 'reversed' %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}
+                {% endfor %}
+                <input type="hidden" name="reversed" value="{{ reversed_pairs_value }}">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="show-resolved" name="show_resolved" value="1"{% if show_resolved %} checked{% endif %} onchange="this.form.submit()">
+                    <label class="form-check-label" for="show-resolved">Show resolved suggestions ({{ resolved_count|intcomma }})</label>
+                </div>
+                <noscript><button class="btn btn-outline-secondary btn-sm mt-2" type="submit">Apply filters</button></noscript>
+            </form>
+            <form id="bulk-similar-merge-form" method="post" action="{% url 'caidapp:merge_similar_identity_pairs' result.id %}" class="similar-bulk-form">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}" class="js-pairs-return-url">
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <span{% if not request.user.caiduser.workgroup_admin %} tabindex="0" title="Only workgroup administrators can use this action" aria-label="Bulk review: only workgroup administrators can use this action"{% endif %}>
+                        <button type="submit" class="identity-detail-button review-danger"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>Preview merges</button>
+                        <button type="submit" class="identity-detail-button" name="action" value="exclude" formaction="{% url 'caidapp:exclude_similar_identity_pairs' result.id %}"{% if not request.user.caiduser.workgroup_admin %} disabled{% endif %}>Preview exclusions</button>
+                    </span>
+                    {% include 'caidapp/includes/workgroup_admin_badge.html' %}
+                    <span class="small text-body-secondary" id="bulk-merge-selection-count" role="status" aria-live="polite"></span>
+                </div>
+                <p class="small text-body-secondary mt-2 mb-0">{% if not request.user.caiduser.workgroup_admin %}Only workgroup administrators can use bulk actions. {% endif %}Review each change before confirming. Each identity can appear in only one selected merge.</p>
+            </form>
+        </div>
+        {% if result.status == 'done' and result.input_csv_filename or result.status == 'done' and not result.pixel_status %}
+        <section class="review-results-section">
+            <h2 class="h4">MegaDescriptor pairs <span class="text-body-secondary">({{ mega_cards|length|intcomma }})</span></h2>
+            <p class="text-body-secondary">Similarity is cosine similarity; higher values indicate more similar embeddings.</p>
+            {% if layout == 'rows' %}
+                {% include 'caidapp/similar_identity_pair_rows.html' with cards=mega_cards score_type='mega' %}
+            {% else %}
+                {% include 'caidapp/similar_identity_pair_cards.html' with cards=mega_cards score_type='mega' %}
+            {% endif %}
+        </section>
+        <section class="review-results-section">
+            <h2 class="h4">Local feature pairs <span class="text-body-secondary">({{ local_cards|length|intcomma }})</span></h2>
+            <p class="text-body-secondary">Similarity is the number of matched local feature points; higher values indicate more matches.</p>
+            {% if layout == 'rows' %}
+                {% include 'caidapp/similar_identity_pair_rows.html' with cards=local_cards score_type='local' %}
+            {% else %}
+                {% include 'caidapp/similar_identity_pair_cards.html' with cards=local_cards score_type='local' %}
+            {% endif %}
+        </section>
+        {% endif %}
+        {% if result.input_csv_filename or name_cards or not result.pixel_status %}
+        <section class="review-results-section">
+            <h2 class="h4">Name matches <span class="text-body-secondary">({{ name_cards|length|intcomma }})</span></h2>
+            <p class="text-body-secondary">Up to 10 best matches using the same name/code rules as the name-based merge suggestions. Lower distance means a closer match; matching codes score 0. Run search to refresh these suggestions.</p>
+            {% if layout == 'rows' %}
+                {% include 'caidapp/similar_identity_pair_rows.html' with cards=name_cards score_type='name' %}
+            {% else %}
+                {% include 'caidapp/similar_identity_pair_cards.html' with cards=name_cards score_type='name' %}
+            {% endif %}
+        </section>
+        {% endif %}
+        {% if result.pixel_status == 'done' or pixel_cards %}
+        <section class="review-results-section">
+            <h2 class="h4">Identical image pixels <span class="text-body-secondary">({{ pixel_cards|length|intcomma }})</span></h2>
+            <p class="text-body-secondary">These identities label matching objects in exact image copies. Different bounding boxes in the same image and video reference frames do not establish identity. Review both identities before merging.</p>
+            {% if layout == 'rows' %}
+                {% include 'caidapp/similar_identity_pair_rows.html' with cards=pixel_cards score_type='pixel' %}
+            {% else %}
+                {% include 'caidapp/similar_identity_pair_cards.html' with cards=pixel_cards score_type='pixel' %}
+            {% endif %}
+        </section>
+        {% endif %}
+    {% endif %}
+{% endif %}
+</div>
+{% endblock %}
+
+{% block script %}
+    <script defer src="{% static 'caidapp/js/cleaning-review.js' %}"></script>
+    {{ block.super }}
+    <script src="{% static 'caidapp/js/similar_identity_pairs.js' %}"></script>
+    <script src="{% static 'caidapp/js/bbox_preview.js' %}"></script>
+{% endblock %}

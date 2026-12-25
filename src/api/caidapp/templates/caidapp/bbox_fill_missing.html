@@ -1,0 +1,22 @@
+{% extends "caidapp/bbox_confirmation_base.html" %}
+{% block detection_title %}Fill missing bounding boxes{% endblock %}
+{% block detection_heading %}Fill missing bounding boxes{% endblock %}
+{% block observation_count_label %}Selected observations without a bounding box{% endblock %}
+{% block scope_notice %}
+    {% if mediafile_count %}
+        <p class="workspace-notice">Each media file is detected once. Existing bounding boxes and unselected observations are preserved.</p>
+    {% else %}
+        <p class="workspace-notice">No selected editable image observations need a bounding box.</p>
+    {% endif %}
+{% endblock %}
+{% block detection_action %}{% url 'caidapp:bbox_fill_missing_start' %}{% endblock %}
+{% block submit_label %}Fill missing bounding boxes{% endblock %}
+{% block behavior %}
+<dl class="bbox-behavior-list">
+    <div><dt>Single unambiguous detection</dt><dd>Assigned automatically only when it matches the sole object observation without a bounding box in the file. Its identity, taxon and other annotations are kept.</dd></div>
+    <div><dt>No-detection placeholders</dt><dd>Selected placeholders are reused for the first detection. Additional detections create observations without identities or taxa.</dd></div>
+    <div><dt>Ambiguous detections</dt><dd>Require manual assignment in the media file detail.</dd></div>
+    {% if empty_count %}<div><dt>Files without observations</dt><dd>Detections create observations. Files with no detections receive a no-detection placeholder.</dd></div>{% endif %}
+    <div><dt>No new detections</dt><dd>Existing annotations are preserved.</dd></div>
+</dl>
+{% endblock %}

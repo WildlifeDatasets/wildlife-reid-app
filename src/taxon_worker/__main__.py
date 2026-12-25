@@ -21,7 +21,8 @@ taxon_worker = Celery("taxon_worker", broker=RABBITMQ_URL, backend=REDIS_URL)
 MEDIA_DIR_PATH = Path("/shared_data/media")
 
 
-@taxon_worker.task(bind=True, name="predict")
+# TODO(remove-legacy-predict): Remove this obsolete entry point with the cleanup in TODO.md.
+# @taxon_worker.task(bind=True, name="predict")
 def predict(
     self,
     input_archive_file: str,
@@ -32,6 +33,8 @@ def predict(
     force_init: bool = False,
     detection_model_path: str = None,
     detection_model_architecture: str = None,
+    path_structure_regex: str = None,
+    path_structure_mapping: dict = None,
     **kwargs,
 ):
     """Main method called by Celery broker.
@@ -65,6 +68,8 @@ def predict(
                 output_images_dir,
                 num_cores=num_cores,
                 contains_identities=contains_identities,
+                path_structure_regex=path_structure_regex,
+                path_structure_mapping=path_structure_mapping,
             )
             metadata = data_processing_pipeline.keep_correctly_loaded_images(metadata)
             # image_path is now relative to output_images_dir

@@ -1,0 +1,7 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/observation_comparison.css' %}">
+{% endblock %}
+{% block workspace_class %}observation-comparison-workspace{% endblock %}

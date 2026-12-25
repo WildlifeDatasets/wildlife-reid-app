@@ -1,0 +1,101 @@
+.identification-queue { max-width: 1180px; margin: auto; container-type: inline-size }
+.identification-queue a { text-underline-offset: .2em }
+.queue-default a {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    color: var(--accent);
+    font-size: .9rem;
+    font-weight: 650;
+    text-decoration: none;
+}
+.queue-default a:hover { text-decoration: underline }
+
+.queue-default {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+    padding: 1.15rem clamp(16px, 2.2vw, 28px);
+    background: var(--tint);
+    color: var(--ink);
+    border-radius: 14px;
+}
+.queue-default > div { flex: 1 1 220px }
+.queue-default p + p { padding-top: .2rem; color: var(--muted); font-size: .9rem }
+.queue-symbol, .queue-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 1.25rem;
+}
+.identification-queue .queue-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    margin: 1.6rem 0 .85rem;
+}
+.queue-heading h2 { font-size: clamp(1.35rem, 2vw, 1.65rem) }
+.queue-heading p, .queue-pages span { color: var(--muted); font-size: .88rem }
+
+.queue-archives, .queue-empty {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--rule);
+    border-radius: 16px;
+    background: var(--surface);
+}
+.queue-archives li + li { border-top: 1px solid var(--rule) }
+.queue-archive {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) max-content max-content;
+    align-items: center;
+    gap: 1rem 1.5rem;
+    padding: 1.2rem clamp(16px, 2.2vw, 28px);
+    overflow-wrap: anywhere;
+}
+.queue-record { display: flex; align-items: center; gap: .9rem }
+.queue-mark { background: var(--tint) }
+.queue-record h3 { font-size: 1.08rem }
+.queue-record h3 a { display: inline-block; min-height: 26px; color: var(--ink); text-decoration: none }
+.queue-record h3 a:hover, .queue-media:hover { text-decoration: underline }
+.queue-record .queue-media { display: inline-flex; min-height: 26px; align-items: center; color: var(--accent); font-size: .86rem; text-decoration: none }
+.queue-taxa { font-size: .92rem }
+.queue-taxa .queue-label { color: var(--muted); font-size: .78rem; margin-bottom: .15rem !important }
+.queue-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    border-radius: 2rem;
+    font-size: .86rem;
+    font-weight: 650;
+}
+.queue-badge { background: var(--paper); color: var(--muted); padding: .36rem .7rem }
+.queue-badge.is-verified { color: var(--accent); background: var(--tint) }
+.queue-empty { display: grid; justify-items: center; text-align: center; gap: .8rem; padding: 2rem 1rem }
+.queue-empty h2 { font-size: 1.25rem }
+.queue-empty p { color: var(--muted) }
+.queue-pages { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .65rem 1rem; margin-top: 1rem }
+
+@container (max-width: 730px) {
+    .queue-archive { grid-template-columns: minmax(0, 1fr) max-content; gap: .75rem }
+    .queue-record { grid-column: 1 / -1 }
+    .queue-taxa { grid-column: 1 / -1; margin-inline-start: 3.5rem }
+    .queue-state { align-self: center }
+    .queue-action { justify-self: end }
+}
+@container (max-width: 390px) {
+    .queue-archive { gap: .65rem .45rem }
+    .queue-record { gap: .65rem }
+    .queue-taxa { margin-inline-start: 0 }
+    .queue-badge, .identification-queue .queue-button { font-size: .8rem; gap: .3rem; padding-inline: .55rem }
+}

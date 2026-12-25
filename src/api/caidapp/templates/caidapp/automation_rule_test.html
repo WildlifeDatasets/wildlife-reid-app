@@ -1,0 +1,26 @@
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}Test saved rule · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:automation_rules' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Automation rules</a>
+<header class="dashboard-title">
+    <div><h1>Test saved rule</h1><p>{{ rule.name }}</p></div>
+    <a class="identity-detail-button" href="{% url 'caidapp:automation_rule_edit' rule.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit rule</a>
+</header>
+<div class="workspace-notice">Preview of up to ten recent photos imported from email. Testing sends no notifications.</div>
+{% if not rule.enabled %}<p class="workspace-notice">This rule is disabled.</p>{% endif %}
+{% if previews %}
+<section aria-labelledby="rule-results">
+    <div class="workspace-list-heading"><h2 id="rule-results">Sample results</h2><p class="identity-muted">{{ previews|length|intcomma }} photo{{ previews|length|pluralize }}</p></div>
+    <ul class="workspace-list integration-rule-list" role="list">
+        {% for preview in previews %}
+        <li class="integration-test-row">
+            <div><h3><a href="{% url 'caidapp:media_file_update' preview.photo.pk %}">{{ preview.photo.original_filename }}</a></h3><p class="identity-muted">Observation taxon and confidence</p><p>{{ preview.taxa|default:"No taxon or confidence available" }}</p></div>
+            <div><span class="integration-status{% if preview.matches %} is-enabled{% endif %}">{% if preview.matches %}Would notify{% else %}Would skip{% endif %}</span><p class="integration-reason">{{ preview.reason }}</p></div>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% else %}
+    <section class="identity-detail-panel identity-empty"><i class="bi bi-envelope" aria-hidden="true"></i><h2>No email photos to test yet</h2><a class="identity-detail-button mt-3" href="{% url 'caidapp:email_import_settings' %}">Email photo import</a></section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,120 @@
+.identity-catalog { min-width: 0 }
+.identity-catalog .identity-toolbar, .identity-catalog .identity-controls, .identity-catalog .identity-selection,
+.identity-catalog .identity-pagination, .identity-catalog .identity-actions, .identity-catalog .identity-check {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .55rem;
+}
+.identity-catalog .identity-control:is(:hover, [aria-current]) { background: var(--tint); color: var(--accent) }
+.identity-catalog .identity-control:disabled { opacity: .55 }
+.identity-catalog .identity-danger { color: var(--bs-danger-text-emphasis) }
+.identity-catalog .identity-filters {
+    display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; margin-block: 1rem;
+    padding: 1rem; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface);
+}
+.identity-filters > div { flex: 1 1 9rem; min-width: 0 }
+.identity-filters > .identity-search { flex-basis: 18rem }
+.identity-filters label { font-size: .9rem; font-weight: 650 }
+.identity-filters > .identity-check { flex-basis: 100% }
+.identity-catalog .identity-check input { margin: 0 }
+.identity-catalog .identity-toolbar { justify-content: space-between; margin-block: 1rem }
+.identity-catalog .identity-toolbar p, .identity-catalog .identity-pagination { color: var(--muted); font-size: .9rem }
+.identity-browser { container-type: inline-size }
+.identity-browser .dashboard-title { flex-wrap: wrap; gap: .65rem }
+.identity-browser .identity-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: .45rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    margin: 0;
+}
+.identity-search, .identity-browser .identity-search-submit { grid-area: 1 / 1 }
+.identity-browser .identity-search-submit { justify-self: end; width: 44px; z-index: 1 }
+.identity-search .form-control { padding-inline-end: 2.8rem; min-height: 44px }
+.identity-browser :is(.form-control, .form-select) { background-color: var(--surface); color: var(--ink); border-color: var(--rule); border-radius: 8px }
+.identity-browser .identity-filters > button { min-height: 44px }
+.identity-browser :is(.identity-advanced, .identity-chips) { grid-column: 1 / -1 }
+.identity-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem }
+.identity-chips a { color: var(--accent); font-size: .83rem }
+.identity-chips a[aria-label] { border-radius: 2rem; background: var(--tint); padding: .3rem .6rem; text-decoration: none }
+.identity-browser .identity-toolbar { justify-content: flex-start; margin: .5rem 0 1rem; padding: .35rem 0 .65rem; border-bottom: 1px solid var(--rule) }
+#appbody .identity-toolbar p { margin-inline-end: auto }
+.identity-toolbar #view-options { flex-basis: 100%; min-width: 0 }
+.identity-toolbar #view-options > div { padding-top: .55rem; border-top: 1px solid var(--rule) }
+.identity-browser .identity-control:is(.identity-menu, .identity-search-submit),
+.identity-browser :is(.identity-actions, .identity-toolbar) .identity-control:not(:hover, [aria-current], [aria-expanded=true]) {
+    background: transparent;
+    border-color: transparent;
+}
+.identity-browser .identity-selection { font-size: .88rem; font-weight: 600 }
+.identity-browser .identity-selection:has(.js-select-all-identities:is(:checked,:indeterminate)) {
+    flex-basis: 100%; background: var(--tint); border-radius: 10px; padding: .4rem .6rem;
+}
+.identity-browser .identity-check { cursor: pointer; min-height: 42px }
+.identity-browser .identity-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: clamp(14px, 1.5vw, 22px) }
+.identity-card { position: relative }
+.identity-card:has(:checked) { border-color: var(--accent) }
+.identity-card-select {
+    position: absolute; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px;
+    top: .6rem; right: .6rem; border-radius: 6px; background: #10251ceb; cursor: pointer;
+}
+.identity-card-select input { margin: 0; border-color: #d3e2d6 }
+.identity-browser .identity-preview-link .collection-preview { aspect-ratio: 4 / 3; object-fit: contain; background: #10251c }
+.identity-browser .identity-preview-link .collection-preview-empty { background: var(--tint); color: var(--muted) }
+.identity-browser .collection-content { padding: .8rem .9rem .55rem; gap: .15rem }
+#appbody .identity-card h2 { font-size: 1rem; font-weight: 650; line-height: 1.35; margin: 0 }
+.identity-description strong { font-weight: inherit }
+.identity-stats { display: flex; flex-wrap: wrap; gap: .15rem .65rem; margin-top: .15rem }
+.identity-stats, .identity-browser .identity-seen { font-size: .8rem; color: var(--muted) }
+.identity-stats a, .identity-browser .collection-actions > a { color: var(--accent); text-decoration: none }
+.identity-browser .collection-actions { border: 0; padding-top: .4rem; gap: .75rem; font-size: .84rem; font-weight: 600 }
+.identity-browser .identity-menu { min-width: 36px; min-height: 36px; padding: .3rem }
+.identity-browser .identity-menu:hover { background: var(--tint) }
+.identity-browser .collection-actions > a { display: inline-flex; align-items: center; min-height: 36px }
+.identity-browser .collection-actions > a:hover { text-decoration: underline }
+@media (max-width: 1199px), (pointer: coarse) {
+    .identity-card-select, .identity-browser .identity-menu { width: 44px; height: 44px }
+    .identity-card-select input { width: 1.2rem; height: 1.2rem }
+}
+@container (max-width: 540px) {
+    .identity-sort { display: none }
+    .identity-browser .identity-actions { width: 100%; gap: .25rem; justify-content: space-between }
+    .identity-browser .identity-actions :is(.identity-control, .upload-link) { font-size: .8rem; padding-inline: .35rem }
+    .identity-actions .bi-file-earmark-arrow-down { display: none }
+    .identity-browser .identity-toolbar { gap: .3rem }
+    .identity-browser .identity-toolbar :is(p, .identity-control, .identity-check) { font-size: .82rem }
+    .identity-browser .identity-toolbar .identity-control { padding-inline: .4rem }
+    .identity-browser .identity-controls .dropdown-menu { max-width: 85vw }
+}
+.identity-catalog .collection-table { overflow-x: auto }
+.identity-catalog .collection-table table { min-width: 48rem; }
+.identity-browser .collection-table :is(th, td) { padding: .5rem; vertical-align: middle; font-size: .87rem }
+.identity-browser .collection-table thead th { background: var(--paper); color: var(--muted); font-size: .78rem }
+.identity-browser .collection-table tr:has(:checked) > * { background: var(--tint) }
+.identity-browser .collection-table .identity-row-actions { flex-wrap: nowrap; padding: 0 }
+.identity-catalog .collection-table small { display: block; color: var(--muted); font-weight: 400 }
+.identity-catalog .identity-pagination { justify-content: center; margin-block: 1.25rem }
+.identity-catalog .identity-advanced { flex-basis: 100%; color: var(--ink) }
+.identity-catalog .identity-advanced-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; align-items: end; padding-top: .9rem }
+.identity-catalog .identity-advanced-fields fieldset { min-width: 0 }
+.identity-catalog .identity-advanced-fields legend { float: none; font-size: .9rem; font-weight: 650; margin-bottom: 0 }
+.identity-catalog .identity-advanced-fields input.form-control { width: 100%; }
+.identity-catalog .identity-advanced-fields .identity-check { align-self: center }
+.identity-catalog .identity-row-actions { min-width: 10rem }
+.identity-catalog.identity-delete { max-width: 62rem }
+.identity-catalog .identity-back { display: inline-flex; gap: .45rem; color: var(--accent); margin-bottom: .6rem }
+.identity-delete .identity-delete-summary h2 { font-size: 1.15rem; margin-bottom: .5rem !important }
+.identity-delete .identity-delete-summary { border-left: 4px solid var(--bs-danger-text-emphasis) }
+.identity-delete .collection-table table { min-width: 25rem }
+
+.identity-catalog [hidden] { display: none !important }
+.identity-actions .dropdown-menu { max-width: min(21rem, 90vw) }
+.identity-actions .dropdown-item-text { white-space: normal; font-size: .9rem }
+@container (max-width: 410px) {
+    .identity-browser .identity-actions :is(.identity-control, .upload-link) { padding-inline: .25rem; gap: .25rem }
+    .identity-browser .identity-actions .identity-review-prefix { display: none }
+    .identity-browser .identity-actions > a > span { text-transform: capitalize }
+}
+
+.identity-catalog .identity-check .js-select-all-identities { width: 24px; height: 24px; flex-shrink: 0 }

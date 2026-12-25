@@ -1,50 +1,38 @@
-{% load crispy_forms_tags %}
-{# --- běžná pole --- #}
+{% load custom_filters %}
+<div class="box-tools" hidden>
+    <button type="button" class="ui-button is-small add-bbox-btn">Add box</button>
+    <button type="button" class="ui-button is-small focus-bbox-btn" hidden>Edit box</button>
+    {% if mediafile.media_type == 'image' %}
+        <button type="button" class="ui-button is-small suggest-bbox-btn">{% if request.GET.bbox_job %}Show detections{% else %}Suggest boxes{% endif %}</button>
+    {% endif %}
+    <button type="button" class="ui-button is-small reset-bbox-btn" hidden>Reset box</button>
+    <button type="button" class="ui-button is-small is-danger remove-bbox-btn" hidden>Remove box</button>
+    <div class="bbox-proposals small" role="status"></div>
+</div>
 
-{#                                                            {% if mediafile.is_for_suggestion  and forloop.counter == 1 %}#}
-{#                                                                <div>#}
-{##}
-{#                                                                    <i class="bi bi-question-circle me-2"></i>#}
-{#                                                                    <a href="#"#}
-{#                                                                       name="confirmTaxonSubmit"#}
-{#                                                                       class="btn btn-secondary"#}
-{#                                                                       id="confirmTaxonSubmit"#}
-{#                                                        type="submit"#}
-{#                                                                       onclick="setCategoryAndSubmitInObservation('{{ mediafile.predicted_taxon }}')"#}
-{#                                                                    >#}
-{#                                                                        Select#}
-{#                                                                    </a>#}
-{##}
-{#                                                                    {{ mediafile.predicted_taxon }}#}
-{#                                                                    ({{ mediafile.predicted_taxon_confidence|mul:100|floor|floatformat:0 }}%)#}
-{##}
-{#                                                                </div>#}
-{#                                                            {% endif %}#}
-{#                                                            <div class="mt-1">#}
-{#                                                                {{ obs_form.taxon.label_tag }}<br>#}
-{#                                                                {{ obs_form.taxon }}#}
-{#                                                                {% for error in obs_form.taxon.errors %}#}
-{#                                                                    <div class="text-danger small">{{ error }}</div>#}
-{#                                                                {% endfor %}#}
-{#                                                            </div>#}
-{##}
-{#                                                            <div class="mt-1">#}
-{#                                                                {{ obs_form.taxon_verified.label_tag }}#}
-{#                                                                {{ obs_form.taxon_verified }}#}
-{#                                                                {% for error in obs_form.taxon_verified.errors %}#}
-{#                                                                    <div class="text-danger small">{{ error }}</div>#}
-{#                                                                {% endfor %}#}
-{#                                                            </div>#}
-{##}
-{##}
 <div class="mt-1">
     {{ obs_form.taxon.label_tag }}
-    {{ obs_form.taxon}}
+    <div class="d-flex align-items-start gap-2">
+        <div class="flex-grow-1">
+            {{ obs_form.taxon }}
+        </div>
+        <a href="{% url 'caidapp:add_taxon' %}?next={{ request.get_full_path|urlencode }}&select_observation_prefix={{ obs_form.prefix|urlencode }}"
+           class="ui-button is-icon"
+           title="Add taxon"
+           aria-label="Add taxon">
+            <i class="bi-plus"></i>
+        </a>
+    </div>
     {% for error in obs_form.taxon.errors %}
         <div class="text-danger small">{{ error }}</div>
     {% endfor %}
 </div>
 
+{% if obs_form.instance.predicted_taxon and not obs_form.instance.is_no_detection_placeholder and can_edit_taxon %}
+    <button type="button" hidden class="ui-button is-quiet is-small js-use-taxon" data-taxon="{{ obs_form.instance.predicted_taxon_id }}">
+        Use suggestion · {{ obs_form.instance.predicted_taxon }}{% if obs_form.instance.predicted_taxon_confidence != None %} ({{ obs_form.instance.predicted_taxon_confidence|mul:100|floatformat:0 }}%){% endif %}
+    </button>
+{% endif %}
 <div class="mt-1">
     {{ obs_form.taxon_verified.label_tag }}
     {{ obs_form.taxon_verified }}
@@ -55,18 +43,23 @@
 
 <div class="mt-1">
     {{ obs_form.identity.label_tag }}
-    {{ obs_form.identity }}
-    <button type="button"
-            class="btn btn-outline-primary btn-sm"
-            onclick="window.location.href='{% url 'caidapp:individual_identity_create' mediafile.id %}?next={{ request.path }}'">
-        <i class="bi-plus"></i></button>
+    <div class="d-flex align-items-start gap-2">
+        <div class="flex-grow-1">
+            {{ obs_form.identity }}
+        </div>
+        <a class="ui-button is-icon"
+           href="{% url 'caidapp:individual_identity_create' %}?next={{ request.get_full_path|urlencode }}&select_observation_prefix={{ obs_form.prefix|urlencode }}"
+           title="Create identity" aria-label="Create identity">
+            <i class="bi-plus"></i>
+        </a>
+    </div>
     {% for error in obs_form.identity.errors %}
         <div class="text-danger small">{{ error }}</div>
     {% endfor %}
 </div>
 
 <div class="mt-1">
-    {{ obs_form.identity_is_representative.label_tag }}
+    <label for="{{ obs_form.identity_is_representative.id_for_label }}">Use as reference</label>
     {{ obs_form.identity_is_representative }}
     {% for error in obs_form.identity_is_representative.errors %}
         <div class="text-danger small">{{ error }}</div>
@@ -92,13 +85,3 @@
         <div class="text-danger small">{{ error }}</div>
     {% endfor %}
 {% endfor %}
-
-
-    <button type="button"
-            class="btn btn-sm btn-outline-primary add-bbox-btn">
-        Add BBox
-    </button>
-    <button type="button"
-            class="btn btn-sm btn-outline-danger remove-bbox-btn d-none">
-        Remove BBox
-    </button>

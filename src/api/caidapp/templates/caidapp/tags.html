@@ -1,0 +1,46 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}Tags · Wildlife ReID{% endblock %}
+{% block head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'caidapp/css/tags.css' %}">
+{% endblock %}
+{% block body %}
+  <header class="dashboard-title">
+    <div>
+      <h1>Tags</h1>
+      <p>Tags label media files. Filter, add and remove them in the <a href="{% url 'caidapp:library' %}">Library</a>.</p>
+    </div>
+    <a class="workspace-button" href="{% url 'caidapp:new_tag' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New tag</a>
+  </header>
+  {% if tags %}
+    <div class="table-responsive">
+      <table class="table align-middle tag-table">
+        <thead>
+          <tr><th scope="col">Tag</th><th scope="col">Description</th><th scope="col" class="text-end">Media files</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          {% for tag in tags %}
+            <tr>
+              <td>
+                <a class="tag-chip tag-{{ tag.color }}" href="{% url 'caidapp:library' %}?tag={{ tag.hash }}"><i class="bi bi-tag-fill" aria-hidden="true"></i> {{ tag.name }}</a>
+                {% if tag.owner_id != request.user.caiduser.pk %}<span class="small text-body-secondary ms-1">shared by {{ tag.owner.user.username|default:"another member" }}</span>{% endif %}
+              </td>
+              <td class="text-body-secondary">{{ tag.description }}</td>
+              <td class="text-end">{{ tag.mediafile_count|intcomma }}</td>
+              <td class="text-end text-nowrap">
+                {% include 'caidapp/includes/comparison_button.html' with kind='tag' source_id=tag.hash label=tag.name %}
+                {% if tag.owner_id == request.user.caiduser.pk %}
+                  <a class="btn btn-sm btn-outline-secondary" href="{% url 'caidapp:tag_update' tag.hash %}">Edit</a>
+                  <a class="btn btn-sm btn-outline-danger" href="{% url 'caidapp:delete_tag' tag.hash %}?next={{ request.get_full_path|urlencode }}">Delete…</a>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-body-secondary">No tags yet. Select observations in the <a href="{% url 'caidapp:library' %}">Library</a> and choose <strong>Add tag…</strong>, or create one here.</p>
+  {% endif %}
+{% endblock %}

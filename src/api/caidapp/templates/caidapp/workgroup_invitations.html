@@ -1,0 +1,38 @@
+{% extends "caidapp/workgroup_base.html" %}
+{% block title %}{{ view.title }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<header class="dashboard-title">
+    <div>
+        <h1>{{ view.title }}</h1>
+        {% if not view.received %}<p><i class="bi bi-people" aria-hidden="true"></i> {{ user.caiduser.workgroup.name }}</p>{% endif %}
+    </div>
+    {% if not view.received %}<a class="identity-detail-button is-primary" href="{% url 'caidapp:workgroup_invitation' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> Invite member</a>{% endif %}
+</header>
+{% if not view.received %}{% include "caidapp/includes/workgroup_navigation.html" %}{% endif %}
+{% if not view.received %}
+    <div class="workspace-list-heading">
+        <h2>Sent invitations</h2>
+        <a href="{% url 'caidapp:workgroup_invitations_for_user' %}">Your invitations <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    </div>
+{% endif %}
+{% if workgroup_invitations %}
+    <ul class="workspace-list" role="list">
+        {% for invitation in workgroup_invitations %}
+            <li class="workgroup-invitation-row">
+                <div>
+                    <h3>{% if view.received %}{{ invitation.target_workgroup }}{% else %}{{ invitation.invited_user }}{% endif %}</h3>
+                    <p class="identity-muted">Invited by {{ invitation.invited_by|default:"Unavailable" }} · <time datetime="{{ invitation.created_at|date:'c' }}">{{ invitation.created_at|date:"j M Y" }}</time></p>
+                </div>
+                {% include "caidapp/includes/workgroup_invitation_status.html" %}
+                <a class="identity-detail-button" href="{% url 'caidapp:workgroup_invitation_detail' invitation.pk %}">{% if view.received and invitation.status == 'pending' %}Review invitation{% else %}View invitation{% endif %}</a>
+            </li>
+        {% endfor %}
+    </ul>
+    {% if page_obj.has_other_pages %}{% include "caidapp/includes/workspace_pagination.html" with pagination_label="Invitation pages" %}{% endif %}
+{% else %}
+    <div class="identity-empty">
+        <i class="bi bi-envelope" aria-hidden="true"></i>
+        <h3>{% if view.received %}No invitations received{% else %}No invitations sent{% endif %}</h3>
+    </div>
+{% endif %}
+{% endblock %}

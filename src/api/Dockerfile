@@ -1,24 +1,14 @@
-FROM python:3.10.13-slim
+FROM python:3.14.8-slim AS base
 
-# install system dependencies
-#RUN sudo add-apt-repository ppa:ubuntugis/ppa
-RUN apt-get update --yes &&  \
-    apt-get install --yes \
-    wget \
-    unzip \
-    ffmpeg \
-    curl \
-    mc \
-    gdal-bin && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        wget \
+        unzip \
+        ffmpeg \
+        curl \
+        mc \
+    && rm -rf /var/lib/apt/lists/*
 
-# This approximately follows this guide: https://hynek.me/articles/docker-uv/
-# Which creates a standalone environment with the dependencies.
-# - Silence uv complaining about not being able to use hard links,
-# - tell uv to byte-compile packages for faster application startups,
-# - prevent uv from accidentally downloading isolated Python builds,
-# - pick a Python (use `/usr/bin/python3.12` on uv 0.5.0 and later),
-# - and finally declare `/app` as the target for `uv sync`.
+# Copy packages from the mounted cache into the standalone environment.
 ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
@@ -26,31 +16,39 @@ ENV UV_LINK_MODE=copy \
 
 COPY --from=ghcr.io/astral-sh/uv:0.5.2 /uv /uvx /bin/
 
-RUN uv venv /code/.venv
 ENV PATH="/code/.venv/bin:$PATH"
 
-COPY ./src/api/requirements.txt /api/requirements.txt
-
-# install python dependencies
 ENV APP_DIR='/api'
 WORKDIR $APP_DIR
-RUN uv pip install --no-cache-dir --upgrade pip build && \
-    uv pip install --no-cache-dir --compile --prerelease=allow -r requirements.txt && \
-    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*
-RUN uv pip install https://github.com/BohemianVRA/FGVC/releases/download/v1.5.4-dev/fgvc-1.5.4.dev0-py3-none-any.whl
+# hdbscan (a beta-stability dependency) needs a native build on Linux ARM64.
+FROM base AS dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential
+RUN uv venv /code/.venv
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=src/api/requirements-py314.lock,target=/tmp/requirements-py314.lock \
+    uv pip sync /tmp/requirements-py314.lock && \
+    uv pip check && \
+    python -c "import django; assert django.VERSION[:2] == (5, 2), django.get_version()"
 
-RUN uv pip install pytz --upgrade
-RUN uv pip install tzdata --upgrade
-
-RUN uv pip install openpyxl==3.1.5 pyproj==3.7.0 django-cruds-adminlte==0.0.16
-RUN uv pip install --upgrade 'sentry-sdk[django]'
-RUN uv pip install django-compressor==4.5.1 csscompressor==0.9.5
-RUN uv pip install django-filter==24.3 django-crispy-forms==2.3
-
-COPY ./src/api /api
-
-# expose ports and run application
-WORKDIR $APP_DIR
+FROM base AS runtime
+COPY --from=dependencies /code/.venv /code/.venv
 ENV PYTHONUNBUFFERED=1
+
+FROM runtime AS dev
+COPY ./src/api/start_dev.sh /api/start_dev.sh
+EXPOSE 22280
+CMD ["bash", "./start_dev.sh"]
+
+FROM runtime AS production
+COPY ./src/api /api
+# Keep collected assets outside /shared_data: that path is mounted over SSHFS
+# at runtime. Docker caches this layer until application sources change.
+ENV DJANGO_STATIC_ROOT=/opt/caid-static
+RUN mkdir -p /data && \
+    DEBUG=False SHARED_DATA_PATH=/tmp/static-build PRIVATE_DATA_PATH=/tmp/static-build \
+    POSTGRES_DB=static_build POSTGRES_HOST=unused POSTGRES_PORT=5432 \
+    POSTGRES_USER=unused POSTGRES_PASSWORD=unused \
+    RABBITMQ_URL=memory:// REDIS_URL=cache+memory:// \
+    python manage.py collectstatic --noinput --verbosity 1 --ignore '*css-b64-images*test*'
 EXPOSE 8080
-CMD bash ./start.sh
+CMD ["bash", "./start.sh"]

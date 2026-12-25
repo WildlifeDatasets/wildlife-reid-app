@@ -1,0 +1,41 @@
+<section id="getting-started" tabindex="-1" aria-labelledby="getting-started-title">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 id="getting-started-title">Getting started</h2>
+        {% if checklist %}
+            <span class="small">{{ checklist.completed }} of {{ checklist.steps|length|intcomma }} complete</span>
+            <progress aria-label="Getting started progress" value="{{ checklist.completed }}" max="{{ checklist.steps|length }}"></progress>
+        {% endif %}
+        <form class="ms-auto" method="post" action="{% url 'caidapp:checklist_visibility' %}">
+            {% csrf_token %}
+            {% if request.GET.guide %}<input type="hidden" name="guide" value="{{ request.GET.guide }}">{% endif %}
+            {% if personal_scope and profile.workgroup_id %}<input type="hidden" name="scope" value="personal">{% endif %}
+            {% if checklist %}
+                <button class="btn btn-sm btn-link" name="action" value="hide">Hide checklist</button>
+            {% else %}
+                <button class="btn btn-sm btn-link" name="action" value="show">Show checklist</button>
+            {% endif %}
+        </form>
+    </div>
+    {% if checklist %}
+        {% if checklist.path %}
+            <nav class="scope" aria-label="Checklist workflow">
+                <a href="?{% if personal_scope %}scope=personal&amp;{% endif %}guide=single#getting-started" {% if checklist.path == "single" %}aria-current="true"{% endif %}>One species</a>
+                <a href="?{% if personal_scope %}scope=personal&amp;{% endif %}guide=mixed#getting-started" {% if checklist.path == "mixed" %}aria-current="true"{% endif %}>Mixed or unknown</a>
+            </nav>
+        {% endif %}
+        {% if profile.workgroup_id and not personal_scope and checklist.steps|length > 1 %}
+            <p class="small">Your uploads and exports count individually. Other steps include your workgroup’s progress.</p>
+        {% endif %}
+        <ol class="list-unstyled">
+            {% for step in checklist.steps %}
+                <li>
+                    <a href="{% url step.route %}{% if step.route == 'caidapp:new_upload' and checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">
+                        <i class="bi {% if step.done %}bi-check-circle-fill{% else %}bi-circle{% endif %}" aria-hidden="true"></i>
+                        <span class="visually-hidden">{% if step.done %}Complete{% else %}Pending{% endif %}</span>
+                        {{ step.label }}
+                    </a>
+                </li>
+            {% endfor %}
+        </ol>
+    {% endif %}
+</section>

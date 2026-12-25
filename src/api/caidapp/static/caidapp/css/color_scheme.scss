@@ -1,6 +1,137 @@
-$primary: #2f6f4e;
-$body-bg: #f6f7f4;
-$success: #bdffb6;
-//$body-color: #4a0f2a; // tmavší text kvůli kontrastu
+$primary: #265b41;
+$success: #28774c;
+$dark: #102a20;
+$body-color: $dark;
+$body-bg: #f6f8f4;
+$body-color-dark: #f1f7ed;
+$body-bg-dark: #101a16;
+$border-color: #dce4dd;
+$border-color-dark: #35473d;
+$body-tertiary-bg: #e7f2de;
+$body-tertiary-bg-dark: #293e30;
+$link-color-dark: #c3ec9f;
+$link-hover-color-dark: $body-color-dark;
+$font-family-sans-serif: "DM Sans", sans-serif;
+$border-radius: .65rem;
+$card-border-radius: .875rem;
+$btn-font-size: .9rem;
+$btn-font-weight: 650;
+$btn-padding-y: .5rem;
+$btn-padding-x: .85rem;
 
 @import "../../../../../../node_modules/bootstrap/scss/bootstrap";
+
+@font-face {
+  font-family: "DM Sans";
+  src: url("../public/dm-sans.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root,
+[data-bs-theme="light"] {
+  --surface: #fff;
+  --muted: #52665c;
+}
+
+[data-bs-theme="dark"] {
+  --surface: #192720;
+  --muted: #b7c8be;
+  --bs-primary: var(--accent);
+  --bs-primary-rgb: 195, 236, 159;
+  --bs-focus-ring-color: rgba(195, 236, 159, .35);
+}
+
+:root, [data-bs-theme] {
+  --paper: var(--bs-body-bg);
+  --ink: var(--bs-body-color);
+  --rule: var(--bs-border-color);
+  --accent: var(--bs-link-color);
+  --tint: var(--bs-tertiary-bg);
+  --wrid-sequence-bg: var(--surface);
+  --wrid-sequence-thumb-bg: var(--surface);
+  --wrid-sequence-border-color: var(--rule);
+  --wrid-media-card-bg: var(--surface);
+  --wrid-media-card-border-color: var(--rule);
+  --wrid-media-thumb-bg: var(--paper);
+  accent-color: var(--accent);
+}
+
+// Match the specificity and priority of Bootstrap's text utilities.
+.text-secondary { color: var(--muted) !important; }
+@each $state in success, warning, danger, info {
+  .text-#{$state} { color: var(--bs-#{$state}-text-emphasis) !important; }
+}
+
+// Bootstrap forms and panels share the workspace surfaces.
+.card {
+  --bs-card-bg: var(--surface);
+  --bs-card-border-color: var(--rule);
+}
+
+.dropdown-menu { --bs-dropdown-bg: var(--surface); }
+.modal-content { --bs-modal-bg: var(--surface); }
+
+.form-control:not(:disabled, :read-only), .form-select:not(:disabled),
+.form-check-input {
+  background-color: var(--surface);
+}
+
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 .25rem var(--bs-focus-ring-color);
+}
+
+// Bootstrap uses white marks. Keep their fill dark in both themes.
+.form-check-input:is(:checked, :indeterminate) {
+  background-color: $primary;
+  border-color: var(--accent);
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: var(--ink);
+  --bs-btn-border-color: var(--muted);
+  --bs-btn-hover-color: var(--ink);
+  --bs-btn-hover-bg: var(--tint);
+  --bs-btn-hover-border-color: var(--accent);
+  --bs-btn-active-color: var(--ink);
+  --bs-btn-active-bg: var(--tint);
+  --bs-btn-active-border-color: var(--accent);
+}
+
+.btn-outline-danger {
+  --bs-btn-color: var(--bs-danger-text-emphasis);
+}
+
+.btn-outline-warning {
+  --bs-btn-color: var(--bs-warning-text-emphasis);
+}
+
+.btn-primary {
+  --bs-btn-color: var(--surface);
+  --bs-btn-bg: var(--ink);
+  --bs-btn-border-color: var(--ink);
+  --bs-btn-hover-color: var(--surface);
+  --bs-btn-hover-bg: var(--accent);
+  --bs-btn-hover-border-color: var(--accent);
+  --bs-btn-active-color: var(--surface);
+  --bs-btn-active-bg: var(--accent);
+  --bs-btn-active-border-color: var(--accent);
+  --bs-btn-disabled-color: var(--bs-btn-color);
+  --bs-btn-disabled-bg: var(--bs-btn-bg);
+  --bs-btn-disabled-border-color: var(--bs-btn-border-color);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--accent);
+  --bs-btn-border-color: var(--accent);
+  --bs-btn-hover-color: var(--ink);
+  --bs-btn-hover-bg: var(--tint);
+  --bs-btn-hover-border-color: var(--accent);
+  --bs-btn-active-color: var(--surface);
+  --bs-btn-active-bg: var(--accent);
+  --bs-btn-active-border-color: var(--accent);
+  --bs-btn-disabled-color: var(--bs-btn-color);
+  --bs-btn-disabled-bg: var(--bs-btn-bg);
+  --bs-btn-disabled-border-color: var(--bs-btn-border-color);
+}

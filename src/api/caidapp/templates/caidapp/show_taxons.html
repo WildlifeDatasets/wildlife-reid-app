@@ -1,132 +1,137 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static custom_filters %}
+
+{% block title %}Taxa · Wildlife ReID{% endblock %}
 {% block head %}
-    <style>
-        /* Custom breakpoint for screens larger than 1920px (you can adjust the value as needed) */
-        @media (min-width: 1920px) {
-            .col-xxxl-1 {
-                flex: 0 0 auto;
-                width: 8.33%; /* 1/12th of the width */
-            }
-
-            .col-xxxl-2 {
-                flex: 0 0 auto;
-                width: 16.66%; /* 2/12th of the width */
-            }
-
-            .col-xxxl-3 {
-                flex: 0 0 auto;
-                width: 25%; /* 3/12th of the width */
-            }
-
-            .col-xxxl-4 {
-                flex: 0 0 auto;
-                width: 33.33%; /* 4/12th of the width */
-            }
-
-            .col-xxxl-6 {
-                flex: 0 0 auto;
-                width: 50%; /* 6/12th of the width */
-            }
-        }
-
-
-        .card {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .card-body {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-        }
-    </style>
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/taxon_catalog.css' %}">
 {% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
+{% include 'caidapp/includes/browse_context.html' %}
+<div class="taxon-catalog">
+    <header class="dashboard-title">
+        <div>
+            <h1>Taxa</h1>
+        </div>
+        {% if can_edit_taxa %}
+            <a class="upload-link" href="{% url 'caidapp:add_taxon' %}?next={{ request.get_full_path|urlencode }}">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i> Add taxon
+            </a>
+        {% endif %}
+    </header>
 
-        <div class="pagetitle">
-            <h1>Taxons</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-                    {#                </ol>#}
-                    <li class="breadcrumb-item">
-                        <a href="{% url 'caidapp:add_taxon' %}">Add Taxon</a>
-                </ol>
-            </nav>
-        </div><!-- End Page Title -->
-        <section class="section">
+    <form method="get" class="taxon-search" role="search">
+        <input type="hidden" name="view" value="{{ view_mode }}">
+        <input type="hidden" name="sort" value="{{ sort }}">
+        <label class="visually-hidden" for="taxon-search">Search taxa</label>
+        <input type="search" class="form-control" id="taxon-search" name="search" value="{{ search }}" placeholder="Search taxa">
+        <button class="taxon-control" type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i></button>
+        {% if search %}<a href="{% url 'caidapp:show_taxons' %}{% querystring request.GET search=None page=None %}">Clear search</a>{% endif %}
+    </form>
 
-            <div class="row" id="row-of-cards">
-                {% for taxon, mediafiles in taxons_with_mediafiles %}
-                    {#                    <div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4 col-xxl-3 col-xxxl-2" id="card{{ mediafile.instance.id }}">#}
-                    <div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4 col-xxl-3 col-xxxl-2"
-                         id="card{{ taxon.id }}">
-                        <div class="card mb-4">
-                            {% with first_image=mediafiles.first %}
-                                {% if first_image and first_image.thumbnail %}
-                                    <img class="card-img-top"
-                                         src="{{ first_image.thumbnail.url }}"
-                                         alt="Cameratrap image">
-                                {% else %}
-                                    <svg class="bd-placeholder-img card-img-top"
-                                         width="100%" height="200"
-                                         xmlns="http://www.w3.org/2000/svg">
-                                        <rect width="100%" height="100%" fill="#e0e0e0"></rect>
-                                    </svg>
-                                {% endif %}
-                            {% endwith %}
-{#                            {% if  taxon.mediafile_set.all.first and  taxon.mediafile_set.all.first.thumbnail %}#}
-{#                                <img class="card-img-top" src="{{ mediafiles.last.thumbnail.url }}"#}
-{#                                     alt="Cameratrap image">#}
-{#                            {% else %}#}
-{#                                <svg class="bd-placeholder-img card-img-top" width="100%" height="200"#}
-{#                                     xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Placeholder"#}
-{#                                     preserveAspectRatio="xMidYMid slice" focusable="false">#}
-{#                                    <title>Placeholder</title>#}
-{#                                    <rect width="100%" height="100%" fill="#e0e0e0"></rect>#}
-{#                                </svg>#}
-{#                            {% endif %}#}
-                            </a>
-                            <div class="card-body">
-                                <h5 class="card-title">{{ taxon.name }}</h5>
-                                {#                                <p class="card-text">Count: {{ taxon.mediafile_set.count}}</p>#}
-                                <p class="card-text">Count: {{ mediafiles.count }}</p>
-                                <div class="mt-2">
-                                    <a
-                                            class="btn btn-primary"
-{#                                            href="{% url 'caidapp:taxon' taxon.id %}"#}
-                                            href="{% url 'caidapp:media_files' %}?taxon={{ taxon.id }}"
-                                    >View</a>
-                                    <div class="dropdown d-inline-block">
-                                        <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                                           data-bs-toggle="dropdown" aria-expanded="false">
-                                            <i class="bi bi-three-dots"></i>
-                                        </a>
-
-                                        <ul class="dropdown-menu">
-                                            <li>
-                                                <a class="dropdown-item"
-                                                   href="{% url 'caidapp:update_taxon' taxon_id=taxon.id %}">
-                                                    <i class="bi bi-pencil"></i>
-                                                    Edit
-                                                </a>
-                                            </li>
-                                        </ul>
-                                    </div>
-                                </div>
-                            </div>
-
-                        </div>
-                    </div>
-                {% endfor %}
-
+    {% if page_obj %}
+        <div class="taxon-toolbar">
+            {% with total=page_obj.paginator.count %}
+                <p>{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ total|intcomma }} {% if total == 1 %}taxon{% else %}taxa{% endif %}<span class="taxon-sort-label"> · {{ sort_label }}</span></p>
+            {% endwith %}
+            <button type="button" class="taxon-control taxon-options" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
+                <i class="bi bi-sliders" aria-hidden="true"></i> View options
+            </button>
+            <div class="collapse" id="view-options">
+              <div class="taxon-controls">
+                <div class="dropdown">
+                    <button class="taxon-control dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
+                        <span><span class="visually-hidden">Sort by </span>{{ sort_label }}</span>
+                    </button>
+                    <ul class="dropdown-menu">
+                        {% for value, label in sort_options %}
+                            <li>
+                                <a class="dropdown-item{% if sort == value %} active{% endif %}"
+                                   href="{% querystring request.GET sort=value page=None %}"{% if sort == value %} aria-current="true"{% endif %}>{{ label }}</a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                <div class="taxon-views" role="group" aria-label="Taxon view">
+                    <a class="taxon-control" data-browse-view href="{% querystring request.GET view='cards' %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}>
+                        <i class="bi bi-grid" aria-hidden="true"></i> Cards
+                    </a>
+                    <a class="taxon-control" data-browse-view href="{% querystring request.GET view='list' %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}>
+                        <i class="bi bi-list-ul" aria-hidden="true"></i> List
+                    </a>
+                </div>
+              </div>
             </div>
-        </section>
         </div>
 
+        <ul class="taxon-results taxon-results--{{ view_mode }}" role="list">
+            {% for taxon in page_obj %}
+                <li>
+                    <article data-browse-item="t{{ taxon.pk }}" class="taxon-entry" aria-labelledby="taxon-name-{{ taxon.pk }}">
+                        {% if view_mode == 'cards' %}
+                            <a class="taxon-preview" href="{% url 'caidapp:library' %}?taxon={{ taxon.pk }}" aria-label="View media files for {{ taxon.name }}">
+                                <span aria-hidden="true"{% if taxon.catalog_preview %} hidden{% endif %}><i class="bi bi-image"></i>Preview unavailable</span>
+                                {% if taxon.catalog_preview %}
+                                    <img src="{{ taxon.catalog_preview.url }}" alt="" loading="lazy" decoding="async">
+                                {% endif %}
+                            </a>
+                        {% endif %}
+                        <div>
+                            <h2 id="taxon-name-{{ taxon.pk }}">{{ taxon.name }}</h2>
+                            <small class="text-muted">
+                                {{ taxon.rank|default:"Rank unspecified" }}
+                                {% if taxon.parent %} · {{ taxon.parent }}{% endif %}
+                            </small>
+                        </div>
+                        <a class="taxon-media-link" href="{% url 'caidapp:library' %}?taxon={{ taxon.pk }}">
+                            {{ taxon.mediafile_count|intcomma }} media file{{ taxon.mediafile_count|pluralize }}
+                        </a>
+                        <div class="taxon-links">
+                            {% if can_edit_taxa %}
+                                <a href="{% url 'caidapp:update_taxon' taxon_id=taxon.pk %}?next={{ request.get_full_path|urlencode }}">
+                                    Edit
+                                </a>
+                            {% endif %}
+                        </div>
+                    </article>
+                </li>
+            {% endfor %}
+        </ul>
+        {% if page_obj.has_other_pages %}
+            <nav class="taxon-pagination" aria-label="Taxon pages">
+                {% if page_obj.has_previous %}
+                    <a class="taxon-control" href="{% querystring request.GET page=page_obj.previous_page_number %}" rel="prev">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i> Previous
+                    </a>
+                {% endif %}
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}
+                    <a class="taxon-control" href="{% querystring request.GET page=page_obj.next_page_number %}" rel="next">
+                        Next <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <div class="taxon-empty">
+            <i class="bi bi-diagram-3" aria-hidden="true"></i>
+            <h2>{% if search %}No taxa match your search{% else %}No taxa in this collection{% endif %}</h2>
+            {% if not search %}<p>Taxa appear here once they are assigned to observations.</p>{% endif %}
+        </div>
     {% endif %}
-    <div id="logend"></div>
+</div>
+{% endblock %}
+
+{% block script %}
+    {% if view_mode == 'cards' and page_obj %}
+        <script>
+            document.querySelectorAll('.taxon-preview img').forEach(image => {
+                const hideBrokenPreview = () => { image.hidden = true; image.previousElementSibling.hidden = false; };
+                image.addEventListener('error', hideBrokenPreview, {once: true});
+                if (image.complete && !image.naturalWidth) hideBrokenPreview();
+            });
+        </script>
+    {% endif %}
 {% endblock %}

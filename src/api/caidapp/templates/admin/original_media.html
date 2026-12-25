@@ -1,0 +1,61 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; {{ title }}</div>
+{% endblock %}
+
+{% block content %}
+  <p>Audit uploads to check original media availability and estimate storage required for migration. Unfinished uploads are counted but cannot be migrated. An audit is read-only.</p>
+  <p>Restore copies registered originals, auxiliary files and rejected import media into private storage and records their metadata. Deleted media are excluded. The uploaded archives are retained.</p>
+  <p>Migrate stored paths relocates already stored originals into their original directory structure. It verifies checksums, refuses conflicting destinations and keeps source ZIPs.</p>
+  <p>Delete migrated ZIPs verifies registered originals and retained auxiliary entries before permanent removal. Ambiguous legacy media block removal until their provenance is resolved. Public sample data and inference healthcheck archives are retained.</p>
+  <section class="module">
+    <h2>Start an operation</h2>
+    <form method="post" action="{% url 'original_media_admin' %}">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {{ form.action.errors }}
+      <fieldset class="module aligned">
+        <div class="form-row">
+          {{ form.scope.errors }}
+          <label>Scope</label>
+          {{ form.scope }}
+        </div>
+        <div class="form-row">
+          {{ form.upload_id.errors }}
+          {{ form.upload_id.label_tag }} {{ form.upload_id }}
+          <div class="help">Enter the upload ID for a single upload. Leave this blank when selecting all uploads.</div>
+        </div>
+        <div class="form-row">
+          {{ form.confirm_restore.errors }}
+          {{ form.confirm_restore }} {{ form.confirm_restore.label_tag }}
+        </div>
+        <div class="form-row">
+          {{ form.confirm_delete.errors }}
+          {{ form.confirm_delete }} {{ form.confirm_delete.label_tag }}
+        </div>
+      </fieldset>
+      <div class="submit-row">
+        <button type="submit" name="action" value="audit" class="button">Audit selected scope</button>
+        <button type="submit" name="action" value="restore" class="button">Restore selected scope</button>
+        <button type="submit" name="action" value="layout" class="button">Migrate stored paths</button>
+        <button type="submit" name="action" value="delete" class="deletelink">Delete migrated ZIPs</button>
+      </div>
+    </form>
+  </section>
+  <section class="module">
+    <h2>Review unresolved legacy entry</h2>
+    <p>Use an exact path from the latest audit to record whether an unresolved original should be preserved or was intentionally deleted. The decision does not remove any files.</p>
+    <form method="post" action="{% url 'original_media_admin' %}">
+      {% csrf_token %}
+      {{ review.as_p }}
+      <div class="submit-row"><button type="submit" name="review_legacy" value="1" class="button">Record decision</button></div>
+    </form>
+  </section>
+
+  <p><a href="{% url 'original_media_admin' %}">Refresh job progress</a></p>
+  {% include "admin/original_media_job.html" with job=latest_audit heading="Latest audit" only %}
+  {% include "admin/original_media_job.html" with job=latest_restore heading="Latest restoration" only %}
+  {% include "admin/original_media_job.html" with job=latest_layout heading="Latest directory migration" only %}
+  {% include "admin/original_media_job.html" with job=latest_delete heading="Latest ZIP removal" only %}
+{% endblock %}

@@ -1,74 +1,28 @@
-{#{% extends "caidapp/get_individual_identity_zoomed_base.html" %}#}
-{#{% block inner_block %}#}
-{##}
-{#{% endblock %}#}
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
 
-{% extends 'base.html' %}
+{% block title %}Compare observations · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/confirm_identification.css' %}">
+{% endblock %}
 
 {% block body %}
-    {% with col_style="col-md" %}
-        {#<div class="container">#}
-        {% if user.is_authenticated %}
-            <div class="pagetitle">
-                <h1>{{ headline }}</h1>
-                <nav>
-                    <ol class="breadcrumb">
-                        {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-                        {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded#}
-                        {#                        Archive: {{ mediafile.parent }}</a></li>#}
-                    </ol>
-                </nav>
-            </div><!-- End Page Title -->
-
-            <div class="section">
-                {% if foridentifications %}
-                    <div class="section-title">
-                        <h2> Unknown identity
-                        </h2>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-4">
-                            <p>
-                                from <a
-                                    href="{% url 'caidapp:uploadedarchive_mediafiles' foridentification.mediafile.parent.id %}"
-                                    class="link-secondary"> {{ foridentification.mediafile.parent }}</a>
-                            </p>
-                            <p>
-                                {{ foridentifications|length }} media files left to identify.
-                            </p>
-                        </div>
-                        <div class="col-md-3">
-                            <a href="{% url 'caidapp:get_individual_identity' %}" class="btn btn-secondary">Skip</a>
-                            <a href="{% url 'caidapp:remove_foridentification' foridentification.id %}"
-                               class="btn btn-danger"
-                               onclick="return confirm('Remove mediafile from list for identification?')"><i
-                                    class="fa fa-trash"></i></a>
-                        </div>
-                        <div class="col-md-5">
-
-                            {% if reid_suggestion_id_prev %}
-                            <a href="{% url 'caidapp:get_individual_identity_zoomed' foridentification.id reid_suggestion_id_prev %}"
-                               class="btn btn-secondary"> Prev </a>
-                            {% endif %}
-                            {% if reid_suggestion_id_next %}
-                            <a href="{% url 'caidapp:get_individual_identity_zoomed' foridentification.id reid_suggestion_id_next %}"
-                               class="btn btn-secondary"> Next </a>
-                            {% endif %}
-                            <a href="{% url 'caidapp:get_individual_identity' foridentification.id %}"
-                               class="btn btn-secondary"><i class="bi bi-zoom-out"></i></a>
-                            <a href="{{ btn_link }}"
-                               class="btn btn-secondary"><i class="{{ btn_icon_style }}"></i>
-                                <i class="fa-solid fa-arrows-to-point"></i>
-                            </a>
-                        </div>
-                    </div>
-                    {% block inner_block %}
-                    {% endblock %}
-                {% else %}
-                    <p>No media files left to identify.</p>
-                {% endif %}
-            </div>  {# End section #}
+<div class="confirmation-page">
+    <a class="confirmation-back" href="{% url 'caidapp:get_individual_identity' foridentification.pk %}{{ review_query }}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to suggestions
+    </a>
+    <header class="dashboard-title">
+        <div>
+            <h1>{% block comparison_title %}Compare observations{% endblock %}</h1>
+            <p>Observation #{{ target_observation.pk }} and {{ top_identity|default:top_name }}</p>
+        </div>
+        {% if comparison_link %}
+            <a class="confirmation-button" href="{{ comparison_link }}{{ review_query }}">
+                {% block comparison_link_label %}<i class="bi bi-bounding-box" aria-hidden="true"></i> Matched points{% endblock %}
+            </a>
         {% endif %}
-        {#</div>#}
-    {% endwith %}
+    </header>
+    {% block inner_block %}{% endblock %}
+</div>
 {% endblock %}

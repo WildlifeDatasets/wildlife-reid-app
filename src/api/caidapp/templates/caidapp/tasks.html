@@ -1,0 +1,96 @@
+{% extends 'caidapp/task_workspace_base.html' %}
+{% load static %}
+
+{% block title %}Tasks · Wildlife ReID{% endblock %}
+
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:home' %}#dashboard-tasks"><i class="bi bi-arrow-left" aria-hidden="true"></i> Home</a>
+<header class="dashboard-title">
+    <div>
+        <h1>Task history</h1>
+    </div>
+    {% if request.user.caiduser.workgroup_id %}
+        <div class="workspace-actions">
+            {% if request.user.caiduser.workgroup_admin %}
+                <a class="identity-detail-button" href="{% url 'caidapp:pre_identify' %}"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare observations</a>
+            {% endif %}
+            {% if request.user.is_staff %}
+                <form method="post" action="{% url 'caidapp:do_admin_stuff' 'review_note_mentions' %}">
+                    {% csrf_token %}
+                    <button class="identity-detail-button" type="submit">Review identity mentions in notes</button>
+                </form>
+            {% endif %}
+        </div>
+    {% endif %}
+</header>
+
+<nav class="workspace-filters" aria-label="Task filters">
+    <a class="identity-detail-button" href="{% url 'caidapp:task_list' %}"{% if state == 'all' %} aria-current="page"{% endif %}>All tasks</a>
+    <a class="identity-detail-button" href="?state=active"{% if state == 'active' %} aria-current="page"{% endif %}>Active</a>
+    <a class="identity-detail-button" href="?state=history"{% if state == 'history' %} aria-current="page"{% endif %}>Finished</a>
+    <a class="identity-detail-button" href="?state=downloads"{% if state == 'downloads' %} aria-current="page"{% endif %}>Exports</a>
+</nav>
+
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+<div id="task-list-content" data-workspace-refresh="5000" data-refresh-error="The task list could not be refreshed. Retrying shortly.">
+    {% if schedule.eta and state != 'downloads' and state != 'history' %}
+        <p class="workspace-notice"><i class="bi bi-clock" aria-hidden="true"></i> <strong>Upcoming</strong> · Identification refresh scheduled for {{ schedule.eta|date:"j M, H:i T" }}. Further changes may postpone it.</p>
+    {% endif %}
+    <section aria-labelledby="task-list-heading">
+        <div class="workspace-list-heading">
+            {% if runs %}
+            <h2 id="task-list-heading">{{ page_obj.paginator.count }} task{{ page_obj.paginator.count|pluralize }}</h2>
+            <span class="identity-muted small">Updates automatically</span>
+            {% else %}
+            <h2 id="task-list-heading" class="visually-hidden">Tasks</h2>
+            {% endif %}
+        </div>
+        {% if runs %}
+            <ul class="workspace-list task-list" role="list">
+                {% for run in runs %}
+                    <li class="task-list-row">
+                        <div>
+                            <h3><a href="{{ run.detail_url }}">{{ run.operation_label }}</a></h3>
+                            {% if run.scope_label and not run.observation_progress %}<p class="identity-muted">{{ run.scope_label }}</p>{% endif %}
+                        </div>
+                        <div>
+                            <span class="task-status" data-status="{{ run.status }}">{{ run.status_label }}</span>
+                            {% with created=run.created_at_display|default:run.created_at %}
+                                <p class="identity-muted task-created"><time datetime="{{ created|date:'c' }}">{{ created|date:"j M Y, H:i T" }}</time></p>
+                            {% endwith %}
+                        </div>
+                        <div class="task-list-result">
+                            {% if run.observation_progress %}
+                                {% include 'caidapp/includes/observation_task_progress.html' with progress=run.observation_progress only %}
+                            {% elif run.result_summary and not run.download_url %}
+                                <p>{{ run.result_summary }}</p>
+                            {% elif run.message and not run.download_url %}
+                                <p>{{ run.message }}</p>
+                            {% endif %}
+                            {% if run.task_estimate %}<p class="identity-muted">{{ run.task_estimate }}</p>{% endif %}
+                            {% if run.estimate and not run.observation_progress %}<p class="identity-muted">{{ run.estimate|capfirst }}</p>{% endif %}
+                            {% if run.download_url %}
+                                <a class="identity-detail-button" href="{{ run.download_url }}"><i class="bi bi-download" aria-hidden="true"></i> Download</a>
+                                {% if run.expires_at_display %}<p class="identity-muted">Available until {{ run.expires_at_display|date:"j M Y, H:i T" }}</p>{% endif %}
+                            {% endif %}
+                        </div>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <div class="identity-empty">
+                <i class="bi bi-list-task" aria-hidden="true"></i>
+                <h3>{% if schedule.eta and state != 'downloads' and state != 'history' %}No tasks have started{% elif state == 'active' %}No active tasks{% elif state == 'history' %}No completed tasks{% elif state == 'downloads' %}No exports requested{% else %}No tasks yet{% endif %}</h3>
+
+            </div>
+        {% endif %}
+        {% if page_obj.has_other_pages %}
+            {% include "caidapp/includes/workspace_pagination.html" with pagination_label="Task pages" %}
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
+
+{% block script %}
+<script src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>
+{% endblock %}

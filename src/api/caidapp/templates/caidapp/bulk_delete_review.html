@@ -1,0 +1,24 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% block title %}Review deletion · Wildlife ReID{% endblock %}
+{% block body %}
+<section class="card mx-auto p-3 p-md-4" style="max-width: 42rem" aria-labelledby="delete-title">
+  <h1 class="h3" id="delete-title">Delete {% if delete_files %}{{ file_count|intcomma }} media file{{ file_count|pluralize }}{% else %}{{ observation_count|intcomma }} observation{{ observation_count|pluralize }}{% endif %}?</h1>
+  <p>{% if filtered %}This includes <strong>all editable matches across all pages</strong> of the current filter.{% else %}Only the selected editable records are included.{% endif %}</p>
+  {% if delete_files %}
+    <p>Deleting these media files also removes <strong>{{ observation_count|intcomma }} observation{{ observation_count|pluralize }}</strong> and any no-detection placeholders they contain.</p>
+  {% else %}
+    <p>All {{ file_count|intcomma }} containing media file{{ file_count|pluralize }} and other observations will be kept. A file with no observations left will show as having no detections.</p>
+    {% if placeholder_count %}<p>{{ placeholder_count|intcomma }} no-detection placeholder{{ placeholder_count|pluralize }} excluded.</p>{% endif %}
+  {% endif %}
+  <h2 class="h6">{% if file_count > 5 %}First five affected media files{% else %}Affected media files{% endif %}</h2>
+  <ul class="text-break">{% for pk, name in examples %}<li>Media file #{{ pk }}{% if name and not request.session.private_mode %} · {{ name }}{% endif %}</li>{% endfor %}</ul>
+  <p class="text-danger-emphasis fw-semibold">This cannot be undone.</p>
+  <form method="post" class="d-flex flex-wrap gap-2" data-pending="Deleting…">
+    {% csrf_token %}
+    {% for name, value in selection_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="delete_review" value="{{ delete_review }}">
+    <a class="btn btn-outline-secondary" href="{{ request.get_full_path }}">Cancel</a>
+    <button class="btn btn-danger" type="submit" name="{{ action }}" value="1">Delete {% if delete_files %}{{ file_count|intcomma }} media file{{ file_count|pluralize }}{% else %}{{ observation_count|intcomma }} observation{{ observation_count|pluralize }}{% endif %}</button>
+  </form>
+</section>
+{% endblock %}

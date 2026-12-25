@@ -1,295 +1,71 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
+{% load custom_filters %}
+
+{% block title %}Uploads · Wildlife ReID{% endblock %}
 {% block head %}
-    <!--refresh every 120 s-->
-    {#<meta http-equiv="refresh" content="120">#}
-    <style>
-        /* Custom breakpoint for screens larger than 1920px (you can adjust the value as needed) */
-        @media (min-width: 1920px) {
-            .col-xxxl-1 {
-                flex: 0 0 auto;
-                width: 8.33%; /* 1/12th of the width */
-            }
-            .col-xxxl-2 {
-                flex: 0 0 auto;
-                width: 16.66%; /* 2/12th of the width */
-            }
-            .col-xxxl-3 {
-                flex: 0 0 auto;
-                width: 25%; /* 3/12th of the width */
-            }
-            .col-xxxl-4 {
-                flex: 0 0 auto;
-                width: 33.33%; /* 4/12th of the width */
-            }
-            .col-xxxl-6 {
-                flex: 0 0 auto;
-                width: 50%; /* 6/12th of the width */
-            }
-        }
-
-
-        /* Custom breakpoint for screens larger than 2200px (adjust value as needed) */
-        @media (min-width: 2200px) {
-            .col-xxxxl-1 {
-                flex: 0 0 auto;
-                width: 8.33%; /* 1/12th of the width */
-            }
-            .col-xxxxl-2 {
-                flex: 0 0 auto;
-                width: 16.66%; /* 2/12th of the width */
-            }
-            .col-xxxxl-3 {
-                flex: 0 0 auto;
-                width: 25%; /* 3/12th of the width */
-            }
-            .col-xxxxl-4 {
-                flex: 0 0 auto;
-                width: 33.33%; /* 4/12th of the width */
-            }
-            .col-xxxxl-5 {
-                flex: 0 0 auto;
-                width: 41.66%; /* 5/12th of the width */
-            }
-            .col-xxxxl-6 {
-                flex: 0 0 auto;
-                width: 50%; /* 6/12th of the width */
-            }
-            .col-xxxxl-7 {
-                flex: 0 0 auto;
-                width: 58.33%; /* 7/12th of the width */
-            }
-            .col-xxxxl-8 {
-                flex: 0 0 auto;
-                width: 66.66%; /* 8/12th of the width */
-            }
-            .col-xxxxl-9 {
-                flex: 0 0 auto;
-                width: 75%; /* 9/12th of the width */
-            }
-            .col-xxxxl-10 {
-                flex: 0 0 auto;
-                width: 83.33%; /* 10/12th of the width */
-            }
-            .col-xxxxl-11 {
-                flex: 0 0 auto;
-                width: 91.66%; /* 11/12th of the width */
-            }
-            .col-xxxxl-12 {
-                flex: 0 0 auto;
-                width: 100%; /* Full width */
-            }
-        }
-
-        {#.card {#}
-        {#    display: flex;#}
-        {#    flex-direction: column;#}
-        {# }#}
-
-        {#.card-body {#}
-        {#    flex: 1;#}
-        {#    display: flex;#}
-        {#    flex-direction: column;#}
-        {# }#}
-        .custom-dropdown-toggle::after {
-            display: none;
-        }
-
-        .card-img-top {
-            height: 300px; /* Adjust this height to your preference */
-            object-fit: cover; /* Ensures the image covers the area without distorting */
-            width: 100%; /* Ensures the image takes up the full width of the card */
-        }
-        .card-img-placeholder {
-            width: 100%;
-            height: 300px; /* Match the height of the card image */
-            background-color: #7f7f7f; /* Gray background */
-        }
-
-
-        .card-img-wrapper {
-            position: relative;
-        }
-
-        .dropdown-top-right {
-            position: absolute;
-            top: 10px;  /* Adjust as needed */
-            right: 10px;  /* Adjust as needed */
-        }
-
-        .dropdown-top-right .btn-secondary {
-            background-color: rgba(128, 128, 128, 0.8); /* Semi-transparent background */
-            border: none; /* Remove border */
-            padding: 5px 10px; /* Adjust padding */
-        }
-
-        .next-step-button {
-            position: absolute;
-            bottom: 10px;
-            right: 10px;
-            opacity: 0.2; /* Initially hidden */
-            transition: opacity 0.3s ease; /* Smooth transition when showing */
-        }
-
-        {#.badge-status { #}
-            {#position: absolute;#}
-            {#top: 10px;#}
-            {#left: 10px;#}
-            {#background-color: #28a745; /* Green background, you can customize */#}
-            {#color: white;#}
-            {#font-size: 0.9em;#}
-            {#padding: 5px 10px;#}
-            {#border-radius: 12px; /* Rounded corners */#}
-            {#font-weight: bold;#}
-        {# } #}
-        .card-img-wrapper:hover .next-step-button {
-            opacity: 1; /* Show the button when hovering over the card */
-
-        }
-
-
-
-    </style>
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/camera_checks.css' %}?v=compact-progress">
 {% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
-        {% if years or date %}
-{#            {% if not date %}#}
-{#                no date#}
-{#            {% endif %}#}
-        <div>
-            <ul class="nav nav-tabs">
-                <li class="nav-item">
-                    <a class="nav-link
-                            {% if date != 'None' %} active {% endif %}"
-                    aria-current="page"
-                       href="{% url 'caidapp:uploads' %}"
-                    >All Checks</a>
+<div class="camera-checks">
+    {% if check_locality %}
+        {% include "caidapp/includes/locality_checks_header.html" %}
+    {% else %}
+        {% include "caidapp/includes/camera_checks_header.html" %}
+    {% endif %}
 
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link
-                            {% if date == 'None' %} active {% endif %}"
-                       href="{% url 'caidapp:check_date_empty' %}">No check date given</a>
-                </li>
-{#                <li class="nav-item">#}
-{#                    <a class="nav-link " aria-current="page"#}
-{#                       href="{% url 'caidapp:check_date_empty' %}"#}
-{#                    >No check date given</a>#}
-{##}
-{#                </li>#}
-                {%  for year in years %}
-                    <li class="nav-item">
-                        <a class="nav-link {% if selected_year == year %} active {% endif %}" aria-current="page"
-                           href="{% url 'caidapp:check_dates_with_year' year %}"
-                        >{{ year }}</a>
-                    </li>
-
+    <section aria-label="Upload results">
+        {% if page_obj %}
+            <div class="check-results-heading">
+                {% with count=page_obj.paginator.count %}
+                    <h2>{% if page_obj.has_other_pages %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ count|intcomma }} upload{{ count|pluralize }}</h2>
+                {% endwith %}
+                {% include "caidapp/includes/upload_archive_sort.html" %}
+            </div>
+            <p class="small text-warning-emphasis" role="status" data-upload-warning hidden></p>
+            <ul class="check-list" role="list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'mixed' %}">
+                {% for uploadedarchive in page_obj %}
+                    <li>{% if uploadedarchive.is_for_identification and not check_locality %}{% include "caidapp/includes/identification_upload_row.html" %}{% else %}{% include "caidapp/includes/camera_check_row.html" %}{% endif %}</li>
                 {% endfor %}
             </ul>
-        </div>
+            {% if page_obj.has_other_pages %}
+                {% include "caidapp/includes/upload_archive_pagination.html" with pagination_label="Upload pages" %}
             {% endif %}
-        <div class="pagetitle">
-            <h1>Uploads</h1>
-            <nav>
-                <div class="d-flex justify-content-between">
-                    <div>
-                        <ol class="breadcrumb">
-                            <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>
-                        </ol>
-                    </div>
-
-                    {% include "caidapp/uploads_order_by.html" %}
-                </div>
-
-
-            </nav>
-        </div><!-- End Page Title -->
-
-
-
-        <section class="section">
-            {#            <ul class="container">#}
-            <div class="row">
-
-                {% if page_obj %}
-                    {% for uploadedarchive in page_obj %}
-                        <div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4 col-xxl-3 col-xxxl-3 col-xxxxl-1" id="card{{ uploadedarchive.instance.id }}">
-                            <div class="card border shadow archive-card
-                                {% if uploadedarchive.thumbnail %} has-bg {% endif %}"
-                                    {% if uploadedarchive.thumbnail %}
-                                 style="--archive-bg: url('{{ uploadedarchive.thumbnail.url }}');"
-                                    {% endif %}
-                            >
-                                <div class="card-body"
-                                >
-                                        <span class="badge badge-status rounded-pill mt-3 bg-{{ uploadedarchive.get_status.status_style }}"
-                                              id="status-{{ uploadedarchive.id }}"
-                                              data-bs-toggle="tooltip" title="{{ uploadedarchive.get_status.status_message }}"
-                                        >{{ uploadedarchive.get_status.status }}</span>
-
-                                    {% include "caidapp/upload_card_body.html" %}
-
-
-                                    <div class="d-flex gap-1 mt-2">
-                                        <div class="dropdown">
-                                            <a class="btn btn-secondary custom-dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                                <i class="bi bi-three-dots"></i>
-                                            </a>
-                                            {% include "caidapp/upload_species_card_dropdown.html" %}
-                                        </div>
-
-
-
-                                    {% with next_step_structure=uploadedarchive.next_processing_step_structure %}
-                                        {% if next_step_structure %}
-                                            <div>
-                                                <a class="btn btn-primary transparent-button"
-                                                   data-bs-toggle="tooltip" title="Next step: {{ next_step_structure.0 }}"
-                                                   href={{ next_step_structure.1 }}>
-                                                    <i class="bi bi-arrow-right"></i>
-                                                </a>
-                                            </div>
-                                        {% endif %}
-                                    {% endwith %}
-                                    </div>
-
-
-                                </div>
-                            </div>
-                        </div>
-
-                    {% endfor %}
-{#                    use pagination instead #}
-                    <div class="mt-2">
-                        {% include "caidapp/pagination_a.html" %}
-                    </div>
-
+        {% else %}
+            <div class="check-empty">
+                <i class="bi bi-archive" aria-hidden="true"></i>
+                {% if check_locality %}
+                    <h2>No checks at this locality</h2>
+                    <p>Checks appear here when their media files are assigned to this locality.</p>
+                {% elif date %}
+                    <h2>No matching checks</h2>
+                    <p>Choose another check date or select All checks.</p>
+                {% elif upload_type == 'identification' %}
+                    <h2>No identification uploads yet</h2>
+                    <p>Uploads sent to individual identification will appear here.</p>
+                {% elif upload_type == 'references' %}
+                    <h2>No reference uploads yet</h2>
+                    <p>Reference uploads contain media files with known individual identities.</p>
+                {% elif upload_type == 'checks' %}
+                    <h2>No camera trap checks yet</h2>
                 {% else %}
-                    <p>No data available.</p>
-                    <p><a class="dropdown-item d-flex align-items-center" href="{% url 'caidapp:sample_data' %}">
-                        <i class="fa-solid fa-vial"></i>
-                        <span>Download sample data</span>
-                    </a></p>
+                    <h2>No uploads in this collection yet</h2>
+                    {% if can_upload %}<p>Upload camera trap media to add your first check.</p>{% endif %}
+                    <a class="check-button" href="{% url 'caidapp:sample_data' %}"><i class="bi bi-folder2-open" aria-hidden="true"></i> Browse sample data</a>
                 {% endif %}
             </div>
-            {#            </ul>#}
-            </div>
-        </section>
-    {% endif %}
+        {% endif %}
+    </section>
+</div>
 {% endblock %}
 
 {% block script %}
-
-    {#    The download of mediafiles  #}
-{#    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>#}
-    <script src="{% static 'caidapp/download_button.js' %}"></script>
-    <script src="{% static 'caidapp/uploads.js' %}"></script>
-    <script>
-
-        document.addEventListener("DOMContentLoaded", function () {
-        // spustí první dotaz po načtení stránky
-            checkStatuses( "{% url 'caidapp:uploads_status_api' 'species' %}");
-        });
-    </script>
+    {% if page_obj %}
+        <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+        <script src="{% static 'caidapp/download_button.js' %}"></script>
+        <script src="{% static 'caidapp/uploads.js' %}?v=compact-progress"></script>
+        <script src="{% static 'caidapp/js/archive-browser.js' %}"></script>
+    {% endif %}
 {% endblock %}

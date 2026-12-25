@@ -1,0 +1,11 @@
+{% extends "admin/index.html" %}
+
+{% block content %}
+  {% if request.user.is_superuser %}
+    <p><a href="{% url 'operations_dashboard' %}">Operations monitoring</a></p>
+  {% endif %}
+  {% if request.user.is_staff and not request.session.impersonate_user_id %}
+    <p><a href="{% url 'original_media_admin' %}">Original media audit and restoration</a></p>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

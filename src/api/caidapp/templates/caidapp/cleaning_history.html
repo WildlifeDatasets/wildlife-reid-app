@@ -1,0 +1,62 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% block title %}Review history · Wildlife ReID{% endblock %}
+{% block cleaning_section %} data-current-section="true"{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:data_cleaning' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Data cleaning</a>
+<header class="dashboard-title">
+    <div><h1>Review history</h1><p>{{ workgroup.name }} · {{ page_obj.paginator.count }} decision{{ page_obj.paginator.count|pluralize }}</p></div>
+</header>
+    {% if history %}
+        <details class="identity-detail-panel workspace-details">
+            <summary>Recent scans</summary>
+            <ul class="workspace-list">
+                {% for label, route, key, run in history %}
+                    <li><a href="{% url route key %}">{{ label }}</a>
+                        <time class="identity-muted" datetime="{{ run.created_at|date:'c' }}">{{ run.created_at|date:"j M Y, H:i" }}</time>
+                        <span>{{ run.status|capfirst }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        </details>
+    {% endif %}
+
+<section class="identity-detail-panel">
+    <form class="workspace-filters" method="get">
+        <label for="decision">Decision</label>
+        <select id="decision" class="form-select w-auto" name="action">
+            <option value="">All decisions</option>
+            {% for key, label in choices %}<option value="{{ key }}"{% if action == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <label><input class="form-check-input" type="checkbox" name="mine" value="1"{% if request.GET.mine %} checked{% endif %}> My decisions</label>
+        <button type="submit" class="identity-detail-button">Filter</button>
+    </form>
+    <p class="identity-muted mt-3">You can undo your own decisions while the reviewed records are unchanged. Workgroup administrators can also undo other reviewers’ decisions within their access.</p>
+    {% for entry in page_obj %}
+        <article class="border-top py-3" aria-labelledby="entry-{{ entry.pk }}">
+            <div class="identity-panel-heading">
+                <h2 id="entry-{{ entry.pk }}">{{ entry.get_action_display }}</h2>
+                {% if entry.undone_at %}<span class="task-status">Undone</span>
+                {% elif entry.permanent %}<span class="identity-muted">Permanent</span>
+                {% elif entry.can_undo %}
+                    <form method="post" action="{% if entry.identity_action %}{% url 'caidapp:undo_identity_decision' entry.pk %}{% else %}{% url 'caidapp:undo_duplicate_decision' entry.pk %}{% endif %}{% querystring %}"
+                          onsubmit="return confirm('Undo this decision for the workgroup? Later edits will be protected.')">
+                        {% csrf_token %}
+                        <button class="identity-detail-button" type="submit"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Undo<span class="visually-hidden"> {{ entry.summary }}</span></button>
+                    </form>
+                {% endif %}
+            </div>
+            <p class="mb-1">{{ entry.summary }}{% if entry.action == "merge" %} · {{ entry.details.moved|intcomma }} observation{{ entry.details.moved|pluralize }} reassigned{% endif %}</p>
+            <div class="identity-muted">
+                {{ entry.reviewer_name }} · <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"j M Y, H:i" }}</time>
+                {% if entry.run_url %} · <a href="{{ entry.run_url }}">{{ entry.run_label }} #{{ entry.run_id }}</a>
+                {% elif entry.run_id %} · {% if entry.identity_action %}Run{% else %}Scan{% endif %} #{{ entry.run_id }}{% endif %}
+                {% if entry.batch %} · Batch {{ entry.batch|stringformat:"s"|slice:":8" }}{% endif %}
+            </div>
+            {% if entry.undone_at %}<div class="identity-muted">Undone by {{ entry.undone_by_name }} · {{ entry.undone_at|date:"j M Y, H:i" }}</div>{% endif %}
+        </article>
+    {% empty %}
+        <p class="identity-empty">{% if action or request.GET.mine %}No recorded decisions match these filters.{% else %}No reviews recorded yet. Decisions will appear here when you review suggestions.{% endif %}</p>
+    {% endfor %}
+    {% if page_obj.has_other_pages %}{% include "caidapp/includes/workspace_pagination.html" with pagination_label="Review history pages" %}{% endif %}
+</section>
+{% endblock %}

@@ -1,67 +1,19 @@
-{#<!-- Carousel -->#}
-{#<div id="carousel-{{ id_prefix }}-{{ carousel_id }}" class="carousel slide custom-image-carousel" data-bs-interval="false">#}
-{#    <div class="carousel-inner">#}
-        {#      {% for mediafile in individual_identity.mediafile_set.all %}#}
-{#        {% for mediafile in representative_mediafiles %}#}
-{#            <div class="carousel-item {% if forloop.first %}active{% endif %}">#}
-{#                <img class="card-img-top d-block w-100" src="{{ mediafile.thumbnail.url }}" alt="Representative media file {{ forloop.counter }}">#}
-{#            </div>#}
-{#        {% endfor %}#}
-{#    </div>#}
-{#    <!-- Carousel Controls -->#}
-{#    <button class="carousel-control-prev" type="button" data-bs-target="#carousel-{{ id_prefix }}-{{ carousel_id }}" data-bs-slide="prev">#}
-{#      <span class="carousel-control-prev-icon"#}
-{#            aria-hidden="true"#}
-{#      ></span>#}
-{#        <span class="visually-hidden">Previous</span>#}
-{#    </button>#}
-{#    <button class="carousel-control-next" type="button" data-bs-target="#carousel-{{ id_prefix }}-{{ carousel_id }}" data-bs-slide="next">#}
-{#      <span class="carousel-control-next-icon"#}
-{#            aria-hidden="true"#}
-{#      ></span>#}
-{#        <span class="visually-hidden">Next</span>#}
-{#    </button>#}
-{#</div>#}
-
-
-
-
-
-{#<!-- Carousel -->#}
-{#<div id="top-image-{{ id_prefix }}-{{ carousel_id }}" class="top-image-container">#}
-{#    <div class="top-image-inner-container">#}
-        {#      {% for mediafile in individual_identity.mediafile_set.all %}#}
-{#        {% for mediafile in representative_mediafiles %}#}
-{#            <div class="top-image-item {% if forloop.first %}active{% endif %}">#}
-{#                <img class="card-img-top d-block w-100" src="{{ mediafile.thumbnail.url }}" alt="Representative media file {{ forloop.counter }}">#}
-{#            </div>#}
-{#        {% endfor %}#}
-{#    </div>#}
-{#    <!-- Carousel Controls -->#}
-{#    <button class="top-image-prev" type="button" data-ti-target="#top-image-{{ id_prefix }}-{{ carousel_id }}" data-ti-slide="prev">#}
-{#    </button>#}
-{#    <button class="top-image-next" type="button" data-ti-target="#top-image-{{ id_prefix }}-{{ carousel_id }}" data-ti-slide="next">#}
-{#    </button>#}
-{#</div>#}
-
-
-
-<div id="image-carousel-{{ id_prefix }}-{{ carousel_id }}" class="image-carousel">
-{% if representative_mediafiles %}
-    {% for mediafile in representative_mediafiles %}
-        <img class="carousel-image {% if forloop.first %}active{% endif %}"
-{#             src="{{ mediafile.thumbnail.url }}"#}
-             src="{{ mediafile.image_file.url }}"
-             alt="Representative media file {{ forloop.counter }}"
-        >
-    {% endfor %}
-{% else %}
-<div class="ratio ratio-4x3 carousel-image active bg-light"></div>
-{% endif %}
-    <button class="carousel-control prev" onclick="changeImage('{{ id_prefix }}-{{ carousel_id }}', -1)">
-        <span class="carousel-control-prev-icon" aria-hidden="true"></span>
-    </button>
-    <button class="carousel-control next" onclick="changeImage('{{ id_prefix }}-{{ carousel_id }}', 1)">
-        <span class="carousel-control-next-icon" aria-hidden="true"></span>
-    </button>
+<div class="confirmation-gallery">
+    <div class="confirmation-preview">
+        {% for mediafile in representative_mediafiles %}
+            {% with preview=mediafile.card_image %}
+                {% if preview %}<img src="{{ preview.url }}" alt="Reference media file {{ forloop.counter }}" loading="lazy" decoding="async">{% endif %}
+            {% endwith %}
+        {% endfor %}
+        <span class="confirmation-preview-empty"><i class="bi bi-image" aria-hidden="true"></i> No reference preview</span>
+    </div>
+    <div class="confirmation-gallery-controls" hidden>
+        <button class="confirmation-button confirmation-icon-button" type="button" data-reference-step="-1" aria-label="Previous reference">
+            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+        </button>
+        <span class="confirmation-reference-count" aria-live="polite"></span>
+        <button class="confirmation-button confirmation-icon-button" type="button" data-reference-step="1" aria-label="Next reference">
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </button>
+    </div>
 </div>

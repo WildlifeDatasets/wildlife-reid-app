@@ -1,0 +1,62 @@
+<section class="module">
+  <h2>{{ heading }}</h2>
+  {% if job %}
+    <p role="status">
+      <strong>{{ job.status|capfirst }}</strong> ·
+      {% if job.model_snapshot.upload_id %}Upload {{ job.model_snapshot.upload_id }}{% elif job.model_snapshot.action == 'audit' %}All uploads{% else %}All completed uploads{% endif %} ·
+      Created {{ job.created_at|date:"j M Y, H:i" }} · Updated {{ job.updated_at|date:"j M Y, H:i" }}
+    </p>
+    {% if job.message %}<p>{{ job.message }}</p>{% endif %}
+    {% with result=job.result %}
+      <p>{{ result.processed|default:"0" }} of {{ result.total|default:"0" }} uploads processed.</p>
+      {% if result.total %}<progress value="{{ result.processed|default:'0' }}" max="{{ result.total }}" aria-label="Uploads processed"></progress>{% endif %}
+      <table>
+        <caption>Media files</caption>
+        <thead><tr><th>Verified originals</th><th>Restorable</th><th>Restored</th><th>Problems</th><th>Missing checksum</th><th>Missing times</th></tr></thead>
+        <tbody><tr>
+          <td>{{ result.verified|default:"0" }}</td><td>{{ result.restorable|default:"0" }}</td><td>{{ result.restored|default:"0" }}</td>
+          <td>{{ result.problems|default:"0" }}</td><td>{{ result.missing_checksum|default:"0" }}</td><td>{{ result.missing_times|default:"0" }}</td>
+        </tr></tbody>
+      </table>
+      <p>Unregistered ZIP entries: {{ result.unregistered_zip_entries|default:"0" }} · Intentional deletions: {{ result.deleted_entries|default:"0" }} · Unresolved legacy media: {{ result.unknown_entries|default:"0" }} ({{ result.unknown_bytes|default:0|filesizeformat }})</p>
+      <p>Auxiliary originals verified: {{ result.auxiliary_verified|default:"0" }} · Restorable: {{ result.auxiliary_restorable|default:"0" }} · Restored: {{ result.auxiliary_restored|default:"0" }} · Additional auxiliary space: {{ result.auxiliary_needed_bytes|default:0|filesizeformat }}</p>
+      <p>Non-media entries to retain: {{ result.auxiliary_nonmedia_entries|default:"0" }} · Media excluded during import or retained by review: {{ result.auxiliary_rejected_media_entries|default:"0" }}</p>
+      <p>Original paths requiring migration: {{ result.layout_pending|default:"0" }} · Migrated paths: {{ result.layout_migrated|default:"0" }}</p>
+      <p>After migrating eligible uploads, their ZIPs could release {{ result.potential_reclaim_bytes|default:0|filesizeformat }}; their migration needs up to {{ result.potential_migration_bytes|default:0|filesizeformat }} of additional space.</p>
+      <p>Fully verified ZIPs: {{ result.retirement_ready|default:"0" }} · Removed ZIPs: {{ result.deleted_archives|default:"0" }} · Skipped ZIPs: {{ result.skipped_archives|default:"0" }} · Space released: {{ result.deleted_bytes|default:0|filesizeformat }}</p>
+      <p>Storage and missing metadata counts describe the state before each upload was processed. Up to 50 errors are shown per upload.</p>
+      <table>
+        <caption>Storage</caption>
+        <thead><tr><th>Archive files</th><th>Stored originals</th><th>Additional required space (upper bound)</th><th>Free space</th></tr></thead>
+        <tbody><tr>
+          <td>{% if result.archive_bytes is not None %}{{ result.archive_bytes|filesizeformat }}{% else %}—{% endif %}</td>
+          <td>{% if result.original_bytes is not None %}{{ result.original_bytes|filesizeformat }}{% else %}—{% endif %}</td>
+          <td>{% if result.additional_bytes is not None %}{{ result.additional_bytes|filesizeformat }}{% else %}—{% endif %}</td>
+          <td>{% if result.free_bytes is not None %}{{ result.free_bytes|filesizeformat }}{% else %}—{% endif %}</td>
+        </tr></tbody>
+      </table>
+      {% if result.reports %}
+        <details open>
+          <summary>Per-upload results and errors</summary>
+          <table>
+            <thead><tr><th>Upload</th><th>Verified</th><th>Restorable</th><th>Restored</th><th>Problems</th><th>Missing checksum</th><th>Missing times</th><th>Additional space</th><th>Source ZIP</th><th>Errors</th></tr></thead>
+            <tbody>
+              {% for report in result.reports %}
+                <tr>
+                  <td>{{ report.upload_id }} · {{ report.name }}</td>
+                  <td>{{ report.verified|default:"0" }}</td><td>{{ report.restorable|default:"0" }}</td><td>{{ report.restored|default:"0" }}</td>
+                  <td>{{ report.problems|default:"0" }}</td><td>{{ report.missing_checksum|default:"0" }}</td><td>{{ report.missing_times|default:"0" }}</td>
+                  <td>{% if report.additional_bytes is not None %}{{ report.additional_bytes|filesizeformat }}{% else %}—{% endif %}</td>
+                  <td>{% if report.deleted_archives %}Removed ({{ report.deleted_bytes|filesizeformat }}){% elif report.skipped_archives %}Skipped{% elif report.retirement_ready %}Fully verified{% else %}—{% endif %}</td>
+                  <td>{% if report.errors %}<ul>{% for error in report.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% else %}—{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </details>
+      {% endif %}
+    {% endwith %}
+  {% else %}
+    <p>No job has been submitted.</p>
+  {% endif %}
+</section>

@@ -1,0 +1,119 @@
+<div class="dropdown">
+    <button class="identity-button" type="button" data-bs-toggle="dropdown"
+            data-bs-auto-close="outside" aria-expanded="false" aria-label="Identification actions">
+        Actions <i class="bi bi-chevron-down" aria-hidden="true"></i>
+    </button>
+
+    <ul class="dropdown-menu dropdown-menu-end">
+        {% if user.caiduser.workgroup_admin %}
+            <li class="identity-menu-settings">
+                <dl>
+                    <div><dt>Model</dt><dd>{{ workgroup.identification_model|default:"Not set" }}</dd></div>
+                    <div><dt>Identification taxon</dt><dd>{{ workgroup.default_taxon_for_identification|default:"Not set" }}</dd></div>
+                </dl>
+                <a href="{% url 'caidapp:workgroup-update' workgroup.id %}"><i class="bi bi-gear" aria-hidden="true"></i> Workgroup settings</a>
+                {% if not workgroup.default_taxon_for_identification %}
+                    · <a href="{% url 'caidapp:add_taxon' %}">Add taxon</a>
+                {% endif %}
+            </li>
+            <li>
+                <form id="identification-refresh-controls" method="post"
+                      action="{% url 'caidapp:manage_workgroup_embeddings' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="dashboard" value="yes">
+                    <input type="hidden" name="run_uuid" value="{{ refresh_progress.uuid|default:'' }}">
+                    <button class="dropdown-item {% if refresh_progress.active %}d-none{% endif %}" type="submit"
+                            name="action" value="refresh" data-pending="Requesting refresh…" title="Refresh identification suggestions">
+                        <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Refresh suggestions
+                    </button>
+                    <button class="dropdown-item text-danger {% if not refresh_progress.active %}d-none{% endif %}" type="submit"
+                            name="action" value="stop_refresh" data-pending="Requesting stop…">
+                        <i class="bi bi-stop-fill" aria-hidden="true"></i> Stop refreshing suggestions
+                    </button>
+                </form>
+            </li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="{% url 'caidapp:pre_identify' %}">
+                <i class="bi bi-layout-split" aria-hidden="true"></i> Compare observations
+            </a></li>
+        {% endif %}
+        {% if user.caiduser.workgroup_admin or user.is_staff %}
+            {% if user.caiduser.workgroup_admin %}
+            <li>
+                <details>
+                    <summary class="dropdown-item">Run individual steps</summary>
+                    {% include 'caidapp/includes/identification_step_actions.html' %}
+                </details>
+            </li>
+            {% endif %}
+            <li>
+                <a class="dropdown-item" href="{% url 'caidapp:identification_information' %}">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                    Identification information
+                </a>
+            </li>
+            <li>
+                <form method="post" action="{% url 'caidapp:train_identification' %}"
+                      onsubmit="return confirm('Start training of the identification model?')">
+                {% csrf_token %}
+                <button class="dropdown-item {{ btn_styles.init_identification.class }}" type="submit">
+                    <i class="bi bi-lightning"></i>
+                    Train identification model
+                    {% if user.caiduser.workgroup.identification_train_status == "Processing" %}
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                    {% endif %}
+                </button>
+                </form>
+
+            </li>
+        {% endif %}
+        {% if user.caiduser.workgroup_admin %}
+            <li><hr class="dropdown-divider"></li>
+            <li>
+                <form method="post" action="{% url 'caidapp:manage_workgroup_embeddings' %}">
+                    {% csrf_token %}
+                    <details>
+                        <summary class="dropdown-item text-danger">Reset image features</summary>
+                        <div class="px-3 pb-2">
+                            <p class="small mb-2">Remove image features and pending identification suggestions for this workgroup.</p>
+                            <label class="d-block mb-2">
+                                <input type="checkbox" name="confirm_reset" value="yes" required>
+                                Confirm reset
+                            </label>
+                            <button type="submit" name="action" value="reset" class="btn btn-sm btn-danger">
+                                Reset
+                            </button>
+                        </div>
+                    </details>
+                </form>
+            </li>
+            <li>
+                <a class="dropdown-item" href="{% url 'caidapp:download_init_identification_csv' %}">
+                    <i class="bi bi-download"></i>
+                    Download initialization CSV
+                </a>
+            </li>
+            <li>
+                <a class="dropdown-item" href="{% url 'caidapp:download_run_identification_csv' %}">
+                    <i class="bi bi-download"></i>
+                    Download unknown identification CSV
+                </a>
+            </li>
+            <li>
+                <form method="post" action="{% url 'caidapp:clear_identity_suggestions' %}" class="m-0">
+                    {% csrf_token %}
+                    <button
+                            type="submit"
+                            class="dropdown-item text-danger"
+                            onclick="return confirm('Delete the entire identification queue for this workgroup? This cannot be undone.')"
+                            {% if identity_queue_count == 0 %}disabled{% endif %}
+                    >
+                        <i class="bi bi-trash"></i>
+                        Delete identification queue
+                        <span class="text-body-secondary">({{ identity_queue_count|intcomma }})</span>
+                    </button>
+                </form>
+            </li>
+        {% endif %}
+    </ul>
+</div>

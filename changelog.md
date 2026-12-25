@@ -3,6 +3,80 @@
 
 ## Release v0.5.0 – identification workflow overhaul
 
+
+## 2026-12
+
+* [fixed] Shorten media file ZIP export paths with eight-character hashes by default, configurable identity and species list limits, and summarized locality names with a `+Nmore` suffix. Handle filename collisions and document export template syntax.
+* [changed] Rename the Observations page to Library. Old `/caidapp/observations/` links redirect.
+* [changed] Albums are now tags on media files. Filter by one or more tags (any or all), see tag chips on detections, and add or remove tags in bulk from the Library. Existing albums, their members and sharing grants carry over; album covers are dropped.
+* [changed] - in Impersonate User group users according to their workgroup
+* [added] - keep precise location
+* [added] - Email data import
+* [changed] Store original upload files unpacked in a private directory per upload, preserving filenames, folder structure, and available original timestamps. Additional files use separate `added_` directories.
+* [added] Audit, migrate, and verify legacy ZIP uploads from web administration, with storage estimates and removal of source ZIPs after successful verification.
+* [added] Preserve auxiliary files and corrupt media while respecting intentional deletion of source files. Download individual originals from the media-file detail.
+* [changed] Run capture-time extraction independently of detection and taxon classification. OCR is optional, and sequence grouping uses capture times and localities.
+* [added] Re-read capture times with or without OCR for existing uploads and reclassify taxa for an entire upload or selected media files.
+* [changed] Parallel processing of date time and taxon classification during media file import.
+
+## 2026-11
+
+* [added] Searchable identity mentions in media file notes, with suggestions above the cursor and clickable codes that show identity details on hover.
+* [added] Filter by mentioned identity and append a note to selected media files from Observations or Media files.
+* [added] Review suggested identity mentions in older notes from Tasks before applying them.
+* [fixed] No memory on embeddings caused by SAM3 and its mask candidates
+* [changed] Identification worker uses observation embeddings and ALIKED features stored in the central API database.
+* [changed] Identity suggestions are stored and reviewed per observation.
+* [added] Suggest identity for selected bbox.
+* [fixed] Slow Camera Trap Checks, Media files, and Observations lists, including filtering by sequence size and loading previews.
+* [added] Automatic exact duplicate detection across a workgroup, processed in the background.
+* [added] Duplicate review and confirmed bulk removal with metadata editing and identity-merge suggestions.
+* [changed] Duplicate suggestions highlight metadata differences, prioritize perfect matches and richer records, and ignore import-specific metadata.
+* [added] Shared media-file metadata preview with copying and editing, and duplicate comparison with bbox overlays.
+* [changed] Renamed Sequences to Media files in navigation and reorganized related menus.
+* [changed] Redesigned `taxon_worker` workflow to separate import, classification, and sequence recalculation, with individual media-file processing and recovery of stalled tasks.
+* [added] Preservation and recovery of original files and ZIP timestamps, with original-file export for administrators.
+
+## 2026-09
+
+* [added] Merge identity suggestion
+
+## 2026-08
+
+* [Added] Observation view
+* 
+
+## 2026-07
+* [added] Remove bbox in sequences view
+* [changed] Check if identification model in identify() is consistent with the model in init()
+* [added] workgroup admin can check all identification processes
+* [added] GPU monitoring
+* [added] Import media file note from observation export
+* [added] Create missing locality or identity in observation import
+* [changed] Removed identification info from MediaFile object
+* [changed] import observation is async, show all errors instead of first error
+
+
+## 2026-06
+* [added] Bulk actions for identity lists with selected identity deletion confirmation
+* [added] Regex search mode for identities
+* [changed] Sequence view supports filtering by multiple selected identities
+* [added] workgroup member managementi (invitaions, settings)
+
+## 2026-05
+* [changed] Sequence cards and expanded media file layout reworked
+* [added] Sequence downloads with CSV/XLSX metadata and ZIP media export
+
+## 2026-04
+* [added] Location can be set for media file
+* [added] Outlayer detection almost ready
+
+## 2026-03
+* [changed] Better smoke test with factory
+* [added] Identity code can be defined by regex in the work group settings
+* [added] Next step button with suggested next step in the workflow
+* [added] Download structured media files
+
 ## 2026-02
 * [added] Dark mode
 * [added] Test via `python manage.py healthcheck_inference` (ready for cron job)

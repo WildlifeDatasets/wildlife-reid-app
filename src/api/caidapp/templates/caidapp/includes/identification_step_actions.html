@@ -1,0 +1,8 @@
+{% if user.caiduser.workgroup_admin %}
+    <form method="post" action="{% url 'caidapp:manage_workgroup_embeddings' %}">
+        {% csrf_token %}
+        <button class="dropdown-item ps-4" type="submit" name="action" value="backfill">
+            Calculate missing image features
+        </button>
+    </form>
+{% endif %}

@@ -1,0 +1,59 @@
+<button type="button" class="identity-detail-button{% if primary %} is-primary{% endif %}"
+        aria-haspopup="dialog" aria-controls="launch-{{ tool }}"
+        onclick="document.getElementById('launch-{{ tool }}').showModal()">{{ action }}</button>
+<dialog id="launch-{{ tool }}" class="cleaning-launch" aria-labelledby="launch-title-{{ tool }}">
+    <form method="post" action="{% url start %}" onsubmit="this.querySelector('[type=submit]').disabled=true">
+        {% csrf_token %}
+        <h2 id="launch-title-{{ tool }}">{{ title }}</h2>
+        <p class="identity-muted">{{ user.caiduser.workgroup.name }}</p>
+        {% if tool == "duplicates" %}
+            <p>Scan completed imports for duplicates. This reuses current fingerprints and keeps all media files.</p>
+        {% elif tool == "recalculate" %}
+            <input type="hidden" name="force" value="on">
+            <p>This marks pending duplicate suggestions as obsolete and rebuilds fingerprints for every media file in the workgroup. No files will be deleted.</p>
+        {% elif tool == "pairs" %}
+            <p>Search for identities that may belong to the same animal. This requires at least two identities with available media files. You’ll review the matches before any identities are merged.</p>
+        {% elif tool == "pixels" %}
+            <input type="hidden" name="method" value="pixel">
+            <p>Find identical images assigned to different identities. You’ll review the matches before any identities are merged.</p>
+        {% elif tool == "outliers" %}
+            <fieldset class="outlier-methods">
+                <legend class="fs-6 fw-bold">Detection method</legend>
+                <label><input type="radio" name="method" value="both" checked>
+                    <span>Both methods<small>Review each flagged observation once, even when both methods flag it.</small></span>
+                </label>
+                <label><input type="radio" name="method" value="average">
+                    <span>Identity average<small>Compare typical appearances. Requires at least three observations per identity.</small></span>
+                </label>
+                <label><input type="radio" name="method" value="closest">
+                    <span>Closest match<small>Compare the best match for the assigned animal with the best match for another animal.</small></span>
+                </label>
+            </fieldset>
+            <div class="outlier-gallery">
+                <label for="outlier-gallery">Closest match references</label>
+                <select id="outlier-gallery" class="form-select" name="gallery">
+                    <option value="all_identified">All assigned observations</option>
+                    <option value="representatives">Reference observations only</option>
+                </select>
+            </div>
+        {% elif tool == "assignments" %}
+            <p>Compare each eligible observation with examples of its assigned identity and other identities. A positive score means another identity matched more closely. The scan leaves assignments unchanged.</p>
+            {% if user.caiduser.workgroup.identification_model %}
+                <input type="hidden" name="mode" value="review_known">
+                <label for="cleaning-gallery">Compare against</label>
+                <select id="cleaning-gallery" class="form-select" name="gallery">
+                    <option value="representatives">Reference observations</option>
+                    <option value="all_identified">All assigned observations</option>
+                </select>
+            {% else %}
+                <a href="{% url 'caidapp:workgroup-update' user.caiduser.workgroup.pk %}">Choose an identification model in workgroup settings</a>
+            {% endif %}
+        {% endif %}
+        <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+            <button type="button" class="identity-detail-button" autofocus onclick="this.closest('dialog').close()">Cancel</button>
+            {% if tool != 'assignments' or user.caiduser.workgroup.identification_model %}
+                <button type="submit" class="identity-detail-button is-primary">{% if tool == "recalculate" %}Recalculate all{% else %}Start scan{% endif %}</button>
+            {% endif %}
+        </div>
+    </form>
+</dialog>

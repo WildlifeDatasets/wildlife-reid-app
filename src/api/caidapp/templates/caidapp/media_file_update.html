@@ -1,75 +1,59 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load custom_filters %}
 {% load crispy_forms_tags %}
+{% load static %}
+{% load note_mentions %}
 {# add style #}
+{% block title %}Edit media file · Wildlife ReID{% endblock %}
+{% block page_libraries %}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+{% endblock %}
 {% block head %}
+    {{ block.super }}
+    <script src="{% static 'caidapp/js/saved-identity-review.js' %}" defer></script>
+    <script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
+    <link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
+    {{ form.media }}
+    <link href="{% static 'admin/css/vendor/select2/select2.min.css' %}" rel="stylesheet">
+    <link href="{% static 'admin/css/autocomplete.css' %}" rel="stylesheet">
+    <script src="{% static 'admin/js/vendor/select2/select2.full.js' %}"></script>
+    <script src="{% static 'admin/js/vendor/select2/i18n/cs.js' %}"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
-    <style>
-        /* Increase the size of the carousel control icons */
-        .carousel-control-prev-icon,
-        .carousel-control-next-icon {
-            background-color: rgba(0, 0, 0, 0.5); /* Semi-transparent background for better visibility */
-            background-size: 50%; /* Adjust the size of the arrow icon */
-            width: 3rem;
-            height: 3rem;
-            border-radius: 50%; /* Makes the control icons circular */
-        }
-
-        /* Optional: Add a border around the icons */
-        .carousel-control-prev-icon,
-        .carousel-control-next-icon {
-            border: 2px solid white;
-        }
-
-        /* Change the hover effect for the arrows */
-        .carousel-control-prev:hover .carousel-control-prev-icon,
-        .carousel-control-next:hover .carousel-control-next-icon {
-            background-color: rgba(0, 0, 0, 0.8); /* Darker background on hover */
-        }
-
-        /* Adjust the position of the arrows */
-        .carousel-control-prev,
-        .carousel-control-next {
-            top: 50%; /* Center the controls vertically */
-            transform: translateY(-50%);
-        }
-    </style>
+    <link rel="stylesheet" href="{% static 'caidapp/css/media-workspace.css' %}">
 {% endblock %}
 {# add body #}
 
 {% block body %}
-    {#<div class="container">#}
     {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <div style="display: flex; justify-content: space-between">
-
-                <div>
-                    <h1>{{ headline }}</h1>
-                    <nav>
-                        <ol class="breadcrumb">
-                            {% if mediafile.parent.contains_single_taxon %}
-                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads_identities' %}">Identities
-                                    Uploads </a></li>
-                            {% else %}
-                                <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}"> Taxon Uploads</a>
-                                </li>
-                            {% endif %}
-                            <li class="breadcrumb-item"><a
-                                    href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded
-                                Archive: {{ mediafile.parent }}</a></li>
-                        </ol>
-                    </nav>
-                </div>
-                <div>
-
-                    <div class="dropdown mt-3">
-                        {#                                <div class="dropdown d-inline-block">#}
-                        <a class="btn btn-secondary dropdown-toggle" href="#" role="button"
-                           data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-three-dots"></i>
-                        </a>
-
+    <div class="media-workspace media-editor">
+        <header class="dashboard-title media-workspace-heading">
+            <div>
+                <a class="media-return" href="{% if next %}{{ next }}{% else %}{% url 'caidapp:library' %}{% endif %}">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to results
+                </a>
+                <h1>{{ headline|default:"Edit media file" }}</h1>
+                <p>{{ mediafile.original_filename }}</p>
+            </div>
+            <div class="dropdown">
+                <button class="ui-button dropdown-toggle" type="button"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-three-dots" aria-hidden="true"></i> File actions
+                </button>
                         <ul class="dropdown-menu">
+                            {% include 'caidapp/includes/comparison_menu_item.html' with kind='mediafile' source_id=mediafile.id label=mediafile.original_filename %}
+                            {% if mediafile.is_preidentified %}
+                                <li>
+                                    <a class="dropdown-item"
+                                       href="{% url 'caidapp:get_individual_identity_by_media_file' mediafile.id %}">
+                                        Confirm identity
+                                    </a>
+                                </li>
+                                {% if request.user.is_staff %}
+                                    <li>
+                                        <hr class="dropdown-divider">
+                                    </li>
+                                {% endif %}
+                            {% endif %}
                             {% if request.user.is_staff %}
 
                                 <li>
@@ -79,12 +63,12 @@
                                         Edit in admin
                                     </a>
                                 </li>
-                                <li>
+                                {% if not mediafile.metadata_json.detection_crop_stale %}<li>
                                     <a class="dropdown-item"
                                        href="{{ mediafile.detection_url }}">
                                         Get detection image
                                     </a>
-                                </li>
+                                </li>{% endif %}
                                 <li>
                                     <a class="dropdown-item"
                                        href="{{ mediafile.thumbnail_url }}">
@@ -116,36 +100,141 @@
                                 </a>
                             </li>
                             <li>
-                                <a class="dropdown-item text-danger"
-                                   href="{% url 'caidapp:delete_mediafile' mediafile.id %}"
-                                   onclick="return confirm('Delete file {{ mediafile }}?')">
-                                    <i class="bi bi-trash"></i> Delete
+                                <a class="dropdown-item" href="{% url 'caidapp:download_original_media' mediafile.id %}">
+                                    <i class="bi bi-download"></i> Download original media file
                                 </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item text-danger"
+                                   href="{% url 'caidapp:delete_mediafile' mediafile.id %}?next={{ request.get_full_path|urlencode }}">
+                                    <i class="bi bi-trash"></i> Delete media file…</a>
 
                             </li>
-                        </ul>
-                    </div>
-                </div>
+                </ul>
             </div>
+        </header>
+        <div class="media-scope">
+            <a class="ui-button is-small" href="{% url 'caidapp:uploadedarchive_detail' mediafile.parent.id %}">
+                <i class="bi bi-file-zip" aria-hidden="true"></i> {{ mediafile.parent }}
+            </a>
+        </div>
+        <div class="media-editor-grid">
+            <section class="ui-panel media-editor-section media-editor-preview" aria-labelledby="media-preview-heading">
+                <div class="media-section-heading">
+                    <h2 id="media-preview-heading" tabindex="-1">Media preview</h2>
+                    <a class="media-section-jump" href="#media-observations-heading">Observations <i class="bi bi-arrow-down" aria-hidden="true"></i></a>
+                </div>
+                {% if mediafile.media_type == 'video' %}
+                    <div class="mediafile-video-tabs m-1">
+                        <ul class="nav nav-tabs" id="mediaPreviewTabs{{ mediafile.id }}" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" id="static-frame-tab{{ mediafile.id }}"
+                                        data-bs-toggle="tab" data-bs-target="#static-frame-pane{{ mediafile.id }}"
+                                        type="button" role="tab" aria-controls="static-frame-pane{{ mediafile.id }}"
+                                        aria-selected="true">
+                                    Static frame + bounding box
+                                </button>
+                            </li>
+                            {% if mediafile.thumbnail %}
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link" id="animated-preview-tab{{ mediafile.id }}"
+                                            data-bs-toggle="tab" data-bs-target="#animated-preview-pane{{ mediafile.id }}"
+                                            type="button" role="tab" aria-controls="animated-preview-pane{{ mediafile.id }}"
+                                            aria-selected="false">
+                                        Animated preview
+                                    </button>
+                                </li>
+                            {% endif %}
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" id="video-tab{{ mediafile.id }}"
+                                        data-bs-toggle="tab" data-bs-target="#video-pane{{ mediafile.id }}"
+                                        type="button" role="tab" aria-controls="video-pane{{ mediafile.id }}"
+                                        aria-selected="false">
+                                    Video
+                                </button>
+                            </li>
+                        </ul>
+                        <div class="tab-content" id="mediaPreviewTabsContent{{ mediafile.id }}">
+                            <div class="tab-pane fade show active" id="static-frame-pane{{ mediafile.id }}"
+                                 role="tabpanel" aria-labelledby="static-frame-tab{{ mediafile.id }}" tabindex="0">
+                                {% if mediafile.static_thumbnail or mediafile.image_file %}
+                                <div class="mediafile-image-stage">
+                                    <canvas id="annotCanvas" aria-label="Video frame with observation boxes"></canvas>
+                                    <button type="button"
+                                            class="ui-button is-small mediafile-expand-image"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#imageModal{{ mediafile.id }}"
+                                            aria-label="Open static frame large"
+                                            title="Open static frame large">
+                                        <i class="bi bi-arrows-fullscreen"></i>
+                                    </button>
+                                </div>
+                                {% if mediafile.static_thumbnail %}
+                                    <img id="annotatable-image" src="{{ mediafile.static_thumbnail.url }}" alt="" hidden>
+                                {% else %}
+                                    <img id="annotatable-image" src="{{ mediafile.image_file.url }}" alt="" hidden>
+                                {% endif %}
+                                {% else %}
+                                    <p class="media-preview-fallback">Static frame unavailable. Open the Video tab to view the recording.</p>
+                                {% endif %}
+                            </div>
+                            {% if mediafile.thumbnail %}
+                                <div class="tab-pane fade" id="animated-preview-pane{{ mediafile.id }}"
+                                     role="tabpanel" aria-labelledby="animated-preview-tab{{ mediafile.id }}" tabindex="0">
+                                    <img src="{{ mediafile.thumbnail.url }}"
+                                         class="img-fluid mediafile-video-preview"
+                                         alt="Animated preview of {{ mediafile.original_filename }}">
+                                </div>
+                            {% endif %}
+                            <div class="tab-pane fade" id="video-pane{{ mediafile.id }}"
+                                 role="tabpanel" aria-labelledby="video-tab{{ mediafile.id }}" tabindex="0">
+                                <video controls muted class="mediafile-video-preview" preload="metadata">
+                                    <source src="{% url 'caidapp:stream_video' mediafile.id %}" type="video/mp4">
+                                    Your browser does not support the video tag.
+                                </video>
+                            </div>
+                        </div>
+                    </div>
 
-
+                {% else %}
+                    <div class="mediafile-image-stage">
+                        <canvas id="annotCanvas" aria-label="Image with observation boxes"></canvas>
+                        <button type="button" class="ui-button is-small mediafile-expand-image"
+                                data-bs-toggle="modal" data-bs-target="#imageModal{{ mediafile.id }}"
+                                aria-label="Open full-size image">
+                            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <img id="annotatable-image" src="{% if mediafile.preview %}{{ mediafile.preview.url }}{% else %}{{ mediafile.mediafile.url }}{% endif %}" alt="" hidden>
+                {% endif %}
+                <p class="form-text" id="box-help" role="status" hidden></p>
             {% if mediafile.sequence.mediafile_set.all|length > 1 and mediafile.media_type == 'image' %}
-                <div id="mediafileCarousel" class="carousel slide">
+                <div class="media-editor-sequence">
+                    <a href="{% url 'caidapp:library' %}?sequence={{ mediafile.sequence_id }}">View sequence</a>
+                    <div id="mediafileCarousel" class="carousel slide">
                     <div class="carousel-inner">
                         {% for chunk in mediafile.sequence.mediafile_set.all|chunk:5 %}
                             <div class="carousel-item {% if forloop.first %}active{% endif %}">
                                 <div class="d-flex justify-content-center">
                                     {% for sequence_mediafile in chunk %}
                                         <div class="m-2">
-                                            <a href="{% url 'caidapp:media_file_update' sequence_mediafile.id %}">
+                                            {% if missing_taxon_annotation_mode %}
+                                                <a href="{% url 'caidapp:missing_taxon_annotation_for_mediafile' sequence_mediafile.id %}{% if uploadedarchive %}?uploadedarchive_id={{ uploadedarchive.id }}{% endif %}">
+                                            {% else %}
+                                                <a href="{% url 'caidapp:media_file_update' sequence_mediafile.id %}?next={{ next|urlencode }}"{% if sequence_mediafile.pk == mediafile.pk %} aria-current="page"{% endif %}>
+                                            {% endif %}
+                                                {% if sequence_mediafile.static_thumbnail %}
                                                 <img src="{{ sequence_mediafile.static_thumbnail.url }}"
                                                      class="img-fluid"
-                                                     alt="Media Thumbnail" style="max-width: 100px;"
+                                                     alt="{{ sequence_mediafile.original_filename }}" style="max-width: 100px;"
                                                      fetchpriority="low"
                                                         {% if not forloop.parentloop.first %}
                                                      loading="lazy"
                                                         {% endif %}
                                                 >
+                                                {% else %}
+                                                    <span class="media-sequence-fallback">{{ sequence_mediafile.original_filename }}</span>
+                                                {% endif %}
                                             </a>
                                         </div>
                                     {% endfor %}
@@ -167,360 +256,316 @@
                             <span class="visually-hidden">Next</span>
                         </button>
                     {% endif %}
+                    </div>
                 </div>
             {% endif %}
 
-        </div><!-- End Page Title -->
-        {#        {% if  mediafile.sequence.mediafile_set.all  > 1 %}#}
-        {#               <div class="d-flex flex-row flex-wrap m-1" style="width:auto;">#}
-        {##}
-        {#                    {% for sequence_mediafile in mediafile.sequence.mediafile_set.all %}#}
-        {#                        <a href="{% url 'caidapp:media_file_update' sequence_mediafile.id %}" class="m-1">#}
-        {#                            <img src="{{ sequence_mediafile.thumbnail.url }}" class="img-fluid" alt="Camera trap image" style="max-width: 100px;">#}
-        {#                        </a>#}
-        {#                    {% endfor %}#}
-        {##}
-        {#                </div>#}
+            </section>
+            <form method="post" enctype="multipart/form-data" class="media-editor-form">
+                {% csrf_token %}
+                {# Enter must submit a normal save, never a destructive or sequence action. #}
+                <button hidden type="submit" tabindex="-1">Save changes</button>
+                <input type="hidden" name="editor_revision" value="{{ editor_revision }}">
+                {% if sequence_revision %}<input type="hidden" name="sequence_revision" value="{{ sequence_revision }}">{% endif %}
+                <input type="hidden" name="next" value="{{ next }}">
+                {#                                    {{ form }}#}
+                {#                                                    {{ form.as_p }}#}
+                {{ form.non_field_errors }}
+                <section class="ui-panel media-editor-section" aria-labelledby="media-observations-heading">
+                    <div class="media-section-heading">
+                        <h2 id="media-observations-heading" tabindex="-1">Observations</h2>
+                        <a class="media-section-jump" href="#media-preview-heading">Preview <i class="bi bi-arrow-up" aria-hidden="true"></i></a>
+                    </div>
+                    {% if request.GET.bbox_job %}
+                        <p class="form-text">Choose Show detections on the observation that needs a box. Preview a detection, apply it and save your changes.</p>
+                    {% endif %}
+                    <div>
 
-        {#        {% endif %}#}
-        <div class="section">
-            <div class="row">
-                {#                <div class="col-lg-4 col-xl-2">#}
-                <div class="col-auto">
-                    <div class="card">
-                        {#                <div class="card-header">#}
-                        {#                </div>#}
-                        <div class="card-body">
-                            <div style="display: flex; justify-content: space-between">
-                                <form method="post" enctype="multipart/form-data" class="mt-3">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="next" value="{{ next }}">
-                                    {#                                    {{ form }}#}
-                                    {#                                                    {{ form.as_p }}#}
-                                    <div class="form-group">
+                        <div id="observation-forms">
+                            {% for inline in inlines %}
+                                {{ inline.management_form }}
+                                {{ inline.non_form_errors }}
 
-                                        <h5>Observations</h5>
+                                {% for obs_form in inline %}
+                                    <div id="observation-{{ obs_form.instance.pk|default:'new' }}" class="observation-form"
+                                         data-box-number="{{ forloop.counter }}" data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
+                                        <h3{% if obs_form.instance.is_no_detection_placeholder %} data-placeholder="true"{% endif %}>{% if obs_form.instance.is_no_detection_placeholder %}No detection{% else %}Observation {{ forloop.counter }}{% endif %}</h3>
+                                        {{ obs_form.non_field_errors }}
+                                        {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder and mediafile.media_type == 'image' %}
+                                        {% include 'caidapp/includes/identity_candidate_button.html' with observation=obs_form.instance editor=True %}
+                                        {% endif %}
+                                        {#                                                            Observation {{ forloop.counter }},#}
+                                        {#                                                            pk: {{ obs_form.instance.pk }}: <br>#}
 
-                                        <div>
+                                        {#                                                            {{ obs_form.as_p }}#}
 
+                                        {{ obs_form.id }}
+                                        {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
 
-                                            <div id="observation-forms">
-                                                {% for inline in inlines %}
-                                                    {{ inline.management_form }}
+                                        {% if obs_form.instance.pk and not obs_form.instance.is_no_detection_placeholder %}
+                                            <button type="button"
+                                                    class="ui-button is-danger is-small delete-observation-btn">
+                                                <i class="bi bi-trash"></i> Delete observation
+                                            </button>
 
-                                                    {% for obs_form in inline %}
-                                                        <div class="mb-2 border rounded p-2 observation-form"
-                                                             data-obs-id="{{ obs_form.instance.pk|default:'new' }}">
-                                                            {#                                                            Observation {{ forloop.counter }},#}
-                                                            {#                                                            pk: {{ obs_form.instance.pk }}: <br>#}
+                                            <div class="dropdown d-inline-block">
+                                                <button class="ui-button is-small dropdown-toggle" type="button"
+                                                        data-bs-toggle="dropdown" aria-expanded="false" aria-label="Observation actions">
+                                                    <i class="bi bi-three-dots" aria-hidden="true"></i>
+                                                </button>
 
-                                                            {#                                                            {{ obs_form.as_p }}#}
+                                                <ul class="dropdown-menu">
+                                                    {% include 'caidapp/includes/comparison_menu_item.html' with kind='observation' source_id=obs_form.instance.pk label=mediafile.original_filename %}
+                                                    {% if request.user.is_staff %}
 
-                                                            {{ obs_form.id }}
-                                                            {% if mediafile.is_for_suggestion  and forloop.counter == 1 %}
-                                                                {#                                                            {% if mediafile.is_for_suggestion  %}#}
-                                                                <div>
+                                                        <li>
+                                                            <a class="dropdown-item"
+                                                               href="{% url 'admin:caidapp_animalobservation_change' obs_form.instance.pk %}">
+                                                                <i class="bi bi-lock"></i>
+                                                                Edit in admin
+                                                            </a>
+                                                        </li>
+                                                    {% endif %}
+                                                </ul>
+                                            </div>
+                                        {% endif %}
+                                        <span
 
-                                                                    <i class="bi bi-question-circle me-2"></i>
-                                                                    {{ obs_form.instance.predicted_taxon }}
-                                                                    ({{ obs_form.instance.predicted_taxon_confidence|mul:100|floor|floatformat:0 }}%)
-                                                                    <a href="#"
-                                                                       name="confirmTaxonSubmit"
-                                                                       class="btn btn-sm btn-outline-secondary"
-                                                                       id="confirmTaxonSubmit"
-                                                                            {#                                                        type="submit"#}
-                                                                       onclick="setCategoryAndSubmitInObservation('{{ obs_form.instance.predicted_taxon }}', {{ forloop.counter|add:'-1' }});"
-                                                                    >
-                                                                        Select
-                                                                    </a>
-
-
-                                                                </div>
-                                                            {% endif %}
-                                                            {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
-
-
-                                                            {% if obs_form.instance.pk %}
-                                                                <button type="button"
-                                                                        class="btn btn-outline-danger btn-sm delete-observation-btn">
-                                                                    <i class="bi bi-trash"></i> Delete
-                                                                </button>
-
-                                                                <div class="dropdown d-inline-block mt-3">
-                                                                    {#                                <div class="dropdown d-inline-block">#}
-                                                                    <a class="btn btn-sm btn-outline-secondary dropdown-toggle"
-                                                                       href="#" role="button"
-                                                                       data-bs-toggle="dropdown" aria-expanded="false">
-                                                                        <i class="bi bi-three-dots"></i>
-                                                                    </a>
-
-                                                                    <ul class="dropdown-menu">
-                                                                        {% if request.user.is_staff %}
-
-                                                                            <li>
-                                                                                <a class="dropdown-item"
-                                                                                   href="{% url 'admin:caidapp_animalobservation_change' obs_form.instance.pk %}">
-                                                                                    <i class="bi bi-lock"></i>
-                                                                                    Edit in admin
-                                                                                </a>
-                                                                            </li>
-                                                                        {% endif %}
-                                                                    </ul>
-                                                                </div>
-                                                            {% endif %}
-                                                            <span
-
-                                                                    title="File name: {{ mediafile }}
+                                                title="File name: {{ mediafile }}
 Observation ID: {{ obs_form.instance.id }}
 {% if obs_form.instance.taxon %}Observation Taxon: {{ obs_form.instance.taxon }}{% endif %}
 {% if obs_form.instance.identity %}Observation Identity: {{ obs_form.instance.identity }}{% endif %}
 {% if obs_form.instance.uploaded_by %}Observation Uploaded by: {{ obs_form.instance.uploaded_by }}{% endif %}
 {% if obs_form.instance.updated_by %}Observation Updated by: {{ obs_form.instance.updated_by }}{% endif %}
-{% if obs_form.instance.created_at %}Observation Created at: {{ obs_form.instance.created_at|date:'Y-m-d H:i' }}{% endif %}
-{% if obs_form.instance.updated_at %}Observation Updated at: {{ obs_form.instance.updated_at|date:'Y-m-d H:i' }}{% endif %}
+{% if obs_form.instance.created_at %}Observation Created at: {{ obs_form.instance.created_at|date:'j M Y, H:i' }}{% endif %}
+{% if obs_form.instance.updated_at %}Observation Updated at: {{ obs_form.instance.updated_at|date:'j M Y, H:i' }}{% endif %}
 "
-                                                            >
-                                                                                                        <i class="bi bi-info-circle"></i>
-                                                                                                        </span>
-                                                            {{ obs_form.DELETE.as_hidden }}
-                                                        </div>
-                                                    {% endfor %}
-
-                                                {% endfor %}
-                                            </div> <!-- end of observation-forms -->
-                                            <!-- Hidden empty form for cloning -->
-                                            <div id="empty-form" class="d-none">
-                                                {#    {{ inlines.0.empty_form|crispy }}#}
-                                                {% with inlines.0.empty_form as obs_form %}
-                                                    {{ obs_form.id }}
-                                                    {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
-                                                {% endwith %}
-                                                {#    {{ inlines.0.empty_form.as_p }}#}
-                                            </div>
-
-                                            <button type="button" id="add-observation-btn"
-                                                    class="btn btn-outline-primary mt-2">
-                                                <i class="bi bi-plus-circle"></i> Add Observation
-                                            </button>
-                                            {#                                            <button type="button" id="add-observation-btn"#}
-                                            {#                                                    class="btn btn-outline-primary">#}
-                                            {#                                                Add Observation#}
-                                            {#                                            </button>#}
-                                        </div>
-                                        {# end of observations #}
-                                        <h5 class="mt-2">Media File</h5>
-
-                                        {% for field in form %}
-                                            <div>
-                                                <label for="{{ field.id_for_label }}"
-                                                       class="mt-1">{{ field.label }}</label><br>
-                                                <!-- Label on its own line -->
-                                                {{ field }}  <!-- Field on the next line -->
-                                                {% if field.id_for_label == "id_identity" %}
-                                                    <button type="button" class="btn btn-outline-primary btn-sm"
-                                                            onclick="window.location.href='{% url 'caidapp:individual_identity_create' mediafile.id %}?next={{ request.path }}'">
-                                                        <i class="bi-plus"></i></button>
-                                                {% endif %}
-                                                {% if field.help_text %}
-                                                    <small class="form-text text-muted">{{ field.help_text }}</small>
-                                                {% endif %}
-                                                {% for error in field.errors %}
-                                                    <div class="alert alert-danger"
-                                                         id="error_{{ field.id_for_label }}">{{ error }}</div>
-                                                {% endfor %}
-                                            </div>
-                                        {% endfor %}
-                                        {# end of mediafile fields #}
-
-
+                                        >
+                                                                                    <i class="bi bi-info-circle"></i>
+                                                                                    </span>
+                                        {{ obs_form.DELETE.as_hidden }}
                                     </div>
+                                {% endfor %}
 
-
-                                    <button class="btn btn-primary mt-1" id="btnUpload" type="submit">
-                                        {{ button|default:"Save" }}
-                                    </button>
-                                    {% if save_and_continue_button %}
-                                        <button class="btn btn-primary mt-1" id="btnSaveAndContinue" type="submit">
-                                            {{ save_and_continue_label|default:"Save and continue" }}
-                                        </button>
-
-                                    {% endif %}
-                                    {# Nové tlačítko: uložit a nastavit taxon pro celou sekvenci #}
-                                    <button class="btn btn-primary mt-1" id="btnSaveSetTaxonSequence" name="save_set_taxon_sequence" value="1" type="submit" title="Save and set taxon for all observations in the sequence">
-                                        <i class="bi bi-images"></i>
-                                        Save Sequence
-                                    </button>
-                                    {% if  skip_url %}
-                                        <a href="{{ skip_url }}" class="btn btn-secondary mt-1 ">Skip</a>
-                                    {% endif %}
-                                    {% if  cancel_url %}
-                                        <a href="{{ cancel_url }}" class="btn btn-secondary mt-1 ">
-                                            {{ cancel_label|default:"Cancel" }}
-                                        </a>
-                                    {% endif %}
-
-
-                                </form>
-                            </div>
-
-                            <div class="position-absolute bottom-0 end-0 p-3">
-                                    <span
-                                            {#                                            data-bs-toggle="tooltip"#}
-                                            {#                                            data-toggle="tooltip"#}
-                                            title="File name: {{ mediafile }}
-ID: {{ mediafile.id }}
-mediafile.taxon: {{ mediafile.taxon }}
-{% if mediafile.taxon %}Media file Taxon: {{ mediafile.taxon }}{% endif %}
-{% if mediafile.identity %}Media file Identity: {{ mediafile.identity }}{% endif %}
-{% if mediafile.uploaded_by %}Media file Uploaded by: {{ mediafile.uploaded_by }}{% endif %}
-{% if mediafile.updated_by %}Media file Updated by: {{ mediafile.updated_by }}{% endif %}
-{% if mediafile.created_at %}Media file Created at: {{ mediafile.created_at|date:'Y-m-d H:i' }}{% endif %}
-{% if mediafile.updated_at %}Media file Updated at: {{ mediafile.updated_at|date:'Y-m-d H:i' }}{% endif %}
-">
-                                    <i class="bi bi-info-circle"></i>
-                                    </span>
-
-                            </div>
-
+                            {% endfor %}
+                        </div> <!-- end of observation-forms -->
+                        <!-- Hidden empty form for cloning -->
+                        <div id="empty-form" class="d-none">
+                            {#    {{ inlines.0.empty_form|crispy }}#}
+                            {% with inlines.0.empty_form as obs_form %}
+                                {{ obs_form.id }}
+                                {% include 'caidapp/include_observation_fields_to_media_file_update.html' %}
+                            {% endwith %}
+                            {#    {{ inlines.0.empty_form.as_p }}#}
                         </div>
+
+                        <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+                            <button type="button" id="add-observation-btn"
+                                    class="ui-button">
+                                <i class="bi bi-plus-circle" aria-hidden="true"></i> Add observation
+                            </button>
+                            {% if can_edit_taxon %}
+                                <button type="submit" class="ui-button" name="mark_empty_image" value="1" formnovalidate>
+                                    <i class="bi bi-square" aria-hidden="true"></i> Confirm no detection…
+                                </button>
+                            {% endif %}
+                        </div>
+                        {#                                            <button type="button" id="add-observation-btn"#}
+                        {#                                                    class="ui-button">#}
+                        {#                                                Add Observation#}
+                        {#                                            </button>#}
+                </section>
+                <section class="ui-panel media-editor-section" aria-labelledby="media-details-heading">
+                    <h2 id="media-details-heading">Media file details</h2>
+
+                    {% for field in form %}
+                        <div>
+                            {% if field.name == "locality" %}
+                                <div class="d-flex align-items-center gap-2 mt-1">
+                                    <label for="{{ field.id_for_label }}" class="mb-0">{{ field.label }}</label>
+                                    <button type="button"
+                                            class="ui-button is-quiet is-icon{% if not mediafile.location %} text-secondary{% endif %}"
+                                            data-bs-toggle="collapse"
+                                            data-bs-target="#mediafile-location-collapse"
+                                            aria-expanded="false"
+                                            aria-controls="mediafile-location-collapse"
+                                            title="Show or hide map location editor" aria-label="Toggle map location editor">
+                                        <i class="bi bi-geo-alt-fill"></i>
+                                    </button>
+                                </div>
+                                <div class="d-flex align-items-start gap-2">
+                                    <div class="flex-grow-1">
+                                        {{ field }}
+                                    </div>
+                                    <a href="{% url 'caidapp:update_locality' %}?next={{ request.get_full_path|urlencode }}"
+                                       class="ui-button is-icon"
+                                       title="Add locality"
+                                       aria-label="Add locality">
+                                        <i class="bi-plus"></i>
+                                    </a>
+                                </div>
+                                {% if effective_location %}
+                                    <small class="form-text text-muted">
+                                        Effective location:
+{#                                                            {{ effective_location }}#}
+                                        {% if effective_location_source == "mediafile" %}
+                                            (from media file)
+                                        {% elif effective_location_source == "locality" %}
+                                            (from locality)
+                                        {% endif %}
+                                    </small>
+                                {% else %}
+                                    <small class="form-text text-muted">No location available.</small>
+                                {% endif %}
+                            {% elif field.name == "location" %}
+                                <div id="mediafile-location-collapse"
+                                     class="collapse{% if field.errors %} show{% endif %}">
+                                    <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
+                                    {{ field }}
+                                    <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">
+                                        <button type="button"
+                                                class="ui-button is-small"
+                                                onclick="clearMediaFileLocationField()">
+                                            <i class="bi bi-geo-alt"></i>
+                                            Remove explicit location
+                                        </button>
+                                    </div>
+                                </div>
+                            {% elif field.name == "note" %}
+                                <div data-note-editor data-suggestions-url="{% url 'caidapp:note_identity_suggestions' %}" data-mediafile="{{ mediafile.pk }}" data-note-links="{% note_mention_data mediafile %}">
+                                    <label for="{{ field.id_for_label }}" class="mt-1">{{ field.label }}</label><br>
+                                    <div class="note-mention-field">
+                                        {{ field }}
+                                        {% include "caidapp/includes/note_suggestions.html" %}
+                                    </div>
+                                </div>
+                            {% else %}
+                                <label for="{{ field.id_for_label }}"
+                                       class="mt-1">{{ field.label }}</label><br>
+                                {{ field }}
+                            {% endif %}
+                            {% if field.help_text %}
+                                <small class="form-text text-muted">{{ field.help_text }}</small>
+                            {% endif %}
+                            {% for error in field.errors %}
+                                <div class="alert alert-danger"
+                                     id="error_{{ field.id_for_label }}">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endfor %}
+                    {# end of mediafile fields #}
+
+                    <div class="mt-3">
+                        <label class="form-label mb-1" for="tag-hashes">Tags</label>
+                        <select class="form-select js-searchable-select" name="tag_hashes"
+                                id="tag-hashes" multiple data-allow-new-tags="true">
+                            {% for tag in editable_tags %}
+                                <option value="{{ tag.hash }}"
+                                        {% if tag.hash in mediafile_tag_hashes %}selected{% endif %}>
+                                    {{ tag.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text">Search or type a new tag name.</div>
                     </div>
+
+                    <details class="media-file-history">
+                        <summary>File information</summary>
+                        <dl>
+                            <dt>Record ID</dt><dd>{{ mediafile.pk }}</dd>
+                            {% if mediafile.uploaded_by %}<dt>Uploaded by</dt><dd>{{ mediafile.uploaded_by }}</dd>{% endif %}
+                            {% if mediafile.created_at %}<dt>Created</dt><dd>{{ mediafile.created_at|date:'j M Y, H:i' }}</dd>{% endif %}
+                            {% if mediafile.updated_by %}<dt>Updated by</dt><dd>{{ mediafile.updated_by }}</dd>{% endif %}
+                            {% if mediafile.updated_at %}<dt>Last updated</dt><dd>{{ mediafile.updated_at|date:'j M Y, H:i' }}</dd>{% endif %}
+                        </dl>
+                    </details>
+                </section>
+                {% if can_apply_sequence_taxon %}
+                    <details class="ui-panel media-editor-section">
+                        <summary>Apply taxon to sequence</summary>
+                        <p class="form-text">{{ sequence_missing_count|intcomma }} of {{ sequence_object_count|intcomma }} object observation{{ sequence_object_count|pluralize }} need a taxon. {{ sequence_verified_count|intcomma }} are verified. No-detection records are preserved.</p>
+                        <label class="form-check">
+                            <input class="form-check-input" type="checkbox" name="replace_sequence_taxa">
+                            Also replace existing taxa and mark changed observations unverified
+                        </label>
+                        <button class="ui-button mt-2" id="btnSaveSetTaxonSequence" name="save_set_taxon_sequence" value="1" type="submit"
+                                onclick="return confirm(this.form.elements.replace_sequence_taxa.checked ? 'Replace existing taxa in this sequence? Changed classifications will need verification.' : 'Apply the selected taxon to missing classifications in this sequence?')">
+                            Save and apply to sequence
+                        </button>
+                    </details>
+                {% endif %}
+                <div class="ui-panel ui-action-bar media-save-actions">
+                    <button class="ui-button is-primary" id="btnUpload" type="submit">{{ button|default:"Save changes" }}</button>
+                    {% if save_and_continue_button %}
+                        <button class="ui-button" id="btnSaveAndContinue" type="submit">{{ save_and_continue_label|default:"Save and continue" }}</button>
+                    {% endif %}
+                    {% if skip_url %}
+                        <a href="{{ skip_url }}" class="ui-button">Skip</a>
+                    {% endif %}
+                    {% if cancel_url or next %}
+                        <a href="{{ cancel_url|default:next }}" class="ui-button">{{ cancel_label|default:"Cancel" }}</a>
+                    {% endif %}
                 </div>
-                <div class="col">
-                    <div class="d-flex flex-row flex-wrap align-items-start col">
+            </form>
+        </div>
+        <!-- Bootstrap Modal for showing the larger image -->
+        <div class="modal fade mediafile-fullscreen-modal" id="imageModal{{ mediafile.id }}" tabindex="-1"
+             aria-labelledby="imageModalLabel{{ mediafile.id }}" aria-hidden="true">
+            <div class="modal-dialog modal-fullscreen">
+                <div class="modal-content">
+                    <div class="modal-header border-0 text-bg-dark">
+                        <h5 class="modal-title" id="imageModalLabel{{ mediafile.id }}">{{ mediafile.original_filename }}</h5>
+                        <a class="btn btn-outline-light btn-sm ms-auto me-2"
+                           href="{% url 'caidapp:download_original_media' mediafile.id %}">
+                            <i class="bi bi-download"></i> Original
+                        </a>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
+                                aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body d-flex align-items-center justify-content-center p-2">
                         {% if mediafile.media_type == 'video' %}
-                            <video controls autoplay muted width="640" class="m-1" preload="auto">
-                                <source src="{% url 'caidapp:stream_video' mediafile.id %}" type="video/x-m4v">
-                                Your browser does not support the video tag.
-                            </video>
-
-                            <!-- Thumbnail with modal trigger -->
-                            {#                            <img src="{{ mediafile.thumbnail.url }}" class="img-fluid m-1" alt="Camera trap image"#}
-                            {#                                 style="max-width: 320px;" data-bs-toggle="modal"#}
-                            {#                                 data-bs-target="#imageModal{{ mediafile.id }}"#}
-                            {#                                 fetchpriority="high"#}
-                            {#                            >#}
-                            {#                            <canvas id="annotCanvas"#}
-                            {#                                style="max-width: 600px;"#}
-                            {# #}
-                            {#                                class="img-fluid"#}
-                            {#                                    style="border:1px solid #ccc; margin-top:10px;"></canvas>#}
-                            {#                                <img id="annotatable-image" src="{{ mediafile.static_thumbnail.url }}" hidden>#}
-
+                            {% if mediafile.static_thumbnail %}
+                                <img src="{{ mediafile.static_thumbnail.url }}"
+                                     class="mediafile-fullscreen-image"
+                                     alt="{{ mediafile.original_filename }}">
+                            {% elif mediafile.image_file %}
+                                <img src="{{ mediafile.image_file.url }}"
+                                     class="mediafile-fullscreen-image"
+                                     alt="{{ mediafile.original_filename }}">
+                            {% endif %}
                         {% else %}
-                            <!-- Image with modal trigger -->
-
-                            <!-- Canvas -->
-                            <canvas id="annotCanvas"
-                                    {#                                style="max-width: 600px;"#}
-
-                                    {#                                class="img-fluid"#}
-                                    style="border:1px solid #ccc; margin-top:10px;"></canvas>
-                            <img id="annotatable-image" src="{{ mediafile.preview.url }}" hidden>
-
-
-                            {#                            <img id="annotatable-image" src="{{ mediafile.preview.url }}" class="img-fluid"#}
-                            {#                                 alt="Camera trap image">#}
-                            {#                        <div class="position-relative d-inline-block m-1"#}
-                            {#                             style="max-width: 100%; cursor: pointer;"#}
-                            {#                             data-bs-toggle="modal" data-bs-target="#imageModal{{ mediafile.id }}">#}
-                            {##}
-                            {#                            <img src="{{ mediafile.preview.url }}" class="img-fluid" alt="Camera trap image">#}
-                            {##}
-                            {#                            {% for obs in mediafile.observations.all %}#}
-                            {#                                {% if obs.bbox_x_center %}#}
-                            {#                                    <div class="bbox-overlay"#}
-                            {#                                         style="#}
-                            {#                                                 position: absolute;#}
-                            {#                                                 border: 2px solid red;#}
-                            {#                                                 box-sizing: border-box;#}
-                            {#                                                 left: calc(({{ obs.bbox_x_center }} - {{ obs.bbox_width }}/2) * 100%);#}
-                            {#                                                 top: calc(({{ obs.bbox_y_center }} - {{ obs.bbox_height }}/2) * 100%);#}
-                            {#                                                 width: calc({{ obs.bbox_width }} * 100%);#}
-                            {#                                                 height: calc({{ obs.bbox_height }} * 100%);#}
-                            {#                                                 ">#}
-                            {#                                    </div>#}
-                            {#                                {% endif %}#}
-                            {#                            {% endfor %}#}
-                            {#                        </div>#}
-
-
-
-
-
-
-                            {#                        <img src="{{ mediafile.preview.url }}" class="img-fluid m-1" alt="Camera trap image"#}
-                            {#                             data-bs-toggle="modal" data-bs-target="#imageModal{{ mediafile.id }}"#}
-                            {#                             fetchpriority="high"#}
-                            {#                        >#}
-
+                            <img src="{{ mediafile.mediafile.url }}"
+                                 class="mediafile-fullscreen-image"
+                                 alt="{{ mediafile.original_filename }}">
                         {% endif %}
                     </div>
                 </div>
-                <!-- Bootstrap Modal for showing the larger image -->
-                <div class="modal fade" id="imageModal{{ mediafile.id }}" tabindex="-1"
-                     aria-labelledby="imageModalLabel{{ mediafile.id }}" aria-hidden="true">
-                    <div class="modal-dialog modal-dialog-centered modal-lg">
-                        <div class="modal-content">
-                            <div class="modal-header">
-                                <h5 class="modal-title" id="imageModalLabel{{ mediafile.id }}">Full Size Image</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal"
-                                        aria-label="Close"></button>
-                            </div>
-                            <div class="modal-body">
-                                <img src="{{ mediafile.preview.url }}" class="img-fluid" alt="Full Size Image">
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-
             </div>
         </div>
+
+    </div>
     {% endif %}
-    {#</div>#}
 {% endblock %}
 {% block script %}
     <script>
-        function setCategoryAndSubmitInObservation(predictedTaxon, observationIndex) {
-            {#const categoryDropdown = document.getElementById('id_observations-0-taxon');#}
-            const categoryDropdown = document.getElementById('id_observations-' + observationIndex + '-taxon');
-            const options = categoryDropdown.options;
-
-            // Loop through options to find and select the predicted taxon
-            for (let i = 0; i < options.length; i++) {
-                if (options[i].text === predictedTaxon) {
-                    categoryDropdown.selectedIndex = i;
-                    break;
-                }
-            }
+        function clearMediaFileLocationField() {
+            const field = document.getElementById("id_location");
+            if (!field) return;
+            field.value = "";
+            field.dispatchEvent(new Event("change", {bubbles: true}));
         }
 
-        function setCategoryAndSubmit(predictedTaxon) {
-            const categoryDropdown = document.getElementById('id_taxon');
-            {#const categoryDropdown = document.getElementById('id_observations-0-taxon');#}
-            const options = categoryDropdown.options;
-
-            // Loop through options to find and select the predicted taxon
-            for (let i = 0; i < options.length; i++) {
-                if (options[i].text === predictedTaxon) {
-                    categoryDropdown.selectedIndex = i;
-                    break;
-                }
-            }
+        function refreshCollapsedLocationMap() {
+            window.dispatchEvent(new Event("resize"));
+            setTimeout(() => window.dispatchEvent(new Event("resize")), 150);
+            setTimeout(() => window.dispatchEvent(new Event("resize")), 400);
         }
-
-    </script>
-
-
-    <script>
-
 
         function getColorForObsId(obsId) {
             const palette = [
                 '#ff4d4d', '#4d94ff', '#4dff88', '#ffb84d',
                 '#ff4dff', '#b84dff', '#4dffff', '#ffd24d'
             ];
-            // hash id → index v paletě
             const index = Math.abs(
                 obsId.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)
             ) % palette.length;
@@ -528,25 +573,68 @@ mediafile.taxon: {{ mediafile.taxon }}
         }
 
         document.addEventListener("DOMContentLoaded", function () {
-            const canvas = new fabric.Canvas('annotCanvas');
             const imgElement = document.getElementById("annotatable-image");
+            const canvasElement = document.getElementById("annotCanvas");
+            if (!canvasElement || !imgElement) return;
+            const help = document.getElementById("box-help");
+            help.hidden = false;
+            if (!window.fabric) {
+                canvasElement.replaceWith(imgElement);
+                imgElement.hidden = false;
+                imgElement.className = "img-fluid";
+                help.textContent = "The box editor could not load. Reload to edit bounding boxes.";
+                return;
+            }
+            help.textContent = "Loading bounding boxes…";
+            const canvas = new fabric.Canvas(canvasElement, {selection: false});
 
-            fabric.Image.fromURL(imgElement.src, function (img) {
-                const scale = 600 / img.width;
+            function removeObservationBox(obsId) {
+                canvas.getObjects()
+                    .filter((object) => object.obsId === obsId)
+                    .forEach((object) => canvas.remove(object));
+                canvas.discardActiveObject();
+                canvas.renderAll();
+            }
+
+            document.addEventListener("observation:deleted", (event) => {
+                removeObservationBox(event.detail.obsId);
+            });
+
+            fabric.Image.fromURL(imgElement.src, function (img, failed) {
+                const stage = canvasElement.closest(".mediafile-image-stage");
+                if (failed || !img.width || !img.height) {
+                    const message = document.createElement("p");
+                    message.className = "media-preview-fallback";
+                    message.textContent = "Preview unavailable.";
+                    help.hidden = true;
+                    stage.replaceChildren(message);
+                    return;
+                }
+                help.textContent = "Select a box to find its observation. Drag to move it or use the handles to resize.";
+                const scale = Math.min(800 / img.width, 720 / img.height);
                 img.scale(scale);
                 canvas.setWidth(img.width * scale);
                 canvas.setHeight(img.height * scale);
                 canvas.setBackgroundImage(img, canvas.renderAll.bind(canvas));
 
-                // helper – přidání bboxu s barvou
+                const resizePreview = () => {
+                    const width = Math.min(stage.clientWidth, canvas.width);
+                    if (!width) return;
+                    canvas.setDimensions({
+                        width: `${width}px`,
+                        height: `${width * canvas.height / canvas.width}px`,
+                    }, {cssOnly: true});
+                    // On high-density screens fabric resets the backing store here, which clears the canvas.
+                    canvas.requestRenderAll();
+                };
+                resizePreview();
+                new ResizeObserver(resizePreview).observe(stage);
+
                 function addObservationBox(obsId, xCenter, yCenter, width, height, color) {
                     const absX = (xCenter - width / 2) * canvas.width;
                     const absY = (yCenter - height / 2) * canvas.height;
                     const absW = width * canvas.width;
                     const absH = height * canvas.height;
-
-                    console.log(`Adding observation ${obsId} at (${absX}, ${absY}, ${absW}, ${absH}) with color ${color}`);
-
 
                     const rect = new fabric.Rect({
                         left: absX,
@@ -558,210 +646,389 @@ mediafile.taxon: {{ mediafile.taxon }}
                         strokeWidth: 3,
                         strokeUniform: true,
                         lockRotation: true,
+                        lockScalingFlip: true,
+                        transparentCorners: false,
+                        cornerSize: 12,
+                        cornerColor: color,
                         objectCaching: false
                     });
 
-
+                    rect.setControlsVisibility({mtr: false});
                     rect.obsId = obsId;
                     canvas.add(rect);
-                    console.log(`Created rect:`, rect);
-                    console.log(`left: ${rect.left}, top: ${rect.top}, width: ${rect.width}, height: ${rect.height}`);
-
 
                     canvas.bringToFront(rect);
                     canvas.renderAll();
                     return rect;
                 }
 
-                function removeObservationBox(obsId) {
-                    const target = canvas.getObjects().find((o) => o.obsId === obsId);
-                    if (target) {
-                        canvas.remove(target);
-                        canvas.renderAll();
+                const fields = ["bbox_x_center", "bbox_y_center", "bbox_width", "bbox_height"];
+                const initialBoxes = new WeakMap();
+                const inputs = row => fields.map(name => row.querySelector('[name$="-' + name + '"]'));
+                const values = row => inputs(row).map(input => input.value);
+                const findBox = row => canvas.getObjects().find(rect => rect.obsId === row.dataset.obsId);
+                const rows = document.getElementById("observation-forms");
+
+                // Paint labels separately so dragging and resizing still target only the boxes.
+                canvas.on("after:render", ({ctx}) => {
+                    const size = 20 * canvas.width / (canvas.getElement().clientWidth || canvas.width);
+                    ctx.save();
+                    ctx.font = "bold " + size * .7 + "px sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    for (const row of rows.querySelectorAll("[data-box-number]")) {
+                        const rect = findBox(row);
+                        if (!rect) continue;
+                        const x = Math.max(0, Math.min(rect.left, canvas.width - size));
+                        const y = Math.max(0, Math.min(rect.top, canvas.height - size));
+                        ctx.fillStyle = "#10251c";
+                        ctx.fillRect(x, y, size, size);
+                        ctx.fillStyle = "#fff";
+                        ctx.fillText(row.dataset.boxNumber, x + size / 2, y + size / 2);
                     }
+                    ctx.restore();
+                });
+
+                function syncTools(row) {
+                    const hasBox = !!findBox(row);
+                    const heading = row.querySelector("h3");
+                    if (heading.dataset.placeholder) heading.textContent = hasBox ? "New detection " + row.dataset.boxNumber : "No detection";
+                    row.querySelector(".box-tools").hidden = false;
+                    row.querySelector(".add-bbox-btn").hidden = hasBox;
+                    row.querySelector(".focus-bbox-btn").hidden = !hasBox;
+                    row.querySelector(".remove-bbox-btn").hidden = !hasBox;
+                    row.querySelector(".reset-bbox-btn").hidden = values(row).join() === initialBoxes.get(row).join();
                 }
 
-                // připravíme barvy
-                {#const palette = ["#ff3b3b", "#2ecc71", "#3498db", "#f39c12", "#9b59b6", "#1abc9c", "#e67e22", "#e84393"];#}
-                {# let colorIndex = 0;#}
-
-                // projdeme všechny formuláře a přidáme bboxy se stejnou barvou
-                document.querySelectorAll(".observation-form").forEach(formDiv => {
-                    const obsId = formDiv.dataset.obsId;
-                    console.log(`Loading existing observation ${obsId}`);
-                    const x = parseFloat(formDiv.querySelector('[name$="bbox_x_center"]').value);
-                    const y = parseFloat(formDiv.querySelector('[name$="bbox_y_center"]').value);
-                    const w = parseFloat(formDiv.querySelector('[name$="bbox_width"]').value);
-                    const h = parseFloat(formDiv.querySelector('[name$="bbox_height"]').value);
-                    {#const color = palette[colorIndex++ % palette.length];#}
-                    const color = getColorForObsId(obsId);
-
-                    formDiv.style.borderColor = color;
-
-                    if (!isNaN(x) && !isNaN(y) && !isNaN(w) && !isNaN(h)) {
-                        addObservationBox(obsId, x, y, w, h, color);
-                        formDiv.querySelector(".add-bbox-btn").classList.add("d-none");
-                        formDiv.querySelector(".remove-bbox-btn").classList.remove("d-none");
-                    }
-
-                });
-
-
-                // Přidání bboxu k pozorování
-                document.addEventListener("click", (e) => {
-                    if (e.target.classList.contains("add-bbox-btn")) {
-                        const formDiv = e.target.closest(".observation-form");
-                        const obsId = formDiv.dataset.obsId;
-                        const color = getColorForObsId(obsId);
-
-                        const rect = addObservationBox(obsId, 0.5, 0.5, 0.2, 0.2, color);
-                        formDiv.querySelector('[name$="bbox_x_center"]').value = 0.5;
-                        formDiv.querySelector('[name$="bbox_y_center"]').value = 0.5;
-                        formDiv.querySelector('[name$="bbox_width"]').value = 0.2;
-                        formDiv.querySelector('[name$="bbox_height"]').value = 0.2;
-
-                        e.target.classList.add("d-none");
-                        formDiv.querySelector(".remove-bbox-btn").classList.remove("d-none");
-                    }
-
-                    if (e.target.classList.contains("remove-bbox-btn")) {
-                        const formDiv = e.target.closest(".observation-form");
-                        const obsId = formDiv.dataset.obsId;
-                        removeObservationBox(obsId);
-
-                        // Vyčistit hodnoty
-                        formDiv.querySelector('[name$="bbox_x_center"]').value = "";
-                        formDiv.querySelector('[name$="bbox_y_center"]').value = "";
-                        formDiv.querySelector('[name$="bbox_width"]').value = "";
-                        formDiv.querySelector('[name$="bbox_height"]').value = "";
-
-                        e.target.classList.add("d-none");
-                        formDiv.querySelector(".add-bbox-btn").classList.remove("d-none");
-                    }
-                });
-
-
-                // aktualizace při posunu/změně
-                canvas.on('object:modified', function (e) {
-                    const rect = e.target;
-                    const formDiv = document.querySelector('.observation-form[data-obs-id="' + rect.obsId + '"]');
-                    if (!formDiv) return;
-
-                    console.log("{rect.left}, {rect.top}, {rect.width}, {rect.height}");
-                    console.log("Canvas size: ", canvas.width, canvas.height);
-                    console.log("Image size: ", img.width * scale, img.height * scale);
-                    console.log("left: ", rect.left)
-                    console.log("top: ", rect.top)
-                    console.log("width: ", rect.width)
-                    console.log("height: ", rect.height)
-
-                    const scaledWidth = rect.getScaledWidth();
-                    const scaledHeight = rect.getScaledHeight();
-
-                    const xCenter = (rect.left + scaledWidth / 2) / canvas.width;
-                    const yCenter = (rect.top + scaledHeight / 2) / canvas.height;
-                    const bbox_width = scaledWidth / canvas.width;
-                    const bbox_height = scaledHeight / canvas.height;
-
-
-                    formDiv.querySelector('[name$="bbox_x_center"]').value = xCenter;
-                    formDiv.querySelector('[name$="bbox_y_center"]').value = yCenter;
-                    formDiv.querySelector('[name$="bbox_width"]').value = bbox_width;
-                    formDiv.querySelector('[name$="bbox_height"]').value = bbox_height;
-                });
-
-                // zvýraznění – kliknutí na bbox nebo formulář
-                canvas.on("mouse:down", function (e) {
-                    if (!e.target) return;
-                    const id = e.target.obsId;
-                    document.querySelectorAll(".observation-form").forEach(f => f.classList.remove("bg-warning"));
-                    const formDiv = document.querySelector(`.observation-form[data-obs-id="${id}"]`);
-                    if (formDiv) formDiv.classList.add("bg-warning");
-                });
-
-                document.querySelectorAll(".observation-form").forEach(formDiv => {
-                    formDiv.addEventListener("mouseenter", () => {
-                        const id = formDiv.dataset.obsId;
-                        const rect = canvas.getObjects().find(o => o.obsId === id);
-                        if (rect) rect.set("strokeWidth", 6);
-                        canvas.renderAll();
+                function highlight(row) {
+                    help.textContent = row && findBox(row)
+                        ? row.querySelector("h3").textContent + " · Drag to move or resize with the handles."
+                        : "Select a box to find its observation. Drag to move it or use the handles to resize.";
+                    rows.querySelectorAll(".observation-form").forEach(other => {
+                        other.classList.toggle("is-box-active", other === row);
                     });
-                    formDiv.addEventListener("mouseleave", () => {
-                        const id = formDiv.dataset.obsId;
-                        const rect = canvas.getObjects().find(o => o.obsId === id);
-                        if (rect) rect.set("strokeWidth", 3);
-                        canvas.renderAll();
-                    });
+                }
+
+                function editBox(row) {
+                    const rect = findBox(row);
+                    if (!rect) {
+                        highlight(null);
+                        return;
+                    }
+                    canvas.setActiveObject(rect);
+                    canvas.requestRenderAll();
+                    highlight(row);
+                    const bounds = stage.getBoundingClientRect();
+                    if (bounds.bottom < 100 || bounds.top > window.innerHeight) stage.scrollIntoView({block: "center"});
+                }
+
+                function setBox(row, next) {
+                    const id = row.dataset.obsId;
+                    const output = row.querySelector(".bbox-proposals");
+                    if (!output.childElementCount) output.replaceChildren();
+                    removeObservationBox(id);
+                    inputs(row).forEach((input, index) => { input.value = next[index] ?? ""; });
+                    if (next.length && next.every(value => value !== "" && Number.isFinite(Number(value)))) {
+                        addObservationBox(id, ...next.map(Number), getColorForObsId(id));
+                    }
+                    syncTools(row);
+                    editBox(row);
+                }
+
+                function initializeRow(row) {
+                    const id = row.dataset.obsId;
+                    const original = values(row);
+                    initialBoxes.set(row, original);
+                    row.style.borderColor = getColorForObsId(id);
+                    if (original.every(value => value !== "" && Number.isFinite(Number(value)))) {
+                        addObservationBox(id, ...original.map(Number), getColorForObsId(id));
+                    }
+                    syncTools(row);
+                }
+                rows.querySelectorAll(".observation-form").forEach(row => {
+                    if (!row.querySelector('[name$="-DELETE"]')?.value) initializeRow(row);
+                });
+                rows.addEventListener("observation:added", event => initializeRow(event.target));
+                rows.addEventListener("click", event => {
+                    const button = event.target.closest(".box-tools button");
+                    if (!button) return;
+                    const row = button.closest(".observation-form");
+                    if (button.matches(".focus-bbox-btn")) editBox(row);
+                    if (button.matches(".add-bbox-btn")) setBox(row, [.5, .5, .2, .2]);
+                    if (button.matches(".remove-bbox-btn")) setBox(row, []);
+                    if (button.matches(".reset-bbox-btn")) {
+                        setBox(row, initialBoxes.get(row));
+                        row.querySelector(".bbox-proposals").replaceChildren();
+                    }
                 });
 
+                // Suggestions change the form only after the reviewer selects one.
+                {% if mediafile.media_type == 'image' %}
+                document.addEventListener("click", async (event) => {
+                    const button = event.target.closest(".suggest-bbox-btn");
+                    if (!button) return;
+                    const formDiv = button.closest(".observation-form");
+                    const output = formDiv.querySelector(".bbox-proposals");
+                    const originalValues = () => values(formDiv).join();
+                    const initial = originalValues();
+                    button.disabled = true;
+                    output.textContent = "Waiting for detection. You can continue editing.";
+                    try {
+                        const response = await fetch("{% url 'caidapp:bbox_proposal' mediafile.id %}?bbox_job={{ request.GET.bbox_job|urlencode }}", {
+                            method: "POST", headers: {"X-CSRFToken": document.querySelector('[name="csrfmiddlewaretoken"]').value},
+                        });
+                        if (!response.ok) throw new Error("Cannot request suggestions. Try again later.");
+                        const start = await response.json();
+                        const deadline = Date.now() + 120000;
+                        let result;
+                        while (true) {
+                            if (!formDiv.isConnected) return;
+                            const status = await fetch(start.url);
+                            if (!status.ok) throw new Error("Cannot read detection status.");
+                            result = await status.json();
+                            if (result.status !== "queued") break;
+                            if (Date.now() > deadline) throw new Error("Detection is still queued. Try again later or add a box manually.");
+                            await new Promise(resolve => setTimeout(resolve, 1500));
+                        }
+                        if (result.status !== "succeeded") throw new Error(result.message || "Detection failed.");
+                        output.replaceChildren();
+                        if (!result.detections.length) output.textContent = "No detections. You can add a box manually.";
+                        result.detections.forEach((detection, index) => {
+                            const choice = document.createElement("button");
+                            choice.type = "button";
+                            choice.className = "ui-button is-small me-1 mb-1";
+                            const [x0, y0, x1, y1] = detection.bbox;
+                            choice.textContent = `Use box ${index + 1} · ${Math.round(detection.confidence * 100)}%`;
+                            // A crop lets touch users inspect each detection before applying it.
+                            const crop = document.createElement("canvas");
+                            const width = (x1 - x0) * img.width;
+                            const height = (y1 - y0) * img.height;
+                            const ratio = Math.min(224 / width, 144 / height);
+                            crop.width = Math.max(1, Math.round(width * ratio));
+                            crop.height = Math.max(1, Math.round(height * ratio));
+                            crop.setAttribute("aria-hidden", "true");
+                            crop.getContext("2d").drawImage(img.getElement(), x0 * img.width, y0 * img.height,
+                                width, height, 0, 0, crop.width, crop.height);
+                            choice.prepend(crop);
+                            let preview;
+                            const hidePreview = () => {
+                                if (preview) canvas.remove(preview);
+                                preview = null;
+                                canvas.requestRenderAll();
+                            };
+                            const showPreview = () => {
+                                hidePreview();
+                                preview = new fabric.Rect({
+                                    left: x0 * canvas.width, top: y0 * canvas.height,
+                                    width: (x1 - x0) * canvas.width, height: (y1 - y0) * canvas.height,
+                                    fill: 'rgba(0,180,255,.15)', stroke: '#00b4ff', strokeWidth: 3,
+                                    strokeDashArray: [6, 4], selectable: false, evented: false,
+                                });
+                                canvas.add(preview);
+                            };
+                            choice.addEventListener("mouseenter", showPreview);
+                            choice.addEventListener("focus", showPreview);
+                            choice.addEventListener("mouseleave", hidePreview);
+                            choice.addEventListener("blur", hidePreview);
+                            choice.addEventListener("click", (event) => {
+                                event.stopPropagation();
+                                if (originalValues() !== initial && !window.confirm("Replace the box you edited with this suggestion?")) return;
+                                hidePreview();
+                                setBox(formDiv, [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0]);
+                                output.textContent = "Box applied. Save to keep the change.";
+                            });
+                            output.appendChild(choice);
+                        });
+                    } catch (error) {
+                        output.textContent = error.message;
+                    } finally {
+                        button.disabled = false;
+                    }
+                });
+                {% endif %}
 
-                {#// přidání nového bboxu#}
-                {#document.getElementById("add-bbox-btn").addEventListener("click", function () {#}
-                {#    const datenow = Date.now();#}
-                {#    const newId = "new-" + datenow;#}
-                {##}
-                {#    // naklonovat empty_form#}
-                {#    const emptyHtml = document.getElementById("empty-form").innerHTML.replace(/__prefix__/g, newId);#}
-                {#    const wrapper = document.createElement("div");#}
-                {#    wrapper.classList.add("observation-form");#}
-                {#    wrapper.dataset.obsId = newId;#}
-                {#    wrapper.innerHTML = emptyHtml;#}
-                {#    document.getElementById("observation-forms").appendChild(wrapper);#}
-                {#    const color = "#e84393"#}
-                {##}
-                {#    // přidat bbox na canvas#}
-                {#    addObservation(newId, 0.5, 0.5, 0.2, 0.2, "", "", color);#}
-                {#    const totalFormsInput = document.querySelector('[name="observations-TOTAL_FORMS"]');#}
-                {#    totalFormsInput.value = parseInt(totalFormsInput.value) + 1;#}
-                {# });#}
+                canvas.on("object:modified", ({target: rect}) => {
+                    const row = rows.querySelector('[data-obs-id="' + rect.obsId + '"]');
+                    if (!row) return;
+                    // Stroke is decoration, not part of the normalized detection.
+                    const width = rect.width * rect.scaleX / canvas.width;
+                    const height = rect.height * rect.scaleY / canvas.height;
+                    const next = [rect.left / canvas.width + width / 2, rect.top / canvas.height + height / 2, width, height];
+                    inputs(row).forEach((input, index) => { input.value = next[index]; });
+                    syncTools(row);
+                });
 
+                canvas.on("mouse:down", ({target}) => {
+                    const row = target && rows.querySelector('[data-obs-id="' + target.obsId + '"]');
+                    highlight(row);
 
+                });
+                rows.addEventListener("focusin", event => {
+                    const row = event.target.closest(".observation-form");
+                    if (!row || !initialBoxes.has(row)) return;
+                    highlight(row);
+                    const rect = findBox(row);
+                    if (rect) canvas.setActiveObject(rect);
+                    else canvas.discardActiveObject();
+                    canvas.requestRenderAll();
+                });
             });
-
-
         });
-
 
         document.addEventListener("DOMContentLoaded", function () {
             const addBtn = document.getElementById("add-observation-btn");
             const container = document.getElementById("observation-forms");
             const emptyFormDiv = document.getElementById("empty-form");
             const totalFormsInput = document.querySelector('[name$="TOTAL_FORMS"]');
+            const locationCollapse = document.getElementById("mediafile-location-collapse");
 
-            addBtn.addEventListener("click", function () {
+            function initializeSearchableSelects(root = document) {
+                if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.select2) {
+                    return;
+                }
+
+                window.jQuery(root).find("select.js-searchable-select").each(function () {
+                    const $select = window.jQuery(this);
+                    if ($select.hasClass("select2-hidden-accessible")) {
+                        if ($select.data("select2")) {
+                            $select.select2("destroy");
+                        } else {
+                            $select.removeClass("select2-hidden-accessible");
+                            $select.removeAttr("data-select2-id tabindex aria-hidden");
+                        }
+                    }
+                    const label = this.labels?.[0]?.textContent.trim();
+                    const placeholder = label ? `Search ${label.toLowerCase()}` : "Search";
+                    const select2Options = {
+                        width: "100%",
+                        language: "cs",
+                        allowClear: false,
+                    };
+                    if (this.dataset.allowNewTags === "true") {
+                        select2Options.tags = true;
+                        select2Options.createTag = function (params) {
+                            const name = params.term.trim();
+                            if (!name) {
+                                return null;
+                            }
+                            return {id: name, text: name, newTag: true};
+                        };
+                        select2Options.templateResult = function (data) {
+                            if (!data.newTag) {
+                                return data.text;
+                            }
+                            const option = document.createElement("span");
+                            option.textContent = `Create tag: ${data.text}`;
+                            return option;
+                        };
+                    }
+                    $select.select2(select2Options);
+                    $select.next(".select2-container").find(".select2-search__field")
+                        .attr("aria-label", placeholder);
+
+                    $select.on("select2:open", function () {
+                        const searchField = document.querySelector(".select2-container--open .select2-search__field");
+                        if (searchField) {
+                            searchField.placeholder = placeholder;
+                            searchField.setAttribute("aria-label", placeholder);
+                        }
+                    });
+                });
+            }
+
+            function appendObservationForm() {
                 const formIndex = parseInt(totalFormsInput.value);
                 const newFormHtml = emptyFormDiv.innerHTML.replace(/__prefix__/g, formIndex);
                 const wrapper = document.createElement("div");
-                wrapper.classList.add("mb-2", "border", "rounded", "p-2", "observation-form");
+                wrapper.classList.add("observation-form");
                 wrapper.dataset.obsId = `new-${formIndex}`;
                 wrapper.innerHTML = newFormHtml;
+                const heading = document.createElement("h3");
+                wrapper.dataset.boxNumber = formIndex + 1;
+                heading.textContent = "New observation " + wrapper.dataset.boxNumber;
+                wrapper.prepend(heading);
                 container.appendChild(wrapper);
+                wrapper.dispatchEvent(new CustomEvent("observation:added", {bubbles: true}));
+                initializeSearchableSelects(wrapper);
 
                 totalFormsInput.value = formIndex + 1; // update management form count
+                return wrapper;
+            }
+
+            function selectCreatedRelatedObject() {
+                const params = new URLSearchParams(window.location.search);
+                const observationPrefix = params.get("select_observation_prefix");
+                const createdTaxonId = params.get("created_taxon_id");
+                const createdIdentityId = params.get("created_identity_id");
+                const fieldName = createdTaxonId ? "taxon" : (createdIdentityId ? "identity" : null);
+                const createdId = createdTaxonId || createdIdentityId;
+                if (!observationPrefix || !fieldName || !createdId) {
+                    return;
+                }
+
+                const match = observationPrefix.match(/^observations-(\d+)$/);
+                if (match) {
+                    const targetIndex = parseInt(match[1], 10);
+                    while (parseInt(totalFormsInput.value, 10) <= targetIndex) {
+                        appendObservationForm();
+                    }
+                }
+
+                const select = document.querySelector(`select[name="${observationPrefix}-${fieldName}"]`);
+                if (!select) {
+                    return;
+                }
+                select.value = createdId;
+                select.dispatchEvent(new Event("change", {bubbles: true}));
+                if (window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
+                    window.jQuery(select).trigger("change.select2");
+                }
+
+                params.delete("created_taxon_id");
+                params.delete("created_identity_id");
+                params.delete("select_observation_prefix");
+                const newUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
+                window.history.replaceState({}, "", newUrl);
+            }
+
+            initializeSearchableSelects();
+            selectCreatedRelatedObject();
+
+            container.querySelectorAll(".js-use-taxon").forEach(button => {
+                const select = button.closest(".observation-form").querySelector('select[name$="-taxon"]');
+                if (!select || select.disabled || ![...select.options].some(option => option.value === button.dataset.taxon)) return;
+                const sync = () => { button.hidden = select.value === button.dataset.taxon; };
+                window.jQuery(select).on("change", sync);
+                sync();
+                button.addEventListener("click", () => {
+                    select.value = button.dataset.taxon;
+                    select.dispatchEvent(new Event("change", {bubbles: true}));
+                });
             });
+            window.jQuery(container).on("change", 'select[name$="-taxon"]', function () {
+                const verified = this.closest(".observation-form").querySelector('input[name$="-taxon_verified"]');
+                if (verified) verified.checked = false;
+            });
+
+            addBtn.addEventListener("click", function () {
+                appendObservationForm();
+            });
+
+            if (locationCollapse) {
+                locationCollapse.addEventListener("shown.bs.collapse", refreshCollapsedLocationMap);
+            }
+
         });
-
-
-        {#        document.addEventListener("click", function(e) {#}
-        {#    if (e.target.closest(".delete-observation-btn")) {#}
-        {#        const formDiv = e.target.closest(".observation-form");#}
-        {#        if (confirm("Delete this observation?")) {#}
-        {#            // Najdi DELETE checkbox a zaškrtni ho#}
-        {#            const deleteInput = formDiv.querySelector('input[name$="-DELETE"]');#}
-        {#            if (deleteInput) deleteInput.checked = true;#}
-        {#            // Schovej formulář vizuálně (nepovinné)#}
-        {#            formDiv.style.display = "none";#}
-        {#        }#}
-        {#    }#}
-        {# });#}
-        {##}
 
         document.addEventListener("click", function (e) {
             const btn = e.target.closest(".delete-observation-btn");
             if (!btn) return;
 
             const formDiv = btn.closest(".observation-form");
-            if (confirm("Delete this observation?")) {
+            if (confirm(`Delete observation #${formDiv.dataset.obsId} when you save? The media file and other observations will be kept.`)) {
+                document.dispatchEvent(new CustomEvent("observation:deleted", {
+                    detail: {obsId: formDiv.dataset.obsId}
+                }));
                 const deleteInput = formDiv.querySelector('input[type="hidden"][name$="-DELETE"]');
                 if (deleteInput) {
                     deleteInput.value = "on";  // musí být "on", ne true

@@ -1,0 +1,69 @@
+.identity-dashboard { max-width: 1180px; margin-inline: auto; container-type: inline-size }
+.identity-dashboard .dashboard-title { flex-wrap: wrap }
+.identity-header-actions, .identity-inline-actions, .identity-live {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .65rem;
+}
+.identity-dashboard a { text-underline-offset: .2em }
+.identity-dashboard .identity-button[aria-expanded=true] { border-color: var(--accent); background: var(--tint) }
+.identity-dashboard .identity-button.is-danger { color: var(--bs-danger-text-emphasis); border-color: var(--bs-danger-border-subtle) }
+.identity-dashboard .dropdown-menu { width: max-content; max-width: min(21rem, calc(100vw - 2rem)); max-height: 65svh; overflow-y: auto }
+.identity-dashboard .dropdown-item { white-space: normal; font-size: .9rem; padding-block: .45rem }
+.identity-dashboard .dropdown-item.text-danger { color: var(--bs-danger-text-emphasis) !important }
+
+.identity-panel {
+    border: 1px solid var(--rule);
+    border-radius: 15px;
+    background: var(--surface);
+    padding: clamp(17px, 2vw, 28px);
+    overflow-wrap: anywhere;
+}
+.identity-icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--tint);
+    color: var(--accent);
+    font-size: 1.25rem;
+}
+.identity-live { margin-top: 1rem }
+.identity-live #identity-refresh-summary { flex: 1 1 0; min-width: 12rem; padding: 0 }
+.identity-live #identity-refresh-summary:empty { display: none }
+.identity-menu-settings { padding: .35rem 1rem .6rem; font-size: .85rem; color: var(--muted) }
+.identity-menu-settings dl { display: grid; gap: .15rem; margin-bottom: .4rem }
+.identity-menu-settings dl > div { display: flex; justify-content: space-between; gap: 1rem }
+.identity-menu-settings dd { margin: 0; color: var(--ink); font-weight: 600; text-align: end; overflow-wrap: anywhere }
+.identity-menu-settings a { color: var(--accent) }
+.identification-refresh-circle {
+    --refresh-angle: 0deg;
+    --refresh-section: 60deg;
+    display: inline-grid;
+    place-items: center;
+    width: 2.65rem;
+    height: 2.65rem;
+    flex: none;
+    border-radius: 50%;
+    color: var(--ink);
+    background:
+        radial-gradient(circle, var(--surface) 56%, transparent 58%),
+        repeating-conic-gradient(transparent 0 calc(var(--refresh-section) - 3deg),
+            var(--surface) calc(var(--refresh-section) - 3deg) var(--refresh-section)),
+        conic-gradient(var(--accent) var(--refresh-angle), var(--rule) 0);
+    font-size: .8rem;
+    font-weight: 650;
+    text-decoration: none;
+}
+.identification-refresh-circle:hover { outline: 2px solid var(--accent); outline-offset: 2px }
+.identity-empty { display: grid; justify-items: start; gap: .75rem }
+.identity-empty h2 { font-size: 1.35rem }
+
+@container (max-width: 400px) {
+    .identity-panel { padding: .9rem }
+    .identity-icon { width: 36px; height: 36px; font-size: 1.05rem }
+}
+

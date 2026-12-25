@@ -1,109 +1,70 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
-{#{% block head %}#}
-{#    <!--refresh every 120 s-->#}
-    {#<meta http-equiv="refresh" content="120">#}
-{#    <style>#}
-{#        /* Custom breakpoint for screens larger than 1920px (you can adjust the value as needed) */#}
-{#        @media (min-width: 1920px) {#}
-{#            .col-xxxl-1 {#}
-{#                flex: 0 0 auto;#}
-{#                width: 8.33%; /* 1/12th of the width */#}
-{#            }#}
-{#            .col-xxxl-2 {#}
-{#                flex: 0 0 auto;#}
-{#                width: 16.66%; /* 2/12th of the width */#}
-{#            }#}
-{#            .col-xxxl-3 {#}
-{#                flex: 0 0 auto;#}
-{#                width: 25%; /* 3/12th of the width */#}
-{#            }#}
-{#            .col-xxxl-4 {#}
-{#                flex: 0 0 auto;#}
-{#                width: 33.33%; /* 4/12th of the width */#}
-{#            }#}
-{#            .col-xxxl-6 {#}
-{#                flex: 0 0 auto;#}
-{#                width: 50%; /* 6/12th of the width */#}
-{#            }#}
-{#        }#}
-{##}
-{##}
-{##}
-{#        .card {#}
-{#            display: flex;#}
-{#            flex-direction: column;#}
-{#        }#}
-{##}
-{#        .card-body {#}
-{#            flex: 1;#}
-{#            display: flex;#}
-{#            flex-direction: column;#}
-{#        }#}
-{#    </style>#}
-{#{% endblock %}#}
+
+{% block title %}Taxon classification · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/taxon_processing.css' %}">
+{% endblock %}
+
 {% block body %}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
+<div class="taxon-page">
+    <header class="dashboard-title">
+        <div>
             <h1>Taxon classification</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="{% url 'caidapp:home' %}"><i class="fa fa-home"></i> Home</a></li>
-{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-                </ol>
-            </nav>
+            {% if total_files or archive_count %}
+                <p>{{ total_files|intcomma }} media file{{ total_files|pluralize }} · {{ archive_count|intcomma }} upload{{ archive_count|pluralize }}</p>
+            {% else %}
+                <p>{% if can_upload %}Upload media files to start classifying taxa.{% else %}Your collection is empty.{% endif %}</p>
+            {% endif %}
         </div>
-{#                <div class="d-flex justify-content-between">#}
-                <div class="row">
+        {% if can_upload and not total_files and not archive_count %}
+            <a class="upload-link" href="{% url 'caidapp:new_upload' %}?upload_target=taxon_processing">
+                <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
+            </a>
+        {% endif %}
+    </header>
 
-                    <div class="col-xl-5">
-                        <div class="card">
-                            <div class="card-body">
-                                <h3 class="card-title">Upload</h3>
-                                <a class="btn btn-{{ btn_styles.upload_species }} mt-2" href="{% url 'caidapp:upload_archive' %}"><i class="bi bi-plus-circle"></i> New Upload </a>
-                                {%  if user.caiduser.import_dir|length > 0 %}
-                                    <a class="btn btn-secondary mt-2" href="{% url 'caidapp:cloud_import_preview' %}"
-                                       data-bs-toggle="tooltip" title="Locality: "
-                                    ><i class="bi bi-cloud-arrow-up"></i> Import from cloud</a>
-                                {% endif %}
-                            </div>
+    {% if total_files or archive_count %}
+    <section aria-labelledby="queue-title">
+        <div class="queue-heading">
+            <h2 id="queue-title">Processing queues</h2>
+            <a href="{% url 'caidapp:library' %}">Library <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        {% if queues.0.count or queues.1.count or queues.2.count or queues.3.count %}
+        <ul class="taxon-queues">
+            {% for queue in queues %}
+                {% if queue.count %}
+                <li>
+                    {% if queue.url %}
+                        <a href="{{ queue.url }}" class="queue-row"{% if queue.action == next_action %} aria-current="step"{% endif %}>
+                    {% else %}
+                        <div class="queue-row">
+                    {% endif %}
+                        <i class="bi {{ queue.icon }} queue-icon" aria-hidden="true"></i>
+                        <div class="queue-detail">
+                            <h3>{{ queue.label }}
+                                {% if queue.url and queue.action == next_action %}<span>Up next</span>{% endif %}
+                            </h3>
+                            <p>{{ queue.description }}</p>
                         </div>
-                    </div>
-                    <div class="col-xl-2 d-flex align-items-center justify-content-center">
-                            <i class="bi bi-arrow-right-short fa-2x" style="vertical-align: middle;"></i>
-                    </div>
-                    <div class="col-xl-5 mb-2">
-                        <div class="card">
-                            <div class="card-body">
-                                <h3 class="card-title">Annotate</h3>
-                                <a class="btn btn-secondary mt-2" href="{% url 'caidapp:uploads' %}">Camera Trap Checks</a>
-                                <a class="btn btn-{{ btn_styles.annotate_missing_taxa }} mt-2" href="{% url 'caidapp:missing_taxon_annotation' %}"
-                                   data-bs-toggle="tooltip" title="{{ btn_tooltips.annotate_missing_taxa }}"
-                                >Annotate missing taxa (one by one)</a>
-                                <a class="btn btn-{{ btn_styles.verify_taxa }} mt-2" href="{% url 'caidapp:verify_taxa' %}"
-                                   data-bs-toggle="tooltip" title="{{ btn_tooltips.verify_taxa }}"
-                                >Verify taxa</a>
-                            </div>
-                        </div>
-
-
-
-                    </div>
-                </div>
-
-            <div class="card">
-                <div class="card-body">
-                    <h3 class="card-title">Taxon data</h3>
-
-                    Number of media files: {{ user.caiduser.number_of_media_files_general }}<br>
-                    Number of media files with missing taxa: {{ user.caiduser.number_of_media_files_with_missing_taxa_general }}<br>
-                    Number of media files with missing taxa verification: {{ user.caiduser.number_of_media_files_with_missing_taxa_verification_general }}<br>
-
-
-
-                </div>
-            </div>
-
-
+                        <div class="queue-count"><strong>{{ queue.count|intcomma }}</strong> {{ queue.unit }}{{ queue.count|pluralize }}</div>
+                        {% if queue.url %}<i class="bi bi-arrow-right queue-arrow" aria-hidden="true"></i>{% endif %}
+                    {% if queue.url %}</a>{% else %}</div>{% endif %}
+                </li>
+                {% endif %}
+            {% endfor %}
+        </ul>
+        {% else %}
+            <p class="queue-note">No media files or uploads are awaiting review.</p>
+        {% endif %}
+    </section>
+    {% else %}
+        {% for queue in queues %}
+            {% if queue.action == "send_to_identification" and queue.url %}
+                <a class="d-inline-block mt-3" href="{{ queue.url }}">{{ queue.label }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            {% endif %}
+        {% endfor %}
     {% endif %}
+</div>
 {% endblock %}

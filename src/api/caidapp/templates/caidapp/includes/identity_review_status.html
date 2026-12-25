@@ -1,0 +1,5 @@
+{% if status %}
+    <span class="review-status{% if status == 'error' %} is-error{% elif status == 'done' %} is-done{% endif %}">
+        {% if status == 'done' %}Complete{% elif status == 'processing' %}Running{% elif status == 'error' %}Failed{% else %}{{ status|capfirst }}{% endif %}
+    </span>
+{% endif %}

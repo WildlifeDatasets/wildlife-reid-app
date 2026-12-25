@@ -1,38 +1,21 @@
-<a href="{% querystring request.GET view='cards' %}"><i class="bi bi-grid"></i></a>  <a href="{% querystring request.GET view='list' %}"><i class="bi bi-list"></i></a>
-<div class="btn-group text-right">
+{% load custom_filters %}
+<nav class="collection-actions locality-toolbar" aria-label="Locality display">
+    <div class="locality-views">
+      <a class="workspace-button" data-browse-view href="{% querystring request.GET view='cards' %}"{% if request.GET.view != 'list' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
+      <a class="workspace-button" data-browse-view href="{% querystring request.GET view='list' %}"{% if request.GET.view == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list" aria-hidden="true"></i> List</a>
+    </div>
     <div class="dropdown">
-        <button class="btn btn-secondary dropdown-toggle btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Order By
-        </button>
+        <button class="workspace-button dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Sort &amp; page size</button>
         <ul class="dropdown-menu">
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  '-name' %}">▼ Name</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'name' %}">▲ Name</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-mediafile_count' %}">▼ Count of media files</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'mediafile_count' %}">▲ Count of media files</a></li>
-{#            {% if request.user.is_staff %}#}
-{#                <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-started_at' %}">▼ Started At</a></li>#}
-{#                <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'started_at' %}">▲ Started At</a></li>#}
-{#            {%  endif %}#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-mediafile_count' %}">▼ Media file Count</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'mediafile_count' %}">▲ Media file Count</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-mediafile_count_with_taxon' %}">▼ Media files with Taxon</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'mediafile_count_with_taxon' %}">▲ Media files with Taxon</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-earliest_mediafile_captured_at' %}">▼ Earliest media file captured at</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'earliest_mediafile_captured_at' %}">▲ Earliest media file captured at</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-locality_at_upload' %}">▼ Locality </a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'locality_at_upload' %}">▲ Locality </a></li>#}
+            <li><h2 class="dropdown-header">Sort by</h2></li>
+            <li><a class="dropdown-item" href="{% querystring request.GET sort='name' dir='asc' page=None %}">Name A–Z</a></li>
+            <li><a class="dropdown-item" href="{% querystring request.GET sort='name' dir='desc' page=None %}">Name Z–A</a></li>
+            <li><a class="dropdown-item" href="{% querystring request.GET sort='mediafile_count' dir='desc' page=None %}">Most media files</a></li>
+            <li><a class="dropdown-item" href="{% querystring request.GET sort='mediafile_count' dir='asc' page=None %}">Fewest media files</a></li>
+            <li><hr class="dropdown-divider"></li>
+            {% for size in locality_page_sizes %}
+                <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' 'localities' size %}"{% if paginator.per_page == size %} aria-current="true"{% endif %}>{{ size }} per page</a></li>
+            {% endfor %}
         </ul>
     </div>
-    <div class="dropdown ms-1">
-        <button class="btn btn-secondary dropdown-toggle btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Items Per Page
-        </button>
-        <ul class="dropdown-menu">
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 6 %}"> 6 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 12 %}"> 12 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 24 %}"> 24 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 48 %}"> 48 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 96 %}"> 96 </a></li>
-        </ul>
-    </div>
-</div>
+</nav>

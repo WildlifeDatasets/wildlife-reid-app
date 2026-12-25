@@ -1,79 +1,164 @@
-{% extends 'base.html' %}
+{% extends 'caidapp/dashboard_base.html' %}
 {% load static %}
-{% load widget_tweaks %}
 
+{% block title %}Home · Wildlife ReID{% endblock %}
 {% block head %}
-    {#    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>#}
-    <!-- Bootstrap JS -->
-    {#<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"#}
-    {#        integrity="sha384-ka7Sk0Gln4gmtz2MlQnikT1wXgYsOg+OMhuP+IlRH9sENBO0LRn5q+8nbTov4+1p"#}
-    {#        crossorigin="anonymous"></script>#}
-    {{ form.media }}
-    <!-- Include jQuery -->
-
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/task_workspace.css' %}">
 {% endblock %}
 
 {% block body %}
-    {#<div class="container">#}
-    {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>Home</h1>
-            <nav>
-                {% if nav_dict %}
-                    <ol class="breadcrumb">
-                        {% for key, value in nav_dict.items %}
-                            <li class="breadcrumb-item"><a href="{{ value }}">{{ key }}</a></li>
-                        {% endfor %}
-                    </ol>
-                {% endif %}
-            </nav>
-        </div>
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="section">
-                    <p class="mt-4">What do you want to process?</p>
-                    <div class="row">
-                        <div class="col">
-                            <a class="btn btn-primary btn-lg" href="{% url 'caidapp:taxon_processing' %}">
-                                <img src="{% static 'caidapp/taxon_classification.svg' %}" alt="taxon classification icon" class="img-fluid" style="max-height: 100px;">
-                                <br>Taxon</a>
-                        </div>
-                        <div class="col"
-                                {% if not user.caiduser.workgroup %} title="No workgroup assigned. Ask admin to create it for you." {% endif %}
-                        >
-                            <a
-                                href="{% url 'caidapp:dash_identities' %}"
-                                    class="btn btn-primary btn-lg {% if not user.caiduser.workgroup %} disabled {% endif %}"
-                            >
-                                <img src="{% static 'caidapp/identification.svg' %}" alt="taxon classification icon" class="img-fluid" style="max-height: 100px;">
-                                <br>Indentity</a>
-                        </div>
+{% with profile=user.caiduser %}
+<header class="dashboard-title">
+    <div>
+        <h1>Home</h1>
+    </div>
+    {% if can_upload and not first_upload %}
+        <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
+        </a>
+    {% endif %}
+</header>
 
+{% if home_next_steps %}
+    <section class="next-step" aria-label="Suggested next steps" data-next-steps>
+        <i class="bi bi-compass" aria-hidden="true"></i>
+        <span>Suggested next steps</span>
+        {% for step in home_next_steps %}
+            <a href="{{ step.url }}" data-step>
+                {{ step.label }}
+                <span class="queue-size">{{ step.count|intcomma }} {{ step.unit }}{{ step.count|pluralize }}</span>
+                <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        {% endfor %}
+        {% if home_next_steps|length > 1 %}
+            <div data-controls hidden>
+                <button type="button" data-prev aria-label="Previous suggestion">&#8249;</button>
+                <span data-position></span>
+                <button type="button" data-next aria-label="Next suggestion">&#8250;</button>
+                <button type="button" data-pause>Pause</button>
+            </div>
+        {% endif %}
+    </section>
+{% elif can_upload and first_upload %}
+    <div class="next-step">
+        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
+        <a href="{% url 'caidapp:new_upload' %}{% if checklist.upload_target %}?upload_target={{ checklist.upload_target }}{% endif %}">Upload media <span class="queue-size">{% if profile.show_reid and profile.show_taxon_classification %}Mixed or unknown species? Classify taxa first. One species? Identify individuals.{% else %}Images, videos, folders or ZIP files{% endif %}</span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+    </div>
+{% endif %}
+
+{% if profile.show_reid and not profile.workgroup %}
+<nav class="workflows" aria-label="Workflows">
+    <div class="workflow identify">
+        <span>Individual identification</span>
+        <small>Ask an administrator to add you to a workgroup to start identifying individuals.</small>
+    </div>
+</nav>
+{% endif %}
+
+{% include "caidapp/includes/getting_started.html" %}
+
+{% if processing_uploads %}
+    <section class="upload-activity" aria-labelledby="upload-activity-title">
+        <div class="overview-heading">
+            <h2 id="upload-activity-title">Upload activity</h2>
+            <a href="{% url 'caidapp:uploads' %}">View uploads <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        <p class="small text-warning-emphasis" role="status" data-upload-warning hidden></p>
+        <ul class="upload-list" data-upload-status-url="{% url 'caidapp:uploads_status_api' 'species' %}" data-active-only>
+            {% for uploadedarchive in processing_uploads %}
+                <li class="upload-list-row upload-activity-row" data-archive-id="{{ uploadedarchive.id }}">
+                    <div class="upload-list-info">
+                        <div class="upload-name"><a href="{% url 'caidapp:uploadedarchive_detail' uploadedarchive.id %}">{{ uploadedarchive }}</a></div>
+                        <div>{{ uploadedarchive.mediafiles_at_upload|intcomma }} media file{{ uploadedarchive.mediafiles_at_upload|pluralize }}</div>
                     </div>
+                    <div class="upload-list-status">
+                        {% include "caidapp/upload_live_status.html" %}
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+{% endif %}
 
-                </div>
-                {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-                {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded#}
-                {#                        Archive: {{ mediafile.parent }}</a></li>#}
-                {#                </ol>#}
-            </div>
-        </div>
-        <div class="card mt-2">
-            <div class="card-body">
-                <h2 class="card-title">User data</h2>
-                {{ user.caiduser.number_of_uploaded_archives }} archives uploaded {{ user }}<br>
-                {{ user.caiduser.number_of_uploaded_media_files }} media files uploaded by {{ user }} <br>
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+{% include "caidapp/includes/dashboard_task_activity.html" %}
 
-                {% if user.caiduser.workgroup %}
-                <h2 class="card-title">Workgroup data</h2>
-                {{ user.caiduser.workgroup.number_of_uploaded_archives }} archives uploaded by members of {{ user.caiduser.workgroup.name }}<br>
-                {{ user.caiduser.workgroup.number_of_uploaded_media_files }} media files uploaded by members of {{ user.caiduser.workgroup.name }} <br>
-                {% else %}
-                {%  endif %}
+{% if archive_count or personal_scope or media_totals.total_mediafiles %}
+<section id="overview" aria-labelledby="overview-title">
+    <div class="overview-heading">
+        <h2 id="overview-title">Collection overview</h2>
+        {% if profile.workgroup %}
+            <nav class="scope" aria-label="Collection statistics">
+                <a href="{% url 'caidapp:home' %}#overview" {% if not personal_scope %}aria-current="page"{% endif %}>Workgroup</a>
+                <a href="?scope=personal#overview" {% if personal_scope %}aria-current="page"{% endif %}>My uploads</a>
+            </nav>
+        {% endif %}
+    </div>
+    {% if archive_count or media_totals.total_mediafiles %}
+    <dl class="totals">
+        <div><dt><i class="bi bi-archive" aria-hidden="true"></i>Uploads</dt><dd>{{ archive_count|intcomma }}</dd></div>
+        <div><dt><i class="bi bi-collection" aria-hidden="true"></i>Media files</dt><dd>{{ media_totals.total_mediafiles|intcomma }}</dd></div>
+        <div><dt><i class="bi bi-image" aria-hidden="true"></i>Images</dt><dd>{{ media_totals.images_count|intcomma }}</dd></div>
+        <div><dt><i class="bi bi-camera-video" aria-hidden="true"></i>Videos</dt><dd>{{ media_totals.videos_count|intcomma }}</dd></div>
+    </dl>
+    {% if monthly_uploads or top_taxa %}
+    <div class="analytics">
+        {% if monthly_uploads %}
+        <section class="chart-panel" aria-labelledby="monthly-title">
+            <h3 id="monthly-title">Monthly Images vs Videos</h3>
+                {{ monthly_uploads|json_script:"monthly-data" }}
+                <div class="chart" id="monthly-chart" aria-hidden="true"></div>
+                <details open>
+                    <summary>Monthly upload counts</summary>
+                    <table>
+                        <thead><tr><th>Month</th><th>Images</th><th>Videos</th></tr></thead>
+                        <tbody>
+                        {% for row in monthly_uploads %}
+                            <tr><th scope="row">{{ row.month }}</th><td>{{ row.image }}</td><td>{{ row.video }}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </details>
+        </section>
+        {% endif %}
+        {% if top_taxa %}
+        <section class="chart-panel" aria-labelledby="taxa-title">
+            <h3 id="taxa-title">Top Taxa by Media Files</h3>
+                {{ top_taxa|json_script:"taxa-data" }}
+                <div class="chart" id="taxa-chart" aria-hidden="true"></div>
+                <details open>
+                    <summary>Media file counts by taxon</summary>
+                    <table>
+                        <thead><tr><th>Taxon</th><th>Media files</th></tr></thead>
+                        <tbody>
+                        {% for row in top_taxa %}
+                            <tr><th scope="row">{{ row.taxon__name }}</th><td>{{ row.count|intcomma }}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </details>
+        </section>
+        {% endif %}
+    </div>
+    <p class="chart-source">Charts updated {{ home_dashboard_updated_at|date:"j M Y, H:i T" }} · {{ home_dashboard_source }}</p>
+    {% endif %}
+    {% else %}
+    <p>No personal uploads yet.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endwith %}
+{% endblock %}
 
-
-            </div>
-        </div>
-        </div><!-- End Page Title -->
+{% block script %}
+    {% if monthly_uploads or top_taxa %}
+        <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    {% endif %}
+    <script defer src="{% static 'caidapp/js/home.js' %}?v=next-steps"></script>
+    <script defer src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>
+    {% if processing_uploads %}
+        <script defer src="{% static 'caidapp/uploads.js' %}?v=upload-feedback"></script>
     {% endif %}
 {% endblock %}

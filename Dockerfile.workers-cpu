@@ -1,0 +1,42 @@
+FROM python:3.12-slim-bookworm AS base
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg git libgomp1 libimage-exiftool-perl tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=cache,id=wrid-cpu-pip,target=/root/.cache/pip \
+    pip install --index-url https://download.pytorch.org/whl/cpu \
+        'torch==2.7.0+cpu' torchvision==0.22.0 numpy==1.26.4 pillow==11.1.0
+
+ENV PYTHONPATH=/opt/wildlife \
+    PYTHONUNBUFFERED=1
+
+FROM base AS taxon
+RUN --mount=type=cache,id=wrid-cpu-pip,target=/root/.cache/pip \
+    --mount=type=bind,source=src/taxon_worker/requirements.txt,target=/tmp/requirements.txt \
+    pip install -r /tmp/requirements.txt gitpython ipython pandas==2.2.3 pillow==10.3.0 psutil seaborn tqdm==4.66.3
+
+ENV TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 \
+    TAXON_WARM_UP_DETECTION_MODEL_ON_START=false
+WORKDIR /taxon_worker
+COPY src/wildlife_model_cache.py /opt/wildlife/
+COPY src/taxon_worker/ ./
+CMD ["celery", "-A", "worker.taxon_worker", "worker", "--pool=threads", "--concurrency=1", "--loglevel=info", "--queues=taxon_worker"]
+
+FROM base AS identification
+RUN --mount=type=cache,id=wrid-cpu-pip,target=/root/.cache/pip \
+    --mount=type=bind,source=src/identification_worker/requirements.txt,target=/tmp/requirements.txt \
+    pip install -r /tmp/requirements.txt \
+        albumentations==1.3.1 h5py jinja2 matplotlib omegaconf==2.3.0 opencv-python-headless==4.10.0.84 \
+        psutil pycocotools pytorch_metric_learning==2.8.1 seaborn tensorboard timm==1.0.17 tqdm transformers==4.46.3 \
+        git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf && \
+    pip install --no-deps \
+        git+https://github.com/cvg/LightGlue.git@edb2b838efb2ecfe3f88097c5fad9887d95aedad \
+        git+https://github.com/cvg/glue-factory.git@1f56839db2242929960d70f85bfac6c19ef2821c
+
+WORKDIR /identification_worker
+COPY src/identification_worker/wildlife-tools/ ./wildlife-tools/
+RUN --mount=type=cache,id=wrid-cpu-pip,target=/root/.cache/pip pip install --no-deps -e ./wildlife-tools
+COPY src/wildlife_model_cache.py /opt/wildlife/
+COPY src/identification_worker/ ./
+CMD ["celery", "-A", "worker.identification_worker", "worker", "--pool=threads", "--concurrency=1", "--loglevel=info", "--queues=identification_worker"]

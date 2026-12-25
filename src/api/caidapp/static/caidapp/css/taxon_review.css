@@ -1,0 +1,38 @@
+.taxon-review-panel, .taxon-verify-card {
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--surface);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.taxon-review-panel { padding: clamp(.85rem, 2vw, 1.25rem); margin-bottom: 1rem }
+.taxon-review-panel h2, .taxon-verify-group h2 { font-size: 1.25rem }
+.taxon-review-panel form { margin-top: .8rem }
+.taxon-review-panel label { font-size: .9rem; font-weight: 650 }
+.taxon-review-actions, .taxon-review-pagination, .taxon-check, .taxon-suggestion {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .55rem;
+}
+.taxon-review-actions { align-items: end }
+.taxon-review-actions > div { min-width: 0; flex: 1 1 13rem }
+.taxon-review-button:disabled { opacity: .58; cursor: default }
+.taxon-review .manual-observation:target { border-color: var(--accent) }
+.taxon-review [hidden], .taxon-verification [hidden] { display: none }
+.taxon-handoff { max-width: 780px }
+.taxon-handoff .manual-back { color: var(--accent) }
+.taxon-handoff-counts { list-style: none; padding: 0; margin: 1rem 0 0 }
+.taxon-handoff-counts li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; border-top: 1px solid var(--rule); padding: .65rem 0 }
+
+.taxon-review .manual-field { min-width: 0 }
+.taxon-review .manual-observation.has-changes { box-shadow: inset 4px 0 var(--accent) }
+.taxon-review .select2-container { min-width: 0; max-width: 100% }
+.taxon-review .select2-selection--single {
+    display: flex; align-items: center; min-height: 42px; border: 1px solid var(--rule);
+    border-radius: 9px; background: var(--surface);
+}
+.taxon-review .select2-selection--single .select2-selection__rendered { width: 100%; color: var(--ink) }
+.taxon-review .select2-selection--single .select2-selection__arrow { top: 7px }
+.taxon-review .select2-selection--single .select2-selection__placeholder { color: var(--muted) }
+.taxon-review .select2-container--focus .select2-selection { outline: 2px solid var(--accent) }

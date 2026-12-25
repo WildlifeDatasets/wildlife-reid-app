@@ -1,0 +1,224 @@
+.similar-review-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem 1rem;
+    margin-block: .8rem;
+}
+
+.similar-review-toolbar [data-bbox-controls] {
+    margin: 0 !important;
+}
+
+.similar-bulk-form {
+    flex-basis: 100%;
+    padding-top: .65rem;
+    border-top: 1px solid var(--rule);
+}
+
+.similar-bulk-form .identity-detail-button {
+    margin: .15rem 0;
+}
+
+.review-results-section {
+    margin-block: 1.5rem;
+}
+
+.review-results-section > h2 {
+    font-size: 1.35rem;
+}
+
+.review-results-section > p {
+    margin-block: .3rem .65rem !important;
+}
+
+.similar-pair-cards,
+.similar-pair-rows {
+    display: grid;
+    gap: .75rem;
+}
+
+.similar-pair-cards {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 31rem), 1fr));
+}
+
+.similar-pair-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "left direction right score"
+        "selection selection actions actions";
+    align-items: center;
+    gap: .65rem;
+    min-width: 0;
+    padding: .8rem;
+    border: 1px solid var(--rule);
+    border-radius: .8rem;
+    background: var(--surface);
+}
+
+.similar-pair-sides {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas: "left direction right";
+    align-items: start;
+    gap: .55rem;
+}
+
+.similar-pair-left { grid-area: left }
+.similar-pair-right { grid-area: right }
+.similar-pair-row-direction { grid-area: direction; align-self: center }
+.similar-pair-selection { grid-area: selection }
+.similar-pair-score { grid-area: score }
+.similar-pair-actions { grid-area: actions }
+
+.similar-pair-row:has(input[name="pairs"]:checked),
+.similar-pair-card:has(input[name="pairs"]:checked) {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.similar-card-side {
+    border: 1px solid var(--rule);
+    border-radius: .6rem;
+    min-width: 0;
+}
+
+.similar-pair-row-side {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    min-width: 0;
+}
+
+.similar-pairs .similar-pair-thumbnail-widget {
+    flex: 0 0 auto;
+    width: min(8rem, 100%);
+}
+
+.similar-pair-row-thumbnail {
+    display: grid;
+    place-content: center;
+    width: 100%;
+    height: 6rem;
+    overflow: hidden;
+    border-radius: .5rem;
+    background: #10251c;
+    color: #e8f4eb;
+    font-size: .83rem;
+    text-align: center;
+}
+
+.similar-pair-row-thumbnail:has(img) {
+    display: block;
+}
+
+.similar-card-side .similar-pair-row-thumbnail {
+    height: clamp(7rem, 17vw, 14rem);
+    border-radius: .5rem .5rem 0 0;
+}
+
+.similar-pair-row-thumbnail img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.similar-pair-row-info {
+    flex: 1 1 6rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.similar-card-side .similar-pair-row-info {
+    padding: .55rem;
+}
+
+.similar-pair-row-info p {
+    font-size: .8rem !important;
+}
+
+.similar-pair-selection label {
+    display: flex;
+    align-items: baseline;
+    gap: .4rem;
+    cursor: pointer;
+    font-size: .86rem;
+    overflow-wrap: anywhere;
+}
+
+.similar-pair-selection input {
+    flex-shrink: 0;
+}
+
+.similar-pair-row-direction .identity-detail-button {
+    min-width: 2.45rem;
+    cursor: pointer;
+}
+
+.similar-pair-row-direction .btn-check:focus-visible + label {
+    outline: 3px solid #2691d7;
+    outline-offset: 3px;
+}
+
+.similar-pair-row-direction .btn-check:checked + label {
+    color: var(--accent);
+    background: var(--tint);
+}
+
+.similar-pair-score {
+    color: var(--muted);
+    font-size: .85rem;
+    overflow-wrap: anywhere;
+}
+
+.similar-pair-row .similar-pair-score span {
+    display: block;
+    max-width: 8rem;
+}
+
+.similar-pair-score strong {
+    color: var(--ink);
+}
+
+.similar-pair-card > :is(.similar-pair-selection, .similar-pair-actions),
+.similar-pair-card > .similar-pair-sides {
+    margin-top: .65rem;
+}
+
+.similar-pair-actions .identity-detail-button {
+    min-height: 2.25rem;
+    padding: .4rem .6rem;
+    font-size: .84rem;
+}
+
+@media (max-width: 720px) {
+    .similar-pair-row {
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        grid-template-areas:
+            "left direction right"
+            "score score score"
+            "selection selection selection"
+            "actions actions actions";
+    }
+
+    .similar-pair-row-side {
+        align-self: start;
+    }
+
+    .similar-pairs .similar-pair-thumbnail-widget {
+        max-width: 100%;
+        width: 100%;
+    }
+
+    .similar-pair-row .similar-pair-score span {
+        display: inline;
+    }
+}
+
+.similar-pairs .similar-bulk-form .badge {
+    color: var(--ink);
+    background-color: var(--tint) !important;
+}

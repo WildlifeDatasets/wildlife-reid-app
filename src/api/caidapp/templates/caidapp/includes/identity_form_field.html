@@ -1,0 +1,6 @@
+{% load custom_filters %}
+<div class="identity-form-field{% if field.name == 'note' %} identity-form-wide{% endif %}">
+    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span aria-hidden="true">*</span>{% endif %}</label>
+    {% form_control field %}
+    {% include "caidapp/includes/field_feedback.html" %}
+</div>

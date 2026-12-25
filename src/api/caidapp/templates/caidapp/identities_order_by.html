@@ -1,42 +1,27 @@
-<a href="{% querystring request.GET view='cards' %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-grid"></i></a>
-<a href="{% querystring request.GET view='list' %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-list"></i></a>
-
-<div class="btn-group text-right">
+<div class="identity-controls">
+    <div role="group" aria-label="Identity view" class="identity-controls">
+        <a class="identity-control" data-browse-view href="{% querystring request.GET view='cards' sort=sort_key dir=sort_direction per_page=records_per_page %}"{% if view_mode == 'cards' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> Cards</a>
+        <a class="identity-control" data-browse-view href="{% querystring request.GET view='list' sort=sort_key dir=sort_direction per_page=records_per_page %}"{% if view_mode == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list" aria-hidden="true"></i> List</a>
+    </div>
     <div class="dropdown">
-        <button class="btn btn-outline-secondary dropdown-toggle btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Order By
-        </button>
+        <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Sort by {{ sort_label }}</button>
         <ul class="dropdown-menu">
-            <li><a class="dropdown-item" href="{% querystring request.GET sort='name' dir='desc'  %}">▼ Name</a></li>
-            <li><a class="dropdown-item" href="{% querystring request.GET sort='name' dir='asc'  %}">▲ Name</a></li>
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  '-name' %}">▼ Name</a></li>#}
-{#            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'name' %}">▲ Name</a></li>#}
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-sex' %}">▼ Sex</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'sex' %}">▲ Sex</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-birth_date' %}">▼ Birth date</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'birth_date' %}">▲ Birth date</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-death_date' %}">▼ Death date</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'death_date' %}">▲ Death date</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-coat_type' %}">▼ Coat type</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'coat_type' %}">▲ Coat type</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-mediafile_count' %}">▼ Count of media files</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'mediafile_count' %}">▲ Count of media files</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-representative_mediafile_count' %}">▼ Count of representative media files</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'representative_mediafile_count' %}">▲ Count of representative media files</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural '-locality_count' %}">▼ Count of localities</a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_sort_anything_by' name_plural  'locality_count' %}">▲ Count of localities</a></li>
+            {% for key, label in sort_options.items %}
+                <li><a class="dropdown-item{% if sort_key == key %} active{% endif %}" href="{% querystring request.GET sort=key dir=sort_direction page=1 %}">{{ label }}</a></li>
+            {% endfor %}
         </ul>
     </div>
-    <div class="dropdown ms-1">
-        <button class="btn btn-outline-secondary dropdown-toggle btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            Items Per Page
-        </button>
+    {% if sort_direction == "asc" %}
+        <a class="identity-control" href="{% querystring request.GET dir='desc' sort=sort_key page=1 %}" aria-label="Ascending. Sort descending" title="Sort descending"><i class="bi bi-sort-up" aria-hidden="true"></i></a>
+    {% else %}
+        <a class="identity-control" href="{% querystring request.GET dir='asc' sort=sort_key page=1 %}" aria-label="Descending. Sort ascending" title="Sort ascending"><i class="bi bi-sort-down" aria-hidden="true"></i></a>
+    {% endif %}
+    <div class="dropdown">
+        <button class="identity-control dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">{{ records_per_page }} / page</button>
         <ul class="dropdown-menu">
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 6 %}"> 6 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 12 %}"> 12 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 24 %}"> 24 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 48 %}"> 48 </a></li>
-            <li><a class="dropdown-item" href="{% url 'caidapp:set_item_number_anything' name_plural 96 %}"> 96 </a></li>
+            {% for option in per_page_options %}
+                <li><a class="dropdown-item{% if records_per_page == option %} active{% endif %}" href="{% querystring request.GET per_page=option page=1 %}">{{ option }}</a></li>
+            {% endfor %}
         </ul>
     </div>
 </div>

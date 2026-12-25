@@ -64,33 +64,62 @@ services:
     image: caid/api:dev
     build:
       context: .
-      dockerfile: ./src/api/Dockerfile_dev
+      dockerfile: ./src/api/Dockerfile
+      target: dev
     restart: "no"
     ports:
-      - "22280:22280"  # direct access to API for development purposes (with auto-reload of static files)
+      - "127.0.0.1:22280:22280"
     env_file:
       - "src/variables.env"
       - "src/variables.dev.env"
-      - ".env"
+      - path: .env
+        required: false
     environment:
       DEBUG: "True"
+      CAID_SEED_DEV_USERS: ${CAID_SEED_DEV_USERS:-1}
       CAID_HOST: ${CAID_HOST:-localhost}
+      WRAP_TEST_DATA_DIR: /wrap_test_data
     volumes:
       - ./src/api:/api
+      - ./src/taxon_worker/duplicates:/taxon_worker/duplicates:ro
       - api-data-dev:/data  # data used only by API
+      - operations-data-dev:/operations:ro
       - private-data-dev:/private_data  # private keys that should not be automatically backed up
-      - ${CAID_IMPORT:-./caid_import}:/caid_import
+      - ${WRAP_TEST_DATA_HOST_DIR:-./caid_import}:/wrap_test_data:ro
       - shared-data:/shared_data
 #    expose:
 #      - 22280  # this limit access to the inner nginx only
-#    depends_on:
-#      - taxon_worker_dev
-#      - identification_worker_dev
+    depends_on:
+      - duplicate_worker_dev
     labels:
       com.piva-ai.group: "applications"
     networks:
       - dev_backend
       - dev_frontend
+
+  operations_monitor_dev:
+    image: caid/api:dev
+    restart: unless-stopped
+    # Keep caidapp/celery.py from shadowing the installed Celery package.
+    command: ["python", "-P", "caidapp/operations_monitor.py"]
+    env_file:
+      - "src/variables.env"
+      - "src/variables.dev.env"
+      - path: .env
+        required: false
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+    volumes:
+      - ./src/api:/api:ro
+      - operations-data-dev:/operations
+    networks:
+      - dev_backend
 
   taxon_worker_dev:
     platform: linux/amd64
@@ -103,7 +132,10 @@ services:
     env_file:
       - "src/variables.env"
       - "src/variables.dev.env"
-      - ".env"
+      - path: .env
+        required: false
+    environment:
+      WRAP_TEST_DATA_DIR: /wrap_test_data
     deploy:
       resources:
         reservations:
@@ -114,10 +146,47 @@ services:
     volumes:
       - ./src/taxon_worker:/taxon_worker
       - taxon-worker-data-dev:/data  # data used only by Worker
+      - ${WRAP_TEST_DATA_HOST_DIR:-./caid_import}:/wrap_test_data:ro
       - shared-data:/shared_data
     depends_on:
       - broker_dev
       - redis_dev
+    labels:
+      com.piva-ai.group: "applications"
+    networks:
+      - dev_backend
+
+  duplicate_worker_dev:
+    platform: linux/amd64
+    # Reuse the taxon image, but run only CPU duplicate tasks in this process.
+    image: caid/taxon_worker:dev
+    restart: "no"
+    working_dir: /taxon_worker
+    command: ["celery", "-A", "duplicate_worker.duplicate_worker", "worker", "--pool=prefork", "--concurrency=1", "--hostname=duplicates@%h", "--loglevel=info", "--queues=duplicate_worker", "--max-tasks-per-child=1"]
+    cpus: 2
+    mem_limit: 2g
+    env_file:
+      - "src/variables.env"
+      - "src/variables.dev.env"
+      - path: .env
+        required: false
+    environment:
+      NVIDIA_VISIBLE_DEVICES: void
+      PYTHONPATH: /taxon_worker:/opt/wildlife
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    volumes:
+      - ./src/taxon_worker:/taxon_worker
+      - shared-data:/shared_data
+    depends_on:
+      - broker_dev
+      - redis_dev
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A duplicate_worker.duplicate_worker inspect ping --destination=duplicates@$$HOSTNAME --timeout=5"]
+      interval: 30s
+      timeout: 15s
+      start_period: 45s
+      retries: 3
     labels:
       com.piva-ai.group: "applications"
     networks:
@@ -125,6 +194,8 @@ services:
 
   identification_worker_dev:
     platform: linux/amd64
+    # PyTorch DataLoader workers use /dev/shm to exchange batch tensors.
+    shm_size: 1gb
     image: caid/identification_worker:dev
     build:
       context: .
@@ -132,19 +203,13 @@ services:
 #    container_name: caid-dev-identification-worker
     restart: "no"
     environment:
-      POSTGRES_DB: identification_worker
-      POSTGRES_HOST: identification_worker_db_dev
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
       TZ: Europe/Prague
-      RABBITMQ_HOST: broker_dev
-      RABBITMQ_URL: "amqp://user:22pmDB%c@broker_dev:5672"
-      REDIS_HOST: redis_dev
-      REDIS_URL: "redis://:password@redis_dev:6379/1"
     env_file:
       - "src/variables.env"
-      - ".env"
+      # Share the API's Celery broker and result backend for task progress.
+      - "src/variables.dev.env"
+      - path: .env
+        required: false
     deploy:
       resources:
         reservations:
@@ -152,7 +217,6 @@ services:
             - driver: nvidia
               device_ids: [ '0' ]
               capabilities: [ gpu ]
-    #      - "src/variables.dev.env" # this will override the POSTGRES_DB and other variables
     volumes:
       - ./src/identification_worker:/identification_worker
       - identification-worker-data-dev:/data  # data used only by Worker
@@ -160,29 +224,6 @@ services:
     depends_on:
       - broker_dev
       - redis_dev
-      - identification_worker_db_dev
-    #      - identification-worker
-    labels:
-      com.piva-ai.group: "applications"
-    networks:
-      - dev_backend
-
-  identification_worker_db_dev:
-    image: postgres:14.4-alpine
-#    container_name: caid-dev-identification-worker-db
-    restart: "no"
-#    ports:
-#      - "5433:5432"
-    environment:
-      TZ: Europe/Prague
-      POSTGRES_DB: identification_worker
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - identification-worker-db-data-dev:/var/lib/postgresql/data
-    expose:
-      - 5432
     #      - identification-worker
     labels:
       com.piva-ai.group: "applications"
@@ -200,7 +241,7 @@ services:
     depends_on:
       - api_dev
     ports:
-      - "13680:22280"  # Nginx will redirect static files from collectstatics (no auto-reload)
+      - "127.0.0.1:13680:22280"
     labels:
       com.piva-ai.group: "applications"
     environment:
@@ -217,6 +258,7 @@ services:
 #      - "./shared_data_2/:/shared_data"
 
 volumes:
+  operations-data-dev:
   redis-data-dev:
     driver: local
   db-data-dev:
@@ -226,8 +268,6 @@ volumes:
   taxon-worker-data-dev:
     driver: local
   identification-worker-data-dev:
-    driver: local
-  identification-worker-db-data-dev:
     driver: local
   private-data-dev:
     driver: local

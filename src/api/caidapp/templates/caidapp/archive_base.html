@@ -1,0 +1,14 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/archive.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="identity-detail archive-page">
+    {% block archive_content %}{% endblock %}
+</div>
+{% endblock %}

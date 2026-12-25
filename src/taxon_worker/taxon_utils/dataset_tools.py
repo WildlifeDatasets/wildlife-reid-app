@@ -13,6 +13,7 @@ import uuid
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from time import time
 from typing import List, Optional, Tuple
 
 import numpy as np
@@ -23,12 +24,12 @@ from tqdm import tqdm
 from tqdm.contrib.logging import logging_redirect_tqdm
 
 from .inout import extract_archive
-from .sequence_identification import add_datetime_from_exif_in_parallel
+from .sequence_identification import add_datetime
 
 logger = logging.getLogger("app")
 
 
-image_extensions = [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"]
+image_extensions = [".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"]
 video_extensions = [".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v"]
 
 # this is first level preprocessing fixing the most obvious typos.
@@ -597,30 +598,6 @@ def get_lynx_id_as_parent_name(relative_path: str) -> Optional[str]:
         return None
 
 
-def get_lynx_id_in_sumava(relative_path: str) -> Optional[str]:
-    """
-    Get linx ID based on directory path in Sumava dataset.
-
-    Function is dependent on Sumava dataset directory structure.
-
-    Parameters
-    ----------
-    relative_path: str
-        Relative path to the media file.
-
-    Returns
-    -------
-    str :
-        Identification of the lynx as a string or None if not applicable.
-
-    """
-    path = Path(relative_path)
-    if (path.parts[0] not in ("TRIDENA", "NETRIDENA")) and len(path.parts) > 2:
-        return path.parts[2]
-    else:
-        return None
-
-
 def make_zipfile(output_filename: Path, source_dir: Path):
     """Make archive (zip, tar.gz) from a folder.
 
@@ -744,7 +721,10 @@ def make_dataset(
             lambda filename: os.path.join(dataset_name, filename)
         )
     if mode == "convert":
-        dataframe["image_path"] = dataframe["image_path"].apply(
+        image_rows = (
+            dataframe["media_type"].eq("image") if "media_type" in dataframe else pd.Series(True, index=dataframe.index)
+        )
+        dataframe.loc[image_rows, "image_path"] = dataframe.loc[image_rows, "image_path"].apply(
             lambda filename: str(Path(filename).with_suffix(".webp"))
         )
 
@@ -938,6 +918,9 @@ class SumavaInitialProcessing:
         make_csv: bool = True,
         # n_jobs: Optional[int] = None,
         exclude: Optional[list] = None,
+        *,
+        progress=None,
+        read_timestamp_ocr: bool = True,
     ) -> pd.DataFrame:
         """Get list of paths based on EXIF in parallel way.
 
@@ -957,13 +940,17 @@ class SumavaInitialProcessing:
 
         if make_exifs:
             datetime_list, read_error_list, source_list, exifs = self.add_datetime_from_exif_in_parallel(
-                output_dict["original_path"]
+                output_dict["original_path"], progress=progress, read_timestamp_ocr=read_timestamp_ocr
             )
 
             output_dict["datetime"] = datetime_list
             output_dict["read_error"] = read_error_list
             output_dict["datetime_source"] = source_list
             output_dict["exif"] = exifs
+        else:
+            output_dict["datetime"] = None
+            output_dict["read_error"] = ""
+            output_dict["datetime_source"] = ""
 
         df = pd.DataFrame(output_dict)
         self.filelist_df = df
@@ -977,24 +964,44 @@ class SumavaInitialProcessing:
 
         return df
 
-    def add_datetime_from_exif_in_parallel(self, original_paths: list[Path]) -> Tuple[list, list, list, list]:
+    def add_datetime_from_exif_in_parallel(
+        self, original_paths: list[Path], *, progress=None, read_timestamp_ocr: bool = True
+    ) -> Tuple[list, list, list, list]:
         """Get list of datetimes from EXIF.
 
         The EXIF information is extracted in single-core way but with the help of ExifTool.
         """
-        return add_datetime_from_exif_in_parallel(
-            original_paths, dataset_basedir=self.dataset_basedir, num_cores=self.num_cores
+        start_time = time()
+        results = add_datetime(
+            original_paths,
+            dataset_basedir=self.dataset_basedir,
+            num_cores=self.num_cores,
+            progress=progress,
+            ocr_suffixes=(*image_extensions, *video_extensions) if read_timestamp_ocr else (),
         )
+        end_time = time()
+
+        logger.info(f"++++++++++++++++++++++++++ Datetime extraction, time taken: {end_time - start_time} seconds")
+
+        return results
 
 
 def add_column_with_lynx_id(df: pd.DataFrame, contain_identities: bool = False) -> pd.DataFrame:
-    """Create column with lynx id based on directory structure."""
+    """Create column with lynx id based on directory structure.
+
+    Identities are inferred from directories only for uploads marked as containing identities.
+    Otherwise only explicit values (path mapping, path regex) are kept, because the API turns
+    every unique_name into an assigned identity.
+    """
     if contain_identities:
-        df["unique_name"] = df["original_path"].apply(get_lynx_id_as_parent_name)
+        generated_unique_name = df["original_path"].apply(get_lynx_id_as_parent_name)
     else:
-        # If we don't know about identity, we can check if the structure is similar to SUMAVA
-        # Get ID of lynx from directories in basedir beside "TRIDENA" and "NETRIDENA"
-        df["unique_name"] = df["original_path"].apply(get_lynx_id_in_sumava)
+        generated_unique_name = pd.Series([None] * len(df), index=df.index, dtype=object)
+    if "unique_name" in df.columns:
+        has_unique_name = df["unique_name"].notnull() & (df["unique_name"] != "")
+        df["unique_name"] = df["unique_name"].where(has_unique_name, generated_unique_name)
+    else:
+        df["unique_name"] = generated_unique_name
     return df
 
 
@@ -1245,7 +1252,14 @@ def analyze_dataset_directory(
     num_cores: Optional[int] = None,
     latin_to_taxonomy_csv_path: Optional[Path] = None,
     contains_identities: bool = False,
-    sequence_time_limit_s: int = 120,
+    sequence_time_limit_s: Optional[int] = 120,
+    path_structure_regex: Optional[str] = None,
+    path_structure_mapping: Optional[dict] = None,
+    allowed_original_paths: Optional[list[str]] = None,
+    *,
+    progress=None,
+    read_timestamp_ocr: bool = True,
+    defer_timestamps: bool = False,
 ):
     """Get species, locality, datetime and sequence_id from directory with media files.
 
@@ -1265,9 +1279,26 @@ def analyze_dataset_directory(
     if num_cores is None:
         num_cores = multiprocessing.cpu_count()
     init_processing = SumavaInitialProcessing(dataset_dir_path, num_cores=num_cores)
-    df0 = init_processing.make_paths_and_exifs_parallel(mask="**/*.*", make_exifs=True, make_csv=False)
+    df0 = init_processing.make_paths_and_exifs_parallel(
+        mask="**/*.*",
+        make_exifs=not defer_timestamps,
+        make_csv=False,
+        progress=progress,
+        read_timestamp_ocr=read_timestamp_ocr,
+    )
+    if allowed_original_paths is not None:
+        allowed = set(allowed_original_paths)
+        df0 = df0[df0["original_path"].map(lambda path: str(path).replace("\\", "/") in allowed)].reset_index(drop=True)
+        if df0.empty:
+            raise ValueError("No source media found in the selected upload scope.")
+    logger.debug(f"{path_structure_regex=}")
+    logger.debug(f"{path_structure_mapping=}")
 
     df = extract_information_from_dir_structure(df0, latin_to_taxonomy_csv_path=latin_to_taxonomy_csv_path)
+    if path_structure_mapping:
+        df = apply_path_structure_mapping(df, path_structure_mapping)
+    if path_structure_regex:
+        df = apply_path_structure_regex(df, path_structure_regex)
 
     df["datetime"] = pd.to_datetime(df0.datetime, errors="coerce")
     df["read_error"] = list(df0["read_error"])
@@ -1282,8 +1313,8 @@ def analyze_dataset_directory(
     df, hashes = find_unique_names_between_duplicate_files(df, basedir=Path(dataset_dir_path), num_cores=num_cores)
     df["content_hash"] = hashes
 
-    sequence_time_limit_s = int(sequence_time_limit_s)
-    df = extend_df_with_sequence_id(df, time_limit=f"{sequence_time_limit_s}s")
+    if sequence_time_limit_s is not None:
+        df = extend_df_with_sequence_id(df, time_limit=f"{int(sequence_time_limit_s)}s")
 
     # Turn NaN int None
     df = df.where(pd.notnull(df), None)
@@ -1311,13 +1342,101 @@ def analyze_dataset_directory(
     return metadata, duplicates
 
 
+def apply_path_structure_regex(df: pd.DataFrame, path_structure_regex: str) -> pd.DataFrame:
+    """Apply optional user-defined named-group regex to original paths.
+
+    Empty/invalid regex keeps the legacy directory parser behavior. Supported
+    groups map to columns already used later by the import pipeline.
+    """
+    try:
+        pattern = re.compile(path_structure_regex)
+    except re.error as exc:
+        logger.warning(f"Invalid path_structure_regex. Keeping legacy path parsing. Error: {exc}")
+        return df
+
+    group_to_column = {
+        "taxon": "vanilla_species",
+        "locality": "vanilla_location",
+        "identity": "unique_name",
+        # Keep accepting mappings saved by older upload forms.
+        "unique_name": "unique_name",
+        "check_date": "date",
+    }
+    for index, original_path in enumerate(df["original_path"]):
+        match = pattern.search(str(original_path).replace("\\", "/"))
+        if not match:
+            continue
+        groups = match.groupdict()
+        for group_name, column in group_to_column.items():
+            value = groups.get(group_name)
+            if value:
+                df.loc[index, column] = value
+                if group_name == "locality":
+                    df.loc[index, "location"] = clean_location_name(value)
+    return df
+
+
+def clean_location_name(value: str) -> str:
+    """Normalize location similarly to the legacy Sumava parser."""
+    return (
+        strip_accents(str(value))
+        .lower()
+        .replace(" ", "")
+        .replace("druhy_", "")
+        .replace("_", "")
+        .replace("3l-", "")
+        .replace("-", "")
+    )
+
+
+def apply_path_structure_mapping(df: pd.DataFrame, path_structure_mapping: dict) -> pd.DataFrame:
+    """Apply simple directory role mapping from the new upload UI.
+
+    The mapping uses zero-based directory indexes, not filename indexes:
+    {"locality": 0} maps "Prachatice/img001.jpg" to locality "Prachatice".
+    """
+    role_to_columns = {
+        "taxon": ("vanilla_species",),
+        "locality": ("vanilla_location", "location"),
+        "identity": ("unique_name",),
+        # Keep accepting mappings saved by older upload forms.
+        "unique_name": ("unique_name",),
+        "check_date": ("date",),
+    }
+    for index, original_path in enumerate(df["original_path"]):
+        path_parts = Path(str(original_path).replace("\\", "/")).parts
+        directory_parts = path_parts[:-1]
+        for role, raw_position in path_structure_mapping.items():
+            if role not in role_to_columns:
+                continue
+            try:
+                position = int(raw_position)
+            except (TypeError, ValueError):
+                continue
+            if position < 0 or position >= len(directory_parts):
+                continue
+            value = directory_parts[position]
+            if not value:
+                continue
+            for column in role_to_columns[role]:
+                df.loc[index, column] = clean_location_name(value) if column == "location" else value
+    return df
+
+
 def data_preprocessing(
     zip_path: Path,
     media_dir_path: Path,
     num_cores: Optional[int] = None,
     contains_identities: bool = False,
     post_update_csv_path: Path = Path("mediafile.post_update.csv"),
-    sequence_time_limit_s: int = 120,
+    sequence_time_limit_s: Optional[int] = 120,
+    path_structure_regex: Optional[str] = None,
+    path_structure_mapping: Optional[dict] = None,
+    *,
+    progress=None,
+    read_timestamp_ocr: bool = True,
+    defer_timestamps: bool = False,
+    allowed_original_paths: Optional[list[str]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Preprocessing of data in zip file.
 
@@ -1338,35 +1457,65 @@ def data_preprocessing(
 
     duplicates: DataFrame - List of duplicate files
     """
-    # create temporary directory
-    import tempfile
+    from tempfile import TemporaryDirectory
 
-    post_update_csv_path = Path(post_update_csv_path)
+    with TemporaryDirectory() as staging_dir:
+        source_dir = Path(staging_dir)
+        extract_archive(zip_path, output_dir=source_dir)
+        return prepare_media_directory(
+            source_dir,
+            media_dir_path,
+            num_cores=num_cores,
+            contains_identities=contains_identities,
+            post_update_csv_path=Path(post_update_csv_path),
+            sequence_time_limit_s=sequence_time_limit_s,
+            path_structure_regex=path_structure_regex,
+            path_structure_mapping=path_structure_mapping,
+            progress=progress,
+            read_timestamp_ocr=read_timestamp_ocr,
+            defer_timestamps=defer_timestamps,
+            allowed_original_paths=allowed_original_paths,
+        )
 
-    tmp_dir = Path(tempfile.gettempdir()) / str(uuid.uuid4())
-    tmp_dir.mkdir(exist_ok=False, parents=True)
 
-    # extract files to the temporary directory
-    logger.debug(f"extract zip archive: {zip_path=}")
-    extract_archive(zip_path, output_dir=tmp_dir)
-
-    logger.debug(f"analyze dataset directory: {tmp_dir=}")
-    # create metadata directory, hashing file names, datetime, sequences
+def prepare_media_directory(
+    source_dir: Path,
+    media_dir_path: Path,
+    *,
+    num_cores: Optional[int] = None,
+    contains_identities: bool = False,
+    post_update_csv_path: Optional[Path] = None,
+    sequence_time_limit_s: Optional[int] = None,
+    path_structure_regex: Optional[str] = None,
+    path_structure_mapping: Optional[dict] = None,
+    allowed_original_paths: Optional[list[str]] = None,
+    progress=None,
+    read_timestamp_ocr: bool = True,
+    defer_timestamps: bool = False,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Prepare metadata and normalized media from an already staged directory."""
     df, duplicates = analyze_dataset_directory(
-        tmp_dir,
+        source_dir,
         num_cores=num_cores,
         contains_identities=contains_identities,
         sequence_time_limit_s=sequence_time_limit_s,
+        path_structure_regex=path_structure_regex,
+        path_structure_mapping=path_structure_mapping,
+        allowed_original_paths=allowed_original_paths,
+        progress=progress,
+        read_timestamp_ocr=read_timestamp_ocr,
+        defer_timestamps=defer_timestamps,
     )
-    # post_update CSV is used for updating the metadata after all files are processed
+    if post_update_csv_path is not None:
+        find_any_spreadsheet_and_save_as_csv(source_dir, post_update_csv_path)
 
-    find_any_spreadsheet_and_save_as_csv(tmp_dir, post_update_csv_path)
-
+    if defer_timestamps and progress is not None:
+        progress.stage("normalize_media", "Preparing media")
     # df["original_path"].map(lambda fn: dataset_tools.make_hash(fn, prefix="media_data"))
     df = make_dataset(
         dataframe=df,
         dataset_name=None,
-        dataset_base_dir=tmp_dir,
+        dataset_base_dir=source_dir,
         output_path=media_dir_path,
         hash_filename=True,
         make_tar=False,
@@ -1376,20 +1525,21 @@ def data_preprocessing(
         mode="convert",
     )
 
-    shutil.rmtree(tmp_dir, ignore_errors=True)
-
     return df, duplicates
 
 
 def find_any_spreadsheet_and_save_as_csv(tmp_dir, csv_path):
     """Find any spreadsheet in directory and save it as CSV."""
-    post_update_path = sorted(list(tmp_dir.glob("**/*.csv")) + list(tmp_dir.glob("**/*.xlsx")))
-    post_update_path = post_update_path[-1] if len(post_update_path) > 0 else None
+    post_update_path = sorted(
+        list(tmp_dir.glob("**/*.csv")) + list(tmp_dir.glob("**/*.xls")) + list(tmp_dir.glob("**/*.xlsx"))
+    )
+    normalized = [path for path in post_update_path if path.name == "mediafile.post_update.csv"]
+    post_update_path = (normalized or post_update_path)[-1] if post_update_path else None
     logger.debug(f"{post_update_path=}")
     if post_update_path is not None:
         if post_update_path.suffix == ".csv":
             df_post_update = pd.read_csv(post_update_path)
-        elif post_update_path.suffix == ".xlsx":
+        elif post_update_path.suffix in (".xls", ".xlsx"):
             df_post_update = pd.read_excel(post_update_path)
         else:
             df_post_update = None
@@ -1421,6 +1571,10 @@ def make_zipfile_with_categories(
     tmp_dir = Path(tempfile.gettempdir()) / str(uuid.uuid4())
     tmp_dir.mkdir(exist_ok=False, parents=True)
     metadata = metadata.copy(deep=True)
+    available = metadata["image_path"].map(lambda name: (Path(media_dir_path) / name).is_file())
+    if not available.all():
+        logger.warning("Omitting %d missing prepared media files from the category ZIP.", int((~available).sum()))
+        metadata = metadata.loc[available].copy()
 
     # create category subdirectories and move images based on prediction
     new_image_paths = []

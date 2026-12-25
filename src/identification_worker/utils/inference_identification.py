@@ -2,8 +2,10 @@ import ast
 import logging
 import os
 import traceback
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Union
+from typing import Any, List, Literal, Optional, Union
 
 import cv2
 import numpy as np
@@ -23,6 +25,14 @@ from wildlife_tools.similarity.calibration import IsotonicCalibration
 from wildlife_tools.similarity.pairwise.collectors import CollectAll
 from wildlife_tools.similarity.pairwise.lightglue import MatchLightGlue
 
+from wildlife_model_cache import (
+    WEIGHTS_DIR,
+    download_checkpoint_if_missing,
+    download_sam3_checkpoint_if_missing,
+    log_model_operation,
+)
+
+from .postprocessing import _sequence_max_conf, _sequence_voting, _sequence_weighted_voting
 from .wildfusion_utils import SimilarityPipelineExtended, WildFusionExtended
 
 try:
@@ -42,6 +52,29 @@ logger.info(f"Using device: {DEVICE}")
 SAM: Sam | None = None
 SAM_PREDICTOR: SamPredictor | None = None
 IDENTIFICATION_MODELS: dict[str, SimilarityPipelineExtended] | None = None
+IDENTIFICATION_MODEL_CACHE_KEY: tuple[str, str] | None = None
+SAM3 = None
+SAM3_PREDICTOR: Any | None = None
+SEGMENTATION_BACKEND: Literal["sam3", "sam"] | None = None
+BBOX_RELATIVE_COLUMNS = ("bbox_cx", "bbox_cy", "bbox_w", "bbox_h")
+
+
+def _normalize_bbox_cxcywh(bbox_cxcywh: torch.Tensor, width: int, height: int) -> list[float]:
+    """Normalize cxcywh bbox coordinates to [0, 1] by image size."""
+    bbox = bbox_cxcywh.clone()
+    bbox[..., 0] /= width
+    bbox[..., 1] /= height
+    bbox[..., 2] /= width
+    bbox[..., 3] /= height
+    return bbox.flatten().tolist()
+
+
+@dataclass
+class Prediction:
+    name: str
+    db_idx: int
+    score: float
+    path: str
 
 
 class CarnivoreDataset(WildlifeDataset):
@@ -54,56 +87,25 @@ class CarnivoreDataset(WildlifeDataset):
         return self.metadata["path"].astype(str).values
 
 
-def download_file(url: str, output_file: str):
-    """Download file from url."""
-    import requests
-
-    # r = requests.get(url, allow_redirects=True)
-    # with open(output_file, "wb") as f:
-    #     f.write(r.content)
-    # download file from url with tqdm progressbar
-    # https://stackoverflow.com/a/37573701/4419811
-    # Streaming, so we can iterate over the response.
-    r = requests.get(url, stream=True)
-    # Total size in bytes.
-    total_size = int(r.headers.get("content-length", 0))
-    block_size = 1024  # 1 Kibibyte
-    t = tqdm(total=total_size, unit="iB", unit_scale=True)
-    with open(output_file, "wb") as f:
-        for data in r.iter_content(block_size):
-            t.update(len(data))
-            f.write(data)
-    t.close()
-    if total_size != 0 and t.n != total_size:
-        logger.error("ERROR, something went wrong")
-
-
-def download_file_if_does_not_exists(url: str, output_file: str):
-    """Download file from url."""
-    logger.debug("Checking if file does not exists.")
-    if not os.path.exists(output_file):
-        logger.debug(f"File does not exists. Downloading. {output_file=}")
-        Path(output_file).parent.mkdir(parents=True, exist_ok=True)
-        download_file(url, output_file)
-
-
 def get_identification_model(model_name, model_checkpoint=""):
-    """Load the model from the given model name and checkpoint."""
+    """Load the model architecture/source and optionally apply local trained weights."""
     # no need of 'global' if only reading the variable
     global IDENTIFICATION_MODELS
+    global IDENTIFICATION_MODEL_CACHE_KEY
 
-    if IDENTIFICATION_MODELS is not None:
+    cache_key = (str(model_name), str(model_checkpoint or ""))
+    if IDENTIFICATION_MODELS is not None and IDENTIFICATION_MODEL_CACHE_KEY == cache_key:
         return
     IDENTIFICATION_MODELS = None
+    IDENTIFICATION_MODEL_CACHE_KEY = None
 
     logger.debug("Before identification model.")
     logger.debug(f"{mem.get_vram(DEVICE)}     {mem.get_ram()}")
     logger.debug(f"{model_name=}")
     mem.wait_for_gpu_memory(0.5)
 
-    logger.info("Initializing identification model.")
-    # load model checkpoint
-    model = timm.create_model(model_name, num_classes=0, pretrained=True)
+    with log_model_operation("timm model load", model_name):
+        model = timm.create_model(model_name, num_classes=0, pretrained=True)
     if model_checkpoint:
         model_ckpt = torch.load(model_checkpoint, map_location=torch.device("cpu"))["model"]
         model.load_state_dict(model_ckpt)
@@ -117,9 +119,13 @@ def get_identification_model(model_name, model_checkpoint=""):
         "auto_augment": "rand-m10-n2-mstd1",
     }
 
+    with log_model_operation("LightGlue model load", "ALIKED matcher"):
+        matcher = MatchLightGlue(features="aliked")
+    with log_model_operation("GlueFactory model load", "ALIKED extractor"):
+        extractor = AlikedExtractor()
     matcher_aliked = SimilarityPipelineExtended(
-        matcher=MatchLightGlue(features="aliked"),
-        extractor=AlikedExtractor(),
+        matcher=matcher,
+        extractor=extractor,
         transform=T.Compose([T.Resize([512, 512]), T.ToTensor()]),
         calibration=IsotonicCalibration(),
     )
@@ -132,14 +138,29 @@ def get_identification_model(model_name, model_checkpoint=""):
     )
 
     IDENTIFICATION_MODELS = {"mega": matcher_mega, "aliked": matcher_aliked}
+    IDENTIFICATION_MODEL_CACHE_KEY = cache_key
 
     logger.debug("After identification model.")
     logger.debug(f"{mem.get_vram(DEVICE)}     {mem.get_ram()}")
     return IDENTIFICATION_MODELS
 
 
-def get_sam_model() -> SamPredictor:
-    """Load the SAM model if not loaded before."""
+def cache_sam_weights() -> Path:
+    """Cache the configured fallback SAM checkpoint."""
+    model_zoo = {
+        "vit_b": "sam_vit_b_01ec64",
+        "vit_l": "sam_vit_l_0b3195",
+        "vit_h": "sam_vit_h_4b8939",
+    }
+    model_version = os.environ["SAM_MODEL_VERSION"]
+    filename = f"{model_zoo[model_version]}.pth"
+    return download_checkpoint_if_missing(
+        f"https://dl.fbaipublicfiles.com/segment_anything/{filename}", WEIGHTS_DIR / "sam" / filename
+    )
+
+
+def _load_sam_model() -> SamPredictor:
+    """Load SAM once and move the cached CPU model to the inference device."""
     global SAM
     global SAM_PREDICTOR
 
@@ -147,50 +168,115 @@ def get_sam_model() -> SamPredictor:
         return SAM_PREDICTOR
 
     logger.debug(f"Before segmentation model: {mem.get_vram(DEVICE)}     {mem.get_ram()}")
-    model_zoo = {
-        "vit_b": "sam_vit_b_01ec64",
-        "vit_l": "sam_vit_l_0b3195",
-        "vit_h": "sam_vit_h_4b8939",
-    }
     model_version = os.environ["SAM_MODEL_VERSION"]
     if SAM is None:
-        download_file_if_does_not_exists(
-            f"https://dl.fbaipublicfiles.com/segment_anything/{model_zoo[model_version]}.pth",
-            # f"http://ptak.felk.cvut.cz/plants/DanishFungiDataset/{model_zoo[model_version]}.pth",
-            f"/root/resources/{model_zoo[model_version]}.pth",
-        )
+        checkpoint_path = cache_sam_weights()
+        logger.info("Initializing SAM model (%s) and loading pre-trained checkpoint.", model_version)
+        SAM = sam_model_registry[model_version](checkpoint=str(checkpoint_path))
+    else:
+        logger.info(f"Reusing cached SAM model ({model_version}) from CPU memory.")
 
-        mem.wait_for_gpu_memory(0.5)
-        logger.info(f"Initializing SAM model ({model_version}) and loading pre-trained checkpoint.")
-        _checkpoint_path = Path(f"/root/resources/{model_zoo[model_version]}.pth").expanduser()
-        SAM = sam_model_registry[model_version](checkpoint=str(_checkpoint_path))
-        SAM.to(device=DEVICE)
-        SAM_PREDICTOR = SamPredictor(SAM)
+    mem.wait_for_gpu_memory(0.5)
+    SAM.to(device=DEVICE)
+    SAM_PREDICTOR = SamPredictor(SAM)
     logger.debug(f"After segmentation model: {mem.get_vram(DEVICE)}     {mem.get_ram()}")
     return SAM_PREDICTOR
+
+
+def _load_sam3_model() -> Any | None:
+    """Load SAM3 once and move the cached CPU model to the inference device."""
+    global SAM3
+    global SAM3_PREDICTOR
+
+    if SAM3_PREDICTOR is not None:
+        return SAM3_PREDICTOR
+
+    try:
+        from sam3.model.sam3_image_processor import Sam3Processor
+        from sam3.model_builder import build_sam3_image_model
+    except ImportError as exc:
+        logger.warning("SAM3 package unavailable: %s", exc)
+        return None
+
+    logger.debug(f"Before segmentation model: {mem.get_vram(DEVICE)}     {mem.get_ram()}")
+    if SAM3 is None:
+        try:
+            checkpoint_path = download_sam3_checkpoint_if_missing()
+        except Exception as exc:
+            logger.warning("SAM3 weights unavailable: %s", exc)
+            return None
+
+        try:
+            logger.info("Initializing SAM3 model and loading pre-trained checkpoint.")
+            SAM3 = build_sam3_image_model(
+                checkpoint_path=str(checkpoint_path),
+                load_from_HF=False,
+                device="cpu",
+            )
+        except Exception as exc:
+            logger.warning("Failed to load SAM3 model: %s", exc)
+            SAM3 = None
+            torch.cuda.empty_cache()
+            return None
+    else:
+        logger.info("Reusing cached SAM3 model from CPU memory.")
+
+    mem.wait_for_gpu_memory(0.5)
+    SAM3.to(device=DEVICE)
+    SAM3_PREDICTOR = Sam3Processor(SAM3, device=str(DEVICE))
+    logger.debug(f"After segmentation model: {mem.get_vram(DEVICE)}     {mem.get_ram()}")
+    return SAM3_PREDICTOR
+
+
+def get_segmentation_model() -> Literal["sam3", "sam"]:
+    """Load the segmentation model. Prefer SAM3, fall back to SAM."""
+    global SEGMENTATION_BACKEND
+
+    if SEGMENTATION_BACKEND is not None:
+        return SEGMENTATION_BACKEND
+
+    if _load_sam3_model() is not None:
+        SEGMENTATION_BACKEND = "sam3"
+        logger.info("Using SAM3 for segmentation")
+        return SEGMENTATION_BACKEND
+
+    logger.warning("SAM3 is not available, falling back to SAM for segmentation")
+    _load_sam_model()
+    SEGMENTATION_BACKEND = "sam"
+    return SEGMENTATION_BACKEND
 
 
 def del_identification_model():
     """Release the identification model."""
     global IDENTIFICATION_MODELS
+    global IDENTIFICATION_MODEL_CACHE_KEY
+    global IDENTIFICATION_MODEL_CACHE_KEY
     IDENTIFICATION_MODELS = None
+    IDENTIFICATION_MODEL_CACHE_KEY = None
     torch.cuda.empty_cache()
 
 
 def del_sam_model():
-    """Release the SAM model."""
-    global SAM
+    """Release segmentation GPU memory while retaining weights in CPU memory."""
+    # SAM and SAM3 are only read here (moved to CPU), so they need no 'global'.
     global SAM_PREDICTOR
-    SAM = None
+    global SAM3_PREDICTOR
+    global SEGMENTATION_BACKEND
+
     SAM_PREDICTOR = None
+    SAM3_PREDICTOR = None
+    SEGMENTATION_BACKEND = None
+    if SAM is not None:
+        SAM.to(device="cpu")
+    if SAM3 is not None:
+        SAM3.to(device="cpu")
     torch.cuda.empty_cache()
 
 
-def init_models(identification_model_path):
+def init_models(identification_model_path, identification_model_weights_path=""):
     """Initialize identification and segmentation models."""
-    # get_identification_model(os.environ["IDENTIFICATION_MODEL_VERSION"])
-    get_identification_model(identification_model_path)
-    get_sam_model()
+    get_identification_model(identification_model_path, model_checkpoint=identification_model_weights_path)
+    get_segmentation_model()
 
 
 def del_models():
@@ -230,17 +316,15 @@ def pad_image(image: np.ndarray, bbox: Union[list, np.ndarray], border: float = 
     return padded_image
 
 
-def segment_animal(image_path: str, bbox: list, border: float = 0.25) -> np.ndarray:
+def _segment_animal_sam(image_path: str, bbox: list, border: float = 0.25) -> np.ndarray:
     """Segment an animal in a given image using SAM model."""
-    # global SAM_PREDICTOR
-
     image = cv2.imread(image_path)
+    if image is None or image.size == 0:
+        raise ValueError(f"OpenCV cannot read image '{image_path}'.")
     image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
-    # logger.debug("Running segmentation inference.")
     SAM_PREDICTOR.set_image(image)
     sam_input_box = np.array([int(point) for point in bbox])
-    # logger.debug(f"{sam_input_box=}")
 
     masks, _, _ = SAM_PREDICTOR.predict(
         point_coords=None,
@@ -255,34 +339,181 @@ def segment_animal(image_path: str, bbox: list, border: float = 0.25) -> np.ndar
     return pad_image(foregroud_image, bbox, border=border)
 
 
-def mask_images(metadata: pd.DataFrame, tqdm_desc="Masking images") -> pd.DataFrame:
-    """Mask images using SAM model."""
-    masked_paths = []
-    get_sam_model()
-    for row_idx, row in tqdm(metadata.iterrows(), total=len(metadata), desc=tqdm_desc):
-        image_path = row["image_path"]
-        # detection_results = ast.literal_eval(
-        #    ast.literal_eval(row["detection_results"])["detection_results"])
-        if row["detection_results"] is None:
-            logger.debug(f"No detection results for image: {image_path}, row['detection_results'] is None.")
-            masked_paths.append(str(image_path))
-            continue
+def _segment_animal_sam3(image_path: str, bbox: list, border: float = 0.25) -> np.ndarray:
+    """Segment an animal in a given image using SAM3 model."""
+    from sam3.model.box_ops import box_xyxy_to_cxcywh
+
+    image = cv2.imread(image_path)
+    if image is None or image.size == 0:
+        raise ValueError(f"OpenCV cannot read image '{image_path}'.")
+    image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    image = Image.fromarray(image)
+    width, height = image.size
+
+    with torch.autocast(dtype=torch.bfloat16, device_type=DEVICE.type):
+        inference_state = SAM3_PREDICTOR.set_image(image)
+
+        # Use bbox prompt first
+        bbox_xyxy = torch.tensor(bbox).view(-1, 4)
+        bbox_cxcywh = box_xyxy_to_cxcywh(bbox_xyxy)
+        norm_bbox_cxcywh = _normalize_bbox_cxcywh(bbox_cxcywh, width, height)
+
+        # The box is assumed to be in [center_x, center_y, width, height] format and normalized in [0, 1] range.
+        output = SAM3_PREDICTOR.add_geometric_prompt(state=inference_state, box=norm_bbox_cxcywh, label=True)
+        masks, boxes, scores = output["masks"], output["boxes"], output["scores"]
+        mask_source = "bbox_prompt"
+
+        # Fallback to text prompt
+        if len(scores) == 0:
+            SAM3_PREDICTOR.reset_all_prompts(inference_state)
+            output = SAM3_PREDICTOR.set_text_prompt(state=inference_state, prompt="animal")
+            masks, boxes, scores = output["masks"], output["boxes"], output["scores"]
+            mask_source = "text_prompt"
+
+        # Process predictions
+        if len(scores) == 0:
+            mask = np.ones([height, width])
+            bbox = [0, 0, width, height]
+            score = 0
+            logger.debug("No mask found, using fallback full image mask.")
+            mask_source = "fallback_full"
+        else:
+            masks = masks.detach().cpu().numpy()
+            boxes = boxes.detach().cpu().numpy()
+            scores = scores.float().detach().cpu().numpy()
+            idx = np.argmax(scores)
+
+            mask = masks[idx][0]
+            bbox = boxes[idx]
+            score = scores[idx]
+
+        logger.debug(f"Using mask and bbox from: {mask_source}, bbox: {bbox}, score: {score}")
+
+    # Mask and crop the input
+    foregroud_image = np.array(image).copy()
+    foregroud_image[mask == False] = 0  # noqa
+
+    # Clip bbox values to image boundaries
+    bbox = [
+        max(0, min(bbox[0], width - 1)),
+        max(0, min(bbox[1], height - 1)),
+        max(0, min(bbox[2], width)),
+        max(0, min(bbox[3], height)),
+    ]
+    return pad_image(foregroud_image, bbox, border=border)
+
+
+def segment_animal(image_path: str, bbox: list, border: float = 0.25) -> np.ndarray:
+    """Segment an animal using the active segmentation model (SAM3 or SAM)."""
+    backend = get_segmentation_model()
+    if backend == "sam3":
+        return _segment_animal_sam3(image_path, bbox, border=border)
+    return _segment_animal_sam(image_path, bbox, border=border)
+
+
+def _is_valid_xyxy_bbox(bbox) -> bool:
+    """Return True if bbox is xyxy with positive width and height."""
+    try:
+        x0, y0, x1, y1 = (float(value) for value in bbox)
+    except (TypeError, ValueError):
+        return False
+    return x1 > x0 and y1 > y0
+
+
+def _get_masking_bbox(row: pd.Series, image_path: str, row_idx) -> list[int] | None:
+    """Get the bbox for masking from the row."""
+    has_relative_bbox = all(
+        column in row.index and not pd.isna(row[column]) and row[column] != "" for column in BBOX_RELATIVE_COLUMNS
+    )
+
+    # try to build bbox from relative columns
+    if has_relative_bbox:
+        try:
+            image = cv2.imread(image_path)
+            if image is None or image.size == 0:
+                raise ValueError(f"OpenCV cannot read image '{image_path}'.")
+            height, width = image.shape[:2]
+            cx, cy, bw, bh = (float(row[column]) for column in BBOX_RELATIVE_COLUMNS)
+            x0, y0 = int((cx - bw / 2) * width), int((cy - bh / 2) * height)
+            x1, y1 = int((cx + bw / 2) * width), int((cy + bh / 2) * height)
+            bbox = [max(0, min(width, x0)), max(0, min(height, y0)), max(0, min(width, x1)), max(0, min(height, y1))]
+            if _is_valid_xyxy_bbox(bbox):
+                logger.debug(f"Masking bbox from relative columns: bbox={bbox}")
+                return bbox
+            logger.warning(
+                f"Degenerate relative bbox for image {image_path} at metadata row {row_idx}: {bbox}; "
+                "falling back to detection_results."
+            )
+        except (ValueError, TypeError) as exc:
+            logger.warning(
+                f"Could not build bbox from relative columns for image {image_path} at metadata row {row_idx}: {exc}; "
+                "falling back to detection_results."
+            )
+
+    # try to build bbox from detection results
+    if pd.isna(row.get("detection_results")):
+        logger.debug(f"No detection results for image: {image_path}, row['detection_results'] is None.")
+        return None
+
+    try:
         detection_results = ast.literal_eval(row["detection_results"])
-        if len(detection_results) == 0:
-            logger.debug(f"No detection results for image: {image_path}")
+    except (SyntaxError, ValueError) as exc:
+        logger.warning(f"Could not parse detection_results for image {image_path} at metadata row {row_idx}: {exc}")
+        return None
+
+    if not detection_results:
+        logger.debug(f"No detection results for image: {image_path}")
+        return None
+
+    try:
+        bbox = detection_results[0]["bbox"]
+    except (IndexError, KeyError, TypeError) as exc:
+        logger.warning(
+            f"Detection result for image {image_path} at metadata row {row_idx} does not contain a usable bbox: {exc}"
+        )
+        return None
+
+    if not _is_valid_xyxy_bbox(bbox):
+        logger.warning(f"Degenerate detection bbox for image {image_path} at metadata row {row_idx}: {bbox}")
+        return None
+
+    logger.debug(f"Masking bbox from detection_results: bbox={bbox}")
+    return bbox
+
+
+def mask_images(metadata: pd.DataFrame, tqdm_desc="Masking images", checkpoint=None) -> pd.DataFrame:
+    """Mask images using the segmentation model."""
+    masked_paths = []
+    segmentation_backend = get_segmentation_model()
+    logger.info(f"Masking images with {segmentation_backend.upper()}")
+
+    for index, (row_idx, row) in enumerate(tqdm(metadata.iterrows(), total=len(metadata), desc=tqdm_desc)):
+        if checkpoint:
+            checkpoint("Segmenting observations", index, len(metadata))
+        image_path = row["image_path"]
+        feature_path = row.get("feature_image")
+        bbox = _get_masking_bbox(row, image_path, row_idx)
+        if bbox is None:
+            if feature_path and row.get("bbox_cx") is not None and not pd.isna(row["bbox_cx"]):
+                raise ValueError(f"Invalid bbox for observation {row['observation_id']}.")
             masked_paths.append(str(image_path))
             continue
 
-        bbox = detection_results[0]["bbox"]
+        try:
+            cropped_animal = segment_animal(image_path, bbox)
+        except Exception as exc:
+            if feature_path:
+                raise
+            logger.warning(f"Skipping mask for image {image_path} at metadata row {row_idx} with bbox {bbox}: {exc}")
+            masked_paths.append(str(image_path))
+            continue
 
-        cropped_animal = segment_animal(image_path, bbox)
-
+        # save masked image
         base_path = Path(image_path).parent.parent / "masked_images"
 
-        save_path = base_path / Path(image_path).name
-        base_path.mkdir(exist_ok=True, parents=True)
+        save_path = Path(feature_path) if feature_path else base_path / Path(image_path).name
+        save_path.parent.mkdir(exist_ok=True, parents=True)
         Image.fromarray(cropped_animal).convert("RGB").save(save_path)
-
         masked_paths.append(str(save_path))
 
     metadata["image_path"] = masked_paths
@@ -290,12 +521,20 @@ def mask_images(metadata: pd.DataFrame, tqdm_desc="Masking images") -> pd.DataFr
     return metadata
 
 
-def encode_images(metadata: pd.DataFrame, identification_model_path: str, tqdm_desc="") -> list:
+def encode_images(
+    metadata: pd.DataFrame,
+    identification_model_path: str,
+    identification_model_weights_path: str = "",
+    tqdm_desc="",
+    checkpoint=None,
+) -> list:
     """Create feature vectors from given images."""
     # no need of 'global' if only reading the variable
     # global IDENTIFICATION_MODELS
-    get_identification_model(identification_model_path)
-    metadata = mask_images(metadata, tqdm_desc=f"Masking images: {tqdm_desc}")
+    if checkpoint:
+        checkpoint("Loading identification model")
+    get_identification_model(identification_model_path, model_checkpoint=identification_model_weights_path)
+    metadata = mask_images(metadata, tqdm_desc=f"Masking images: {tqdm_desc}", checkpoint=checkpoint)
     logger.info("Creating DataLoaders.")
 
     dataset = CarnivoreDataset(
@@ -308,8 +547,16 @@ def encode_images(metadata: pd.DataFrame, identification_model_path: str, tqdm_d
 
     logger.info("Running inference.")
     # extract global and local features
-    features_mega = IDENTIFICATION_MODELS["mega"].get_feature_dataset(dataset)
-    features_aliked = IDENTIFICATION_MODELS["aliked"].get_feature_dataset(dataset)
+    features_mega = IDENTIFICATION_MODELS["mega"].get_feature_dataset(
+        dataset,
+        checkpoint=partial(checkpoint, "Computing global embeddings") if checkpoint else None,
+    )
+    features_aliked = IDENTIFICATION_MODELS["aliked"].get_feature_dataset(
+        dataset,
+        checkpoint=partial(checkpoint, "Computing ALIKED features") if checkpoint else None,
+    )
+    if checkpoint:
+        checkpoint("Preparing feature output")
 
     # postprocess global features
     _features_mega = []
@@ -331,41 +578,6 @@ def encode_images(metadata: pd.DataFrame, identification_model_path: str, tqdm_d
     features = list(zip(features_mega, features_aliked))
 
     return features
-
-
-def _get_top_predictions(similarity: np.ndarray, paths: list, identities: list, top_k: int = 1):
-    """Get top-k predictions from similarity matrix."""
-    top_results = []
-    for row_idx, row in enumerate(similarity):
-        top_names = []
-        top_paths = []
-        top_scores = []
-        top_idx = []
-
-        sort_idx = np.argsort(row)[::-1]
-        names_sorted = identities[sort_idx]
-        paths_sorted = paths[sort_idx]
-        scores_sorted = row[sort_idx]
-
-        for i, (s, n, p) in enumerate(zip(scores_sorted, names_sorted, paths_sorted)):
-            if n in top_names:
-                continue
-            top_names.append(n)
-            top_paths.append(p)
-            top_scores.append(s)
-            top_idx.append(sort_idx[i])
-            if len(top_names) == top_k:
-                break
-
-        if len(top_names) < top_k:
-            diff = top_k - len(top_names)
-            top_names.extend([top_names[-1]] * diff)
-            top_paths.extend([top_paths[-1]] * diff)
-            top_scores.extend([top_scores[-1]] * diff)
-            top_idx.extend([top_idx[-1]] * diff)
-        top_results.append((top_names, top_paths, top_scores, top_idx))
-
-    return top_results
 
 
 def prepare_feature_types(features):
@@ -400,6 +612,7 @@ def compute_partial(
     identification_model_path: str,
     target: str,
     pairs: tuple = None,
+    identification_model_weights_path: str = "",
 ):
     """Compare input feature vectors with the reference feature vectors and make predictions."""
     assert len(query_features) == len(query_metadata)
@@ -410,7 +623,7 @@ def compute_partial(
         assert pairs is not None, "Pairs must be provided for scores computation"
     logger.info(f"Starting identification of {len(query_metadata)} images.")
 
-    get_identification_model(identification_model_path)
+    get_identification_model(identification_model_path, model_checkpoint=identification_model_weights_path)
 
     # gather features
     database_aliked_features, database_mega_features = prepare_feature_types(database_features)
@@ -443,23 +656,114 @@ def compute_partial(
         return scores
 
 
-def identify_from_similarity(similarity, database_metadata, top_k):
+def _get_top_predictions(similarity, database_metadata, top_k: int = 1):
+    """Get the top-k most similar distinct identities for each query.
+
+    Returns:
+        List[List[Prediction]]
+    """
+    predictions_all = []
+    database_labels = np.array(database_metadata["identity"])
+    database_paths = np.array(database_metadata["path"])
+
+    for row in similarity:
+        sort_idx = np.argsort(row)[::-1]
+        seen_names = set()
+        image_predictions = []
+
+        for idx in sort_idx:
+            name = database_labels[idx]
+            path = database_paths[idx]
+
+            if name in seen_names:
+                continue
+            seen_names.add(name)
+
+            pred = Prediction(name=name, db_idx=int(idx), score=float(row[idx]), path=path)
+
+            image_predictions.append(pred)
+            if len(image_predictions) == top_k:
+                break
+
+        predictions_all.append(image_predictions)
+    return predictions_all
+
+
+def _post_process_sequence(
+    predictions: List[List[Prediction]],
+    query_metadata: pd.DataFrame,
+    top_k: int,
+    method: Optional[str] = None,
+    ignore_seq_ids: list = [],
+):
+    if method is None:
+        return predictions
+
+    if "sequence_number" not in query_metadata.columns:
+        raise ValueError("query_metadata must contain 'sequence_number' column")
+
+    # Group images by sequence
+    sequence_to_indices = {}
+    for idx, seq_id in enumerate(query_metadata["sequence_number"]):
+        sequence_to_indices.setdefault(seq_id, []).append(idx)
+
+    sequence_to_predictions = {}
+
+    for seq_id, indices in sequence_to_indices.items():
+        seq_preds = [predictions[i] for i in indices]
+
+        if seq_id in ignore_seq_ids:
+            for idx in indices:
+                sequence_to_predictions[idx] = predictions[idx]
+            continue
+
+        if method == "voting":
+            aggregated = _sequence_voting(seq_preds, top_k)
+        elif method == "weighted_voting":
+            aggregated = _sequence_weighted_voting(seq_preds, top_k)
+        elif method == "max_conf":
+            aggregated = _sequence_max_conf(seq_preds, top_k)
+        else:
+            raise ValueError(f"Unknown post-processing method: {method}")
+
+        for idx in indices:
+            sequence_to_predictions[idx] = aggregated
+
+    # Map back
+    final = []
+    for idx in range(len(query_metadata)):
+        final.append(sequence_to_predictions[idx])
+
+    return final
+
+
+def identify_from_similarity(
+    similarity: np.ndarray,
+    database_metadata: pd.DataFrame,
+    query_metadata: pd.DataFrame,
+    top_k: int,
+    post_process: str = "",
+):
     """Get top-k predictions from similarity matrix."""
-    # get top k predictions
-    top_predictions = _get_top_predictions(
-        similarity, database_metadata["path"], database_metadata["identity"], top_k=top_k
-    )
+    logger.info(f"Predicting top-{top_k}, with post-processing: {post_process}")
+
+    predictions = _get_top_predictions(similarity, database_metadata, top_k=top_k)
+
+    # Apply sequence post-processing
+    if post_process and post_process is not None:
+        predictions = _post_process_sequence(predictions, query_metadata, top_k, method=post_process, ignore_seq_ids=[])
 
     # reformat results
     pred_image_paths = []
     pred_class_ids = []
     scores = []
     result_idx = {}
-    for qidx, row in enumerate(top_predictions):
-        pred_class_ids.append(row[0])
-        pred_image_paths.append(row[1])
-        scores.append(np.clip(row[2], 0, 1).tolist())
-        result_idx[qidx] = row[3]
+    for qidx, row in enumerate(predictions):
+        pred_class_ids.append([int(pred.name) for pred in row])
+        pred_image_paths.append([pred.path for pred in row])
+        scores.append(np.clip([pred.score for pred in row], 0, 1).tolist())
+        result_idx[qidx] = [pred.db_idx for pred in row]
+    print(scores)
 
     # return path to original image
     masked_image_paths = pred_image_paths
@@ -474,6 +778,14 @@ def identify_from_similarity(similarity, database_metadata, top_k):
         "pred_class_ids": pred_class_ids,
         "scores": scores,
     }
+    if "observation_id" in database_metadata:
+        output["pred_observation_ids"] = [
+            [int(database_metadata.iloc[pred.db_idx]["observation_id"]) for pred in row] for row in predictions
+        ]
+    if "review_version" in database_metadata:
+        output["pred_reference_versions"] = [
+            [database_metadata.iloc[pred.db_idx]["review_version"] for pred in row] for row in predictions
+        ]
     return output, result_idx
 
 
@@ -516,9 +828,11 @@ def identify(
     query_metadata: pd.DataFrame,
     database_metadata: pd.DataFrame,
     identification_model_path,
+    identification_model_weights_path: str = "",
     top_k: int = 3,
     cal_images: int = 50,
     image_budget: int = 100,
+    use_sequence_post_processing: bool = True,
 ) -> dict:
     """Compare input feature vectors with the reference feature vectors and make predictions."""
     assert len(query_features) == len(query_metadata)
@@ -526,7 +840,8 @@ def identify(
     logger.info(f"Starting identification of {len(query_metadata)} images.")
 
     global IDENTIFICATION_MODELS
-    get_identification_model(identification_model_path)
+    global IDENTIFICATION_MODEL_CACHE_KEY
+    get_identification_model(identification_model_path, model_checkpoint=identification_model_weights_path)
 
     # gather features
     database_aliked_features, database_mega_features = prepare_feature_types(database_features)
@@ -558,13 +873,21 @@ def identify(
     similarity = wildfusion(query_features, database_features, B=image_budget)
     logger.debug(f"{similarity.shape=}")
     IDENTIFICATION_MODELS = None
+    IDENTIFICATION_MODEL_CACHE_KEY = None
 
-    output, result_idx = identify_from_similarity(similarity, database_metadata, top_k)
+    output, result_idx = identify_from_similarity(
+        similarity,
+        database_metadata,
+        query_metadata,
+        top_k,
+        post_process=os.environ.get("POST_PROCESS") if use_sequence_post_processing else None,
+    )
 
     # calculate keypoints
     max_kp = int(os.environ.get("VISUALIZATION_KEYPOINTS", 10))
     collector = CollectAll()
-    keypoint_matcher = MatchLightGlue(features="aliked", collector=collector)
+    with log_model_operation("LightGlue model load", "ALIKED matcher"):
+        keypoint_matcher = MatchLightGlue(features="aliked", collector=collector)
 
     keypoints = []
     logger.debug(result_idx)

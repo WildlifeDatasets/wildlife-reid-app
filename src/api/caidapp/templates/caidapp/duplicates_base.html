@@ -1,0 +1,12 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+
+{% block cleaning_section %} data-current-section="true"{% endblock %}
+
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/data_cleaning.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/duplicates.css' %}">
+{% endblock %}
+
+{% block workspace_class %}duplicates-workspace{% endblock %}

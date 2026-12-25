@@ -1,0 +1,88 @@
+{% extends 'caidapp/task_workspace_base.html' %}
+{% block title %}Administration · Wildlife ReID{% endblock %}
+{% block workspace %}
+{% if review %}
+<a class="identity-detail-back" href="{% url 'caidapp:administration' %}"><i class="bi bi-arrow-left"></i> Administration</a>
+<section class="identity-detail-panel">
+    <h1 class="h4">{{ review.title }}</h1>
+    <p class="workspace-notice{% if deleting %} is-danger{% endif %}">
+        <strong>{{ count|intcomma }} media file record{{ count|pluralize }} across all workgroups</strong>
+    </p>
+    {% if count %}
+        <p>{{ review.description }} {% if deleting %}This cannot be undone.{% endif %}</p>
+    {% else %}
+        <p>No media files match this operation.</p>
+    {% endif %}
+    <form class="workspace-actions" method="post" action="{% url 'caidapp:do_admin_stuff' kind %}">
+        {% csrf_token %}
+        <input type="hidden" name="confirmation" value="{{ confirmation }}">
+        <a class="identity-detail-button" href="{% url 'caidapp:administration' %}">Cancel</a>
+        {% if count %}
+        <button class="identity-detail-button{% if deleting %} is-destructive{% endif %}" type="submit">
+            {% if deleting %}Delete {{ count|intcomma }} record{{ count|pluralize }}{% else %}Regenerate thumbnails{% endif %}
+        </button>
+        {% endif %}
+    </form>
+</section>
+{% else %}
+<header class="dashboard-title">
+    <div><h1>Administration</h1></div>
+    <a class="identity-detail-button" href="{% url 'caidapp:task_list' %}"><i class="bi bi-list-task"></i> Task history</a>
+</header>
+<div class="identity-detail-stack">
+    <section class="identity-detail-panel">
+        <h2>System &amp; monitoring</h2>
+        <div class="workspace-actions">
+            <a class="identity-detail-button" href="{% url 'caidapp:show_log' %}#logend"><i class="bi bi-card-text"></i> System log</a>
+            {% if user.is_superuser %}
+            <a class="identity-detail-button" href="{% url 'operations_dashboard' %}"><i class="bi bi-activity"></i> Operations monitoring</a>
+            <a class="identity-detail-button" href="{% url 'caidapp:users_stats' %}"><i class="bi bi-graph-up"></i> Upload statistics</a>
+            {% endif %}
+            <a class="identity-detail-button" href="{% url 'admin:index' %}"><i class="bi bi-lock"></i> Django administration</a>
+        </div>
+    </section>
+    {% if user.is_superuser %}
+    <section class="identity-detail-panel">
+        <h2>AI &amp; models</h2>
+        <ul class="identity-localities">
+            <li>
+                <div>
+                    <strong>Model weights</strong> <span class="badge text-bg-secondary">All workgroups</span>
+                    <p class="identity-muted mb-0">Download models for detection, species classification and individual identification.</p>
+                    {% include 'caidapp/includes/admin_last_run.html' with last=weights %}
+                </div>
+                <form method="post" action="{% url 'caidapp:download_model_weights' %}">
+                    {% csrf_token %}
+                    <button class="identity-detail-button" type="submit">Download weights</button>
+                </form>
+            </li>
+            {% if group %}
+                {% include 'caidapp/includes/admin_operation.html' with row=assignment scoped=True %}
+            {% else %}
+                <li class="identity-muted">Select a workgroup to queue unidentified observations.</li>
+            {% endif %}
+        </ul>
+    </section>
+    <section class="identity-detail-panel">
+        <div class="identity-panel-heading">
+            <h2>Data maintenance</h2><span class="badge text-bg-secondary">All workgroups</span>
+        </div>
+        <ul class="identity-localities">
+            {% for row in maintenance %}
+                {% include 'caidapp/includes/admin_operation.html' %}
+            {% endfor %}
+        </ul>
+    </section>
+    <section class="identity-detail-panel border-danger-subtle">
+        <div class="identity-panel-heading">
+            <h2 class="text-danger-emphasis"><i class="bi bi-exclamation-triangle"></i> Data cleanup</h2>
+            <span class="badge text-bg-secondary">All workgroups</span>
+        </div>
+        <ul class="identity-localities">
+            {% include 'caidapp/includes/admin_operation.html' with row=cleanup danger=True %}
+        </ul>
+    </section>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}

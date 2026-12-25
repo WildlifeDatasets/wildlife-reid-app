@@ -1,0 +1,169 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static widget_tweaks %}
+
+{% block title %}{% if first_file_id %}Media file #{{ first_file_id }} · {% endif %}Extract metadata from filenames · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/filename_metadata.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="identity-detail filename-metadata">
+    <a class="identity-detail-back" href="{{ return_url }}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> {{ source_label }}
+    </a>
+    <header class="dashboard-title">
+        <div>
+            <h1>Extract metadata from filenames</h1>
+            {% if mediafile_count %}<p>{{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }} selected · Selection expires {{ expires_at|date:"j M, H:i T" }}</p>{% endif %}
+        </div>
+    </header>
+
+    {% if mediafile_count %}
+    <form method="post" id="filename-metadata-form">
+        {% csrf_token %}
+        {% if preview_token %}<input type="hidden" name="preview_token" value="{{ preview_token }}">{% endif %}
+        {{ form.directory_mapping }}
+        {{ directory_mapping|json_script:"filename-directory-roles" }}
+        <div class="filename-workspace">
+            <section class="identity-detail-panel" aria-labelledby="filename-pattern-heading">
+                <h2 id="filename-pattern-heading">Extraction pattern</h2>
+                {% if form.errors %}
+                    <div class="alert alert-danger" role="alert">
+                        {{ form.non_field_errors }}
+                        {{ form.path_regex.errors }}
+                        {{ form.directory_mapping.errors }}
+                    </div>
+                {% endif %}
+
+                {% if example_directory_parts %}
+                    <p class="identity-muted">Choose what each folder name represents. Leave other folders set to Ignore.</p>
+                    <div class="filename-mapping">
+                        {% for index, part in example_directory_parts %}
+                            <div>
+                                <label for="filename-role-{{ index }}"><code>{{ part }}</code></label>
+                                <select class="form-select" id="filename-role-{{ index }}" data-filename-role="{{ index }}">
+                                    <option value="">Ignore</option>
+                                    <option value="locality">Locality</option>
+                                    <option value="taxon">Taxon</option>
+                                    <option value="unique_name">Identity name</option>
+                                    <option value="code">Identity code</option>
+                                    <option value="juv_code">Juvenile code</option>
+                                    <option value="check_date">Capture date</option>
+                                </select>
+                            </div>
+                        {% endfor %}
+                    </div>
+                    <p class="identity-muted">Example filename <code>{{ example_filename }}</code></p>
+                {% else %}
+                    <p class="identity-muted">The sample path has no folders. Use an advanced pattern to extract values from the filename.</p>
+                {% endif %}
+
+                <details class="filename-advanced"{% if form.path_regex.value or not example_directory_parts %} open{% endif %}>
+                    <summary>Advanced regex</summary>
+                    <div class="filename-regex">
+                        {{ form.path_regex.label_tag }}
+                        {% render_field form.path_regex class+="form-control font-monospace" aria-describedby="filename-regex-help" %}
+                        <p class="identity-muted" id="filename-regex-help">
+                            An advanced regex takes precedence over folder assignments. Use named groups such as
+                            <code>(?P&lt;locality&gt;[^/]+)</code> or <code>(?P&lt;unique_name&gt;[^/_]+)</code>.
+                        </p>
+                        <a class="identity-detail-button" href="{{ regex_chatgpt_url }}" target="_blank" rel="noopener">Ask ChatGPT <span class="visually-hidden">(opens in a new tab)</span></a>
+                    </div>
+                </details>
+
+                <fieldset class="filename-options">
+                    <legend>Apply options</legend>
+                    {% for field in form.visible_fields %}
+                        {% if field.name != "path_regex" %}
+                            <div class="form-check">
+                                {% render_field field class+="form-check-input" %}
+                                {{ field.label_tag }}
+                                <p class="identity-muted">{{ field.help_text }}</p>
+                                {{ field.errors }}
+                            </div>
+                        {% endif %}
+                    {% endfor %}
+                    {% if manual_count %}
+                        <p class="identity-muted">{{ manual_count|intcomma }} selected media file{{ manual_count|pluralize }} previously updated by hand.</p>
+                    {% endif %}
+                </fieldset>
+            </section>
+
+            <section class="identity-detail-panel" aria-labelledby="metadata-preview">
+                {% if preview %}
+                    <h2 id="metadata-preview" tabindex="-1" data-filename-preview>Sample results</h2>
+                    {% if identity_plan %}
+                        <p>Identity assignments to change: {{ identity_plan.change_count|intcomma }}. New identities: {{ identity_plan.create_count|intcomma }}. Existing names and codes stay unchanged.</p>
+                        {% if identity_plan.skipped %}
+                            <p role="status">Skipping identity assignment for {{ identity_plan.skipped|length|intcomma }} media file{{ identity_plan.skipped|pluralize }} with unclear matches (IDs {{ identity_plan.skipped|slice:":20"|join:", " }}{% if identity_plan.skipped|length > 20 %}…{% endif %}). Other metadata can still be applied.</p>
+                        {% endif %}
+                    {% endif %}
+                    <p class="identity-muted">Showing {{ preview|length|intcomma }} of {{ mediafile_count|intcomma }} selected media file{{ mediafile_count|pluralize }}. Captures are pattern matches. Apply options and observation counts determine which fields are saved.</p>
+                    <ul class="filename-sample" role="list">
+                        {% for row in preview %}
+                            <li>
+                                <code>{{ row.path }}</code>
+                                <p class="filename-result-status">{{ row.status }}</p>
+                                {% if row.identity_action %}<p>{{ row.identity_action }}</p>{% endif %}
+                                {% if row.captures %}
+                                    <dl>
+                                        {% for label, value in row.captures %}
+                                            <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+                                        {% endfor %}
+                                    </dl>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <h2 id="metadata-preview">Sample paths</h2>
+                    <p class="identity-muted">Preview the pattern to see what it captures from these paths before applying it.</p>
+                    <ul class="filename-sample" role="list">
+                        {% for path in sample_paths %}
+                            <li><code>{{ path }}</code></li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            </section>
+        </div>
+
+        {% if multiple_observation_mediafile_count %}
+            <div class="filename-notice">
+                {% if multiple_observation_mediafile_count == 1 %}
+                    <strong>1 media file contains multiple observations.</strong>
+                {% else %}
+                    <strong>{{ multiple_observation_mediafile_count|intcomma }} media file{{ multiple_observation_mediafile_count|pluralize }} contain multiple observations.</strong>
+                {% endif %}
+                If the pattern extracts taxon or identity, those values will be skipped for these files. Locality and capture date can still be applied.
+            </div>
+        {% endif %}
+
+        <div class="identity-detail-save">
+            {% if preview %}<p class="identity-muted filename-preview-notice" data-filename-preview-notice aria-live="polite">Apply within 10 minutes of previewing.</p>{% endif %}
+            <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
+            <button type="submit" name="action" value="preview" class="identity-detail-button{% if not preview %} is-primary{% endif %}">Preview sample</button>
+            {% if preview %}
+                <button type="submit" name="action" value="apply" class="identity-detail-button is-primary" data-filename-apply>
+                    Apply to {{ mediafile_count|intcomma }} media file{{ mediafile_count|pluralize }}
+                </button>
+            {% endif %}
+        </div>
+    </form>
+    {% else %}
+        <section class="identity-detail-panel">
+            {% if unavailable %}
+                <h2>Selection unavailable</h2>
+                <p>This extraction was completed, expired or changed. No further changes were made.</p>
+            {% else %}<h2>No media files were selected</h2>{% endif %}
+            <p class="identity-muted">Return to the collection to choose media files for extraction.</p>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block script %}
+    {{ block.super }}
+    {% if mediafile_count %}<script src="{% static 'caidapp/js/filename-metadata.js' %}"></script>{% endif %}
+{% endblock %}

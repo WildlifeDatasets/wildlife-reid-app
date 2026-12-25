@@ -1,0 +1,3 @@
+{% if last %}
+    <a class="small" href="{% url 'caidapp:task_detail' last.uuid %}">Last run · {{ last.created_at|date:"j M Y, H:i" }} · {{ last.status|capfirst }}</a>
+{% endif %}

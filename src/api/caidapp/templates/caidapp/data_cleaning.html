@@ -1,0 +1,43 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block title %}Data cleaning · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/data_cleaning.css' %}">
+{% endblock %}
+{% block workspace_class %}cleaning-workspace{% endblock %}
+{% block workspace %}
+<header class="dashboard-title">
+    <div>
+        <h1>Data cleaning</h1>
+    </div>
+    <div class="workspace-actions">
+        <a class="identity-detail-button" href="{% url 'caidapp:cleaning_history' %}"><i class="bi bi-clock-history" aria-hidden="true"></i> Review history</a>
+    </div>
+</header>
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+<div id="cleaning-results" {% if pending %}data-workspace-refresh="10000" data-refresh-error="Status could not be refreshed. Retrying shortly."{% endif %}>
+    <div class="cleaning-grid" aria-live="polite">
+        {% include "caidapp/includes/cleaning_card.html" with tool="duplicates" title="Duplicates" icon="images" description="Choose which copies to keep when media files match." count=duplicate_count unit="group" run=scan status=scan_status stale=incomplete review="caidapp:duplicates" %}
+        {% if user.is_staff %}
+            {% include "caidapp/includes/cleaning_card.html" with tool="pairs" title="Similar identities" icon="intersect" description="Find different identities that may refer to the same animal." count=pair_count unit="pair" run=pairs status=pair_status stale=pairs_stale review="caidapp:similar_identity_pairs" start="caidapp:run_similar_identity_pairs" can_run=can_start action="Find matches" %}
+            {% include "caidapp/includes/cleaning_card.html" with tool="outliers" title="Identity outliers" icon="bounding-box" description="Find observations that match another animal more closely than their assigned identity." count=outlier_count unit="observation" run=outliers status=outliers.status stale=outliers_stale review="caidapp:identification_outlier_suggestions" start="caidapp:run_identification_outlier_detection" can_run=can_start action="Find outliers" %}
+        {% elif user.caiduser.workgroup_admin %}
+            <section class="identity-detail-panel cleaning-card">
+                <h2>Identity outliers</h2>
+                <p class="identity-muted">Compare assigned observations with their closest visual matches.</p>
+                <div class="workspace-actions">
+                    {% if known_run %}<a class="identity-detail-button" href="{% url 'caidapp:task_detail' known_run.uuid %}">{% if known_active %}View progress{% else %}Latest comparison{% endif %}</a>{% endif %}
+                    {% if not known_active %}
+                        {% include "caidapp/includes/cleaning_launch.html" with tool="assignments" title="Identity outliers" action="Closest match" start="caidapp:start_observation_comparison" %}
+                    {% endif %}
+                </div>
+            </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+{% block script %}
+    {{ block.super }}
+    {% if pending %}<script src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>{% endif %}
+{% endblock %}

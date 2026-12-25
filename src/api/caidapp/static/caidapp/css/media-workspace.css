@@ -1,0 +1,349 @@
+.media-workspace-heading {
+    flex-wrap: wrap;
+    align-items: flex-end;
+    margin-bottom: 1rem;
+}
+
+.media-workspace-heading > div {
+    min-width: 0;
+}
+
+.media-workspace-heading h1,
+.media-card-title,
+.media-scope {
+    overflow-wrap: anywhere;
+}
+
+.media-return {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--accent);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    margin-bottom: var(--space-2);
+}
+
+.media-workspace .btn {
+    white-space: normal;
+}
+
+.media-scope,
+.media-actions,
+.media-card-actions,
+.media-selection-summary,
+.media-save-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.media-scope {
+    margin-bottom: var(--space-3);
+}
+
+.media-search,
+.media-selection {
+    padding: var(--panel-padding);
+}
+
+.media-search-field {
+    flex: 1 1 15rem;
+    min-width: 0;
+    max-width: 30rem;
+}
+
+.media-bulk-row label,
+.media-editor-form label:not(.form-check) {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+}
+
+#appbody .media-bulk-content h2,
+#appbody .media-empty h2 {
+    font-size: var(--text-lg);
+    letter-spacing: -.025em;
+    margin-bottom: var(--space-3);
+}
+
+.media-browser .pagination {
+    flex-wrap: wrap;
+}
+
+.media-card-actions {
+    margin-top: auto;
+    padding-top: .4rem;
+}
+
+.media-browser-card .media-preview-fallback,
+.media-editor .media-preview-fallback,
+.media-empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: .4rem;
+    padding: 1rem;
+    text-align: center;
+    color: var(--muted);
+}
+
+.media-preview-fallback i,
+.media-empty > i {
+    font-size: 1.4rem;
+}
+
+.media-editor-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: var(--gap, 1rem);
+    align-items: start;
+}
+
+.media-editor-form {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.media-editor-preview .mediafile-image-stage {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--radius-md);
+    background: var(--paper);
+}
+
+.media-editor-preview .canvas-container {
+    margin-inline: auto;
+}
+
+.media-editor-preview .mediafile-video-tabs {
+    max-width: none;
+    margin: 0 !important;
+}
+
+.media-editor-preview .mediafile-video-tabs .nav-link {
+    padding: .45rem .65rem;
+}
+
+.media-editor-preview .mediafile-expand-image {
+    top: .5rem;
+    right: .5rem;
+}
+
+.media-editor-sequence {
+    border-top: 1px solid var(--rule);
+    padding-top: var(--space-3);
+    margin-top: var(--space-3);
+    font-size: var(--text-sm);
+}
+
+.media-editor-sequence .carousel-item .m-2 {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: .25rem !important;
+}
+
+.media-editor-sequence .carousel-item a {
+    display: block;
+    border: 2px solid transparent;
+    border-radius: var(--radius-sm);
+}
+
+.media-editor-sequence a[aria-current="page"] {
+    border-color: var(--accent);
+}
+
+.media-editor-sequence .carousel-item img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+}
+
+.media-sequence-fallback {
+    display: block;
+    padding: .2rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--paper);
+}
+
+.media-editor-section .observation-form {
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    margin-block: var(--space-3);
+}
+
+#appbody .media-editor-section .observation-form h3 {
+    font-size: var(--text-md);
+    letter-spacing: -.015em;
+    margin-bottom: var(--space-2);
+}
+
+.media-editor-section .form-text {
+    color: var(--muted);
+}
+
+.media-workspace .select2-container :is(.select2-selection--single, .select2-selection--multiple) {
+    background: var(--bs-body-bg);
+    border-color: var(--bs-border-color);
+    color: var(--ink);
+}
+
+.media-workspace .select2-container :is(.select2-selection__rendered, .select2-search__field) {
+    color: var(--ink);
+}
+
+@media (min-width: 1200px) and (min-height: 720px) {
+    .media-editor-preview {
+        position: sticky;
+        top: 4.5rem;
+        max-height: calc(100dvh - 5.5rem);
+        overflow: auto;
+    }
+}
+
+@media (max-width: 991px) {
+    .media-editor-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 575px) {
+    .media-search-field {
+        flex-basis: calc(100% - 6rem);
+    }
+
+}
+
+.media-workspace .select2-container {
+    width: 100% !important;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Form controls match the height and corners of .ui-button. */
+.media-editor :is(input.form-control, select.form-select, .select2-selection--single) {
+    min-height: var(--control-height);
+    border-radius: var(--radius-md);
+}
+
+.media-editor textarea.form-control {
+    border-radius: var(--radius-md);
+}
+
+.media-editor .select2-selection--single .select2-selection__rendered,
+.media-editor .select2-selection--single .select2-selection__arrow {
+    line-height: calc(var(--control-height) - 2px);
+    height: calc(var(--control-height) - 2px);
+}
+
+.media-editor .mediafile-expand-image,
+.media-editor .mediafile-expand-image:hover {
+    background: #101010;
+    border-color: #101010;
+    color: #fff;
+}
+
+.mediafile-image-stage {
+    position: relative;
+}
+
+.mediafile-expand-image {
+    position: absolute;
+    z-index: 5;
+    box-shadow: 0 .25rem .75rem rgb(0 0 0 / 35%);
+}
+
+.mediafile-fullscreen-modal .modal-content {
+    background: #101010;
+}
+
+.mediafile-fullscreen-image {
+    max-width: 96vw;
+    max-height: calc(100dvh - 6rem);
+    object-fit: contain;
+}
+
+.mediafile-video-preview {
+    max-width: 100%;
+    width: 100%;
+}
+
+.media-section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+
+#appbody .media-section-heading h2 {
+    font-size: var(--text-lg);
+    letter-spacing: -.025em;
+    scroll-margin-top: 4.5rem;
+}
+
+.media-section-jump {
+    color: var(--accent);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+}
+
+@media (min-width: 992px) {
+    .media-section-jump {
+        display: none;
+    }
+}
+
+.media-file-history {
+    border-top: 1px solid var(--rule);
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    font-size: var(--text-sm);
+}
+
+#appbody .media-file-history dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .3rem .8rem;
+    margin-top: .65rem;
+    overflow-wrap: anywhere;
+}
+
+.media-editor .box-tools:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3) }
+.media-editor .bbox-proposals { flex-basis: 100% }
+.media-editor .bbox-proposals:empty { display: none }
+.media-editor .observation-form.is-box-active { outline: 2px solid var(--accent); outline-offset: 2px }
+.media-editor .observation-form { scroll-margin-top: 5rem }
+.media-editor .box-tools [hidden], .media-editor .js-use-taxon[hidden] { display: none !important }
+.media-editor .bbox-proposals button { flex-direction: column; vertical-align: top }
+.media-editor .bbox-proposals canvas { display: block; width: 7rem; height: 4.5rem; object-fit: contain; margin: 0 auto .25rem }
+
+/* Django renders some editor fields without Bootstrap classes; give them the same control look. */
+.media-editor :is(
+    input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"], .form-control, .select2-search__field),
+    select:not(.form-select, .select2-hidden-accessible),
+    textarea:not(.form-control)
+) {
+    max-width: 100%;
+    min-height: var(--control-height);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid #78877e;
+    border-radius: var(--radius-md);
+    background: var(--bs-body-bg);
+    color: var(--ink);
+    font-size: var(--text-md);
+}
+.media-editor textarea:not(.form-control) { width: 100% }
+.media-editor input[type="checkbox"] {
+    width: 1.15rem;
+    height: 1.15rem;
+    margin-inline-start: var(--space-1);
+    vertical-align: text-bottom;
+    accent-color: var(--accent);
+}

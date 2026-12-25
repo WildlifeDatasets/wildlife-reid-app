@@ -1,4 +1,5 @@
 import logging
+import re
 
 import Levenshtein
 import pandas as pd
@@ -6,9 +7,36 @@ from tqdm import tqdm
 
 from . import models
 from .model_tools import order_identity_by_mediafile_count, remove_diacritics
-from .models import CaIDUser, IndividualIdentity, Locality, MediaFile, MergeIdentitySuggestionResult, UploadedArchive
+from .models import CaIDUser, IndividualIdentity, MediaFile, MergeIdentitySuggestionResult, UploadedArchive
+from .text_format import count_label
 
 logger = logging.getLogger(__name__)
+
+
+def merge_distinguishing_token(name: str, pattern: str):
+    """Extract a comparable token from an identity name using a workgroup regex."""
+    match = re.search(pattern, name or "")
+    if not match:
+        return None
+    values = match.groups() or (match.group(0),)
+    return tuple((value or "").strip().casefold() for value in values)
+
+
+def best_identity_merge_candidate(identity: IndividualIdentity, candidates):
+    """Return the candidate whose name is the closest fuzzy match to an identity."""
+    normalized_name = remove_diacritics(identity.name or "").casefold()
+    if not normalized_name:
+        return None
+
+    best_candidate = None
+    best_score = -1.0
+    for candidate in candidates:
+        candidate_name = remove_diacritics(candidate.name or "").casefold()
+        score = Levenshtein.ratio(normalized_name, candidate_name)
+        if score > best_score:
+            best_candidate = candidate
+            best_score = score
+    return best_candidate
 
 
 def user_has_access_to_uploadedarchives_filter_params(caiduser: CaIDUser):
@@ -50,13 +78,11 @@ def user_has_rw_acces_to_uploadedarchive(
     return (uploadedarchive.owner.id == ciduser.id) or (uploadedarchive.owner.workgroup == ciduser.workgroup)
 
 
-def prepare_dataframe_for_uploads_in_one_locality(locality_id: int) -> pd.DataFrame:
-    """Prepare dataframe for uploads in one locality."""
-    locality = Locality.objects.get(id=locality_id)
-
-    locality_uploads = UploadedArchive.objects.filter(locality_at_upload_object=locality).order_by("uploaded_at")
-
-    df = pd.DataFrame.from_records(locality_uploads.values())
+def prepare_dataframe_for_uploads_in_one_locality(archives) -> pd.DataFrame:
+    """Prepare a spreadsheet from the scoped checks for a locality."""
+    locality_uploads = archives.order_by("uploaded_at", "pk")
+    columns = [field.attname for field in UploadedArchive._meta.concrete_fields]
+    df = pd.DataFrame.from_records(locality_uploads.values(), columns=columns)
 
     # remove unnecessary columns
     df = df.drop(
@@ -76,12 +102,12 @@ def prepare_dataframe_for_uploads_in_one_locality(locality_id: int) -> pd.DataFr
     # add columns for locality
     for upload in locality_uploads:
         df.loc[df["id"] == upload.id, "count_of_mediafiles"] = upload.count_of_mediafiles()
-        df.loc[
-            df["id"] == upload.id, "count_of_representative_mediafiles"
-        ] = upload.count_of_representative_mediafiles()
-        df.loc[
-            df["id"] == upload.id, "count_of_mediafiles_with_taxon_for_identification"
-        ] = upload.count_of_mediafiles_with_taxon_for_identification()
+        df.loc[df["id"] == upload.id, "count_of_representative_mediafiles"] = (
+            upload.count_of_representative_mediafiles()
+        )
+        df.loc[df["id"] == upload.id, "count_of_mediafiles_with_taxon_for_identification"] = (
+            upload.count_of_mediafiles_with_taxon_for_identification()
+        )
         df.loc[df["id"] == upload.id, "earliest_captured_taxon"] = upload.earliest_captured_taxon()
         df.loc[df["id"] == upload.id, "latest_captured_taxon"] = upload.latest_captured_taxon()
     #
@@ -91,19 +117,28 @@ def prepare_dataframe_for_uploads_in_one_locality(locality_id: int) -> pd.DataFr
     return df
 
 
-def compute_identity_suggestions(workgroup_id: int, limit: int = 100) -> int:
+def compute_identity_suggestions(workgroup_id: int, limit: int = 100, progress_callback=None) -> int:
     """Compute identity suggestions for merging."""
     # user = get_user_model().objects.get(id=user_id)
     suggestions = []
     workgroup = models.WorkGroup.objects.get(id=workgroup_id)
+    distinguishing_pattern = workgroup.get_identity_merge_distinguishing_regex()
     print(f"Computing identity suggestions for workgroup {workgroup.name} ({workgroup.id})")
     logger.debug(f"Computing identity suggestions for workgroup {workgroup.name} ({workgroup.id})")
 
-    all_identities = IndividualIdentity.objects.filter(
-        owner_workgroup=workgroup,
-    )
-    total = all_identities.count()
+    all_identities = list(IndividualIdentity.objects.filter(owner_workgroup=workgroup))
+    excluded_pairs = models.MergeIdentitySuggestionExclusion.excluded_pair_ids(workgroup)
+    total = len(all_identities)
+    total_pairs = total * (total - 1) // 2
     print(f"Total identities: {total}")
+
+    if progress_callback:
+        progress_callback(
+            current=0,
+            total=total_pairs,
+            suggestions_count=0,
+            message=f"Preparing {count_label(total, 'identity')}...",
+        )
 
     for i, identity1 in tqdm(enumerate(all_identities), total=total, desc="Computing identity suggestions"):
         for j in range(i + 1, len(all_identities)):
@@ -111,7 +146,20 @@ def compute_identity_suggestions(workgroup_id: int, limit: int = 100) -> int:
             if identity1 == identity2:
                 continue
 
-            if identity1.code == identity2.code:
+            if tuple(sorted((identity1.id, identity2.id))) in excluded_pairs:
+                continue
+
+            code1 = (identity1.code or "").strip().casefold()
+            code2 = (identity2.code or "").strip().casefold()
+            if code1 and code2 and code1 != code2:
+                continue
+
+            distinguishing_token1 = merge_distinguishing_token(identity1.name, distinguishing_pattern)
+            distinguishing_token2 = merge_distinguishing_token(identity2.name, distinguishing_pattern)
+            if distinguishing_token1 and distinguishing_token2 and distinguishing_token1 != distinguishing_token2:
+                continue
+
+            if code1 and code2 and code1 == code2:
                 identity_a, identity_b = order_identity_by_mediafile_count(identity1, identity2)
                 suggestions.append((identity_a.id, identity_b.id, 0))
                 continue
@@ -127,12 +175,30 @@ def compute_identity_suggestions(workgroup_id: int, limit: int = 100) -> int:
                 identity_a, identity_b = order_identity_by_mediafile_count(identity1, identity2)
                 suggestions.append((identity_a.id, identity_b.id, distance))
 
+        processed_identities = i + 1
+        current = processed_identities * (2 * total - processed_identities - 1) // 2
+        if progress_callback and (processed_identities == total or processed_identities % 10 == 0):
+            progress_callback(
+                current=current,
+                total=total_pairs,
+                suggestions_count=len(suggestions),
+                message=f"Processed {processed_identities} of {count_label(total, 'identity')}.",
+            )
+
     # seřadit
-    suggestions.sort(key=lambda x: (x[2], -len(IndividualIdentity.objects.get(id=x[1]).name)))
+    identities_by_id = {identity.id: identity for identity in all_identities}
+    suggestions.sort(key=lambda x: (x[2], -len(identities_by_id[x[1]].name)))
 
     # uložit výsledek do DB
     result = MergeIdentitySuggestionResult.objects.create(
         workgroup=workgroup,
         suggestions=suggestions,
     )
+    if progress_callback:
+        progress_callback(
+            current=total_pairs,
+            total=total_pairs,
+            suggestions_count=len(suggestions),
+            message="Merge suggestion generation finished.",
+        )
     return result.id

@@ -1,0 +1,31 @@
+{% with status=archive_status|default:uploadedarchive.get_status %}
+<div class="upload-live-status">
+    <span class="badge rounded-pill bg-{{ status.status_style }}{% if badge_class %} {{ badge_class }}{% endif %}" id="status-{{ uploadedarchive.id }}"
+          title="{{ status.status_message }}"><span class="badge-status-text" aria-live="polite">{{ status.status }}</span></span>
+    <div class="upload-live-progress{% if compact %} upload-live-compact{% endif %}{% if uploadedarchive.taxon_status != 'TAIP' and not processing_active and not processing_complete %} d-none{% endif %}"
+         data-upload-progress{% if compact %} tabindex="0" aria-label="Processing progress details"{% endif %}>
+        {% if compact %}
+            <progress aria-label="Overall processing progress" data-upload-meter max="100"{% if processing_complete %} value="100"{% endif %}></progress>
+        {% endif %}
+        <div class="upload-live-details">
+            <div class="upload-live-stage">
+                <strong data-upload-stage aria-live="polite">{% if processing_complete %}Processing complete{% else %}{{ status.status_message|default:"Processing upload" }}{% endif %}</strong>
+                <strong data-upload-percent title="Estimated overall progress">{% if processing_complete %}Overall 100%{% endif %}</strong>
+            </div>
+            {% if not compact %}
+                <progress aria-label="Overall processing progress" data-upload-meter max="100"{% if processing_complete %} value="100"{% endif %}></progress>
+            {% endif %}
+            <div data-upload-classification></div>
+            <div data-upload-capture></div>
+            <div data-upload-count></div>
+            {% if expanded %}
+                <progress aria-label="Current stage progress" data-stage-meter hidden></progress>
+                <ol data-upload-timeline aria-label="Processing stages" hidden></ol>
+            {% endif %}
+            <div data-upload-objects></div>
+            <div data-upload-time></div>
+            <div class="upload-live-file" data-upload-file hidden></div>
+        </div>
+    </div>
+</div>
+{% endwith %}

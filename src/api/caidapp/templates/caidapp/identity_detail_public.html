@@ -1,60 +1,52 @@
-{% extends 'base.html' %}
-{% load widget_tweaks %}
-
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% load custom_filters %}
+{% block title %}{% if user.is_authenticated %}{{ identity.name }} · {% endif %}Shared identity · Wildlife ReID{% endblock %}
 {% block head %}
-{#    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>#}
-    <script>
-        function copyToClipboard() {
-            const dummy = document.createElement('input');
-            const text = window.location.href;
-
-            document.body.appendChild(dummy);
-            dummy.value = text;
-            dummy.select();
-            document.execCommand('copy');
-            document.body.removeChild(dummy);
-
-            alert('URL copied to clipboard: ' + text);
-        }
-    </script>
-    <!-- Include jQuery -->
-
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
 {% endblock %}
-
 {% block body %}
-    {#<div class="container">#}
+<div class="identity-detail identity-shared">
     {% if user.is_authenticated %}
-        <div class="pagetitle">
-            <h1>{{ identity.name }}</h1>
-            <nav>
-                <button  class="btn btn-primary" onclick="copyToClipboard()">
-                    <i class="fas fa-link"></i>
-                    Copy URL</button>
-{#                <ol class="breadcrumb">#}
-{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded#}
-{#                        Archive: {{ mediafile.parent }}</a></li>#}
-{#                </ol>#}
-            </nav>
-        </div><!-- End Page Title -->
-        <div class="container">
-            <p><strong>Name:</strong> {{ identity.name }}</p>
-            <p><strong>Code:</strong> {{ identity.code }}</p>
-            <p><strong>Juvenile Code:</strong> {{ identity.juv_code }}</p>
-            <p><strong>Sex:</strong> {{ identity.get_sex_display }}</p>
-            <p><strong>Coat Type:</strong> {{ identity.get_coat_type_display }}</p>
-            <p><strong>Workgroup</strong> {{ identity.owner_workgroup }}</p>
-
-        </div>
-        <div class="section">
-            <div class="row">
-                {% for mediafile in mediafiles %}
-                <div class="col-md-6">
-                    <img src="{{ mediafile.thumbnail.url }}" alt="Image" class="img-fluid">
+        <header class="dashboard-title">
+            <div><h1>{{ identity.name }}</h1><p>{{ identity.owner_workgroup }}</p></div>
+            <button type="button" class="identity-detail-button" id="identity-copy-link"><i class="bi bi-link-45deg" aria-hidden="true"></i> Copy link</button>
+        </header>
+        <p id="identity-copy-status" role="status" class="identity-muted"></p>
+        <div class="identity-detail-workspace">
+            <section class="identity-detail-panel">
+                <h2>Identity information</h2>
+                <dl class="identity-detail-values">
+                    <div><dt>Code</dt><dd>{{ identity.code|default:'—' }}</dd></div>
+                    <div><dt>Juvenile code</dt><dd>{{ identity.juv_code|default:'—' }}</dd></div>
+                    <div><dt>Sex</dt><dd>{{ identity.get_sex_display }}</dd></div>
+                    <div><dt>Coat type</dt><dd>{{ identity.get_coat_type_display }}</dd></div>
+                </dl>
+            </section>
+            <section class="identity-detail-panel">
+                <h2>Reference media</h2>
+                <div class="identity-gallery-grid">
+                    {% for file in mediafiles %}
+                        <div class="identity-gallery-item">
+                            {% with preview=file.static_thumbnail|default:file.thumbnail %}
+                                {% if preview %}<img src="{{ preview|public_media_url }}" alt="Reference media {{ forloop.counter }}" loading="lazy" decoding="async">
+                                {% else %}<span class="identity-image-empty"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>{% endif %}
+                            {% endwith %}
+                        </div>
+                    {% empty %}<p class="identity-muted">No reference media files available.</p>{% endfor %}
                 </div>
-                {% endfor %}
-            </div>
+            </section>
         </div>
+    {% else %}
+        <header class="dashboard-title"><h1>Shared identity</h1></header>
+        <section class="identity-detail-panel">
+            <p>Sign in to view this shared identity.</p>
+            <a class="identity-detail-button is-primary mt-3" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">Sign in</a>
+        </section>
     {% endif %}
-    {#</div>#}
+</div>
+{% endblock %}
+{% block script %}
+    <script defer src="{% static 'caidapp/js/identity_detail.js' %}"></script>
 {% endblock %}

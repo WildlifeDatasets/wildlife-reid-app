@@ -8,17 +8,6 @@
 {#        integrity="sha384-ka7Sk0Gln4gmtz2MlQnikT1wXgYsOg+OMhuP+IlRH9sENBO0LRn5q+8nbTov4+1p"#}
 {#        crossorigin="anonymous"></script>#}
     {{ form.media }}
-    <!-- Include jQuery -->
-        <script>
-        $(document).ready(function() {
-            console.log('document is ready');
-            $('#myForm').on('submit', function() {
-                console.log('form is submitted');
-                $('#loadingModal').modal('show');
-            });
-        });
-    </script>
-
 {% endblock %}
 
 {% block body %}
@@ -26,14 +15,17 @@
     {% if user.is_authenticated %}
         <div class="pagetitle">
             <h1>{{ headline }}</h1>
-            <p>{{ locality.area }}</p>
+            {% if locality.area %}
+                <p>{{ locality.area }}</p>
+            {% endif %}
             <nav>
                 <ol class="breadcrumb">
                     {% if locality.id %}
-                    <li class="breadcrumb-item"><a href="{% url 'caidapp:media_files_locality' locality.hash %}"> {{ locality.mediafile_set.count }} Media Files</a></li>
+                    <li class="breadcrumb-item"><a href="{% url 'caidapp:library' %}?locality={{ locality.id }}"> {{ locality.mediafile_set.count|intcomma }} Media Files</a></li>
+                    <li class="breadcrumb-item"><a href="{{ observations_url }}">Observations</a></li>
                         {% endif %}
 {#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploads' %}">Uploads</a></li>#}
-{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:uploadedarchive_mediafiles' mediafile.parent.id %}"> Uploaded#}
+{#                    <li class="breadcrumb-item"><a href="{% url 'caidapp:library' %}?uploadedarchive={{ mediafile.parent.id }}"> Uploaded#}
 {#                        Archive: {{ mediafile.parent }}</a></li>#}
                 </ol>
             </nav>
@@ -46,14 +38,21 @@
 {#                        <div class="card-body">#}
 
 
-                            <form id="myForm" method="post" enctype="multipart/form-data">
+                            <form id="myForm" method="post" data-pending="Saving locality…" enctype="multipart/form-data">
                                 {% csrf_token %}
 {#                                {{ form.as_p }}#}
                                 {% for field in form %}
                                     <div class="form-group">
                                         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                                         {{ field.errors }}
-                                        {{ field|add_class:"form-control" }}
+                                        {% if field.name == "preserve_exact_coordinates" %}
+                                            {{ field|add_class:"form-select" }}
+                                        {% else %}
+                                            {{ field|add_class:"form-control" }}
+                                        {% endif %}
+                                        {% if field.help_text %}
+                                            <div id="{{ field.auto_id }}_helptext" class="form-text">{{ field.help_text }}</div>
+                                        {% endif %}
                                     </div>
                                 {% endfor %}
                                 {#                {{ form.as_p }}#}
@@ -69,10 +68,8 @@
                                 {% endif %}
                                 {% if delete_button_url %}
                                     <a class="btn btn-danger mt-2"
-                                       href="{{ delete_button_url }}"
-                                            {#                               href="{% url 'caidapp:delete_upload' uploadedarchive.id %}"#}
-                                       onclick="return confirm('Delete {{ form.instance }}?')">
-                                        <i class="bi bi-trash"></i> Delete
+                                       href="{{ delete_button_url }}">
+                                        <i class="bi bi-trash"></i> Delete locality…
                                     </a>
                                 {% endif %}
 
@@ -85,7 +82,8 @@
                     <div class="card">
                         <div class="card-body mt-4">
                             <ul class="list-group">
-                                <li class="list-group"><a class="link-secondary" href="{% url 'caidapp:media_files_locality' locality.hash %}">  Media Files: {{ locality.mediafile_set.count }} </a></li>
+                                <li class="list-group"><a class="link-secondary" href="{% url 'caidapp:library' %}?locality={{ locality.id }}">  Media Files: {{ locality.mediafile_set.count|intcomma }} </a></li>
+                                <li class="list-group"><a class="link-secondary" href="{{ observations_url }}">Observations</a></li>
 
                             </ul>
                         {%  if locality.identities.count > 0 %}

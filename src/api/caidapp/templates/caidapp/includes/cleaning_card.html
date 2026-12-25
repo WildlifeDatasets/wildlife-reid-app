@@ -1,0 +1,31 @@
+<section class="identity-detail-panel cleaning-card" aria-label="{{ title }}">
+    <div class="identity-panel-heading">
+        <h2><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ title }}</h2>
+        {% if status == "processing" or status == "queued" or status == "pending" %}<span class="cleaning-state checking">Running</span>
+        {% elif status == "scheduled" %}<span class="cleaning-state">Scheduled</span>
+        {% elif status == "error" %}<span class="cleaning-state failed">Failed</span>
+        {% elif status == "partial" %}<span class="cleaning-state needs-review">Partial results</span>
+        {% elif stale %}<span class="cleaning-state needs-review">{% if tool == "duplicates" %}Incomplete{% else %}Outdated{% endif %}</span>
+        {% endif %}
+    </div>
+    <p class="identity-muted">{{ description }}</p>
+    <div class="cleaning-summary">
+        {% if count %}<strong>{{ count|intcomma }}</strong> {{ unit }}{{ count|pluralize }} to review
+        {% elif status == "scheduled" %}Starts automatically{% if schedule.eta %} · {{ schedule.eta|date:"j M, H:i" }}{% endif %}
+        {% elif status == "error" %}<span class="cleaning-failure">{{ run.message|default:"The last check could not finish."|truncatechars:120 }}</span>
+        {% elif status == "done" or status == "partial" %}No pending suggestions
+        {% elif status %}Waiting for results
+        {% elif tool == "duplicates" %}Scans start after import
+        {% else %}Not scanned yet{% endif %}
+    </div>
+    <div class="workspace-actions">
+        {% if count or run or status or not can_run or tool == "duplicates" %}
+            <a class="identity-detail-button{% if count %} is-primary{% endif %}" href="{% if run and tool == 'pairs' %}{% url 'caidapp:similar_identity_pairs_result' run.pk %}{% elif run and tool == 'outliers' %}{% url 'caidapp:identification_outlier_suggestions_result' run.pk %}{% else %}{% url review %}{% if count and tool == 'duplicates' %}?status=pending{% endif %}{% endif %}">
+                {% if count %}Review {{ unit }}s{% elif tool == "duplicates" %}Open duplicates{% elif status == "error" or status == "partial" %}View details{% elif status == "done" %}View results{% else %}Open tool{% endif %}
+            </a>
+        {% endif %}
+        {% if can_run and tool != "duplicates" and status != "queued" and status != "processing" and status != "pending" %}
+            {% include "caidapp/includes/cleaning_launch.html" %}
+        {% endif %}
+    </div>
+</section>

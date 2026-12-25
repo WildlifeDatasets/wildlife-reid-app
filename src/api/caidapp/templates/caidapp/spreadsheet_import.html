@@ -1,0 +1,84 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static widget_tweaks %}
+{% block title %}{{ headline }} · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/workgroup.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/spreadsheet_import.css' %}">
+{% endblock %}
+{% block workspace_class %}spreadsheet-workspace{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ return_label }}</a>
+<header class="dashboard-title">
+    <div><h1>{{ headline }}</h1></div>
+</header>
+<div class="spreadsheet-grid">
+    <form method="post" enctype="multipart/form-data" id="spreadsheet-import-form" class="workgroup-stack">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="workspace-notice is-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        <section class="identity-detail-panel workgroup-fields" aria-labelledby="spreadsheet-file-heading">
+            <h2 id="spreadsheet-file-heading">Choose a spreadsheet</h2>
+            <p class="identity-muted">Upload a CSV or XLSX file prepared using the column guide.</p>
+            <div class="spreadsheet-file">
+                <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
+                <div class="identity-form-field">
+                    {{ form.spreadsheet_file.label_tag }}
+                    {% render_field form.spreadsheet_file class+="form-control" aria-describedby="spreadsheet-format" %}
+                    <p class="identity-muted" id="spreadsheet-format">Supported formats: .csv and .xlsx</p>
+                    {% for error in form.spreadsheet_file.errors %}<p class="identity-field-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+        </section>
+        {% if import_kind == "observations" %}
+            <section class="identity-detail-panel workgroup-fields" aria-labelledby="spreadsheet-options">
+                <h2 id="spreadsheet-options">Import options</h2>
+                {% include "caidapp/includes/workgroup_field.html" with field=form.create_missing_localities %}
+                {% include "caidapp/includes/workgroup_field.html" with field=form.create_missing_identities %}
+                <p class="workspace-notice">The import runs in the background. If any row is invalid, the entire spreadsheet is rolled back.</p>
+            </section>
+        {% endif %}
+        <div class="identity-detail-save">
+            <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
+            <button type="submit" class="identity-detail-button is-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ headline }}</button>
+        </div>
+        <p id="spreadsheet-submit-status" class="identity-muted" role="status"></p>
+    </form>
+    <aside class="identity-detail-panel workgroup-fields spreadsheet-guide" aria-labelledby="spreadsheet-guide">
+        <h2 id="spreadsheet-guide">Column guide</h2>
+        {% if import_kind == "observations" %}
+            <p>Start with a fresh Observations export. Keep the IDs and <code>record_revision</code> unchanged. If a record has changed, the entire import stops. Export again and reapply your edits.</p>
+            <p><code>detection_status</code> is read-only. A confirmed no detection records a completed review. Pending means the file still needs review. Use the observation editor to change that decision.</p>
+            <p>Custom spreadsheets without revisions cannot detect intervening edits. Include only the fields you intend to change.</p>
+            <dl class="spreadsheet-columns">
+                <div><dt><code>mediafile_id</code></dt><dd>Required. Identifies the media file for each row.</dd></div>
+                <div><dt><code>observation_id</code></dt><dd>Update the specified observation. Leave blank to create one only when supplying observation data. Rows containing only media file metadata update the file without adding observations.</dd></div>
+                <div><dt>Review flags</dt><dd>Changing a taxon clears verification. Changing an identity clears reference status. Set <code>taxon_verified</code> or <code>identity_is_representative</code> to true only to confirm the new assignment.</dd></div>
+                <div><dt><code>mediafile_note</code> (or <code>note</code>)</dt><dd>Media-file note. Rows for the same media file must agree.</dd></div>
+                <div><dt><code>bbox_cx</code>, <code>bbox_cy</code>, <code>bbox_w</code>, <code>bbox_h</code></dt><dd>YOLO-style normalized center and size values between 0 and 1.</dd></div>
+                <div><dt><code>locality_id</code>, <code>identity_id</code>, <code>unique_name</code></dt><dd>Match existing records or use the creation options. Identity names must be explicit names.</dd></div>
+            </dl>
+        {% elif import_kind == "identities" %}
+            <p>Match existing identities by ID, code, or name. An unmatched code or name can create an identity.</p>
+            <dl class="spreadsheet-columns">
+                <div><dt><code>id</code>, <code>code</code>, <code>name</code></dt><dd>Provide an ID, code or name. Existing IDs take precedence over code and name.</dd></div>
+                <div><dt><code>sex</code>, <code>coat_type</code>, <code>juv_code</code>, <code>birth_date</code>, <code>death_date</code>, <code>note</code></dt><dd>Optional identity metadata.</dd></div>
+                <div><dt><code>mother_id</code>, <code>mother_code</code>, <code>mother_name</code>, <code>father_id</code>, <code>father_code</code>, <code>father_name</code></dt><dd>Parent links. For each parent, ID takes precedence, then code, then name.</dd></div>
+            </dl>
+        {% else %}
+            <p>Match localities by ID or name. A new name can create a locality.</p>
+            <dl class="spreadsheet-columns">
+                <div><dt><code>name</code></dt><dd>Required locality name.</dd></div>
+                <div><dt><code>id</code></dt><dd>Optional ID of an existing locality. Use it when renaming.</dd></div>
+                <div><dt><code>location</code></dt><dd>Coordinates in latitude, longitude format. Separate <code>latitude</code> and <code>longitude</code> columns are also supported.</dd></div>
+            </dl>
+        {% endif %}
+        <div class="workspace-notice">
+            <strong>Updating existing records</strong>
+            <p>Blank cells keep existing values. Use <code>{{ clear_token }}</code> to clear supported nullable fields{% if import_kind == "localities" %}, such as coordinates{% elif import_kind == "identities" %}, including code, juvenile code, note, dates and parent links{% endif %}.</p>
+        </div>
+    </aside>
+</div>
+{% endblock %}
+{% block script %}
+    <script src="{% static 'caidapp/js/spreadsheet-import.js' %}"></script>
+{% endblock %}

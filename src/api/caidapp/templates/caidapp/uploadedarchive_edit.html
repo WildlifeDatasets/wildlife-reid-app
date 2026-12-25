@@ -1,0 +1,57 @@
+{% extends 'caidapp/archive_base.html' %}
+{% load widget_tweaks %}
+
+{% block title %}Edit upload · Wildlife ReID{% endblock %}
+
+{% block archive_content %}
+{% url 'caidapp:uploadedarchive_detail' uploadedarchive.pk as detail_url %}
+<header class="dashboard-title archive-heading">
+    <div>
+        <h1>Edit upload</h1>
+        <p>{{ archive_name }}</p>
+    </div>
+</header>
+
+<form method="post" class="archive-edit">
+    {% csrf_token %}
+    <section class="identity-detail-panel" aria-labelledby="archive-edit-heading">
+        <h2 id="archive-edit-heading">Upload metadata</h2>
+        {% if form.errors %}
+            <div class="alert alert-danger" role="alert">
+                Check the highlighted fields.
+                {{ form.non_field_errors }}
+            </div>
+        {% endif %}
+
+        <div class="identity-form-grid">
+            {% for field in form %}
+                <div class="identity-form-field{% if field.name != 'locality_check_at' %} identity-form-wide{% endif %}">
+                    {{ field.label_tag }}
+                    {% if field.name == "locality_at_upload" %}
+                        {% render_field field class+="form-control" list="archive-locality-options" aria-describedby="archive-locality-help" %}
+                        <datalist id="archive-locality-options">
+                            {% for locality in localities %}
+                                <option value="{{ locality.name }}"></option>
+                            {% endfor %}
+                        </datalist>
+                        <p id="archive-locality-help" class="identity-muted">
+                            Changing this value updates the locality of every media file in the upload.
+                            Clearing it removes those locality assignments.
+                        </p>
+                    {% else %}
+                        {% render_field field class+="form-control" %}
+                    {% endif %}
+                    {{ field.errors }}
+                </div>
+            {% endfor %}
+            {% if request.session.private_mode %}
+                <p class="identity-muted identity-form-wide">Turn off private mode to edit the locality.</p>
+            {% endif %}
+        </div>
+    </section>
+    <div class="identity-detail-save">
+        <a class="identity-detail-button" href="{{ detail_url }}">Cancel</a>
+        <button class="identity-detail-button is-primary" type="submit">Save changes</button>
+    </div>
+</form>
+{% endblock %}

@@ -1,0 +1,1007 @@
+{% extends 'caidapp/dashboard_base.html' %}
+{% load custom_filters widget_tweaks %}
+{% load static %}
+
+{% block title %}{{ page_title }} · Wildlife ReID{% endblock %}
+
+{% block head %}
+{{ block.super }}
+<link href="{% static 'caidapp/css/browser-toolbar.css' %}" rel="stylesheet">
+<link href="{% static 'caidapp/css/observations.css' %}?v=actions-width" rel="stylesheet">
+<link href="{% static 'caidapp/css/group-summary.css' %}" rel="stylesheet">
+<link href="{% static 'caidapp/css/tags.css' %}" rel="stylesheet">
+<script src="{% static 'caidapp/js/note-mentions.js' %}" defer></script>
+<link href="{% static 'caidapp/css/note-mentions.css' %}" rel="stylesheet">
+<style>
+@media (min-width: 641px) {
+    #observation-actions-menu {
+        width: max-content;
+        max-width: min(40rem, calc(100vw - 2rem));
+    }
+}
+.observation-card > .observation-group-toggle {
+    width: 100%;
+    justify-content: space-between;
+    padding: .48rem .9rem;
+    background: var(--tint);
+    color: var(--accent);
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+    text-align: left;
+    font-size: .86rem;
+}
+.observation-card > .observation-group-toggle:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--accent) 12%, var(--tint));
+}
+.observation-card > .observation-cover-body { padding-block: .5rem .35rem; gap: .08rem }
+</style>
+{% endblock %}
+
+{% block body %}
+{% include 'caidapp/includes/browse_context.html' %}
+{% if user.is_authenticated %}
+<div class="observations-page">
+  <header class="dashboard-title">
+    <div>
+      {% if beta_review %}<a href="{% url 'caidapp:dash_identities' %}">← Individual identification</a>{% endif %}
+      <h1>{{ page_title }}</h1>
+      {% if beta_review %}<p>Select at least two observations to review whether they show the same individual.</p>{% endif %}
+      {% if scope_tag %}
+        <p class="observation-scope"><span class="tag-chip tag-{{ scope_tag.color }}"><i class="bi bi-tag-fill" aria-hidden="true"></i> {{ scope_tag.name }}</span>
+          {% if scope_tag.description %}{{ scope_tag.description }}{% endif %}
+          {% if scope_tag.owner_id == user.caiduser.pk %}· <a href="{% url 'caidapp:tag_update' scope_tag.hash %}">Edit tag</a>{% endif %}
+          · <a href="{% url 'caidapp:tags' %}">Manage tags</a></p>
+      {% elif scope_uploadedarchive %}
+        <p class="observation-scope"><i class="bi bi-archive" aria-hidden="true"></i> Upload <strong>{{ scope_uploadedarchive }}</strong>
+          · <a href="{% url 'caidapp:uploadedarchive_detail' scope_uploadedarchive.pk %}">Upload details</a></p>
+      {% endif %}
+    </div>
+    {% if beta_review %}
+      <a class="observation-checks" href="{% url 'caidapp:pair_review' %}?history=1"><i class="bi bi-clock-history" aria-hidden="true"></i> My β-Stability reviews</a>
+    {% endif %}
+    {% if can_use_observation_bulk_actions %}
+      <a class="observation-checks" href="{% url 'caidapp:import_observations' %}?next={{ request.get_full_path|urlencode }}">Import observation metadata</a>
+    {% endif %}
+  </header>
+
+  <form method="get" class="observation-search-panel" aria-label="Filter observations">
+    {% for key, values in request.GET.lists %}
+      {% if key != "page" and key != "captured_at_min" and key != "captured_at_max" and key not in filter.form.fields %}
+        {% for value in values %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      {% endif %}
+    {% endfor %}
+    <div class="observation-search-bar">
+      <label class="observation-search-field" for="{{ filter.form.search.id_for_label }}">
+        <span class="visually-hidden">Search the library</span>
+        {% render_field filter.form.search type="search" class="form-control" placeholder="Search the library" %}
+      </label>
+      <button class="observation-button observation-search-submit" type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i></button>
+      <button class="observation-button" type="button" data-bs-toggle="collapse" data-bs-target="#observation-filters"
+              aria-expanded="{{ filter.form.errors|yesno:'true,false' }}" aria-controls="observation-filters">
+        <i class="bi bi-sliders" aria-hidden="true"></i> Filters{% if active_observation_filters %} <span class="observation-filter-count">{{ active_observation_filters }}</span>{% endif %}
+      </button>
+    </div>
+    {% if has_observation_query %}
+      <div class="observation-filter-chips">
+        {% for label, remaining in observation_filter_chips %}
+          <a href="{{ request.path }}{% querystring remaining %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x" aria-hidden="true"></i></a>
+        {% endfor %}
+        <a class="observation-clear-filters" href="{{ request.path }}{% querystring observation_display_query %}">Clear filters</a>
+      </div>
+    {% endif %}
+    <div id="observation-filters" class="collapse{% if filter.form.errors %} show{% endif %}">
+      <div class="observation-filter-body">
+        <div class="row g-3">
+          {% include 'caidapp/includes/observation_filter_fields.html' %}
+        </div>
+        <button class="observation-button is-primary" type="submit">Apply filters</button>
+      </div>
+    </div>
+  </form>
+  {{ reference_counts|json_script:"reference-counts" }}
+  <form method="post" id="observation-workbench-form" data-bulk-actions="{{ can_use_observation_bulk_actions|yesno:'true,false' }}" data-filtered-observation-count="{{ number_of_editable_observations }}" data-filtered-mediafile-count="{{ number_of_editable_observation_mediafiles }}" data-filtered-sequence-count="{{ number_of_editable_observation_sequences }}" data-filtered-sequence-direct-mediafile-count="{{ number_of_editable_observation_sequence_mediafiles }}" data-filtered-sequence-mediafile-count="{{ number_of_mediafiles_in_editable_observation_sequences }}">
+    {% csrf_token %}
+    <input class="d-none" type="checkbox" name="select_all_filtered" id="observation-select-all-filtered" data-total="{{ number_of_editable_observations }}">
+    <section class="browse-controls observation-controls{% if not observation_groups and not number_of_mediafiles %} d-none{% endif %}" aria-label="Observation results and controls">
+      <nav class="observation-view-switch" aria-label="View as">
+        {% for value, label, icon in view_switch %}
+          <a class="observation-view-switch-option{% if group_by == value %} is-current{% endif %}" data-browse-view href="{% if group_by == value %}{% querystring request.GET group=value page=None %}{% else %}{% querystring request.GET group=value sort=None page=None %}{% endif %}"{% if group_by == value %} aria-current="page"{% endif %}><i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
+        {% endfor %}
+      </nav>
+      <div class="observation-results-header">
+        <button type="button" class="observation-button" data-bs-toggle="collapse" data-bs-target="#view-options" aria-controls="view-options" aria-expanded="false">
+          <i class="bi bi-sliders" aria-hidden="true"></i> View options
+        </button>
+        <p>{% if number_of_groups is not None %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_groups|intcomma }} {% if group_by == 'sequence' %}sequence{{ number_of_groups|pluralize }}{% else %}media file{{ number_of_groups|pluralize }}{% endif %} · {{ number_of_observations|intcomma }} observation{{ number_of_observations|pluralize }}{% else %}{% if observation_groups %}{{ page_obj.start_index }}–{{ page_obj.end_index }} of {% endif %}{{ number_of_observations|intcomma }} {% if group_by == 'none' and hidden_placeholder_count %}detection{{ number_of_observations|pluralize }}{% else %}observation{{ number_of_observations|pluralize }}{% endif %}{% endif %}
+          <span class="observation-view-state"> · {% include 'caidapp/includes/observation_group_label.html' %} · {% include 'caidapp/includes/observation_sort_label.html' %}</span>
+        </p>
+      </div>
+      <div class="observation-action-toolbar" id="observation-action-toolbar">
+        <div class="observation-selection-actions">
+          <label class="observation-page-select" title="Select all editable observations on this page">
+            <input class="form-check-input m-0 js-select-observation-page-checkbox" type="checkbox" id="observation-select-page" aria-label="Select all editable observations on this page">
+            <span>Select page</span>
+          </label>
+          {% if can_use_observation_bulk_actions and number_of_editable_observations %}
+          <button type="button" class="observation-button browse-all browse-selected" id="select-filtered-observations">Select all matching ({{ number_of_editable_observations|intcomma }})</button>
+          {% endif %}
+          <button type="button" class="observation-button browse-selected" id="clear-observations">Clear selection</button>
+          {% if beta_review %}
+          <button type="submit" class="observation-button browse-selected js-observation-requires-selection" name="btnAnnotatePairs" title="Review selected observations in pairs and save same, different or unsure judgments"><i class="bi bi-person-check" aria-hidden="true"></i> Review pairs · β-Stability</button>
+          {% endif %}
+          <div class="dropdown browse-selected">
+            <button id="observation-actions-toggle" class="observation-button dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-lightning" aria-hidden="true"></i> Actions</button>
+            <ul id="observation-actions-menu" class="dropdown-menu dropdown-menu-start">
+              <li class="action-sheet-header">
+                <strong id="action-selection"></strong>
+                <button type="button" class="btn-close" aria-label="Close actions"></button>
+              </li>
+              {% if beta_review %}
+              <li class="browse-selected"><button class="dropdown-item js-observation-requires-selection" type="submit" name="btnAnnotatePairs" value="large" title="Use a sampled threshold, up to 64 nearest neighbors per observation and an extra check for uncertain links"><i class="bi bi-diagram-3"></i> Review pairs · β-Stability for large selections</button></li>
+              {% endif %}
+              <li class="browse-selected"><button class="dropdown-item" type="button" id="comparison-selected-observations" disabled aria-describedby="comparison-selection-message"><i class="bi bi-layout-split"></i> Compare 2 selected observations</button></li>
+              {% if can_use_observation_bulk_actions %}
+              <li><hr class="dropdown-divider"></li>
+              <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-bulk-fields" data-bs-toggle-tooltip="true" aria-expanded="false" aria-controls="observation-bulk-fields" title="Edit taxon, identity, verification, or reference status on the exact selected observations."><i class="bi bi-tags"></i> Edit metadata…</button></li>
+              <li class="browse-selected"><button class="dropdown-item" type="button" data-bs-toggle="collapse" data-bs-target="#observation-tag-panel" aria-expanded="false" aria-controls="observation-tag-panel" title="Tags apply to the media files that contain the selected observations."><i class="bi bi-tag" aria-hidden="true"></i> Add or remove tag…</button></li>
+              <li class="browse-selected">
+                <details class="menu-group">
+                  <summary class="dropdown-item"><span><i class="bi bi-bounding-box" aria-hidden="true"></i> Bounding boxes</span><i class="bi bi-chevron-right menu-group-chevron" aria-hidden="true"></i></summary>
+                  <button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_set_full_image_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Changes only the selected observations; sibling observations in the same media file are not changed."> Set to full image</button>
+                  <button class="dropdown-item js-observation-requires-selection" name="btnBulkProcessing_remove_bbox" type="submit" data-action-scope="observations" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Removes bounding boxes only from the selected observations. Taxon and identity values are preserved."> Remove</button>
+                  <button class="dropdown-item js-observation-requires-selection" name="btnFillMissingBboxes" type="submit" data-action-scope="observations" title="Fill only missing bounding boxes in the selected observations. Existing bounding boxes are preserved; ambiguous assignments require review."> Fill missing…</button>
+                  <button class="dropdown-item js-observation-requires-selection" name="btnRedetectBboxes" type="submit" data-action-scope="mediafiles"> Detect again in containing media files…</button>
+                </details>
+              </li>
+              <li class="browse-selected">
+                <details class="menu-group">
+                  <summary class="dropdown-item"><span><i class="bi bi-file-earmark-image" aria-hidden="true"></i> Media file data</span><i class="bi bi-chevron-right menu-group-chevron" aria-hidden="true"></i></summary>
+                  <div class="dropdown-item-text small text-muted">Applies to the media files that contain the selected observations.</div>
+                  <button class="dropdown-item js-observation-requires-selection" name="btnExtractFilenameMetadata" type="submit" data-action-scope="mediafiles" data-bs-toggle-tooltip="true" title="Uses each media file that contains at least one selected observation. A media file is processed only once."> Extract metadata from filenames</button>
+                  {% if can_start_reclassification %}<button class="dropdown-item js-observation-requires-selection" name="btnReclassifyTaxa" type="submit" data-action-scope="mediafiles" title="Updates predicted taxa and confidence for existing bounding boxes. Containing media files must come from one upload."> Reclassify existing bounding boxes…</button>{% endif %}
+                  <button class="dropdown-item js-observation-requires-selection" name="btnChangeDatetime" type="submit" data-action-scope="mediafiles"> Change date and time…</button>
+                </details>
+              </li>
+              <li class="browse-selected">
+                <details class="menu-group">
+                  <summary class="dropdown-item"><span><i class="bi bi-collection" aria-hidden="true"></i> Sequences</span><i class="bi bi-chevron-right menu-group-chevron" aria-hidden="true"></i></summary>
+                  <button class="dropdown-item js-observation-requires-selection" name="btnCreateSequence" type="submit" data-action-scope="mediafiles" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Moves the media files containing selected observations into one new sequence. All affected files must belong to the same upload."> Merge containing media files into a new sequence</button>
+                  <button class="dropdown-item text-warning js-observation-requires-selection" name="btnDissolveSequences" type="submit" data-action-scope="sequences" data-confirm-always="true" data-bs-toggle-tooltip="true" title="Splits every complete sequence containing a selected observation. Media files outside the current filter may also be affected."> Split complete sequences</button>
+                </details>
+              </li>
+              <li class="browse-selected">
+                <details class="menu-group">
+                  <summary class="dropdown-item text-danger"><span><i class="bi bi-trash" aria-hidden="true"></i> Delete</span><i class="bi bi-chevron-right menu-group-chevron" aria-hidden="true"></i></summary>
+                  <button class="dropdown-item text-danger js-observation-requires-selection" name="btnDeleteObservations" type="submit"> Selected observations…</button>
+                  <button class="dropdown-item text-danger js-observation-requires-selection" name="btnDeleteMediafiles" type="submit" data-action-scope="mediafiles"> Containing media files…</button>
+                </details>
+              </li>
+              {% endif %}
+            </ul>
+          </div>
+          <div class="dropdown">
+            <button class="observation-button dropdown-toggle" type="button" id="observation-export-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"><i class="bi bi-download" aria-hidden="true"></i> Export</button>
+            <ul class="dropdown-menu dropdown-menu-end browse-export">
+              {% if can_use_observation_bulk_actions %}
+              <li class="browse-selected"><h6 class="dropdown-header" id="export-selection-label">Current selection</h6></li>
+              <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Selected observations only…</button></li>
+              {% if beta_review %}
+              <li class="browse-selected"><button class="dropdown-item" type="submit" name="export_scope" value="beta_selected" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
+              {% endif %}
+              <li class="browse-selected">
+                <details class="menu-group">
+                  <summary class="dropdown-item"><span>Whole selected media files</span><i class="bi bi-chevron-right menu-group-chevron" aria-hidden="true"></i></summary>
+                  <button class="dropdown-item" name="btnDownloadObservations" type="submit">All observations in selected media files</button>
+                  <button class="dropdown-item" name="btnDownloadSequences" value="selected" type="submit">Sequence export…</button>
+                </details>
+              </li>
+              <li class="browse-selected"><hr class="dropdown-divider"></li>
+              {% endif %}
+              <li><h6 class="dropdown-header">All {{ number_of_observations|intcomma }} matching observation{{ number_of_observations|pluralize }}</h6></li>
+              <li><a class="dropdown-item" href="{% url 'caidapp:download_csv_for_observations' %}{% querystring request.GET export_scope=None %}">CSV</a></li>
+              <li><a class="dropdown-item" href="{% url 'caidapp:download_xlsx_for_observations' %}{% querystring request.GET export_scope=None %}">XLSX</a></li>
+              {% if can_use_observation_bulk_actions and beta_review %}
+              <li><button class="dropdown-item" type="submit" name="export_scope" value="beta_matching" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">β-Stability ZIP…</button></li>
+              {% endif %}
+              <li>
+                <details class="menu-group">
+                  <summary class="dropdown-item"><span>Whole matching media files ({{ number_of_mediafiles|intcomma }})</span><i class="bi bi-chevron-right menu-group-chevron" aria-hidden="true"></i></summary>
+                  <div class="dropdown-item-text small text-muted">Includes every observation in each matching media file, even outside the filter. Ignores checkboxes.</div>
+                  {% if can_use_observation_bulk_actions %}
+                  <button class="dropdown-item" type="submit" name="export_scope" value="matching" formaction="{% url 'caidapp:prepare_observation_download' %}?{{ request.GET.urlencode }}">Choose columns or export ZIP…</button>
+                  {% endif %}
+                  <a class="dropdown-item" href="{% url 'caidapp:download_csv_for_observations' %}{% querystring request.GET export_scope='mediafiles' %}">CSV</a>
+                  <a class="dropdown-item" href="{% url 'caidapp:download_xlsx_for_observations' %}{% querystring request.GET export_scope='mediafiles' %}">XLSX</a>
+                  {% if can_use_observation_bulk_actions %}<button class="dropdown-item" name="btnDownloadSequences" value="matching" type="submit">Sequence export…</button>{% endif %}
+                </details>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <p class="observation-selection-scope browse-selected">
+          <span class="observation-selection-count" id="observation-selected-count" role="status"></span>
+        </p>
+      </div>
+      <div class="collapse" id="view-options">
+      <div class="observation-display-controls">
+        <div>
+          <div class="observation-toolbar-label">View</div>
+          <div class="observation-segmented" role="group" aria-label="Observation view">
+            <a class="observation-button {% if view_mode == 'cards' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET view='cards' %}" title="Cards view" aria-label="Cards view"{% if view_mode == 'cards' %} aria-current="page"{% endif %}><i class="bi bi-grid-3x3-gap" aria-hidden="true"></i></a>
+            <a class="observation-button {% if view_mode == 'large_cards' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET view='large_cards' %}" title="Large cards view" aria-label="Large cards view"{% if view_mode == 'large_cards' %} aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i></a>
+            <a class="observation-button {% if view_mode == 'list' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET view='list' %}" title="List view" aria-label="List view"{% if view_mode == 'list' %} aria-current="page"{% endif %}><i class="bi bi-list-ul" aria-hidden="true"></i></a>
+          </div>
+        </div>
+        <div>
+          <div class="observation-toolbar-label">Preview</div>
+          <div class="observation-segmented" role="group" aria-label="Observation preview">
+            <a class="observation-button {% if preview_mode == 'full' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET preview='full' %}"{% if preview_mode == 'full' %} aria-current="page"{% endif %}>Full</a>
+            <a class="observation-button {% if preview_mode == 'bbox' %}is-current{% endif %}" data-browse-view href="{% querystring request.GET preview='bbox' %}" title="Zoom to each observation's bounding box while keeping some surrounding context"{% if preview_mode == 'bbox' %} aria-current="page"{% endif %}><i class="bi bi-crop" aria-hidden="true"></i> Bounding box zoom</a>
+          </div>
+        </div>
+        <div class="dropdown">
+          <div class="observation-toolbar-label" id="observation-sort-label">Sort by</div>
+          <button class="observation-button dropdown-toggle" id="observation-sort-value" type="button" data-bs-toggle="dropdown"
+                  aria-labelledby="observation-sort-label observation-sort-value">{% include 'caidapp/includes/observation_sort_label.html' %}</button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item {% if sort_by == 'captured_desc' %}active{% endif %}" href="{% querystring request.GET sort='captured_desc' page=None %}">Captured: newest</a></li>
+            <li><a class="dropdown-item {% if sort_by == 'captured_asc' %}active{% endif %}" href="{% querystring request.GET sort='captured_asc' page=None %}">Captured: oldest</a></li>
+            <li><a class="dropdown-item {% if sort_by == 'locality' %}active{% endif %}" href="{% querystring request.GET sort='locality' page=None %}">Locality: A–Z</a></li>
+            <li><a class="dropdown-item {% if sort_by == 'filename' %}active{% endif %}" href="{% querystring request.GET sort='filename' page=None %}">Filename: A–Z</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item {% if sort_by == 'taxon' %}active{% endif %}" href="{% querystring request.GET sort='taxon' page=None %}">Taxon: A–Z</a></li>
+            <li><a class="dropdown-item {% if sort_by == 'identity' %}active{% endif %}" href="{% querystring request.GET sort='identity' page=None %}">Identity: A–Z</a></li>
+            <li><a class="dropdown-item {% if sort_by == 'observation_id' %}active{% endif %}" href="{% querystring request.GET sort='observation_id' page=None %}">Observation ID</a></li>
+          </ul>
+        </div>
+        {% if has_observation_groups %}<div><div class="observation-toolbar-label">Groups</div><div class="d-flex gap-2"><button type="button" class="observation-button js-expand-all-observation-groups" title="Expand all groups" aria-label="Expand all groups"><i class="bi bi-arrows-expand"></i></button><button type="button" class="observation-button js-collapse-all-observation-groups" title="Collapse all groups" aria-label="Collapse all groups"><i class="bi bi-arrows-collapse"></i></button></div></div>{% endif %}
+        <div class="dropdown">
+          <div class="observation-toolbar-label" id="observation-per-page-label">Per page</div>
+          <button class="observation-button dropdown-toggle" id="observation-per-page-value" type="button" data-bs-toggle="dropdown"
+                  aria-labelledby="observation-per-page-label observation-per-page-value">{{ records_per_page }}</button>
+          <ul class="dropdown-menu dropdown-menu-end">{% for option in observation_per_page_options %}<li><a class="dropdown-item {% if records_per_page == option %}active{% endif %}" href="{% querystring request.GET per_page=option page=None %}">{{ option }}</a></li>{% endfor %}</ul>
+        </div>
+      </div>
+      </div>
+      {% if hidden_placeholder_count %}
+        <p class="observation-control-note">{{ hidden_placeholder_count|intcomma }} no-detection record{{ hidden_placeholder_count|pluralize }} hidden. <a data-browse-view href="{% querystring request.GET placeholders='show' page=None %}">Show them</a></p>
+      {% elif group_by == 'none' and request.GET.placeholders == 'show' %}
+        <p class="observation-control-note">Showing no-detection records. <a data-browse-view href="{% querystring request.GET placeholders=None page=None %}">Hide them</a></p>
+      {% endif %}
+      {% if has_observation_groups and groups_may_be_partial %}
+        <p class="observation-control-note">Group counts and selection apply to this page. Groups may continue on another page.</p>
+      {% endif %}
+    </section>
+    <div id="comparison-selection-message" class="observation-feedback" role="status"></div>
+    {% if can_use_observation_bulk_actions %}
+    <div class="collapse ui-panel observation-bulk-fields" id="observation-bulk-fields">
+      <h2>Edit metadata</h2>
+      <div class="row g-3 align-items-end">
+        {% for field in form_bulk_processing %}
+        {% if can_edit_observation_taxa or field.name != 'taxon' and field.name != 'taxon_verified' %}
+        <div class="col-sm-6 col-xl-3">
+          {% if field.name == "taxon_verified" %}
+            {% include "caidapp/includes/verification_actions.html" with selection_class="js-observation-requires-selection" %}
+          {% else %}
+          <label class="form-label small mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {% if field.field.widget.input_type == 'checkbox' %}<div class="form-check py-2">{% render_field field class+='form-check-input' %}</div>{% else %}{% render_field field class+='form-select form-select-sm' %}{% endif %}
+          <button class="ui-button is-small mt-2 js-observation-requires-selection" type="submit" name="btnBulkProcessing_{{ field.id_for_label }}" data-bulk-field="{{ field.name }}" data-bulk-label="{{ field.label }}" data-action-scope="observations" data-confirm-always="true">Apply to observations</button>
+          {% endif %}
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      {% include "caidapp/includes/append_mediafile_note.html" with observation_selection=True %}
+    </div>
+    <div class="collapse ui-panel observation-bulk-fields" id="observation-tag-panel">
+      <h2>Tag media files</h2>
+      <p class="small text-muted">Tags label whole media files: every media file that contains a selected observation is changed. Only your own tags are listed. <a href="{% url 'caidapp:tags' %}">Manage tags</a></p>
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div>
+          <label class="form-label small mb-1" for="observation-tag-select">Tag</label>
+          <select class="form-select form-select-sm" name="selectTag" id="observation-tag-select">
+            {% for tag in tags_available %}<option value="{{ tag.hash }}"{% if scope_tag and scope_tag.pk == tag.pk %} selected{% endif %}>{{ tag.name }}</option>{% endfor %}
+            <option value="new"{% if not tags_available %} selected{% endif %}>New tag…</option>
+          </select>
+        </div>
+        <div class="observation-new-tag"{% if tags_available %} hidden{% endif %}>
+          <label class="form-label small mb-1" for="observation-new-tag-name">New tag name</label>
+          <input class="form-control form-control-sm" type="text" name="newTagName" id="observation-new-tag-name" maxlength="50" placeholder="e.g. Good reference">
+        </div>
+        <button class="ui-button is-small js-observation-requires-selection" type="submit" name="btnAddTag" data-action-scope="mediafiles" data-confirm-always="true"><i class="bi bi-tag" aria-hidden="true"></i> Add tag</button>
+        <button class="ui-button is-small js-observation-requires-selection observation-remove-tag" type="submit" name="btnRemoveTag" data-action-scope="mediafiles" data-confirm-always="true"{% if not tags_available %} hidden{% endif %}>Remove tag</button>
+      </div>
+    </div>
+    <script>
+      (function() {
+        const select = document.getElementById("observation-tag-select");
+        if (!select) return;
+        const sync = () => {
+          const isNew = select.value === "new";
+          document.querySelector(".observation-new-tag").hidden = !isNew;
+          document.querySelector(".observation-remove-tag").hidden = isNew;
+        };
+        select.addEventListener("change", sync);
+        sync();
+      })();
+      (function() {
+        // Only one bulk panel is open at a time, and the opened one is brought into view.
+        const panels = ["observation-bulk-fields", "observation-tag-panel"].map(id => document.getElementById(id));
+        panels.forEach(panel => {
+          panel.addEventListener("show.bs.collapse", () => {
+            panels.filter(other => other !== panel).forEach(other => window.bootstrap?.Collapse.getInstance(other)?.hide());
+          });
+          panel.addEventListener("shown.bs.collapse", () => panel.scrollIntoView({block: "nearest", behavior: "smooth"}));
+        });
+      })();
+    </script>
+    {% endif %}
+  {% if not observation_groups %}
+    <div class="observation-empty">
+      <i class="bi bi-bounding-box" aria-hidden="true"></i>
+      <h2>{% if has_observation_query %}No observations matched the current filter.{% else %}No observations yet{% endif %}</h2>
+      {% if not number_of_mediafiles and can_use_observation_bulk_actions %}
+        <a class="observation-button" href="{% url 'caidapp:import_observations' %}?next={{ request.get_full_path|urlencode }}">Import observation metadata</a>
+      {% endif %}
+      {% if not has_observation_query and can_upload %}
+        <a class="observation-button is-primary" href="{% url 'caidapp:new_upload' %}">Upload media</a>
+      {% endif %}
+    </div>
+  {% elif view_mode == 'list' %}
+    <div class="table-responsive observation-table-panel" role="region" aria-label="Observation list" tabindex="0">
+    <table class="table table-sm align-middle observation-list-table" aria-label="Observations">
+      {% include 'caidapp/includes/observation_table_head.html' %}
+      {% for group in observation_groups %}
+        {% if group.is_collapsible and group.observation_count > 1 %}
+        <tbody>
+        <tr class="observation-list-group-shell" data-group-id="{{ group.id }}">
+          <td colspan="8" class="p-0">
+            <div class="observation-list-group-block">
+              <div data-browse-item="o{{ group.observations.0.id }}" class="observation-list-group-summary" data-group-id="{{ group.id }}">
+                <input class="form-check-input js-observation-group-checkbox flex-shrink-0" type="checkbox" data-group-id="{{ group.id }}" aria-label="Select all editable observations in {{ group.label }}">
+                {% with cover_observation=group.observations.0 %}
+                  {% if cover_observation.mediafile.card_image %}<button type="button" class="observation-list-group-cover observation-list-preview js-observation-media-preview{% if preview_mode == 'bbox' and cover_observation.bbox_x_center is not None %} observation-preview-crop{% endif %}"{% if cover_observation.bbox_x_center is not None %} data-bbox-x="{{ cover_observation.bbox_x_center }}" data-bbox-y="{{ cover_observation.bbox_y_center }}" data-bbox-width="{{ cover_observation.bbox_width }}" data-bbox-height="{{ cover_observation.bbox_height }}"{% endif %} aria-label="Toggle observations in {{ group.label }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" data-group-id="{{ group.id }}"><span class="observation-media-stage"><img class="{% if cover_observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %}js-motion-preview{% endif %}" src="{{ cover_observation.mediafile.card_image.url }}"{% if cover_observation.mediafile.motion_thumbnail and preview_mode != 'bbox' %} data-motion-src="{{ cover_observation.mediafile.motion_thumbnail.url }}"{% endif %} loading="lazy" decoding="async" alt="Preview of first media file in {{ group.label }}">{% if cover_observation.bbox_x_center is not None %}<span class="observation-bbox"></span>{% endif %}</span>{% if preview_mode == 'bbox' and cover_observation.bbox_x_center is not None %}<span class="observation-preview-crop-badge"><i class="bi bi-crop" aria-hidden="true"></i><span class="observation-preview-crop-label">Bounding box zoom</span></span>{% endif %}{% if cover_observation.mediafile.media_type == 'video' %}<span class="media-type-video-badge" title="Video" aria-label="Video"><i class="bi bi-play-fill" aria-hidden="true"></i></span>{% endif %}</button>{% else %}<span class="observation-list-thumb observation-list-group-cover observation-list-group-cover-placeholder rounded"><i class="bi bi-image" aria-hidden="true"></i></span>{% endif %}
+                {% endwith %}
+                <div class="observation-list-group-main flex-grow-1">
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-link link-body-emphasis observation-list-group-toggle js-toggle-observation-list-group" data-group-id="{{ group.id }}" aria-expanded="false" aria-controls="observation-list-group-details-{{ group.id }}" title="Expand {{ group.observation_count }} grouped observations"><i class="bi bi-chevron-right" aria-hidden="true"></i><strong>{{ group.label }}</strong> · {{ group.observation_count|intcomma }} observation{{ group.observation_count|pluralize }}{% if groups_may_be_partial %} on this page{% endif %}</button>
+                  </div>
+                  {% include 'caidapp/includes/group_tag_chips.html' with group=group only %}
+                  {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
+                </div>
+              </div>
+            </div>
+          </td>
+        </tr>
+        </tbody>
+        <tbody id="observation-list-group-details-{{ group.id }}" class="observation-list-group-details" data-group-id="{{ group.id }}" hidden>
+        {% else %}
+        <tbody>
+        {% endif %}
+          {% for observation in group.visible_observations %}{% include 'caidapp/includes/observation_list_row.html' with observation=observation group_id=group.id request=request preview_mode=preview_mode only %}{% endfor %}{% if group.hidden_observation_count %}<tr class="observation-group-more"><td colspan="8">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</td></tr>{% endif %}
+        </tbody>
+      {% endfor %}
+    </table>
+    </div>
+  {% else %}
+    <div class="observation-groups{% if view_mode == 'large_cards' %} observation-groups-large{% endif %}">
+      {% for group in observation_groups %}
+        {% if group_by == 'mediafile' %}
+        <section id="observation-group-{{ group.id }}" class="observation-group observation-group-frame" data-group-id="{{ group.id }}">
+          <ul class="observation-frame-wrap">
+            {% for frame in group.frames %}{% include 'caidapp/includes/observation_media_frame.html' with frame=frame group_id=group.id request=request group_select=True only %}{% endfor %}
+          </ul>
+          {% if group.hidden_observation_count %}{% include 'caidapp/includes/observation_group_more.html' with group=group only %}{% endif %}
+        </section>
+        {% else %}
+        <section id="observation-group-{{ group.id }}" class="observation-group{% if group.kind == 'sequence' and group.observation_count > 1 and group.is_collapsible %} observation-group-sequence{% endif %} {% if group.observation_count > 1 and group.is_collapsible %}observation-group-collapsed{% else %}observation-group-expanded{% endif %}" data-group-id="{{ group.id }}">
+          {% if group.observation_count > 1 and group.is_collapsible %}
+            <div class="observation-group-controls">
+              <strong class="observation-group-name">{{ group.label }} · {{ group.observation_count|intcomma }} observation{{ group.observation_count|pluralize }}</strong>
+              <label class="observation-group-select" title="Select all editable observations in this group on this page">
+                <input class="form-check-input js-observation-group-checkbox" type="checkbox" data-group-id="{{ group.id }}" aria-label="Select all editable observations in {{ group.label }} on this page"> Select group
+              </label>
+            </div>
+            {% include 'caidapp/includes/observation_group_summary.html' with group=group request=request only %}
+          {% endif %}
+          {% if group.kind == 'sequence' and group.observation_count > 1 and group.is_collapsible %}
+            <div class="observation-group-member observation-group-lead observation-group-collapsed-card sequence-cover" data-group-id="{{ group.id }}">
+              {% include 'caidapp/includes/observation_card.html' with observation=group.observations.0 request=request group_id=group.id preview_mode=preview_mode group=group group_lead=True groups_may_be_partial=groups_may_be_partial sort_by=sort_by group_by=group_by cover_only=True only %}
+            </div>
+            {% include 'caidapp/includes/observation_sequence_strip.html' with group=group request=request only %}
+          {% else %}
+          {% for observation in group.visible_observations %}
+            <div class="observation-group-member {% if forloop.first %}observation-group-lead{% if group.observation_count > 1 and group.is_collapsible %} observation-group-collapsed-card{% endif %}{% else %}observation-group-extra{% endif %}" data-group-id="{{ group.id }}">
+              {% include 'caidapp/includes/observation_card.html' with observation=observation request=request group_id=group.id preview_mode=preview_mode group=group group_lead=forloop.first groups_may_be_partial=groups_may_be_partial sort_by=sort_by group_by=group_by only %}
+            </div>
+          {% endfor %}
+          {% if group.hidden_observation_count %}<div class="observation-group-member observation-group-extra observation-group-more" data-group-id="{{ group.id }}">{% include 'caidapp/includes/observation_group_more.html' with group=group only %}</div>{% endif %}
+          {% endif %}
+        </section>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if page_obj.has_other_pages %}
+    <nav class="observation-pagination" aria-label="Observation pages">
+      <p>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</p>
+      <ul class="pagination mb-0">
+        {% if page_obj.has_previous %}
+          <li class="page-item"><a class="page-link" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a></li>
+        {% endif %}
+        {% if page_obj.has_next %}
+          <li class="page-item"><a class="page-link" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a></li>
+        {% endif %}
+      </ul>
+      {% include 'caidapp/pagination_a.html' %}
+    </nav>
+  {% endif %}
+  <div class="modal fade" id="observation-scope-modal" tabindex="-1" aria-labelledby="observation-scope-modal-title" aria-describedby="observation-scope-modal-message observation-scope-modal-warning" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="observation-scope-modal-title">Confirm action</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body"><p id="observation-scope-modal-message" class="mb-0"></p><p id="observation-scope-modal-warning" class="small text-muted mt-2 mb-0"></p></div>
+      <div class="modal-footer"><button type="button" class="ui-button" data-bs-dismiss="modal">Cancel</button><button type="button" class="ui-button is-primary" id="observation-scope-modal-apply">Apply</button></div>
+    </div></div>
+  </div>
+  <div class="modal fade" id="observation-info-modal" tabindex="-1" aria-labelledby="observation-info-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title text-break" id="observation-info-modal-title">Observation details</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body" id="observation-info-modal-body"></div>
+      <div class="modal-footer"><span class="small text-muted me-auto"><i class="bi bi-cursor-text"></i> Values can be selected and copied.</span><button type="button" class="ui-button" data-bs-dismiss="modal">Close</button></div>
+    </div></div>
+  </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+<script src="{% static 'caidapp/js/bulk-action.js' %}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+  const observationWorkbenchForm = document.getElementById("observation-workbench-form");
+  if (!observationWorkbenchForm) return;
+  const observationInfoModalElement = document.getElementById("observation-info-modal");
+  const observationInfoModal = observationInfoModalElement && window.bootstrap ? bootstrap.Modal.getOrCreateInstance(observationInfoModalElement) : null;
+  const observationInfoModalTitle = document.getElementById("observation-info-modal-title");
+  const observationInfoModalBody = document.getElementById("observation-info-modal-body");
+  {% include 'caidapp/includes/observation_preview.js' %}
+  const previewFrames = observationWorkbenchForm.querySelectorAll(".js-observation-media-preview");
+  const previewObserver = window.ResizeObserver && new ResizeObserver(entries => {
+    entries.forEach(entry => syncObservationMediaPreview(entry.target));
+  });
+  let previewUpdate;
+  function schedulePreviewUpdate() {
+    if (previewObserver || previewUpdate) return;
+    previewUpdate = requestAnimationFrame(() => {
+      previewUpdate = null;
+      previewFrames.forEach(syncObservationMediaPreview);
+    });
+  }
+  previewFrames.forEach(frame => {
+    const image = frame.querySelector(".observation-media-stage img");
+    if (!image) return;
+    image.addEventListener("load", () => syncObservationMediaPreview(frame));
+    previewObserver?.observe(frame);
+  });
+  if (!previewObserver) {
+    schedulePreviewUpdate();
+    window.addEventListener("resize", schedulePreviewUpdate);
+  }
+  document.querySelectorAll('[data-bs-toggle-tooltip="true"]').forEach(function(element) {
+    if (window.bootstrap && window.bootstrap.Tooltip && !element.closest("#observation-actions-menu")) {
+      new bootstrap.Tooltip(element, {customClass: "observation-info-tooltip", placement: "top"});
+    }
+  });
+  document.querySelectorAll(".js-observation-info").forEach(function(button) {
+    button.addEventListener("click", function() {
+      const template = document.getElementById(button.dataset.observationInfoTemplate);
+      if (!template || !observationInfoModalBody) return;
+      observationInfoModalBody.replaceChildren(template.content.cloneNode(true));
+      observationInfoModalTitle.textContent = button.dataset.observationInfoTitle || "Observation details";
+      if (observationInfoModal) {
+        const trigger = button.closest(".dropdown").querySelector('[data-bs-toggle="dropdown"]');
+        observationInfoModalElement.addEventListener("hidden.bs.modal", () => trigger.focus(), {once: true});
+        observationInfoModal.show();
+      }
+    });
+  });
+  function visibleObservationCards() {
+    return Array.from(document.querySelectorAll(".observation-groups .observation-group-member")).filter(function(card) { return card.offsetParent !== null; });
+  }
+  function animateObservationGridChange(changeCallback) {
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const grid = document.querySelector(".observation-groups");
+    if (!grid || reduceMotion) { changeCallback(); return; }
+    const firstPositions = new Map();
+    const firstLeadPositions = new Map();
+    visibleObservationCards().forEach(function(card) {
+      const rect = card.getBoundingClientRect();
+      firstPositions.set(card, rect);
+      if (card.classList.contains("observation-group-lead")) { firstLeadPositions.set(card.dataset.groupId, rect); }
+    });
+    changeCallback();
+    const movedCards = visibleObservationCards();
+    movedCards.forEach(function(card) {
+      const first = firstPositions.get(card);
+      const last = card.getBoundingClientRect();
+      card.style.transition = "none";
+      if (first) {
+        const deltaX = first.left - last.left;
+        const deltaY = first.top - last.top;
+        if (deltaX || deltaY) { card.style.transform = `translate(${deltaX}px, ${deltaY}px)`; }
+      } else {
+        const source = firstLeadPositions.get(card.dataset.groupId);
+        if (source) {
+          card.style.transform = `translate(${source.left - last.left}px, ${source.top - last.top}px) scale(.96)`;
+        } else {
+          card.style.transform = "translateY(-.35rem) scale(.97)";
+        }
+        card.style.opacity = "0";
+      }
+    });
+    requestAnimationFrame(function() {
+      movedCards.forEach(function(card) {
+        card.style.transition = "transform .26s ease, opacity .2s ease, box-shadow .16s ease, border-color .16s ease";
+        card.style.transform = "";
+        card.style.opacity = "";
+      });
+    });
+    window.setTimeout(function() {
+      movedCards.forEach(function(card) {
+        card.style.transition = "";
+        card.style.transform = "";
+        card.style.opacity = "";
+      });
+    }, 320);
+  }
+  function animateObservationCollapse(groupId, changeCallback) {
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const grid = document.querySelector(".observation-groups");
+    if (!grid || reduceMotion) { changeCallback(); return; }
+    const leavingClones = [];
+    document.querySelectorAll(`.observation-group-extra.observation-group-expanded-visible[data-group-id="${groupId}"]`).forEach(function(card) {
+      const rect = card.getBoundingClientRect();
+      const clone = card.cloneNode(true);
+      clone.inert = true;
+      clone.removeAttribute("id");
+      clone.querySelectorAll("[id]").forEach(function(element) { element.removeAttribute("id"); });
+      clone.style.position = "fixed";
+      clone.style.left = `${rect.left}px`;
+      clone.style.top = `${rect.top}px`;
+      clone.style.width = `${rect.width}px`;
+      clone.style.height = `${rect.height}px`;
+      clone.style.margin = "0";
+      clone.style.pointerEvents = "none";
+      clone.style.zIndex = "1080";
+      clone.style.transition = "none";
+      clone.style.transform = "";
+      clone.style.opacity = "1";
+      document.body.appendChild(clone);
+      leavingClones.push({clone: clone, rect: rect});
+    });
+    animateObservationGridChange(changeCallback);
+    requestAnimationFrame(function() {
+      const target = document.querySelector(`.observation-group-lead[data-group-id="${groupId}"]`);
+      const targetRect = target ? target.getBoundingClientRect() : null;
+      leavingClones.forEach(function(item) {
+        const deltaX = targetRect ? targetRect.left - item.rect.left : 0;
+        const deltaY = targetRect ? targetRect.top - item.rect.top : 0;
+        item.clone.style.transition = "transform .26s ease, opacity .2s ease";
+        item.clone.style.transform = `translate(${deltaX}px, ${deltaY}px) scale(.96)`;
+        item.clone.style.opacity = "0";
+      });
+    });
+    window.setTimeout(function() { leavingClones.forEach(function(item) { item.clone.remove(); }); }, 340);
+  }
+  function setGroupExpandedState(groupId, expanded) {
+    const group = document.getElementById(`observation-group-${groupId}`);
+    if (!group) return;
+    group.classList.toggle("observation-group-expanded", expanded);
+    group.classList.toggle("observation-group-collapsed", !expanded);
+    group.querySelectorAll(".observation-group-extra").forEach(function(card) {
+      card.classList.toggle("observation-group-expanded-visible", expanded);
+    });
+    group.querySelectorAll(".observation-group-lead").forEach(function(card) {
+      card.classList.toggle("observation-group-collapsed-card", !expanded);
+      const preview = card.querySelector(".observation-preview");
+      if (expanded) {
+        preview.href = preview.dataset.editorUrl;
+        preview.title = preview.dataset.editorTitle;
+        preview.removeAttribute("aria-label");
+      } else {
+        preview.href = "#" + group.id;
+        preview.title = "Show grouped observations";
+        preview.setAttribute("aria-label", preview.title);
+      }
+    });
+    group.querySelectorAll(".js-toggle-observation-group").forEach(function(button) {
+      // Keep one keyboard-accessible toggle when the cover gives way to the members.
+      const parent = group.querySelector(expanded ? ".observation-group-controls" : ".observation-card");
+      if (button.parentElement !== parent) {
+        const focused = document.activeElement === button;
+        if (expanded) parent.prepend(button);
+        else parent.querySelector(".observation-cover-body").before(button);
+        if (focused) button.focus({preventScroll: true});
+      }
+      button.setAttribute("aria-expanded", expanded ? "true" : "false");
+    });
+    updateObservationGroupCheckbox(groupId);
+    if (expanded) schedulePreviewUpdate();
+  }
+  function setGroupExpanded(groupId, expanded, animate) {
+    if (animate === undefined) animate = true;
+    if (!animate) { setGroupExpandedState(groupId, expanded); return; }
+    if (expanded) {
+      animateObservationGridChange(function() { setGroupExpandedState(groupId, true); });
+    } else {
+      animateObservationCollapse(groupId, function() { setGroupExpandedState(groupId, false); });
+    }
+  }
+  function setObservationListGroupExpanded(groupId, expanded, animate) {
+    if (animate === undefined) animate = true;
+    listDetails.get(groupId)?.forEach(details => {
+      details.hidden = !expanded;
+      if (expanded && animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        details.animate([{opacity: 0}, {opacity: 1}], {duration: 180});
+      }
+    });
+    listToggles.get(groupId)?.forEach(function(toggle) {
+      toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+      toggle.title = `${expanded ? "Collapse" : "Expand"} grouped observations`;
+    });
+    updateObservationGroupCheckbox(groupId);
+    if (expanded) schedulePreviewUpdate();
+  }
+  document.querySelectorAll(".js-toggle-observation-list-group, button.observation-list-group-cover").forEach(function(button) {
+    button.addEventListener("click", function() {
+      setObservationListGroupExpanded(button.dataset.groupId, button.getAttribute("aria-expanded") !== "true");
+    });
+  });
+  // Bulk changes avoid per-row animation measurements and repeated page scans.
+  function setAllGroupsExpanded(expanded) {
+    groupToggles.forEach((buttons, id) => setGroupExpanded(id, expanded, false));
+    listToggles.forEach((buttons, id) => setObservationListGroupExpanded(id, expanded, false));
+  }
+  document.querySelectorAll(".js-expand-all-observation-groups").forEach(button => {
+    button.addEventListener("click", () => setAllGroupsExpanded(true));
+  });
+  document.querySelectorAll(".js-collapse-all-observation-groups").forEach(button => {
+    button.addEventListener("click", () => setAllGroupsExpanded(false));
+  });
+
+  // Group membership is fixed for this page. Keep references to the live controls.
+  function indexGroups(selector) {
+    const groups = new Map();
+    observationWorkbenchForm.querySelectorAll(selector).forEach(element => {
+      const id = element.dataset.groupId;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(element);
+    });
+    return groups;
+  }
+  const groupToggles = indexGroups(".js-toggle-observation-group");
+  const listToggles = indexGroups(".js-toggle-observation-list-group, button.observation-list-group-cover");
+  const listDetails = indexGroups(".observation-list-group-details");
+  const groupControls = indexGroups(".js-observation-group-checkbox");
+  const memberControls = indexGroups(".js-observation-checkbox");
+  const pageControls = Array.from(observationWorkbenchForm.querySelectorAll(".js-observation-checkbox"));
+  document.querySelectorAll(".js-toggle-observation-group").forEach(function(button) {
+    const preview = button.closest(".observation-group").querySelector(".observation-preview");
+    preview.dataset.editorUrl = preview.href;
+    preview.dataset.editorTitle = preview.title;
+    setGroupExpandedState(button.dataset.groupId, false);
+    preview.addEventListener("click", event => {
+      if (button.getAttribute("aria-expanded") === "true") return;
+      event.preventDefault();
+      button.click();
+      button.focus({preventScroll: true});
+    });
+    button.addEventListener("click", function() {
+      setGroupExpanded(button.dataset.groupId, button.getAttribute("aria-expanded") !== "true");
+    });
+  });
+  indexGroups(".observation-group-member[data-group-id]").forEach(cards => {
+    function highlight(active) {
+      cards.forEach(card => card.classList.toggle("observation-group-hover-highlight", active));
+    }
+    cards.forEach(card => {
+      card.addEventListener("mouseenter", () => highlight(true));
+      card.addEventListener("mouseleave", () => highlight(false));
+    });
+  });
+  // Link each detection row in a sequence to its numbered box on the media file preview.
+  observationWorkbenchForm.querySelectorAll(".sequence-frame").forEach(frame => {
+    const boxFor = row => frame.querySelector(`.sequence-bbox[data-observation-id="${row.dataset.observationId}"]`);
+    frame.querySelectorAll(".sequence-detection").forEach(row => {
+      const box = boxFor(row);
+      if (!box) return;
+      const checkbox = row.querySelector(".js-observation-checkbox");
+      const syncSelected = () => box.classList.toggle("is-selected", Boolean(checkbox?.checked));
+      row.addEventListener("mouseenter", () => box.classList.add("is-active"));
+      row.addEventListener("mouseleave", () => box.classList.remove("is-active"));
+      row.addEventListener("focusin", () => box.classList.add("is-active"));
+      row.addEventListener("focusout", () => box.classList.remove("is-active"));
+      checkbox?.addEventListener("change", syncSelected);
+      document.addEventListener("observation-selection-sync", syncSelected);
+    });
+  });
+  function groupObservationCheckboxes(groupId) {
+    return (memberControls.get(groupId) || []).filter(checkbox => !checkbox.disabled);
+  }
+  function updateObservationGroupCheckbox(groupId) {
+    const members = groupObservationCheckboxes(groupId);
+    const selectedCount = members.filter(checkbox => checkbox.checked).length;
+    groupControls.get(groupId)?.forEach(groupCheckbox => {
+      groupCheckbox.disabled = members.length === 0;
+      groupCheckbox.checked = members.length > 0 && selectedCount === members.length;
+      groupCheckbox.indeterminate = selectedCount > 0 && selectedCount < members.length;
+      groupCheckbox.setAttribute("aria-checked", groupCheckbox.indeterminate ? "mixed" : String(groupCheckbox.checked));
+    });
+  }
+  function updateAllObservationGroupCheckboxes() {
+    groupControls.forEach((controls, id) => updateObservationGroupCheckbox(id));
+  }
+  function countLabel(count, singular, plural) {
+    return `${Number(count).toLocaleString("en-US")} ${count === 1 ? singular : plural}`;
+  }
+  function observationActionScopeCounts(allFiltered) {
+    if (allFiltered) {
+      return {
+        observationCount: Number(observationWorkbenchForm.dataset.filteredObservationCount || 0),
+        mediafileCount: Number(observationWorkbenchForm.dataset.filteredMediafileCount || 0),
+        sequenceCount: Number(observationWorkbenchForm.dataset.filteredSequenceCount || 0),
+        directSequenceMediafileCount: Number(observationWorkbenchForm.dataset.filteredSequenceDirectMediafileCount || 0),
+        sequenceMediafileCount: Number(observationWorkbenchForm.dataset.filteredSequenceMediafileCount || 0),
+      };
+    }
+    const checked = pageControls.filter(function(checkbox) { return checkbox.checked; });
+    const mediafileIds = new Set();
+    const directSequenceMediafileIds = new Set();
+    const sequenceSizes = new Map();
+    checked.forEach(function(checkbox) {
+      if (checkbox.dataset.mediafileId) mediafileIds.add(checkbox.dataset.mediafileId);
+      if (checkbox.dataset.sequenceId) {
+        directSequenceMediafileIds.add(checkbox.dataset.mediafileId);
+        sequenceSizes.set(checkbox.dataset.sequenceId, Number(checkbox.dataset.sequenceMediafileCount || 0));
+      }
+    });
+    return {
+      observationCount: checked.length,
+      mediafileCount: mediafileIds.size,
+      sequenceCount: sequenceSizes.size,
+      directSequenceMediafileCount: directSequenceMediafileIds.size,
+      sequenceMediafileCount: Array.from(sequenceSizes.values()).reduce(function(total, size) { return total + size; }, 0),
+    };
+  }
+  function updateObservationSelectedCount() {
+    document.dispatchEvent(new Event("observation-selection-sync"));
+    const selectAll = document.getElementById("observation-select-all-filtered");
+    const explicitCounts = observationActionScopeCounts(false);
+    const hasExplicitSelection = selectAll.checked || explicitCounts.observationCount > 0;
+    const allMatching = selectAll.checked;
+    observationWorkbenchForm.classList.toggle("has-selection", hasExplicitSelection);
+    observationWorkbenchForm.classList.toggle("all-matching", allMatching);
+    if (!hasExplicitSelection) {
+      ["observation-bulk-fields", "observation-tag-panel"].forEach(id => {
+        const panel = document.getElementById(id);
+        if (panel) window.bootstrap?.Collapse.getInstance(panel)?.hide();
+      });
+    }
+    const counts = allMatching ? observationActionScopeCounts(true) : explicitCounts;
+    const counter = document.getElementById("observation-selected-count");
+    const exportLabel = document.getElementById("export-selection-label");
+    if (exportLabel) {
+      exportLabel.textContent = countLabel(counts.observationCount, "observation", "observations")
+        + " in " + countLabel(counts.mediafileCount, "media file", "media files");
+    }
+    if (observationWorkbenchForm.dataset.bulkActions === "true") {
+      counter.textContent = `${allMatching ? "All matching" : "Selected"} · ${countLabel(counts.observationCount, "observation", "observations")} · ${countLabel(counts.mediafileCount, "media file", "media files")} · ${countLabel(counts.sequenceCount, "sequence", "sequences")}`;
+    } else {
+      counter.textContent = hasExplicitSelection
+        ? `${countLabel(explicitCounts.observationCount, "observation", "observations")} selected`
+        : "Select two observations on this page.";
+    }
+    document.getElementById("action-selection").textContent = hasExplicitSelection ? counter.textContent : "Observation actions";
+    const pageCheckbox = document.getElementById("observation-select-page");
+    if (pageCheckbox) {
+      const editableCheckboxes = pageControls.filter(function(checkbox) { return !checkbox.disabled; });
+      const selectedOnPage = editableCheckboxes.filter(function(checkbox) { return checkbox.checked; }).length;
+      pageCheckbox.disabled = editableCheckboxes.length === 0;
+      pageCheckbox.checked = editableCheckboxes.length > 0 && selectedOnPage === editableCheckboxes.length;
+      pageCheckbox.indeterminate = selectedOnPage > 0 && selectedOnPage < editableCheckboxes.length;
+      pageCheckbox.setAttribute("aria-checked", pageCheckbox.indeterminate ? "mixed" : (pageCheckbox.checked ? "true" : "false"));
+    }
+    const selectMatching = document.getElementById("select-filtered-observations");
+    if (selectMatching) selectMatching.hidden = counts.observationCount >= Number(selectAll.dataset.total);
+  }
+  pageControls.forEach(function(checkbox) {
+    checkbox.addEventListener("change", function() {
+      document.getElementById("observation-select-all-filtered").checked = false;
+      updateObservationGroupCheckbox(this.dataset.groupId);
+      updateObservationSelectedCount();
+    });
+  });
+  observationWorkbenchForm.querySelectorAll(".js-observation-group-checkbox").forEach(function(groupCheckbox) {
+    groupCheckbox.addEventListener("change", function() {
+      document.getElementById("observation-select-all-filtered").checked = false;
+      const checked = this.checked;
+      groupObservationCheckboxes(this.dataset.groupId).forEach(function(checkbox) { checkbox.checked = checked; });
+      updateObservationGroupCheckbox(this.dataset.groupId);
+      updateObservationSelectedCount();
+    });
+  });
+  const selectPageCheckbox = document.getElementById("observation-select-page");
+  if (selectPageCheckbox) {
+    selectPageCheckbox.addEventListener("change", function() {
+      document.getElementById("observation-select-all-filtered").checked = false;
+      pageControls.forEach(function(checkbox) { if (!checkbox.disabled) checkbox.checked = selectPageCheckbox.checked; });
+      updateAllObservationGroupCheckboxes();
+      updateObservationSelectedCount();
+    });
+  }
+  function setObservationSelection(all) {
+    const filtered = document.getElementById("observation-select-all-filtered");
+    filtered.checked = all;
+    pageControls.forEach(box => { if (!box.disabled) box.checked = all; });
+    updateAllObservationGroupCheckboxes();
+    updateObservationSelectedCount();
+    filtered.dispatchEvent(new Event("change", { bubbles: true }));
+    selectPageCheckbox.focus();
+  }
+  document.getElementById("select-filtered-observations")?.addEventListener("click", () => setObservationSelection(true));
+  document.getElementById("clear-observations").addEventListener("click", () => setObservationSelection(false));
+  function hasObservationSelection() {
+    return document.getElementById("observation-select-all-filtered").checked || pageControls.some(function(checkbox) { return checkbox.checked; });
+  }
+  let pendingObservationActionButton = null;
+  const scopeModalElement = document.getElementById("observation-scope-modal");
+  const scopeModal = scopeModalElement && window.bootstrap ? bootstrap.Modal.getOrCreateInstance(scopeModalElement) : null;
+  const scopeModalTitle = document.getElementById("observation-scope-modal-title");
+  const scopeModalMessage = document.getElementById("observation-scope-modal-message");
+  const scopeModalWarning = document.getElementById("observation-scope-modal-warning");
+  const scopeModalApply = document.getElementById("observation-scope-modal-apply");
+  function showObservationScopeModal(button, allFiltered) {
+    pendingObservationActionButton = button;
+    const counts = observationActionScopeCounts(allFiltered);
+    const actionLabel = bulkChangeLabel(button);
+    const scope = button.dataset.actionScope || "observations";
+    const selectionSource = allFiltered ? "all editable observations matching the current filter across all pages" : "the current selection";
+    const observationLabel = countLabel(counts.observationCount, "observation", "observations");
+    const mediafileLabel = countLabel(counts.mediafileCount, "media file", "media files");
+    const sequenceLabel = countLabel(counts.sequenceCount, "complete sequence", "complete sequences");
+    const sequenceMediafileLabel = countLabel(counts.sequenceMediafileCount, "media file", "media files");
+    let warning = button.getAttribute("data-bs-original-title") || button.title || "";
+    const input = button.dataset.bulkField && button.form.elements.namedItem(button.dataset.bulkField);
+    const clearing = input && (input.type === "checkbox" ? !input.checked : !input.value);
+    const destructive = Boolean(clearing || button.name === "btnBulkProcessing_remove_bbox" || scope === "sequences");
+    scopeModalApply.classList.toggle("is-danger", destructive);
+    scopeModalApply.classList.toggle("is-primary", !destructive);
+    scopeModalTitle.textContent = clearing && button.dataset.bulkField === "identity" ? "Clear identity" : actionLabel;
+    if (scope === "sequences") {
+      scopeModalMessage.textContent = `Based on ${selectionSource}, split ${sequenceLabel} containing ${sequenceMediafileLabel} into single-media sequences?`;
+      const additionalCount = Math.max(0, counts.sequenceMediafileCount - counts.directSequenceMediafileCount);
+      const ignoredCount = Math.max(0, counts.mediafileCount - counts.directSequenceMediafileCount);
+      const warnings = [];
+      if (additionalCount) warnings.push(`${countLabel(additionalCount, "additional media file", "additional media files")} outside the direct selection or filter will also be affected.`);
+      if (ignoredCount) warnings.push(`${countLabel(ignoredCount, "selected media file", "selected media files")} without a sequence will not be affected.`);
+      warning = warnings.join(" ") || warning;
+      scopeModalApply.textContent = `Split ${sequenceLabel}`;
+      scopeModalApply.disabled = counts.sequenceCount === 0;
+    } else if (scope === "mediafiles") {
+      scopeModalMessage.textContent = `Run “${actionLabel}” for ${mediafileLabel} containing ${observationLabel} from ${selectionSource}? Each media file is processed once.`;
+      scopeModalApply.textContent = `Apply to ${mediafileLabel}`;
+      scopeModalApply.disabled = counts.mediafileCount === 0;
+    } else {
+      scopeModalMessage.textContent = `Change ${observationLabel} from ${selectionSource}? Other observations in the same media files are not changed.`;
+      if (clearing) warning = "Existing values for this field will be removed.";
+      if (button.dataset.bulkField === "taxon") warning = "Changing a taxon resets its verification.";
+      scopeModalApply.textContent = `Apply to ${observationLabel}`;
+      scopeModalApply.disabled = counts.observationCount === 0;
+    }
+    if (button.dataset.bulkField === "identity") {
+      const byIdentity = JSON.parse(document.getElementById("reference-counts").textContent);
+      const lost = allFiltered
+        ? Object.entries(byIdentity).reduce((sum, [id, n]) => sum + (id === input.value ? 0 : n), 0)
+        : pageControls.filter(box => box.checked && !box.disabled && box.dataset.referenceIdentity &&
+            box.dataset.referenceIdentity !== input.value).length;
+      const warnings = [];
+      if (lost) warnings.push("This will also remove reference status from " + countLabel(lost, "observation", "observations") + ".");
+      if (!clearing && !allFiltered) {
+        // Two detections in one image are two animals at the same moment, so they cannot share an identity.
+        const selectedPerImage = new Map();
+        pageControls.forEach(box => {
+          if (!box.checked || box.disabled || box.dataset.mediaType !== "image" || box.dataset.placeholder === "true") return;
+          selectedPerImage.set(box.dataset.mediafileId, (selectedPerImage.get(box.dataset.mediafileId) || 0) + 1);
+        });
+        const sharedImages = [...selectedPerImage.values()].filter(count => count > 1).length;
+        if (sharedImages) warnings.push(`${countLabel(sharedImages, "image has", "images have")} more than one selected animal. Animals seen together are different individuals; consider assigning identities one by one.`);
+      }
+      if (warnings.length) warning = warnings.join(" ");
+      scopeModalApply.textContent = clearing ? "Clear identity" : "Set identity";
+    }
+    scopeModalWarning.textContent = warning;
+    if (scopeModal) scopeModal.show();
+  }
+  let approvedButton = null;
+  observationWorkbenchForm.addEventListener("submit", event => {
+    const button = event.submitter;
+    if (!button?.classList.contains("js-observation-requires-selection") || button === approvedButton) return;
+    if (!hasObservationSelection()) {
+      event.preventDefault();
+      return;
+    }
+    if (button.dataset.confirmAlways !== "true") return;
+    event.preventDefault();
+    showObservationScopeModal(button, document.getElementById("observation-select-all-filtered").checked);
+  });
+  scopeModalElement.addEventListener("shown.bs.modal", () => {
+    scopeModalElement.querySelector(".modal-footer [data-bs-dismiss]").focus();
+  });
+  scopeModalElement.addEventListener("hidden.bs.modal", () => {
+    if (!pendingObservationActionButton) return;
+    const source = pendingObservationActionButton;
+    pendingObservationActionButton = null;
+    (source.offsetParent ? source : document.getElementById("observation-actions-toggle"))?.focus();
+  });
+  if (scopeModalApply) {
+    scopeModalApply.addEventListener("click", function() {
+      if (!pendingObservationActionButton) return;
+      const actionButton = pendingObservationActionButton;
+      pendingObservationActionButton = null;
+      if (scopeModal) scopeModal.hide();
+      approvedButton = actionButton;
+      try { actionButton.form.requestSubmit(actionButton); }
+      finally { approvedButton = null; }
+    });
+  }
+  const observationActionsMenu = document.getElementById("observation-actions-menu");
+  const observationActionsToggle = document.getElementById("observation-actions-toggle");
+  if (observationActionsMenu && observationActionsToggle && window.bootstrap) {
+    const observationActionsDropdown = bootstrap.Dropdown.getOrCreateInstance(observationActionsToggle);
+    observationActionsMenu.querySelector(".btn-close").addEventListener("click", () => {
+      observationActionsDropdown.hide();
+      observationActionsToggle.focus();
+    });
+    observationActionsToggle.addEventListener("shown.bs.dropdown", () => observationActionsMenu.scrollTop = 0);
+    observationActionsToggle.addEventListener("hidden.bs.dropdown", () => {
+      observationActionsMenu.querySelectorAll("details[open]").forEach(group => group.open = false);
+    });
+    observationActionsMenu.addEventListener("click", function(event) {
+      const action = event.target.closest(".dropdown-item:not(:disabled)");
+      if (action && action.tagName !== "SUMMARY") {
+        const tooltip = bootstrap.Tooltip.getInstance(action);
+        if (tooltip) tooltip.hide();
+        observationActionsDropdown.hide();
+      }
+    }, true);
+    document.addEventListener("click", function(event) {
+      if (observationActionsToggle.contains(event.target) || observationActionsMenu.contains(event.target)) return;
+      observationActionsDropdown.hide();
+    }, true);
+  }
+  const observationExportToggle = document.getElementById("observation-export-toggle");
+  if (observationExportToggle && window.bootstrap) {
+    const exportMenu = observationExportToggle.nextElementSibling;
+    exportMenu.addEventListener("click", function(event) {
+      const item = event.target.closest(".dropdown-item");
+      if (item && item.tagName !== "SUMMARY") bootstrap.Dropdown.getOrCreateInstance(observationExportToggle).hide();
+    });
+    observationExportToggle.addEventListener("hidden.bs.dropdown", () => {
+      exportMenu.querySelectorAll("details[open]").forEach(group => group.open = false);
+    });
+  }
+  document.addEventListener("browse:restore", event => {
+    const expanded = new Set(event.detail.expanded);
+    groupToggles.forEach((buttons, id) => setGroupExpandedState(id, expanded.has(id)));
+    listToggles.forEach((buttons, id) => setObservationListGroupExpanded(id, expanded.has(id), false));
+    updateAllObservationGroupCheckboxes();
+    updateObservationSelectedCount();
+    document.getElementById("observation-select-all-filtered").dispatchEvent(new Event("change", {bubbles: true}));
+  });
+  updateAllObservationGroupCheckboxes();
+  updateObservationSelectedCount();
+});
+</script>
+{% endblock %}

@@ -1,10 +1,38 @@
 {% extends "base.html" %}
 
 {% block content %}
-  <h2>Select User to Impersonate</h2>
+  <h2>{% if request.session.impersonate_user_id %}Switch impersonated user{% else %}Select User to Impersonate{% endif %}</h2>
+  <form method="get" class="row g-3 align-items-end mb-3">
+    <div class="col-md-5">
+      <label for="workgroup-filter" class="form-label">Workgroup</label>
+      <select id="workgroup-filter" name="workgroup" class="form-select">
+        <option value="">All workgroups</option>
+        {% for group in groups %}
+          <option value="{{ group.pk }}" {% if selected_workgroup == group.pk|stringformat:"s" %}selected{% endif %}>{{ group.name }}{% if not group.admin_count %} — No group administrator{% endif %}</option>
+        {% endfor %}
+        <option value="none" {% if selected_workgroup == "none" %}selected{% endif %}>No workgroup</option>
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label for="role-filter" class="form-label">Role</label>
+      <select id="role-filter" name="role" class="form-select">
+        <option value="">All roles</option>
+        {% for value, label in roles %}
+          <option value="{{ value }}" {% if selected_role == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-auto">
+      <button type="submit" class="btn btn-outline-secondary">Filter users</button>
+      <a class="btn btn-link" href="{% url 'caidapp:impersonate_user' %}">Clear</a>
+    </div>
+  </form>
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Impersonate</button>
+    {% if not form.fields.user.queryset.exists %}
+      <p class="text-body-secondary">No active users match these filters.</p>
+    {% endif %}
+    <button type="submit" class="btn btn-primary" {% if not form.fields.user.queryset.exists %}disabled{% endif %}>Impersonate</button>
   </form>
 {% endblock %}

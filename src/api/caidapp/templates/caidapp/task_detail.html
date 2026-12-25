@@ -1,0 +1,123 @@
+{% extends 'caidapp/task_workspace_base.html' %}
+{% load l10n static %}
+{% block title %}{{ run.operation_label }} · Wildlife ReID{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:task_list' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> All tasks</a>
+<header class="dashboard-title">
+    <div><h1>{{ run.operation_label }}</h1><p>{{ run.scope_label }}</p></div>
+</header>
+<section id="task-detail" data-status-url="{{ status_url }}" data-terminal="{{ run.is_terminal|yesno:'true,false' }}" data-page="{{ item_page.number }}">
+  {{ run.counts|json_script:"task-item-counts" }}
+  {% csrf_token %}
+  <div id="task-refresh-message" class="workspace-notice" role="status" hidden></div>
+  <section class="identity-detail-panel task-overview" aria-labelledby="task-overview-heading">
+    <div class="identity-panel-heading">
+      <h2 id="task-overview-heading"><span id="task-heading">{% if run.is_terminal %}Result{% else %}Progress{% endif %}</span></h2>
+      <span class="task-status" id="task-status" data-status="{{ run.status }}" role="status">{{ run.status_label }}</span>
+    </div>
+    <p class="identity-muted">Created {{ run.created_at_display|date:"j M Y, H:i" }} <span id="task-live"{% if run.is_terminal %} hidden{% endif %}>· Updates automatically</span></p>
+    <p id="task-estimate"{% if not run.task_estimate %} hidden{% endif %}>{{ run.task_estimate|default:"" }}</p>
+    <p id="task-message">{{ run.message }}</p>
+    <p id="task-result-summary">{% if run.result_summary != run.message %}{{ run.result_summary }}{% endif %}</p>
+    {% if run.kind == 'embedding' %}
+      {% include 'caidapp/includes/observation_task_progress.html' with progress=run.observation_progress only %}
+    {% endif %}
+  </section>
+  {% if run.kind == 'embedding' %}
+  <form id="embedding-retry" method="post" data-pending="Requesting retry…" action="{% url 'caidapp:retry_embedding_run' run.uuid %}"
+        class="mb-2"{% if not run.retry_available %} hidden{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="request_key" value="{{ retry_key }}">
+    <button type="submit" class="identity-detail-button">Retry unfinished observations in this task</button>
+  </form>
+  {% endif %}
+  {% if run.diagnostics %}
+  <details class="identity-detail-panel workspace-details"{% if run.diagnostics.failure or run.status == 'attention' %} open{% endif %}>
+    <summary>Task diagnostics</summary>
+    <a href="{{ result_url }}?page={{ item_page.number }}">View result JSON</a>
+    <p id="diagnostic-failure" class="mb-2">
+      {% with failure=run.diagnostics.failure %}
+        {% if failure %}
+          {{ failure.stage_label }} · {{ failure.state }}{% if failure.error_type %} · {{ failure.error_type }}{% endif %}
+          {% if failure.reason not in run.message %}<br>{{ failure.reason }}{% endif %}
+        {% endif %}
+      {% endwith %}
+    </p>
+    <dl class="workspace-facts">
+      <dt>Task ID</dt><dd><code>{{ run.uuid }}</code></dd>
+      {% if run.model_id %}<dt>Model</dt><dd>#{{ run.model_id }}{% if run.result.profile_uuid %} · Embedding profile {{ run.result.profile_uuid }}{% endif %}</dd>{% endif %}
+      <dt>Preparation task ID</dt><dd><code data-task-id="prepare">{{ run.diagnostics.task_ids.prepare|default:"—" }}</code> <span data-task-state="prepare">{{ run.diagnostics.task_states.prepare }}</span></dd>
+      <dt>Computation task ID</dt><dd><code data-task-id="compute">{{ run.diagnostics.task_ids.compute|default:"—" }}</code> <span data-task-state="compute">{{ run.diagnostics.task_states.compute }}</span></dd>
+      <dt>Storage task ID</dt><dd><code data-task-id="store">{{ run.diagnostics.task_ids.store|default:"—" }}</code> <span data-task-state="store">{{ run.diagnostics.task_states.store }}</span></dd>
+    </dl>
+    <p id="diagnostic-last-execution" class="mb-2">{% with seen=run.diagnostics.last_execution %}{% if seen %}Last observed at {{ seen.at }} · {{ seen.label|default:seen.state }}{% if seen.total %} ({{ seen.completed }}/{{ seen.total|intcomma }}){% endif %}{% endif %}{% endwith %}</p>
+    <p id="diagnostic-output" class="mb-2">{% if run.diagnostics.output_available %}Task output file found.{% elif run.diagnostics.output_available is False %}Task output file not found.{% endif %}</p>
+    <a id="diagnostic-manifest" class="btn btn-sm btn-outline-secondary"
+       {% if run.diagnostics.manifest_url %}href="{{ run.diagnostics.manifest_url }}"{% else %}hidden{% endif %}>Download input.json</a>
+  </details>
+  {% endif %}
+  {% if run.steps %}
+  <section class="identity-detail-panel task-step-panel" aria-labelledby="task-steps-heading">
+    <h2 id="task-steps-heading">Task steps</h2>
+    <ul class="workspace-list task-step-list" role="list">
+        {% for step in run.steps %}
+        <li data-refresh-step="{{ step.key }}" class="task-step">
+          <div class="identity-panel-heading">
+            <h3>{{ step.label }}</h3>
+            <span class="task-status" data-step-status>{{ step.status_label }}</span>
+          </div>
+          <div>
+            {% if step.key == 'features' %}
+              {% include 'caidapp/includes/observation_task_progress.html' with progress=step.observation_progress only %}
+            {% elif run.kind == 'identification_refresh' %}
+              {% with progress=step.analysis_progress %}
+                <div class="small mt-2" data-analysis-progress{% if not progress %} hidden{% endif %}>
+                  <div data-analysis-phase>{{ progress.label }}{% if progress.total %} · {{ progress.completed }} / {{ progress.total|intcomma }} {{ progress.unit }} completed{% endif %}{% if progress.estimate %} · {{ progress.estimate }}{% endif %}</div>
+                  <progress class="w-100 d-block" aria-label="{{ step.label }} progress"{% if progress.total %} value="{{ progress.completed|unlocalize }}" max="{{ progress.total|unlocalize }}"{% endif %}></progress>
+                </div>
+              {% endwith %}
+            {% endif %}
+          </div>
+          <p data-step-message>{{ step.message }}</p>
+          <a data-step-link {% if step.detail_url %}href="{{ step.detail_url }}"{% else %}hidden{% endif %}>View result</a>
+        </li>
+        {% endfor %}
+    </ul>
+  </section>
+  {% elif run.kind == 'export' %}
+  <section id="export-panel" class="identity-detail-panel task-step-panel" aria-labelledby="task-export-heading"{% if not run.download_url %} hidden{% endif %}>
+    <h2 id="task-export-heading">Export file</h2>
+    <p id="export-expiry"{% if not run.download_url or not run.expires_at %} hidden{% endif %}>Available until {{ run.expires_at_display|date:"j M Y, H:i" }}</p>
+    <div class="workspace-actions">
+      <a id="export-download" class="identity-detail-button is-primary"{% if run.download_url %} href="{{ run.download_url }}"{% else %} hidden{% endif %}><i class="bi bi-download" aria-hidden="true"></i> Download</a>
+    </div>
+    <p class="identity-muted">Only you can download this export. Its task history remains after the file expires.</p>
+  </section>
+  {% elif run.kind == 'embedding' %}
+  <section id="observation-results" class="identity-detail-panel task-results"{% if not run.items %} hidden{% endif %} aria-labelledby="task-results-heading">
+  <div class="identity-panel-heading">
+      <h2 id="task-results-heading">Observation results</h2>
+  </div>
+  <p class="identity-muted">These results describe the observations saved when the task was prepared.</p>
+  <nav id="task-item-navigation" class="workspace-pagination" aria-label="Observation result pages"{% if not item_page.has_other_pages %} hidden{% endif %}>
+      <a class="identity-detail-button" href="?page=1" data-task-page="first"{% if not item_page.has_previous %} hidden{% endif %}>First</a>
+      <a class="identity-detail-button" data-task-page="previous"{% if item_page.has_previous %} href="?page={{ item_page.previous_page_number }}"{% else %} hidden{% endif %}>Previous</a>
+      <span class="identity-muted" data-task-page-label>Page {{ item_page.number }} of {{ item_page.paginator.num_pages }} · {{ item_page.start_index }}–{{ item_page.end_index }} of {{ item_page.paginator.count }} observations</span>
+      <a class="identity-detail-button" data-task-page="next"{% if item_page.has_next %} href="?page={{ item_page.next_page_number }}"{% else %} hidden{% endif %}>Next</a>
+      <a class="identity-detail-button" href="?page={{ item_page.paginator.num_pages }}" data-task-page="last"{% if not item_page.has_next %} hidden{% endif %}>Last</a>
+  </nav>
+  <div class="table-responsive" role="region" aria-label="Observation results" tabindex="0"><table class="table"><thead><tr><th>Observation</th><th>Media file</th><th>Result</th><th>Details</th></tr></thead>
+    <tbody id="task-items">{% for item in run.items %}<tr><td>{{ item.observation_id|default:'—' }}</td><td>{% if item.mediafile_url %}<a href="{{ item.mediafile_url }}">{{ item.mediafile_label|default:item.mediafile_id }}</a>{% else %}{{ item.mediafile_label|default:item.mediafile_id }}{% endif %}</td><td>{{ item.status_label }}</td><td>{{ item.message }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  </section>
+  {% endif %}
+  {% if run.kind != 'embedding' %}
+    <details class="workspace-details"><summary>Technical details</summary>
+      <a href="{{ result_url }}">View result JSON</a>
+    </details>
+  {% endif %}
+</section>
+{% endblock %}
+{% block script %}
+<script src="{% static 'caidapp/js/task-detail.js' %}"></script>
+{% endblock %}

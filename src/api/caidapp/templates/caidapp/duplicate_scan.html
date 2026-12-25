@@ -1,0 +1,42 @@
+{% extends "caidapp/duplicates_base.html" %}
+{% load static l10n %}
+
+{% block title %}Duplicate scan · Wildlife ReID{% endblock %}
+
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:duplicates' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Workgroup duplicates</a>
+<header class="dashboard-title">
+    <div><h1>Duplicate scan</h1><p>Started {{ scan.created_at|date:"j M Y, H:i" }}</p></div>
+</header>
+<p id="task-refresh-message" class="workspace-notice" role="status" hidden></p>
+<div id="duplicate-scan-content"{% if scan.status == 'queued' %} data-workspace-refresh="5000" data-refresh-error="The scan status could not be refreshed. Retrying shortly."{% endif %}>
+    <section class="identity-detail-panel task-overview" aria-labelledby="scan-progress-heading">
+        <div class="identity-panel-heading">
+            <h2 id="scan-progress-heading">Scan progress</h2>
+            <span class="task-status" data-status="{% if scan.status == 'done' %}succeeded{% else %}{{ scan.status }}{% endif %}">{{ scan.status|capfirst }}</span>
+        </div>
+        {% if scan.purpose == "exact" %}
+            <p>{{ scan.processed }} / {{ scan.total|intcomma }} media file{{ scan.total|pluralize }} processed</p>
+            {% if scan.total %}<progress aria-label="Media files processed" value="{{ scan.processed|unlocalize }}" max="{{ scan.total|unlocalize }}"></progress>{% endif %}
+        {% else %}
+            <p>{{ scan.items|length|intcomma }} media file{{ scan.items|length|pluralize }} in this scan</p>
+        {% endif %}
+        {% if scan.message %}<p>{{ scan.message }}</p>{% endif %}
+        {% if scan.status == 'queued' %}<p class="identity-muted">Waiting for the scan to start. The scan status refreshes automatically.</p>{% endif %}
+    </section>
+    {% include "caidapp/duplicate_proposals.html" %}
+    {% if issues %}
+        <details class="identity-detail-panel workspace-details">
+            <summary>Skipped or limited inputs ({{ issues|length|intcomma }})</summary>
+            <ul>{% for item in issues %}<li>{{ item.name }}: {{ item.error }} {{ item.pixel_error }}</li>{% endfor %}</ul>
+        </details>
+    {% endif %}
+</div>
+{% include "caidapp/includes/duplicate_zoom.html" %}
+{% endblock %}
+
+{% block script %}
+<script src="{% static 'caidapp/js/duplicate-previews.js' %}"></script>
+<script src="{% static 'caidapp/js/duplicate-selection.js' %}"></script>
+{% if scan.status == 'queued' %}<script src="{% static 'caidapp/js/workspace-refresh.js' %}"></script>{% endif %}
+{% endblock %}

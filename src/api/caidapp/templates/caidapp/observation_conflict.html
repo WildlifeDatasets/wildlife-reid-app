@@ -1,0 +1,10 @@
+{% extends "caidapp/dashboard_base.html" %}
+{% block title %}Review needed · Wildlife ReID{% endblock %}
+{% block body %}
+<section class="card mx-auto p-4" style="max-width: 40rem">
+  <h1 class="h4">Review the latest records</h1>
+  <p role="alert">Nothing was saved. The records changed or this review expired.</p>
+  <p>Use your browser’s Back button to check unsaved edits before reloading.</p>
+  <div><a class="btn btn-primary" rel="noreferrer" href="{{ request.get_full_path }}">Load current records</a></div>
+</section>
+{% endblock %}

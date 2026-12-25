@@ -1,0 +1,48 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% block title %}Review selected pairs · Wildlife ReID{% endblock %}
+{% block cleaning_section %} data-current-section="true"{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{{ return_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to suggestions</a>
+<header class="dashboard-title">
+    <div>
+        <h1>{% if exclude %}Review exclusions{% else %}Review identity merges{% endif %}</h1>
+        <p>{{ request.user.caiduser.workgroup.name }} · {{ rows|length|intcomma }} distinct pair{{ rows|length|pluralize }}{% if not exclude %} · {{ moving|intcomma }} observation{{ moving|pluralize }} to reassign{% endif %}</p>
+    </div>
+</header>
+<section class="identity-detail-panel">
+    {% if exclude %}
+        <p>These pairs will be marked as different individuals for the whole workgroup. Both identities stay in the collection. You can undo each exclusion in Review history.</p>
+    {% else %}
+        <p class="workspace-notice is-danger"><strong>These merges are permanent.</strong> Each source identity will be deleted. Its observations, family relationships and references will move to the surviving identity. Review individual pairs separately to choose specific profile details.</p>
+    {% endif %}
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr>
+                <th scope="col">{% if exclude %}First identity{% else %}Source to remove{% endif %}</th>
+                <th scope="col">{% if exclude %}Second identity{% else %}Surviving identity{% endif %}</th>
+                {% if not exclude %}<th scope="col">Observations after merge</th>{% endif %}
+            </tr></thead>
+            <tbody>
+                {% for source, target, moved, existing in rows %}
+                    <tr>
+                        <td>{{ source.name }} (#{{ source.pk }}){% if source.code %} · {{ source.code }}{% endif %}<br><small>{{ moved|intcomma }} observation{{ moved|pluralize }}</small></td>
+                        <td>{{ target.name }} (#{{ target.pk }}){% if target.code %} · {{ target.code }}{% endif %}<br><small>{{ existing|intcomma }} observation{{ existing|pluralize }}</small></td>
+                        {% if not exclude %}<td>{{ moved|add:existing }}</td>{% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="identity-muted">This preview expires in 10 minutes. If a reviewed record changes, the batch will need a new preview.</p>
+    <form method="post" class="workspace-actions">
+        {% csrf_token %}
+        {% for name, value in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <input type="hidden" name="next" value="{{ return_url }}">
+        <input type="hidden" name="batch_review" value="{{ batch_review }}">
+        <a class="identity-detail-button" href="{{ return_url }}">Cancel</a>
+        <button type="submit" class="identity-detail-button {% if exclude %}is-primary{% else %}task-danger is-destructive{% endif %}">
+            {% if exclude %}Exclude{% else %}Permanently merge{% endif %} {{ rows|length|intcomma }} pair{{ rows|length|pluralize }}
+        </button>
+    </form>
+</section>
+{% endblock %}

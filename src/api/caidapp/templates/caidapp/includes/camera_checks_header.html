@@ -1,0 +1,37 @@
+{% load custom_filters %}
+{% querystring request.GET page=None as filter_query %}
+<header class="dashboard-title">
+    <div>
+        <h1>Uploads</h1>
+    </div>
+    {% if can_upload %}
+        <a class="upload-link" href="{% url 'caidapp:new_upload' %}{% if upload_target == 'identification' %}?upload_target=identification{% if upload_type == 'references' %}&amp;contains_identities=1{% endif %}{% elif prefer_taxon_upload %}?upload_target=taxon_processing{% endif %}">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload media
+        </a>
+    {% endif %}
+</header>
+
+{% if upload_types %}
+<nav class="check-filters" aria-label="Upload types">
+    {% for key, label in upload_types %}
+        <a class="check-button" href="{% url 'caidapp:uploads' %}{% querystring request.GET type=key page=None %}"{% if key == upload_type %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+</nav>
+{% endif %}
+<nav class="check-filters" aria-label="Check date filters">
+    <a class="check-button" href="{% url 'caidapp:uploads' %}{{ filter_query }}"{% if not date and not selected_year %} aria-current="page"{% endif %}>All dates</a>
+    <a class="check-button" href="{% url 'caidapp:check_date_empty' %}{{ filter_query }}"{% if date == 'None' %} aria-current="page"{% endif %}>No check date</a>
+    {% if years %}
+        <div class="dropdown">
+            <button type="button" class="check-button dropdown-toggle{% if selected_year or date and date != 'None' %} check-filter-selected{% endif %}" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                {% if selected_year %}{{ selected_year }}{% elif date and date != 'None' %}{{ date }}{% else %}By year{% endif %}
+            </button>
+            <ul class="dropdown-menu">
+                {% for year in years %}
+                    <li><a class="dropdown-item{% if year == selected_year %} active{% endif %}" href="{% url 'caidapp:check_dates_with_year' year %}{{ filter_query }}"{% if year == selected_year %} aria-current="page"{% endif %}>{{ year }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+</nav>

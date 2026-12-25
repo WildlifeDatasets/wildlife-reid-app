@@ -29,6 +29,8 @@ POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
 
 ALLAUTH_GOOGLE_CLIENT_ID = os.getenv("ALLAUTH_GOOGLE_CLIENT_ID", default="")
 ALLAUTH_GOOGLE_CLIENT_SECRET = os.getenv("ALLAUTH_GOOGLE_CLIENT_SECRET", default="")
+EMAIL_IMPORT_ENCRYPTION_KEY = os.getenv("EMAIL_IMPORT_ENCRYPTION_KEY", "")
+EMAIL_IMPORT_CA_FILE = os.getenv("EMAIL_IMPORT_CA_FILE", "")
 
 setup_logging()
 logger = logging.getLogger("app")
@@ -97,8 +99,10 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
-    "django.contrib.staticfiles",
+    "django.contrib.humanize",
+    # Give our migration-aware runserver precedence over the staticfiles command.
     "caidapp.apps.CaidappConfig",
+    "django.contrib.staticfiles",
     "allauth",  # <--
     "allauth.account",  # <--
     "allauth.socialaccount",  # <--
@@ -123,13 +127,20 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",  # MUSÍ být hned za SecurityMiddleware
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "caidapp.middleware.UploadLimitExceededMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
+    "caidapp.middleware.RecordEditPermissionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # "debug_toolbar.middleware.DebugToolbarMiddleware",
     "caidapp.middleware.ImpersonateMiddleware",
 ]
+
+# OpenStreetMap tiles now require a Referer header for web apps.
+# Keep a privacy-preserving but non-empty policy so Leaflet tile requests work.
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 STATICFILES_FINDERS = [
     "django.contrib.staticfiles.finders.FileSystemFinder",
@@ -138,29 +149,21 @@ STATICFILES_FINDERS = [
 ]
 
 
-# if not DEBUG:
-#     INSTALLED_APPS += ["compressor"]
-#     STATICFILES_FINDERS += ["compressor.finders.CompressorFinder"]
-
-# if DEBUG:
-#     STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
-#     COMPRESS_ENABLED = False
-# else:
-#     STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
-#     COMPRESS_ENABLED = True
-
 COMPRESS_ENABLED = False
 COMPRESS_OFFLINE = False
-# STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
-# STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 if DEBUG:
     # vývoj: žádné hashe, žádná cache
-    STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
+    staticfiles_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"
     WHITENOISE_MAX_AGE = 0
 else:
     # produkce: hash + gzip + brotli
-    STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+    staticfiles_backend = "whitenoise.storage.CompressedManifestStaticFilesStorage"
     WHITENOISE_MAX_AGE = 31536000  # 1 rok
+
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": staticfiles_backend},
+}
 
 
 # COMPRESS_ENABLED = True  # aktivuje kompresi i v debug režimu (obvykle jen v produkci)
@@ -168,7 +171,7 @@ else:
 # COMPRESS_OFFLINE = False
 
 # umožní WhiteNoise najít soubory přes Django finders
-WHITENOISE_USE_FINDERS = True
+WHITENOISE_USE_FINDERS = DEBUG
 
 
 def _immutable_file_test(path, url):
@@ -191,11 +194,15 @@ TEMPLATES = [
         "DIRS": [],
         "APP_DIRS": True,
         "OPTIONS": {
+            # Makes intcomma available in every template without a load tag.
+            "builtins": ["django.contrib.humanize.templatetags.humanize"],
             "context_processors": [
                 "django.template.context_processors.debug",
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "caidapp.context_processors.notification_status",
+                "caidapp.context_processors.upload_permissions",
             ],
         },
     },
@@ -269,12 +276,15 @@ STATIC_URL = "/static/"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(SHARED_DATA_PATH) / "media"
 # use python manage.py collectstatic
-STATIC_ROOT = Path(SHARED_DATA_PATH) / "static"
+STATIC_ROOT = Path(os.getenv("DJANGO_STATIC_ROOT", str(Path(SHARED_DATA_PATH) / "static")))
+
+# The new upload flow can submit many individual media files in one multipart
+# request before they are packed into an archive server-side.
+DATA_UPLOAD_MAX_NUMBER_FILES = int(os.getenv("DATA_UPLOAD_MAX_NUMBER_FILES", "10000"))
 
 if DEBUG:
     STATICFILES_DIRS = [
         BASE_DIR / "caidapp" / "static",  # app statika (volitelné)
-        # Path(SHARED_DATA_PATH) / "static",      # NiceAdmin assets
     ]
     # STATIC_ROOT = None
 
@@ -285,7 +295,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 CREDS_JSON_FILE = Path(PRIVATE_DATA_PATH) / "piglegsurgery-creds.json"
 
-LOGIN_REDIRECT_URL = "/caidapp/uploads"
+LOGIN_REDIRECT_URL = "caidapp:home"
 
 SOCIALACCOUNT_LOGIN_ON_GET = True
 SOCIALACCOUNT_PROVIDERS = {
@@ -347,3 +357,6 @@ if SENTRY_DSN:
             "continuous_profiling_auto_start": True,
         },
     )
+
+IDENTIFICATION_FEATURE_REVISION = os.environ.get("IDENTIFICATION_FEATURE_REVISION", "wildfusion-v2")
+IDENTIFICATION_FEATURE_SEGMENTATION = os.environ.get("IDENTIFICATION_FEATURE_SEGMENTATION", "sam3")

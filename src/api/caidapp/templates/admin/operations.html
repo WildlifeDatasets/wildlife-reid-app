@@ -1,0 +1,62 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block extrahead %}
+  {{ block.super }}
+  <script defer src="{% static 'caidapp/operations.js' %}"></script>
+{% endblock %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> &rsaquo; {{ title }}</div>
+{% endblock %}
+
+{% block content %}
+  {% if not request.session.impersonate_user_id %}
+    <p><a href="{% url 'original_media_admin' %}">Original media audit and restoration</a></p>
+  {% endif %}
+  <div id="operations-monitor" data-source="{% url 'operations_data' %}">
+    <p id="operations-status" role="status">Waiting for the first sample.</p>
+
+    <section class="module">
+      <h2>Resources</h2>
+      <p>Host CPU: <strong id="operations-cpu">—</strong></p>
+      <p>PostgreSQL connections: <strong id="operations-db">—</strong></p>
+      <table>
+        <caption>GPUs</caption>
+        <thead><tr><th>GPU</th><th>Utilization</th><th>VRAM used / total</th></tr></thead>
+        <tbody id="operations-gpus"><tr><td colspan="3">—</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="module">
+      <h2>Running tasks</h2>
+      <p id="operations-workers"></p>
+      <table>
+        <thead><tr><th>Task</th><th>Workgroup</th><th>Worker</th><th>Queue</th><th>Elapsed</th></tr></thead>
+        <tbody id="operations-tasks"><tr><td colspan="5">—</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="module">
+      <h2>Database connections</h2>
+      <table>
+        <thead><tr><th>Application</th><th>Client address</th><th>State</th><th>Connections</th></tr></thead>
+        <tbody id="operations-clients"><tr><td colspan="4">—</td></tr></tbody>
+      </table>
+    </section>
+
+    <details class="module">
+      <summary>Hourly peaks over the last three days</summary>
+      <table>
+        <thead><tr><th>Hour</th><th>CPU</th><th>GPU</th><th>DB connections</th><th>Samples</th></tr></thead>
+        <tbody id="operations-history"><tr><td colspan="5">—</td></tr></tbody>
+      </table>
+    </details>
+
+    <details class="module">
+      <summary>Worker and monitor logs</summary>
+      <p>Run on the Docker host. Press Ctrl+C to stop following.</p>
+      <pre>{{ log_command }}</pre>
+    </details>
+  </div>
+{% endblock %}

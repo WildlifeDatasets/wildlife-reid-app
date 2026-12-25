@@ -1,94 +1,113 @@
-{% extends "base.html" %}
-
-{% block content %}
-  <h1>Merge Identities Suggestion</h1>
-  <form method="post" action="{% url 'caidapp:merge_selected_identities' %}">
-    {% csrf_token %}
-      <div class="mt-3 mb-3 d-flex justify-content-between">
-          <button type="submit" class="btn btn-primary"
-                  onclick="return confirm('Are you sure you want to merge the selected suggestions?');">
-              Merge Selected
-          </button>
-
-          <a class="btn btn-secondary" href="{% url 'caidapp:refresh_merge_identities_suggestions' %}">
-              <i class="bi bi-arrow-clockwise"></i>
-              Regenerate Suggestions
-          </a>
-
-      </div>
-    {% if suggestions %}
-      <ul class="list-group">
-      {% for identity1, identity2, distance in suggestions %}
-        <li class="list-group-item d-flex justify-content-between align-items-center">
-          <div class="form-check">
-            <input class="form-check-input" type="checkbox"
-                   name="suggestions"
-                   value="{{ identity1.id }}|{{ identity2.id }}"
-                   id="suggestion-{{ identity1.id }}-{{ identity2.id }}">
-            <label class="form-check-label" for="suggestion-{{ identity1.id }}-{{ identity2.id }}">
-                <a href="{% url 'caidapp:individual_identity_update' identity1.id %}" class="link-secondary">
-                    {{ identity1.name }} ({{ identity1.code }})
-                </a>
-                &rarr;
-                <a href="{% url 'caidapp:individual_identity_update' identity1.id %}" class="link-secondary">
-                    {{ identity2.name }} ({{ identity2.code }})
-                </a>
-            </label>
-          </div>
-          <div class="d-flex align-items-center">
-            <div class="me-5">
-              distance: {{ distance }}
-            </div>
-            <a class="btn btn-secondary me-1"
-               href="{% url 'caidapp:merge_identities' identity1.id identity2.id %}">
-              Merge with preview
-            </a>
-            <a class="btn btn-secondary"
-               href="{% url 'caidapp:merge_identities_no_preview' identity1.id identity2.id %}"
-               onclick="return confirm('Are you sure you want to merge {{ identity1.name }} into {{ identity2.name }}?');">
-              Merge
-            </a>
-          </div>
-        </li>
-      {% endfor %}
-      </ul>
-    {% else %}
-      <p>No suggestions available.</p>
-    {% endif %}
-  </form>
+{% extends 'caidapp/dashboard_base.html' %}
+{% load static %}
+{% block title %}Merge identities · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_detail.css' %}">
+    <link rel="stylesheet" href="{% static 'caidapp/css/identity_merge.css' %}">
 {% endblock %}
-
-
-
-
-
-
-
-{#{% extends "base.html" %}#}
-{##}
-{#{% block content %}#}
-{#  <h1>Merge Identities Suggestion</h1>#}
-{##}
-{#  {% if suggestions %}#}
-{#      <ul class="list-group">#}
-{#      {% for locality1, locality2, distance in suggestions %}#}
-{#        <li class="list-group-item d-flex justify-content-between align-items-center">#}
-{#          {{ locality1.name }} ({{ locality1.code }}) => {{ locality2.name }} ({{ locality2.code }})#}
-{#            <div class="d-flex align-items-center">#}
-{#                <div class="me-5">#}
-{#                    distance: {{ distance }}#}
-{#                </div>#}
-{#          <a class="btn btn-secondary me-1" href="{% url 'caidapp:merge_identities' locality1.id locality2.id %}"#}
-{#          onclick="return confirm('Are you sure you want to merge {{ locality1.name }} into {{ locality2.name }}?');"#}
-{#          >Merge with preview</a>#}
-{#                <a class="btn btn-secondary" href="{% url 'caidapp:merge_identities_no_preview' locality1.id locality2.id %}"#}
-{#                   onclick="return confirm('Are you sure you want to merge {{ locality1.name }} into {{ locality2.name }}?');"#}
-{#                >Merge</a>#}
-{#            </div>#}
-{#        </li>#}
-{#      {% endfor %}#}
-{#      </ul>#}
-{##}
-{##}
-{#  {% endif %}#}
-{#{% endblock %}#}
+{% block body %}
+<div class="identity-detail identity-merge">
+    <a class="identity-detail-back" href="{% url 'caidapp:individual_identities' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Identities</a>
+    <header class="dashboard-title">
+        <div><h1>Merge identities</h1><p>{{ request.user.caiduser.workgroup }}</p></div>
+        {% if can_manage and not job_running %}
+            <form method="post" action="{{ start_url }}" data-merge-start>
+                {% csrf_token %}
+                <button class="identity-detail-button is-primary" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Regenerate suggestions</button>
+            </form>
+        {% endif %}
+    </header>
+    {% if job_running %}
+        {{ job_progress|json_script:"merge-suggestions-initial-progress" }}
+        <section class="identity-detail-panel merge-progress" data-status-url="{{ status_url }}">
+            <div class="identity-panel-heading">
+                <h2>Generating merge suggestions</h2>
+                {% if can_manage %}
+                    <form method="post" action="{{ cancel_url }}" data-merge-confirm="Cancel merge suggestion generation?">
+                        {% csrf_token %}
+                        <button class="identity-detail-button identity-delete-button" type="submit">Cancel generation</button>
+                    </form>
+                {% endif %}
+            </div>
+            <p id="merge-suggestions-status-message" role="status">{{ job_progress.message|default:"Preparing merge suggestions…" }}</p>
+            <progress id="merge-suggestions-progress-bar" max="100" aria-label="Merge suggestion generation progress"></progress>
+            <p id="merge-suggestions-progress-meta" class="identity-muted">Waiting for task status…</p>
+        </section>
+    {% elif suggestions %}
+        <div class="merge-results-heading">
+            <div>
+                <h2>Suggested pairs</h2>
+                <p class="identity-muted">Showing {{ page_obj.start_index }}-{{ page_obj.end_index }} of {{ page_obj.paginator.count }} saved suggestions.</p>
+                {% if generated_at %}<p class="identity-muted">Generated {{ generated_at|date:'j M Y, H:i' }}</p>{% endif %}
+            </div>
+            <p class="identity-muted">Distance 0 indicates matching codes or names. Review media and identifiers before merging.</p>
+        </div>
+        <form method="post" action="{% url 'caidapp:merge_selected_identities' %}" id="merge-suggestions-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if can_direct_merge %}
+                <div class="identity-detail-panel merge-bulk-toolbar">
+                    <div class="identity-detail-actions">
+                        <button type="button" class="identity-detail-button" id="select-all-merge-suggestions">Select page</button>
+                        <button type="button" class="identity-detail-button" id="select-distance-zero-merge-suggestions">Select distance 0</button>
+                        <button type="button" class="identity-detail-button" id="clear-merge-suggestions">Clear</button>
+                        <span id="merge-selected-count" role="status">0 selected</span>
+                    </div>
+                    <button class="identity-detail-button identity-delete-button" type="submit" id="merge-selected-submit">Preview merges</button>
+                </div>
+                <p class="identity-muted merge-bulk-note">Bulk merges follow the displayed direction. Each identity can appear in only one selected pair.</p>
+            {% elif can_manage %}
+                <p class="identity-muted merge-bulk-note">Only workgroup administrators can merge directly. Review individual pairs before merging.</p>
+            {% else %}<p class="identity-muted merge-bulk-note">Read-only access to merge suggestions.</p>{% endif %}
+            <div class="merge-suggestion-list">
+                {% for identity1, identity2, distance in suggestions %}
+                    <article class="identity-detail-panel merge-suggestion-row">
+                        {% if can_direct_merge %}
+                            <label class="merge-pair-select"><input class="form-check-input" type="checkbox" name="suggestions" value="{{ identity1.id }}|{{ identity2.id }}" data-distance="{{ distance }}" aria-label="Select merge from {{ identity1.name }} into {{ identity2.name }}"></label>
+                        {% endif %}
+                        <div class="merge-pair-identities">
+                            {% include 'caidapp/includes/merge_suggestion_identity.html' with identity=identity1 side='from' %}
+                            <i class="bi bi-arrow-right merge-pair-arrow" aria-hidden="true"></i>
+                            {% include 'caidapp/includes/merge_suggestion_identity.html' with identity=identity2 side='to' %}
+                        </div>
+                        <div class="merge-pair-actions">
+                            <span class="merge-distance">Match distance <strong>{{ distance }}</strong></span>
+                            <a class="identity-detail-button is-primary" href="{% url 'caidapp:merge_identities' identity1.id identity2.id %}?from_mediafile_id={{ identity1.merge_preview_mediafile_id|default:'' }}&amp;to_mediafile_id={{ identity2.merge_preview_mediafile_id|default:'' }}&amp;next={{ request.get_full_path|urlencode }}">{% if can_manage %}Merge with preview{% else %}View pair{% endif %}</a>
+                            {% if can_manage %}
+                                <div class="dropdown">
+                                    <button class="identity-detail-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for {{ identity1.name }} and {{ identity2.name }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        {% if can_direct_merge %}
+                                            <li><button class="dropdown-item" type="submit" formaction="{% url 'caidapp:merge_identities_no_preview' identity1.id identity2.id %}" data-confirm="Merge {{ identity1.name }} into {{ identity2.name }} and remove {{ identity1.name }}?">Merge directly</button></li>
+                                            <li><button class="dropdown-item" type="submit" formaction="{% url 'caidapp:merge_identities_no_preview' identity2.id identity1.id %}" data-confirm="Merge {{ identity2.name }} into {{ identity1.name }} and remove {{ identity2.name }}?">Merge reverse</button></li>
+                                        {% endif %}
+                                        <li><button class="dropdown-item" type="submit" name="excluded_suggestion" value="{{ identity1.id }}|{{ identity2.id }}" formaction="{% url 'caidapp:exclude_merge_identity_suggestion' %}" data-confirm="Never suggest merging these two identities again?">Never suggest</button></li>
+                                    </ul>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        </form>
+        {% if page_obj.has_other_pages %}
+            <nav class="merge-pagination" aria-label="Merge suggestion pages">
+                {% if page_obj.has_previous %}<a class="identity-detail-button" href="{% querystring request.GET page=page_obj.previous_page_number %}">Previous</a>{% endif %}
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}<a class="identity-detail-button" href="{% querystring request.GET page=page_obj.next_page_number %}">Next</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <section class="identity-detail-panel merge-empty">
+            <i class="bi bi-union" aria-hidden="true"></i>
+            <h2>No suggestions available.</h2>
+            <p class="identity-muted">{% if can_manage %}Generate suggestions to find potentially duplicate identity names, or choose an identity in the catalogue to start a manual merge.{% else %}No saved merge suggestions are available for this collection.{% endif %}</p>
+            <a class="identity-detail-button mt-3" href="{% url 'caidapp:individual_identities' %}">Browse identities</a>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}
+{% block script %}
+    <script defer src="{% static 'caidapp/js/identity_merge.js' %}"></script>
+{% endblock %}

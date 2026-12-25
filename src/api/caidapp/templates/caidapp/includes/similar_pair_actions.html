@@ -1,0 +1,15 @@
+<div class="review-actions similar-pair-actions">
+    {% if card.a.mediafile and card.b.mediafile %}
+        <a class="identity-detail-button js-pair-comparison" href="{% url 'caidapp:comparison' %}?a_kind=mediafile&amp;a_id={{ card.a.mediafile.id }}&amp;b_kind=mediafile&amp;b_id={{ card.b.mediafile.id }}&amp;next={{ request.get_full_path|urlencode }}"><i class="bi bi-layout-split" aria-hidden="true"></i> Compare media</a>
+    {% endif %}
+    {% if card.is_resolved %}
+        <span class="review-status" title="An original identity was merged or deleted, or both sides refer to the same identity">Resolved</span>
+    {% else %}
+        <a class="identity-detail-button js-pair-preview" href="{{ card.preview_url }}" data-forward-url="{{ card.forward_preview_url }}" data-reverse-url="{{ card.reverse_preview_url }}">Merge preview</a>
+        {% if request.user.caiduser.can_edit_identity_data or request.user.caiduser.workgroup_admin %}
+            {% if not request.user.caiduser.is_observer or request.user.caiduser.workgroup_admin %}
+                {% include 'caidapp/includes/similar_pair_exclude.html' %}
+            {% endif %}
+        {% endif %}
+    {% endif %}
+</div>

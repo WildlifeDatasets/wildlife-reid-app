@@ -1,0 +1,4 @@
+<p class="small text-muted mb-0">
+  Showing {{ group.visible_observations|length|intcomma }} of {{ group.observation_count|intcomma }} observation{{ group.observation_count|pluralize }}. Group selection covers only the shown ones.
+  {% if group.kind == 'sequence' %}<a href="{% url 'caidapp:library' %}?sequence={{ group.observations.0.mediafile.sequence_id }}&amp;group=mediafile">Open this sequence by media file</a>{% endif %}
+</p>

@@ -1,0 +1,58 @@
+.identity-codes .code-rule, .identity-codes .code-results-heading, .identity-codes .code-bulk-toolbar,
+.identity-codes .code-selection-controls, .identity-codes .code-check, .identity-codes .code-pagination {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .75rem
+}
+.identity-codes .code-rule, .identity-codes .code-results-heading, .identity-codes .code-bulk-toolbar { justify-content: space-between }
+.identity-codes .code-rule > div { min-width: 0; flex: 1 1 18rem }
+.identity-codes .code-rule h2 { margin-bottom: .35rem !important }
+.identity-codes .code-regex { display: inline-block; margin-top: .65rem; max-width: 100%; padding: .35rem .65rem; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: .45rem; overflow-wrap: anywhere; white-space: pre-wrap }
+.identity-codes .code-results-heading { margin-block: 1.25rem .75rem; align-items: end }
+.identity-codes .code-results-heading h2 { font-size: 1.2rem }
+.identity-codes .code-replacement-summary { color: var(--bs-warning-text-emphasis); background: var(--bs-warning-bg-subtle); padding: .35rem .65rem; border-radius: .5rem; font-size: .85rem }
+.identity-codes .code-check input, .identity-codes .code-row-check input { margin: 0 }
+.identity-codes .code-bulk-toolbar { padding: .85rem 1rem }
+.identity-codes .code-selection-controls { align-items: center; }
+.identity-codes .code-selection-controls [role=status] { color: var(--muted); font-size: .9rem }
+.identity-codes .identity-detail-button:disabled { opacity: .55 }
+.identity-codes .code-help { margin-block: .7rem !important }
+.identity-codes .code-suggestion-list { display: grid; gap: .6rem }
+.identity-codes .code-column-heading {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem;
+    color: var(--muted); font-size: .85rem; font-weight: 650; padding: 0 7rem 0 3.75rem;
+}
+.identity-codes .code-suggestion-row {
+    display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: .85rem; align-items: center;
+    padding: .85rem 1rem
+}
+.identity-codes .code-suggestion-row:not(:has(.code-row-check)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) }
+.identity-codes .code-row-check { display: grid; place-items: center; min-height: 2rem }
+.identity-codes .code-current, .identity-codes .code-proposed { min-width: 0; align-self: stretch }
+.identity-codes .code-value-label { color: var(--muted); font-size: .78rem; font-weight: 650; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.identity-codes .code-suggestion-list:not(:has(.code-row-check)) .code-column-heading { padding-inline: 1rem }
+.identity-codes .code-current h3, .identity-codes .code-proposed h3 { font-size: 1.1rem; margin-bottom: .35rem !important }
+.identity-codes .code-current h3 a { color: var(--ink) }
+.identity-codes .code-proposed h3 { color: var(--accent) }
+.identity-codes .code-card-code { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .5rem; font-size: .9rem }
+.identity-codes .code-card-code span { color: var(--muted); }
+.identity-codes .code-card-code strong { background: var(--paper); border: 1px solid var(--rule); border-radius: .3rem; padding: .08rem .4rem; overflow-wrap: anywhere }
+.identity-codes .code-proposed .code-card-code strong { color: var(--accent); background: var(--tint); border-color: var(--tint) }
+.identity-codes .code-media-link { display: inline-block; font-size: .85rem; margin-top: .45rem }
+.identity-codes .code-arrow { color: var(--muted); }
+.identity-codes .code-replacement { display: inline-flex; margin-top: .4rem; color: var(--bs-warning-text-emphasis); background: var(--bs-warning-bg-subtle); padding: .2rem .4rem; border-radius: .35rem; font-size: .78rem; font-weight: 650 }
+.identity-codes .code-pagination { justify-content: center; margin-block: 1rem; color: var(--muted); font-size: .9rem }
+.identity-codes .code-progress { margin-top: 1rem }
+.identity-codes .code-progress progress { display: block; width: 100%; height: 1rem; accent-color: var(--accent); margin: .8rem 0 }
+.identity-codes .code-empty { text-align: center; padding: 2rem; margin-top: 1rem }
+.identity-codes .code-empty > i { display: block; color: var(--accent); font-size: 2rem; margin-bottom: .5rem }
+@media (max-width: 850px) {
+    .identity-codes .code-column-heading { display: none }
+    .identity-codes .code-value-label { display: block; position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-bottom: .25rem }
+    .identity-codes .code-suggestion-row { grid-template-columns: 2rem minmax(0, 1fr) auto; gap: .6rem }
+    .identity-codes .code-suggestion-row:not(:has(.code-row-check)) { grid-template-columns: minmax(0, 1fr) auto }
+    .identity-codes .code-current, .identity-codes .code-proposed { grid-column: 2 / -1 }
+    .identity-codes .code-suggestion-row:not(:has(.code-row-check)) :is(.code-current,.code-proposed) { grid-column: 1 / -1 }
+    .identity-codes .code-arrow { grid-column: 2; transform: rotate(90deg); width: fit-content }
+    .identity-codes .code-suggestion-row:not(:has(.code-row-check)) .code-arrow { grid-column: 1 }
+    .identity-codes .code-single-apply { grid-column: 2 / -1; justify-self: start }
+    .identity-codes .code-row-check { align-self: start }
+}

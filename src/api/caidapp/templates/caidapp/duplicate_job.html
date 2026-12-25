@@ -1,0 +1,21 @@
+{% extends "caidapp/duplicates_base.html" %}
+
+{% block title %}{% if run.kind == 'duplicate_preview' %}Duplicate removal preview{% else %}Duplicate removal{% endif %} · Wildlife ReID{% endblock %}
+
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:duplicates' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Duplicate suggestions</a>
+<header class="dashboard-title">
+    <div>
+        <h1>{% if run.kind == 'duplicate_preview' %}Duplicate removal preview{% else %}Duplicate removal{% endif %}</h1>
+        <p>Created {{ run.created_at|date:"j M Y, H:i" }}</p>
+    </div>
+</header>
+<section class="identity-detail-panel task-overview" aria-labelledby="duplicate-job-heading" id="duplicate-job">
+    <div class="identity-panel-heading">
+        <h2 id="duplicate-job-heading">Task status</h2>
+        {% include "caidapp/includes/duplicate_job_status.html" with status=run.status only %}
+    </div>
+    <p id="duplicate-job-message" role="status">{{ run.message }}</p>
+    {% if run.model_snapshot.groups %}<p>{{ run.model_snapshot.groups|intcomma }} confirmed group{{ run.model_snapshot.groups|pluralize }} · {{ run.model_snapshot.remove_count|intcomma }} media file{{ run.model_snapshot.remove_count|pluralize }}</p>{% endif %}
+</section>
+{% endblock %}

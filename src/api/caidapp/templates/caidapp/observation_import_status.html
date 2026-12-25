@@ -1,0 +1,65 @@
+{% extends "caidapp/task_workspace_base.html" %}
+{% load static %}
+{% block title %}Observation import status · Wildlife ReID{% endblock %}
+{% block head %}
+    {{ block.super }}
+    <link rel="stylesheet" href="{% static 'caidapp/css/spreadsheet_import.css' %}">
+{% endblock %}
+{% block workspace_class %}spreadsheet-workspace{% endblock %}
+{% block workspace %}
+<a class="identity-detail-back" href="{% url 'caidapp:library' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Library</a>
+<header class="dashboard-title">
+    <div><h1>Import observations</h1><p>{{ observation_import.source_filename }}</p></div>
+    {% if observation_import.status == "QUEUED" or observation_import.status == "PROCESSING" %}
+        <a class="identity-detail-button" href="{% url 'caidapp:observation_import_status' observation_import.pk %}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh status</a>
+    {% endif %}
+</header>
+<div class="spreadsheet-grid">
+    <section class="identity-detail-panel" aria-labelledby="import-result">
+        <div class="identity-panel-heading">
+            <h2 id="import-result">Import status</h2>
+            <span class="spreadsheet-state{% if observation_import.status == 'SUCCEEDED' %} is-success{% elif observation_import.status == 'FAILED' %} is-failed{% endif %}">{{ observation_import.get_status_display }}</span>
+        </div>
+        {% if observation_import.status == "QUEUED" or observation_import.status == "PROCESSING" %}
+            <div class="workspace-notice spreadsheet-running" role="status">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <div>
+                    {% if observation_import.status == "QUEUED" %}<strong>Waiting for the task to start</strong><p>Import is queued and will start shortly.</p>{% else %}<strong>Validating and importing rows</strong><p>Changes will be committed when the entire spreadsheet succeeds.</p>{% endif %}
+                    <p class="identity-muted">Status refreshes automatically.</p>
+                </div>
+            </div>
+        {% elif observation_import.status == "SUCCEEDED" %}
+            <p class="workspace-notice">Imported observations: {{ observation_import.created_count|intcomma }} created, {{ observation_import.updated_count|intcomma }} updated.</p>
+            <dl class="spreadsheet-metrics">
+                <div><dt>Created observations</dt><dd>{{ observation_import.created_count|intcomma }}</dd></div>
+                <div><dt>Updated observations</dt><dd>{{ observation_import.updated_count|intcomma }}</dd></div>
+            </dl>
+            <div class="workspace-actions mt-3">
+                <a class="identity-detail-button is-primary" href="{% url 'caidapp:library' %}">View observations</a>
+                <a class="identity-detail-button" href="{% url 'caidapp:library' %}">View media files</a>
+            </div>
+        {% else %}
+            <p class="workspace-notice is-danger">Import cancelled — no rows were changed.</p>
+            <h3 class="spreadsheet-error-heading">Import errors</h3>
+            <div class="spreadsheet-errors">{{ observation_import.error_message|default:"No error details were recorded."|linebreaksbr }}</div>
+            <a class="identity-detail-button is-primary mt-3" href="{% url 'caidapp:import_observations' %}">Try another file</a>
+        {% endif %}
+    </section>
+    <aside class="identity-detail-panel" aria-labelledby="import-details">
+        <h2 id="import-details">Import details</h2>
+        <dl class="identity-detail-values spreadsheet-details">
+            <div><dt>File</dt><dd>{{ observation_import.source_filename }}</dd></div>
+            <div><dt>Submitted</dt><dd>{{ observation_import.created_at|date:"j M Y, H:i:s" }}</dd></div>
+            {% if observation_import.started_at %}<div><dt>Started</dt><dd>{{ observation_import.started_at|date:"j M Y, H:i:s" }}</dd></div>{% endif %}
+            {% if observation_import.finished_at %}<div><dt>Finished</dt><dd>{{ observation_import.finished_at|date:"j M Y, H:i:s" }}</dd></div>{% endif %}
+            <div><dt>Create missing localities</dt><dd>{{ observation_import.create_missing_localities|yesno:"Yes,No" }}</dd></div>
+            <div><dt>Create missing identities</dt><dd>{{ observation_import.create_missing_identities|yesno:"Yes,No" }}</dd></div>
+        </dl>
+    </aside>
+</div>
+{% endblock %}
+{% block script %}
+    {% if observation_import.status == "QUEUED" or observation_import.status == "PROCESSING" %}
+        <script>window.setTimeout(() => window.location.reload(), 2000);</script>
+    {% endif %}
+{% endblock %}

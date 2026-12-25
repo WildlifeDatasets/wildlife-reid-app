@@ -1,0 +1,36 @@
+<section class="identity-detail-panel merge-preview-panel" aria-labelledby="{{ side }}-identity-name">
+    <span class="merge-role {% if side == 'from' %}is-source{% else %}is-target{% endif %}">{{ role }}</span>
+    <div class="merge-preview-header">
+        <h2 id="{{ side }}-identity-name"><a href="{% url 'caidapp:individual_identity_detail' identity.id %}?next={{ request.get_full_path|urlencode }}">{{ identity.name }}</a></h2>
+        <p class="identity-muted">{{ identity.code|default:"No code" }} · {{ identity.get_sex_display }}</p>
+        <div class="merge-preview-counts">
+            <a href="{% url 'caidapp:library' %}?identity={{ identity.id }}">{{ mediafiles_count|intcomma }} media file{{ mediafiles_count|pluralize }}</a>
+            <a href="{% url 'caidapp:library' %}?identity={{ identity.id }}">{{ observations_count|intcomma }} observation{{ observations_count|pluralize }}</a>
+        </div>
+    </div>
+    {% if mediafiles %}
+        <div id="{{ carousel_id }}" class="carousel slide merge-preview-carousel" data-bs-interval="false" data-merge-side="{{ side }}">
+            <div class="carousel-inner">
+                {% for mediafile in mediafiles %}
+                    <div class="carousel-item{% if forloop.first %} active{% endif %}" data-mediafile-id="{{ mediafile.id }}" data-bbox-widget>
+                        <a href="{% url 'caidapp:media_file_update' mediafile.id %}?next={{ request.get_full_path|urlencode }}" class="bbox-zoom-media merge-bbox-media" data-bbox="{% if mediafile.media_type == 'image' %}{{ mediafile.merge_bbox|join:',' }}{% endif %}" data-full-src="{% if mediafile.media_type == 'image' %}{% if mediafile.image_file %}{{ mediafile.image_file.url }}{% elif mediafile.mediafile %}{{ mediafile.mediafile.url }}{% endif %}{% endif %}" aria-label="Open media file {{ mediafile.original_filename|default:mediafile }}">
+                            {% if mediafile.card_image %}
+                                <img src="{{ mediafile.card_image.url }}" alt="" loading="lazy" decoding="async">
+                            {% else %}<span class="identity-image-empty" aria-hidden="true"><i class="bi bi-image" aria-hidden="true"></i> Preview unavailable</span>{% endif %}
+                        </a>
+                        <div class="merge-media-caption">
+                            <strong>{{ mediafile.original_filename|default:mediafile }}</strong>
+                            <span>{% if mediafile.media_type == 'video' %}Video · {% endif %}{{ mediafile.captured_at|date:'j M Y'|default:'Date unknown' }}</span>
+                            <span>{{ forloop.counter }} / {{ mediafiles|length|intcomma }}</span>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+            {% if mediafiles|length > 1 %}
+                <button class="carousel-control-prev" type="button" data-bs-target="#{{ carousel_id }}" data-bs-slide="prev" aria-label="Previous {{ side }} media file"><span class="carousel-control-prev-icon" aria-hidden="true"></span></button>
+                <button class="carousel-control-next" type="button" data-bs-target="#{{ carousel_id }}" data-bs-slide="next" aria-label="Next {{ side }} media file"><span class="carousel-control-next-icon" aria-hidden="true"></span></button>
+            {% endif %}
+        </div>
+        {% if mediafiles_count > 40 %}<p class="identity-muted mt-2">Showing up to 40 media files. Open the full list to browse all.</p>{% endif %}
+    {% else %}<div class="identity-empty"><i class="bi bi-fingerprint" aria-hidden="true"></i><p>No media files for this identity.</p></div>{% endif %}
+</section>
