@@ -99,6 +99,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    "django.contrib.humanize",
     # Give our migration-aware runserver precedence over the staticfiles command.
     "caidapp.apps.CaidappConfig",
     "django.contrib.staticfiles",
@@ -193,6 +194,8 @@ TEMPLATES = [
         "DIRS": [],
         "APP_DIRS": True,
         "OPTIONS": {
+            # Makes intcomma available in every template without a load tag.
+            "builtins": ["django.contrib.humanize.templatetags.humanize"],
             "context_processors": [
                 "django.template.context_processors.debug",
                 "django.template.context_processors.request",

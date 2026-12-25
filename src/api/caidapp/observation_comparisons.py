@@ -12,6 +12,7 @@ from django.utils import timezone
 from .models import AnimalObservation, IndividualIdentity, MediaFile, TaskRun, WorkGroup
 from .observation_embeddings import backfill_observations, embedding_generation
 from .services.identity_review import input_version, model_version
+from .text_format import count_label
 
 COMPARISON_LABELS = {
     "compare_unknown": "Group unidentified observations",
@@ -111,7 +112,7 @@ def finish(output, run_id):
     rows = output["rows"]
     TaskRun.objects.filter(pk=run_id).exclude(status__in=TERMINAL).update(
         status="succeeded",
-        message=f"Found comparison results for {len(rows)} observations.",
+        message=f"Found comparison results for {count_label(len(rows), 'observation')}.",
         result={"rows": rows},
         finished_at=timezone.now(),
         updated_at=timezone.now(),
@@ -123,7 +124,7 @@ def fail(run_id):
     """Mark a nonterminal observation comparison run as failed."""
     TaskRun.objects.filter(pk=run_id).exclude(status__in=TERMINAL).update(
         status="failed",
-        message="Observation comparison failed. Check the inputs and start a new run.",
+        message="Observation comparison failed. Check the inputs and start a new task.",
         finished_at=timezone.now(),
         updated_at=timezone.now(),
     )

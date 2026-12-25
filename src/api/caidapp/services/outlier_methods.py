@@ -72,7 +72,7 @@ def combine(outputs, observations, *, gallery, method):
         return {"status": "ERROR", "error": " ".join(notes)}
     summaries = [f"{METHODS[name]}: {count}" for name, count in counts.items()]
     if "closest" in counts:
-        summaries.append("All assigned references" if gallery == "all_identified" else "Representative references")
+        summaries.append("All assigned references" if gallery == "all_identified" else "Reference observations only")
     def priority(item):
         strongest = max(
             evidence["margin"] for candidate in item["suggestions"] for evidence in candidate["evidence"]

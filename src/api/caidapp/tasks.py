@@ -51,6 +51,7 @@ from .models import (
 )
 from .services import original_media_jobs  # noqa: F401 (register original media maintenance on the API worker)
 from .services.identity_review import input_version, model_version
+from .text_format import count_label
 
 # from joblib import Parallel, delayed
 # from tqdm import tqdm
@@ -712,9 +713,9 @@ def finish_shared_identification(
 
     result = store_embeddings(output, manifest_path)
     if result["stale"]:
-        raise ValidationError("An observation changed during feature extraction. Start a new run.")
+        raise ValidationError("An observation changed during feature extraction. Start a new task.")
     if operation == "init":
-        return {"status": "DONE", "message": "Representative observation features are ready."}
+        return {"status": "DONE", "message": "Reference observation features are ready."}
     export_match_inputs(manifest_path, result["profile_uuid"])
     path = Path(manifest_path)
     if operation.startswith("outliers_"):
@@ -2875,7 +2876,10 @@ def identify_on_success(self, output: dict, *args, **kwargs):
             len_mediafile_ids = processed.get(uploaded_archive.id, 0)
 
             uploaded_archive.identification_status = "IAID"
-            uploaded_archive.status_message = f"Identification suggestions ready for {len_mediafile_ids} observations."
+            uploaded_archive.status_message = (
+                f"Identification suggestions ready for "
+                f"{count_label(len_mediafile_ids, 'observation')}."
+            )
             uploaded_archive.save()
             logger.debug("Identication suggestions done.")
             # go over all uploaded archives of the workgroup
@@ -2884,7 +2888,7 @@ def identify_on_success(self, output: dict, *args, **kwargs):
                 workgroup.identification_reid_status = "Finished"
                 workgroup.identification_reid_at = now()
                 workgroup.identification_reid_message = (
-                    f"Identification suggestions ready for {len_mediafile_ids} observations."
+                    f"Identification suggestions ready for {count_label(len_mediafile_ids, 'observation')}."
                 )
                 workgroup.identification_scheduled_run_task_id = None
                 workgroup.identification_scheduled_run_eta = None
@@ -2997,15 +3001,15 @@ def identify_bulk_on_success(self, output: dict, *args, **kwargs):
                 processed_count = count_by_archive_id.get(uploaded_archive.id, 0)
                 uploaded_archive.identification_status = "IAID"
                 uploaded_archive.status_message = (
-                    f"Identification suggestions ready for {processed_count} observations."
+                    f"Identification suggestions ready for {count_label(processed_count, 'observation')}."
                 )
                 uploaded_archive.save(update_fields=["identification_status", "status_message"])
 
             workgroup.identification_reid_status = "Finished"
             workgroup.identification_reid_at = now()
             workgroup.identification_reid_message = (
-                f"Identification suggestions ready for {sum(count_by_archive_id.values())} observations "
-                f"across {len(uploaded_archives)} uploads."
+                f"Identification suggestions ready for {count_label(sum(count_by_archive_id.values()), 'observation')} "
+                f"across {count_label(len(uploaded_archives), 'upload')}."
             )
             workgroup.identification_scheduled_run_task_id = None
             workgroup.identification_scheduled_run_eta = None
@@ -3329,7 +3333,7 @@ def run_identification_on_unidentified_for_workgroup(
 
     workgroup.identification_reid_status = "Processing"
     workgroup.identification_reid_at = now()
-    workgroup.identification_reid_message = f"Preparing identification batch for {upload_count} uploads."
+    workgroup.identification_reid_message = f"Preparing identification batch for {count_label(upload_count, 'upload')}."
     workgroup.save(
         update_fields=["identification_reid_status", "identification_reid_at", "identification_reid_message"]
     )
@@ -3347,7 +3351,7 @@ def run_identification_on_unidentified_for_workgroup(
         from django.contrib import messages
 
         if status_ok:
-            messages.info(request, f"Identification started for {upload_count} uploads.")
+            messages.info(request, f"Identification started for {count_label(upload_count, 'upload')}.")
         else:
             messages.error(request, "No records for identification with the expected taxon.")
 
@@ -3482,7 +3486,7 @@ def init_identification(workgroup_id: int, selection: dict | None = None):
     workgroup.identification_init_status = "Processing"
     workgroup.identification_init_model_path = str(workgroup.identification_model.model_path)
     workgroup.identification_init_message = (
-        f"Using {len(csv_data['image_path'])}" + f"representative images for identification {process_for_message}."
+        f"Using {len(csv_data['image_path'])}" + f"reference images for identification {process_for_message}."
     )
     workgroup.save()
     logger.debug(f"Calling {process_for_message} identification...")
@@ -3619,7 +3623,7 @@ def compute_identity_code_suggestions_task(self, workgroup_id: int):
                     "current": index,
                     "total": total,
                     "matches": len(suggestion_ids),
-                    "message": f"Checked {index} of {total} identities.",
+                    "message": f"Checked {index} of {count_label(total, 'identity')}.",
                 },
             )
 
@@ -3699,7 +3703,7 @@ def run_identification_outlier_detection_for_workgroup(
         workgroup=workgroup,
         status="processing",
         task_id=str(uuid.uuid4()),
-        message=f"{METHODS[method]} · {len(csv_data['observation_id'])} assigned observations",
+        message=f"{METHODS[method]} · {count_label(len(csv_data['observation_id']), "assigned observation")}",
         suggestions=[],
     )
     metadata_file = workgroup.file_path(f"identification_outliers_{result.pk}.csv")
@@ -3900,7 +3904,10 @@ def prepare_pixel_identity_pairs(result_id: int, pixel_only=False, attempt=0) ->
             if attempt == 0 or not schedule or (not schedule.task_id and not schedule.active_scan_id):
                 hashes.schedule_hashes(result.workgroup_id, immediate=True)
             models.IdentificationSimilarPairResult.objects.filter(pk=result.pk).update(
-                pixel_message=f"Waiting for fingerprints for {pending} media files. Existing fingerprints are reused."
+                pixel_message= (
+                    f"Waiting for fingerprints for {count_label(pending, 'media file')}. "
+                    f"Existing fingerprints are reused."
+                )
             )
             prepare_pixel_identity_pairs.apply_async(
                 args=[result.pk, pixel_only, attempt + 1], countdown=15, queue="celery"
@@ -3928,9 +3935,15 @@ def prepare_pixel_identity_pairs(result_id: int, pixel_only=False, attempt=0) ->
                 pair[f"mediafile_{side}_id"] = sample[f"mediafile_{side}"]
             pairs.append(pair)
         failed = media.filter(Q(hash_status="error") | Q(media_type="image", pixel_sha256="")).count()
-        message = f"Found {len(pairs)} identity pairs sharing identical image pixels and matching object locations."
+        message = (
+            f"Found {count_label(len(pairs), 'identity pair')} sharing "
+            f"identical image pixels and matching object locations."
+        )
         if failed:
-            message += f" {failed} media files could not be fingerprinted; results cover available fingerprints."
+            message += (
+                f" {count_label(failed, 'media file')} could not be "
+                f"fingerprinted; results cover available fingerprints."
+            )
         values = {"pixel_pairs": pairs, "pixel_status": "done", "pixel_message": message}
         if pixel_only:
             values.update(status="done", message=message, finished_at=now())
@@ -4030,7 +4043,7 @@ def prepare_similar_identity_pairs(result_id: int) -> int:
         if len(set(csv_data["class_id"])) < 2:
             raise ValueError("At least two different identities with available media files are required.")
 
-        result.message = f"Comparing {len(csv_data['image_path'])} identified observations."
+        result.message = f"Comparing {count_label(len(csv_data['image_path']), "identified observation")}."
         result.save(update_fields=["message"])
         job = identification_feature_job(
             workgroup,

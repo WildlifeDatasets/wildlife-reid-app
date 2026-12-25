@@ -339,7 +339,7 @@ def fill_missing(mediafile, observations, detections, job):
             audit.extend({"observation_id": o.pk, "review": True} for o in targets)
             message = (
                 "Assignment is ambiguous. No observations were changed. "
-                "Open the media file detail and use Suggest BBox to assign detections manually."
+                "Open the media file detail and use Suggest boxes to assign detections manually."
             )
     elif not observations:
         models.AnimalObservation.objects.create(mediafile=mediafile, is_no_detection_placeholder=True)

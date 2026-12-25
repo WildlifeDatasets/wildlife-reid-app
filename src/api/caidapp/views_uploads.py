@@ -122,8 +122,8 @@ def taxon_processing(request):
         },
         {
             "action": "check_absence",
-            "label": "Check no detection" if can_annotate else "No detection",
-            "description": "Confirm empty captures or find missed animals.",
+            "label": "Confirm no detection" if can_annotate else "No detection",
+            "description": "Confirm media files with no detection or find missed animals.",
             "icon": "bi-image",
             "count": state["absence_count"],
             "unit": "media file",

@@ -559,7 +559,7 @@ class WorkGroup(models.Model):
         ).count()
 
     def number_of_representative_media_files(self):
-        """Return number of representative media files."""
+        """Return number of reference media files."""
         return self.mediafiles_for_train_or_init_identification().count()
 
     def number_of_uploaded_archives_ready_for_identification(self) -> int:
@@ -1658,7 +1658,7 @@ class IndividualIdentity(models.Model):
         return last.captured_at if last else None
 
     def count_of_representative_mediafiles(self):
-        """Return number of representative media files."""
+        """Return number of reference media files."""
         return (
             MediaFile.objects.filter(
                 observations__identity=self,

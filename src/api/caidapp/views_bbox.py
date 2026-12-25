@@ -42,7 +42,7 @@ class RedetectionForm(DetectionForm):
             ("delete", "Delete the unmatched observation and its annotations"),
         ],
         initial="clear",
-        label="Existing bboxes without a matching detection",
+        label="Existing bounding boxes without a matching detection",
     )
 
 
@@ -156,7 +156,7 @@ def start_fill_missing(request):
                 observation_ids=list(current_targets.values_list("pk", flat=True)),
             )
             if not jobs:
-                return HttpResponseBadRequest("No selected editable image observations still need a bbox.")
+                return HttpResponseBadRequest("No selected editable image observations still need a bounding box.")
         return redirect("caidapp:bbox_detection_status", batch=batch)
     return render(
         request,
@@ -329,7 +329,7 @@ def proposal_status(request, job_id):
     coordinate_frame = job.snapshot.get("bbox_coordinate_frame")
     if job.status in {"succeeded", "review"} and coordinate_frame != service.BBOX_COORDINATE_FRAME:
         return JsonResponse(
-            {"status": "conflict", "message": "This proposal is outdated. Click Suggest BBox again.", "detections": []}
+            {"status": "conflict", "message": "This proposal is outdated. Click Suggest boxes again.", "detections": []}
         )
     return JsonResponse(
         {

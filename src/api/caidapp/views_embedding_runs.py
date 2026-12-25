@@ -27,6 +27,7 @@ from .observation_embeddings import reset_workgroup_embeddings
 from .phase_estimates import task_estimate
 from .services import note_mention_review
 from .services.identity_review import input_version
+from .text_format import count_label
 
 STATUS_LABELS = {
     "preparing": "Preparing inputs",
@@ -271,7 +272,7 @@ def _payload(run, include_items=False, *, staff_links=False, item_page=None, man
                     payload["diagnostics"]["manifest_url"] = reverse("caidapp:task_manifest", args=[run.uuid])
             except (ValueError, OSError):
                 pass
-    payload["scope_label"] = f"{sum(payload['counts'].values())} observations"
+    payload["scope_label"] = f"{count_label(sum(payload['counts'].values()), "observation")}"
     if item_page is not None:
         payload["pagination"] = {
             "page": item_page.number,
@@ -439,7 +440,10 @@ def manage_workgroup_embeddings(request):
     elif action == "reset" and request.POST.get("confirm_reset") == "yes":
         count = reset_workgroup_embeddings(caiduser.workgroup_id)
         messages.success(
-            request, f"Reset embeddings and ALIKED features in this workgroup. Removed {count} feature sets."
+            request, (
+                f"Reset embeddings and ALIKED features in this workgroup. "
+                f"Removed {count_label(count, 'feature set')}."
+            )
         )
     else:
         messages.error(request, "Confirm the reset before removing feature data.")
@@ -538,7 +542,7 @@ def _identification_task_payload(kind, run):
         status = "running" if run.finished_at is None else ("succeeded" if run.status == "finished" else "failed")
         return {
             "operation_label": run.get_operation_display(),
-            "scope_label": f"{run.image_number} images, {run.video_number} videos",
+            "scope_label": f"{count_label(run.image_number, 'image')}, {count_label(run.video_number, 'video')}",
             "created_at": run.created_at,
             "status_label": STATUS_LABELS[status],
             "status": status,

@@ -37,6 +37,7 @@ from .views import (
     _scope_taxon_verification_files,
     sequences,
 )
+from .text_format import count_label
 
 logger = logging.getLogger(__name__)
 
@@ -353,7 +354,10 @@ class MediaFileUpdateView(
                     replace_existing=self.request.POST.get("replace_sequence_taxa") == "on",
                 )
                 messages.success(
-                    self.request, f"Applied {taxon} to {updated} observations. Changed taxa need verification."
+                    self.request, (
+                        f"Applied {taxon} to {count_label(updated, 'observation')}. "
+                        f"Changed taxa need verification."
+                    )
                 )
 
         self.object.parent.update_status()

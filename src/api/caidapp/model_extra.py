@@ -8,6 +8,7 @@ from tqdm import tqdm
 from . import models
 from .model_tools import order_identity_by_mediafile_count, remove_diacritics
 from .models import CaIDUser, IndividualIdentity, MediaFile, MergeIdentitySuggestionResult, UploadedArchive
+from .text_format import count_label
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +137,7 @@ def compute_identity_suggestions(workgroup_id: int, limit: int = 100, progress_c
             current=0,
             total=total_pairs,
             suggestions_count=0,
-            message=f"Preparing {total} identities...",
+            message=f"Preparing {count_label(total, 'identity')}...",
         )
 
     for i, identity1 in tqdm(enumerate(all_identities), total=total, desc="Computing identity suggestions"):
@@ -181,7 +182,7 @@ def compute_identity_suggestions(workgroup_id: int, limit: int = 100, progress_c
                 current=current,
                 total=total_pairs,
                 suggestions_count=len(suggestions),
-                message=f"Processed {processed_identities} of {total} identities.",
+                message=f"Processed {processed_identities} of {count_label(total, 'identity')}.",
             )
 
     # seřadit

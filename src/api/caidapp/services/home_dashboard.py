@@ -164,7 +164,7 @@ def getting_started(profile: models.CaIDUser, *, personal: bool, path: str | Non
         processed = ready.exists()
         step("Finish taxon processing", "taxon_processing", processed)
         verified = models.AnimalObservation.objects.filter(mediafile__in=ready, taxon_verified=True).exists()
-        step("Verify a taxon or confirm an empty capture", "taxon_processing", verified)
+        step("Verify a taxon or confirm no detection", "taxon_processing", verified)
     if can_identify:
         identified = observations.filter(is_no_detection_placeholder=False, identity__owner_workgroup=profile.workgroup)
         step("Identify an individual", "dash_identities", identified.exists())

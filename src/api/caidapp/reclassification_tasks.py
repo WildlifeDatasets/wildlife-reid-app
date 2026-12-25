@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from .models import Notification, TaskRun, UploadedArchive
 from .services.reclassification import ACTIVE, KIND, apply_results, expired, prediction_batches
+from .text_format import count_label
 
 logger = logging.getLogger("app")
 BATCH_SIZE = 64
@@ -25,7 +26,7 @@ def _finish(run, error=""):
     if run.requested_by_id:
         counts = run.result
         message = error or (
-            f"Updated {counts['updated']} of {counts['total']} taxon predictions."
+            f"Updated {counts['updated']} of {count_label(counts['total'], "taxon prediction")}."
             if counts["total"]
             else "No images with eligible bounding boxes were found."
         )

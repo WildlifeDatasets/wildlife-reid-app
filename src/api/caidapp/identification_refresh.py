@@ -200,7 +200,7 @@ def analysis_progress(step, record_id, workgroup_id):
                                 if completed < total:
                                     add_estimate(progress, metadata)
                     return progress
-    return {"label": "Waiting for worker progress"}
+    return {"label": "Waiting for task progress"}
 
 
 def dashboard_progress(workgroup_id):

@@ -199,7 +199,7 @@ class MediaFileFilter(django_filters.FilterSet):
         # name_extended=Concat('name', Value(' ( asd'),  Value(')'))
         # ).order_by('-uploaded_at'),
         # label_from_instance=lambda obj: f"{obj.name} ({obj.uploaded_at.strftime('%Y-%m-%d')})",
-        label="Uploaded Archive",
+        label="Upload",
         # label_from_instance=lambda obj: obj.name_extended
     )
     #
@@ -326,7 +326,7 @@ class AnimalObservationFilter(django_filters.FilterSet):
     uploadedarchive = django_filters.ModelChoiceFilter(
         field_name="mediafile__parent",
         queryset=UploadedArchive.objects.none(),
-        label="Uploaded archive",
+        label="Upload",
     )
     locality = django_filters.ModelChoiceFilter(
         field_name="mediafile__locality",

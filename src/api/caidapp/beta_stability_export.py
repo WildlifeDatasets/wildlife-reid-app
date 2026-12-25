@@ -16,6 +16,7 @@ from PIL import Image
 
 from .models import ObservationEmbedding
 from .observation_embeddings import database_input, snapshot, snapshot_database_input
+from .text_format import count_label
 
 
 class BetaExportError(ValidationError):
@@ -109,7 +110,7 @@ def export_beta_stability(observations, profiles, output_path, *, include_images
     report = {"requested": len(observations), "exported": len(selected), "skipped": skipped}
     if missing and not allow_partial:
         raise BetaExportError(
-            f"{missing} observations lack current embeddings in the chosen profiles. "
+            f"{count_label(missing, 'observation')} lack current embeddings in the chosen profiles. "
             "Wait for computation or explicitly allow a partial export.",
             report,
         )

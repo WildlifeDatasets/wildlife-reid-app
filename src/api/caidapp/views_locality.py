@@ -26,6 +26,7 @@ from .forms import LocalityForm
 from .model_extra import prepare_dataframe_for_uploads_in_one_locality, user_has_rw_acces_to_uploadedarchive
 from .models import Locality, MediaFile, UploadedArchive, user_has_access_filter_params
 from .views_tools import add_querystring_to_context, catalog_return_url
+from .text_format import count_label
 
 logger = logging.getLogger("app")
 
@@ -116,7 +117,7 @@ def update_locality(request, locality_id=None):
         {
             "form": form,
             "headline": "Locality",
-            "button": "Save",
+            "button": "Save changes",
             "locality": locality,
             "cancel_button_url": catalog_return_url(request) or reverse_lazy("caidapp:localities"),
             "delete_button_url": delete_button_url,
@@ -694,6 +695,9 @@ def merge_localities_view(request, locality_from_id, locality_to_id):
         schedule_upload_sequences(upload_id)
     request.session.pop("merge_localities_suggestions", None)
     messages.success(
-        request, f"Merged into locality #{target.pk}. Moved {len(media)} media files and {len(links)} upload links."
+        request, (
+            f"Merged into locality #{target.pk}. Moved {count_label(len(media), 'media file')} "
+            f"and {count_label(len(links), 'upload link')}."
+        )
     )
     return redirect("caidapp:suggest_merge_localities")

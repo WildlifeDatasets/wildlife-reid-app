@@ -1163,7 +1163,7 @@ class AnimalObservationForm(forms.ModelForm):
         """Require a taxon for new verification and preserve historical no-detection records."""
         data = super().clean()
         if data.get("identity_is_representative") and not data.get("identity"):
-            self.add_error("identity_is_representative", "Choose an identity before marking a representative.")
+            self.add_error("identity_is_representative", "Choose an identity before marking a reference.")
         if {"taxon", "taxon_verified"}.intersection(self.changed_data):
             taxon = data.get("taxon")
             if data.get("taxon_verified") and (not taxon or taxon.name == models.TAXON_NOT_CLASSIFIED):

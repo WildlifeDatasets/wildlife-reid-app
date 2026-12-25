@@ -43,7 +43,7 @@ GUIDES = {
         (
             "What should I check?",
             "Inspect each bounding box and the suggested taxon. Annotate missing taxa first, then verify the "
-            "classifications. Confirm an empty capture only after checking the whole media file.",
+            "classifications. Confirm no detection only after checking the whole media file.",
         ),
         (
             "What does confidence mean?",

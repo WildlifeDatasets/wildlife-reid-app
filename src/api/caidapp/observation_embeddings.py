@@ -318,7 +318,7 @@ def enqueue_embeddings(
         pending_items = run.items.filter(status="pending")
         selected = set(observations.values_list("pk", flat=True))
         pending_items.exclude(observation_id_snapshot__in=selected).update(
-            status="skipped", message="Observation is missing or no longer eligible for this run."
+            status="skipped", message="Observation is missing or no longer eligible for this task."
         )
     from .services.shared_identification import (
         feature_configuration,

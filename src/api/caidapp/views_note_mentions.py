@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import IndividualIdentity, MediaFile, TaskRun
 from .services import note_mention_review, note_mentions
+from .text_format import count_label
 
 
 @login_required
@@ -123,7 +124,10 @@ def apply_review(request, run_uuid):
         else:
             skipped += 1
     if updated:
-        messages.success(request, f"Reviewed {updated} media file notes.")
+        messages.success(request, f"Reviewed {count_label(updated, 'media file note')}.")
     if skipped:
-        messages.warning(request, f"Skipped {skipped} notes. The note, permissions or identity codes may have changed.")
+        messages.warning(request, (
+            f"Skipped {count_label(skipped, 'note')}. The note, "
+            f"permissions or identity codes may have changed."
+        ))
     return redirect("caidapp:task_detail", run_uuid=run.uuid)

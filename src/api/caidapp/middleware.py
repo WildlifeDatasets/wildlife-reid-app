@@ -8,6 +8,7 @@ from django.urls import reverse_lazy
 from django.utils.deprecation import MiddlewareMixin
 
 from .user_labels import format_user_label
+from .text_format import count_label
 
 User = get_user_model()
 
@@ -251,7 +252,7 @@ class UploadLimitExceededMiddleware(MiddlewareMixin):
             {
                 "headline": "Upload failed",
                 "text": (
-                    f"You selected more than {limit} individual files. "
+                    f"You selected more than {count_label(limit, 'individual file')}. "
                     "Please upload a ZIP archive instead, or split the upload into smaller batches."
                 ),
                 "next": reverse_lazy("caidapp:new_upload"),

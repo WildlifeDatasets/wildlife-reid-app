@@ -23,7 +23,7 @@ def start_review(request, selected):
         return HttpResponseForbidden()
     rows = dict(pair_review.eligible(selected).values_list("pk", "mediafile_id"))
     if len(rows) < 2:
-        messages.warning(request, "Select at least two real observations in images to annotate pairs.")
+        messages.warning(request, "Select at least two real observations in images to review pairs.")
         return redirect(request.get_full_path())
     selection = workflow_selection.create(
         request,

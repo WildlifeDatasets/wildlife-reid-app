@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from . import model_weight_runs, models
 from .models import MediaFile, TaskRun
+from .text_format import count_label
 
 logger = logging.getLogger(__name__)
 CLEANUP = "clean_mediafiles_with_no_file_attached"
@@ -77,7 +78,7 @@ def start(member, kind, review):
                 "workgroup": group,
                 "requested_by": member,
                 "status": "queued",
-                "message": "Waiting for a worker.",
+                "message": "Waiting for the task to start.",
                 "result": review,
             },
         )
@@ -121,7 +122,7 @@ def _cleanup(run):
             )
             return
         delete_user_mediafiles(MediaFile.objects.filter(pk__in=ids))
-        _finish(run, "succeeded", f"Deleted {len(ids)} empty media file records.")
+        _finish(run, "succeeded", f"Deleted {count_label(len(ids), 'empty media file record')}.")
 
 
 def execute(run_id):
@@ -148,7 +149,7 @@ def execute(run_id):
             done += 1
             if monotonic() - last >= 2:
                 TaskRun.objects.filter(pk=run.pk).update(
-                    message=f"Processed {done} of {total} records.",
+                    message=f"Processed {done} of {count_label(total, 'record')}.",
                     updated_at=timezone.now(),
                 )
                 last = monotonic()
@@ -184,6 +185,6 @@ def execute(run_id):
         return _finish(
             run,
             "failed",
-            f"Stopped after {done} records. Check the system log for details.",
+            f"Stopped after {count_label(done, 'record')}. Check the system log for details.",
         )
-    _finish(run, "succeeded", f"Processed {done} records.")
+    _finish(run, "succeeded", f"Processed {count_label(done, 'record')}.")

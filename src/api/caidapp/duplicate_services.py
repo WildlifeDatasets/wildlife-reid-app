@@ -24,6 +24,7 @@ from .duplicate_metadata import comparable_metadata, parse_exif
 from .services import cleaning
 from .services.media_deletion import delete_user_mediafiles, lock_media_uploads
 from .services.note_mentions import preserve_combined_mentions
+from .text_format import count_label
 
 logger = logging.getLogger(__name__)
 MAX_FILES = 100
@@ -131,7 +132,7 @@ def create_scan(user, ids, include_crops=True, request_key=None):
         return existing
     ids = sorted(set(int(value) for value in ids))
     if not 2 <= len(ids) <= MAX_FILES:
-        raise ValueError(f"Select between 2 and {MAX_FILES} media files")
+        raise ValueError(f"Select between 2 and {count_label(MAX_FILES, 'media file')}")
     mediafiles = list(models.MediaFile.objects.for_user(user).filter(pk__in=ids).order_by("pk"))
     if len(mediafiles) != len(ids):
         raise ValueError("Some selected media files are unavailable")

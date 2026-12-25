@@ -184,7 +184,7 @@ def prepare_identification(
         raise ValidationError("Identification needs eligible image observations and labeled references.")
     by_id = {row.pk: row for row in observations.select_related("mediafile")}
     if set(query_ids + reference_ids) - by_id.keys():
-        raise ValidationError("An identification input changed. Start a new run.")
+        raise ValidationError("An identification input changed. Start a new task.")
     manifest = {
         "workgroup_id": workgroup.pk,
         "generation": current_generation,
@@ -245,7 +245,7 @@ def export_match_inputs(manifest_path, profile_uuid):
             spec = inputs[pk]["input_specification"]
             if "source_files" in spec:
                 if spec != database_input(observation):
-                    raise ValidationError("An observation changed during identification preparation. Start a new run.")
+                    raise ValidationError("An observation changed during identification preparation. Start a new task.")
                 if not matching_database_input(feature.input_specification, spec):
                     continue
             elif feature.input_fingerprint != inputs[pk]["input_fingerprint"]:
@@ -261,7 +261,7 @@ def export_match_inputs(manifest_path, profile_uuid):
                     and (not expects_identity or observation.identity.owner_workgroup_id != workgroup_id)
                 )
             ):
-                raise ValidationError("An observation changed during identification preparation. Start a new run.")
+                raise ValidationError("An observation changed during identification preparation. Start a new task.")
             row = {
                 "observation_id": pk,
                 "mediafile_id": mediafile.pk,

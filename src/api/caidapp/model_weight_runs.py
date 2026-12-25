@@ -10,6 +10,7 @@ from django.utils import timezone
 from .celery import app
 from .embedding_runs import TERMINAL
 from .models import IdentificationModel, TaskRun
+from .text_format import count_label
 
 logger = logging.getLogger(__name__)
 KIND = "model_weights"
@@ -34,7 +35,7 @@ def start(user):
                 "status": "queued",
                 "message": "Waiting for the model workers.",
                 "result": {
-                    key: {"task_id": str(uuid.uuid4()), "status": "queued", "message": "Waiting for worker."}
+                    key: {"task_id": str(uuid.uuid4()), "status": "queued", "message": "Waiting to start."}
                     for key in WORKERS
                 },
             },
@@ -88,7 +89,7 @@ def _worker_progress(step, expired):
         total = result["total"]
         ready = total - len(failures)
         status = "succeeded" if not failures else ("partial" if ready else "failed")
-        message = f"{ready} of {total} model entries ready."
+        message = f"{ready} of {count_label(total, 'model entry')} ready."
         if failures:
             message += f" Failed: {', '.join(failures)}. See the worker log for details."
         if "SAM3" in failures:
